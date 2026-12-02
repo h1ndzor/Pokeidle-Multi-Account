@@ -140,12 +140,20 @@ function layout() {
     const visible = selected === null || selected === i;
     view.setVisible(visible);
     if (!visible) return; // Ocultar não fecha nem recria a página.
+    if (selected !== null) {
+      view.setBounds({ x: 0, y: top, width, height: available });
+      return;
+    }
+    if (config.accountCount === 3) {
+      const left = Math.floor(i * width / 3);
+      const right = Math.floor((i + 1) * width / 3);
+      view.setBounds({ x: left, y: top, width: right - left, height: available });
+      return;
+    }
     const left = Math.floor(width / 2);
     const upper = Math.floor(available / 2);
-    view.setBounds(selected !== null
-      ? { x: 0, y: top, width, height: available }
-      : { x: i % 2 ? left : 0, y: top + (i > 1 ? upper : 0),
-          width: i % 2 ? width - left : left, height: i > 1 ? available - upper : upper });
+    view.setBounds({ x: i % 2 ? left : 0, y: top + (i > 1 ? upper : 0),
+      width: i % 2 ? width - left : left, height: i > 1 ? available - upper : upper });
   });
 }
 function loadAccount(account) {

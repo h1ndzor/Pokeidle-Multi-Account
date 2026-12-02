@@ -90,7 +90,8 @@ function render(state) {
   document.querySelector('#settings-panel').hidden = !state.addressOpen;
   document.querySelector('#settings').setAttribute('aria-expanded', String(state.addressOpen));
   if (document.activeElement !== document.querySelector('#url')) document.querySelector('#url').value = state.url;
-  document.querySelector('#mode').textContent = state.selected === null ? `${state.accountCount} contas · grid 2 × 2` : `${state.accounts[state.selected].name} ampliada`;
+  const gridLabel = state.accountCount === 3 ? '3 contas · três colunas' : '4 contas · grid 2 × 2';
+  document.querySelector('#mode').textContent = state.selected === null ? gridLabel : `${state.accounts[state.selected].name} ampliada`;
   state.accounts.forEach(account => {
     const card = container.children[account.id];
     const outsideMode = account.id >= state.accountCount;
