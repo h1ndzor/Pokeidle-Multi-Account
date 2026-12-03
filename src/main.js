@@ -487,7 +487,8 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 }
 else {
-  app.on('second-instance', () => { if (win) { win.restore(); win.focus(); } });
+  // Restaurar só se estiver minimizada: restore() tiraria a janela do modo maximizado.
+  app.on('second-instance', () => focusAccount(null));
   app.whenReady().then(() => {
     const configured = fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
     updates = createUpdates({
