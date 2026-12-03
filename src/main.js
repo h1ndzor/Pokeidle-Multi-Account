@@ -7,6 +7,7 @@ const { browserIds, detectBrowsers, webURL, isTwitchURL, openBrowserLink } = req
 const { isVoteURL, createVotePopups } = require('./vote-popups');
 const { createHealth } = require('./account-health');
 const { createRotomSniper } = require('./rotom-sniper');
+const { createUltra } = require('./ultra');
 const browsers = detectBrowsers();
 app.setName('PokeIdle Multi');
 if (process.platform === 'win32') app.setAppUserModelId('local.pokeidle.multi');
@@ -78,6 +79,14 @@ function applyKeepAwake() {
   if (on && keepAwakeId === null) keepAwakeId = powerSaveBlocker.start('prevent-app-suspension');
   else if (!on && keepAwakeId !== null) { powerSaveBlocker.stop(keepAwakeId); keepAwakeId = null; }
 }
+const ultra = createUltra({
+  pages: () => accounts.map((a, i) => ({ id: i, wc: a.view?.webContents })).filter(p => p.wc && !p.wc.isDestroyed()),
+  changed: () => publish()
+});
+let ultraTimer;
+function toggleUltra() {
+  ultra.toggle().catch(error => { const account = accounts[selected ?? lastActiveAccount]; if (account) account.linkStatus = error.message; publish(); });
+}
 function openCockpit(id) {
   const account = accounts[id];
   try { sniper.openCockpit(id); if (account) account.linkStatus = ''; }
@@ -110,6 +119,9 @@ function installReloadKeys(wc, accountId) {
     }
     if (input.control && input.alt && !input.shift && input.key.toLowerCase() === 's') {
       event.preventDefault(); openCockpit(accountId ?? selected ?? lastActiveAccount); return;
+    }
+    if (input.control && input.alt && !input.shift && input.key.toLowerCase() === 'u') {
+      event.preventDefault(); toggleUltra(); return;
     }
     if (input.alt) return;
     const key = input.key.toLowerCase();
@@ -148,9 +160,9 @@ function updateMetrics() {
   metricsTimer.unref();
 }
 function state() {
-  return { accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, keepAwake: config.keepAwake, sniper: sniper.state(), usage, update: updates?.getState(), url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
+  return { accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, keepAwake: config.keepAwake, sniper: sniper.state(), ultra: ultra.summary(), usage, update: updates?.getState(), url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
     id: i, name: config.names[i], color: config.colors[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
-    sniper: { enabled: config.sniper.enabled[i], loaded: sniper.loaded(i) }
+    sniper: { enabled: config.sniper.enabled[i], loaded: sniper.loaded(i) }, ultra: ultra.stateOf(i)
   })) };
 }
 function publish() {
@@ -228,7 +240,7 @@ async function openAccountLink(id, url) {
 function createAccount(i) {
     const view = new WebContentsView({ webPreferences: {
       partition: partitionOf(i),
-      nodeIntegration: false, contextIsolation: true, sandbox: true,
+      nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false,
       backgroundThrottling: config.economy
     } });
     const account = { view, status: 'Carregando…', linkStatus: '' };
@@ -288,7 +300,7 @@ function createAccount(i) {
     wc.on('did-finish-load', () => {
       if (!wc.getURL() || account.loadFailed) return;
       account.reloadUntil = 0;
-      account.health.loaded();
+      account.health.loaded(); ultra.pageLoaded(i);
       wc.setZoomFactor(currentZoom()[i]); account.status = 'Pronta'; publish();
     });
     wc.on('did-navigate', (_event, _url, status) => { if (status >= 400) { account.loadFailed = true; account.health.fail('Servidor respondeu HTTP ' + status, status >= 500); } });
@@ -319,7 +331,7 @@ async function setAccountEnabled(id, enabled, accountCount = config.accountCount
     win.contentView.removeChildView(gridShortcutView); win.contentView.addChildView(gridShortcutView);
     void startAccount(accounts[id], id);
   } else {
-    old.health.stop(); sniper.closeCockpit(id);
+    old.health.stop(); sniper.closeCockpit(id); ultra.forget(id);
     old.votePopups.close(); win.contentView.removeChildView(old.view);
     old.view.webContents.close();
     accounts[id] = { view: null, status: 'Desativada', linkStatus: '' };
@@ -333,7 +345,7 @@ function createWindow() {
   win = new BrowserWindow({ width: 1360, height: 900, minWidth: 620, minHeight: 480,
     title: 'PokeIdle Multi', backgroundColor: '#101722',
     webPreferences: { preload: path.join(__dirname, 'preload.js'),
-      nodeIntegration: false, contextIsolation: true, sandbox: true } });
+      nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false } });
   Menu.setApplicationMenu(null);
   accounts = Array.from({ length: 4 }, (_, i) => config.enabled[i] ? createAccount(i) : { view: null, status: 'Desativada', linkStatus: '' });
   win.webContents.on('will-navigate', event => event.preventDefault());
@@ -363,13 +375,16 @@ function createWindow() {
   applyKeepAwake();
   networkTimer = setInterval(() => { if (!closing && !net.isOnline()) accounts.forEach(a => a.health?.fail('Rede indisponível no Windows')); }, 15000);
   networkTimer.unref();
+  // Estado do ULTRA de cada conta (a pessoa também pode ligar ou sair pelo próprio jogo).
+  ultraTimer = setInterval(() => { if (!closing && win && !win.isMinimized()) void ultra.refreshAll(); }, 20000);
+  ultraTimer.unref();
   win.on('resize', layout);
   for (const name of ['minimize', 'restore', 'show']) win.on(name, () => { layout(); updateMetrics(); publish(); });
   win.on('close', event => {
     if (closing) return;
     event.preventDefault();
     closing = true;
-    clearInterval(networkTimer); accounts.forEach(a => a.health?.stop());
+    clearInterval(networkTimer); clearInterval(ultraTimer); accounts.forEach(a => a.health?.stop());
     sniper.closeAll(); applyKeepAwake();
     // Garante que as gravações pendentes de cookies sejam enviadas ao disco.
     Promise.allSettled(accounts.filter(a => a.view).map(a => a.view.webContents.session.cookies.flushStore()))
@@ -377,7 +392,7 @@ function createWindow() {
   });
   win.on('closed', () => {
     // WebContentsView exige limpeza explícita quando a janela termina.
-    clearInterval(metricsTimer); clearInterval(networkTimer);
+    clearInterval(metricsTimer); clearInterval(networkTimer); clearInterval(ultraTimer);
     accounts.forEach(a => a.health?.stop());
     sniper.closeAll(); applyKeepAwake();
     accounts.filter(a => a.view).forEach(({ view, votePopups }) => { votePopups.close(); if (!view.webContents.isDestroyed()) view.webContents.close(); });
@@ -459,6 +474,7 @@ else {
         try { save(); } catch (error) { config.keepAwake = previous; throw error; }
         applyKeepAwake();
       }
+      else if (command === 'ultra') { await ultra.toggle(); }
       else if (command === 'sniper-import') { await sniper.importFromBrowser(); }
       else if (command === 'sniper-folder') {
         const choice = await dialog.showOpenDialog(win, { title: 'Pasta do Rotom Sniper (com manifest.json)', properties: ['openDirectory'] });

@@ -68,6 +68,12 @@ Com recuperação ativada, falhas recuperáveis permitem até **3 recargas**, co
 
 ## Desempenho
 
+**⚡ ULTRA** (barra de cima ou **Ctrl+Alt+U**) liga o **Modo ULTRA Economia do próprio jogo** em todas as contas ativas de uma vez: a tela de cada conta vira uma caixa com XP, Gold e drops, sem cena, chat nem animações, e a caça continua no servidor. É a opção que mais reduz CPU, GPU e memória. O botão mostra quantas contas estão em ULTRA (por exemplo, `4/4`); clique de novo para desligar em todas.
+
+- Com a conta já no jogo, o app usa o interruptor do próprio jogo (Configurações → Desempenho → ULTRA). Se a conta ainda estiver carregando ou na tela de login, a escolha fica salva e o jogo liga o ULTRA ao entrar.
+- Cada conta continua livre para sair pelo **Voltar ao jogo** da caixa do ULTRA. O app não religa sozinho; só age quando você usa o botão.
+- O Rotom Sniper continua funcionando em ULTRA: ele trabalha na conexão do jogo, não na tela.
+
 Em **Configurações → Desempenho**:
 
 - **Modo econômico (experimental):** permite ao Electron reduzir animações e temporizadores nas páginas ocultas e ao minimizar. Começa desligado. Pode afetar caça, conexões e bônus; confira no jogo real antes de usar continuamente. No grid, as quatro páginas visíveis continuam trabalhando.
@@ -76,7 +82,7 @@ Em **Configurações → Desempenho**:
 - **Fechar todos os popups de votação:** encerra as janelas auxiliares; termine a votação antes de usar.
 - **Consumo:** CPU e RAM são atualizados a cada 3 segundos somente com o painel visível e o app não minimizado. A leitura por conta corresponde ao processo principal da página; o total inclui interface, GPU e demais processos. Memória compartilhada pode ser contada mais de uma vez; não equivale exatamente ao Gerenciador de Tarefas.
 
-Ative também, manualmente, o **modo economia do próprio PokeIdle** para reduzir efeitos nas telas visíveis. O app não altera controles internos do jogo. Não há uma opção separada para congelar só a imagem mantendo toda a lógica: o modo econômico usa o mecanismo de redução de atividade do Electron.
+Além do ULTRA, o jogo tem o **Modo Economia** e o **Modo otimizado** nas próprias Configurações, que você pode ligar em cada conta. O app não liga a verificação ortográfica do navegador nas páginas do jogo, nos popups e no cockpit, o que evita carregar e baixar dicionários. Não há uma opção separada para congelar só a imagem mantendo toda a lógica: o modo econômico usa o mecanismo de redução de atividade do Electron.
 
 A economia real depende do jogo e do computador. Testes automatizados verificam os controles e a preservação de sessões, não garantem continuidade da caça com temporizadores reduzidos.
 

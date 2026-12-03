@@ -114,6 +114,7 @@ function render(state) {
   document.querySelector('#economy').checked = state.economy;
   document.querySelector('#keep-awake').checked = state.keepAwake;
   renderSniper(state);
+  renderUltra(state);
   const format = value => value ? value.cpu.toFixed(1) + '% CPU · ' + value.memory.toFixed(0) + ' MB RAM' : 'Sem processo ativo';
   document.querySelector('#usage').textContent = state.usage ? 'Total do app: ' + format(state.usage.total) + '\n' + state.usage.accounts.map((a, i) => state.accounts[i].name + ': ' + format(a)).join('\n') : 'Aguardando medição…';
   if (state.update) {
@@ -209,6 +210,18 @@ function renderSniper(state) {
   copyFrom.closest('.sniper-actions').hidden = !sniper.installed || !sniper.cockpit;
 }
 document.querySelector('#grid').onclick = () => command('grid');
+document.querySelector('#ultra').onclick = event => { const button = event.currentTarget; button.disabled = true; command('ultra').finally(() => { button.disabled = false; }); };
+function renderUltra(state) {
+  const { total, on, saved, busy } = state.ultra;
+  const button = document.querySelector('#ultra');
+  const all = total > 0 && on + saved === total;
+  button.textContent = busy ? '⚡ Aplicando…' : `⚡ ULTRA ${on}/${total}`;
+  button.classList.toggle('on', all);
+  button.setAttribute('aria-pressed', String(all));
+  button.disabled = busy || total === 0;
+  const pending = saved ? ` (${saved} entra${saved > 1 ? 'm' : ''} ao chegar no jogo)` : '';
+  button.title = `Modo ULTRA Economia do jogo: ${on} de ${total} conta${total === 1 ? '' : 's'}${pending}. Clique para ${all ? 'desligar' : 'ligar'} em todas (Ctrl+Alt+U).`;
+}
 document.querySelector('#settings').onclick = () => command('address');
 document.querySelector('#apply-all').onclick = () => saveBrowsers(Array(4).fill(browserChoices[0]));
 document.querySelector('#address').onsubmit = event => {

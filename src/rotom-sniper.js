@@ -203,7 +203,7 @@ function createRotomSniper({ folder, options, save, sessionOf, isActive, label, 
   async function withPage(i, task) {
     const open = cockpits.get(i);
     if (open && !open.isDestroyed() && !open.webContents.isLoading()) return task(open.webContents);
-    const win = new BrowserWindow({ show: false, webPreferences: { session: sessionOf(i), nodeIntegration: false, contextIsolation: true, sandbox: true } });
+    const win = new BrowserWindow({ show: false, webPreferences: { session: sessionOf(i), nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false } });
     try {
       await withTimeout(win.loadURL(`chrome-extension://${ids.get(i)}/${installed.page}`), 15000, 'o cockpit não carregou');
       return await task(win.webContents);
@@ -259,7 +259,7 @@ function createRotomSniper({ folder, options, save, sessionOf, isActive, label, 
       const origin = `chrome-extension://${ids.get(i)}/`;
       const win = new BrowserWindow({ width: 1160, height: 760, minWidth: 640, minHeight: 480, title: `Rotom Sniper — ${label(i)}`,
         autoHideMenuBar: true, backgroundColor: '#101722',
-        webPreferences: { session: sessionOf(i), nodeIntegration: false, contextIsolation: true, sandbox: true } });
+        webPreferences: { session: sessionOf(i), nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false } });
       win.setMenu(null);
       cockpits.set(i, win);
       win.on('closed', () => { if (cockpits.get(i) === win) cockpits.delete(i); });
