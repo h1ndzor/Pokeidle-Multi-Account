@@ -264,7 +264,8 @@ function createRotomSniper({ folder, options, save, sessionOf, isActive, label, 
       cockpits.set(i, win);
       win.on('closed', () => { if (cockpits.get(i) === win) cockpits.delete(i); });
       const wc = win.webContents;
-      wc.on('page-title-updated', event => event.preventDefault());
+      // O título da janela mostra a conta; a página do cockpit não pode trocá-lo.
+      win.on('page-title-updated', event => event.preventDefault());
       wc.on('will-navigate', (event, url) => { if (!url.startsWith(origin)) { event.preventDefault(); void openExternal(url).catch(() => {}); } });
       wc.setWindowOpenHandler(({ url }) => { void openExternal(url).catch(() => {}); return { action: 'deny' }; });
       win.loadURL(origin + installed.page).catch(() => { if (!win.isDestroyed()) win.setTitle(`Rotom Sniper — ${label(i)} (falha ao abrir; feche e tente de novo)`); });
