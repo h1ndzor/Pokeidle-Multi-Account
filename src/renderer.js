@@ -215,7 +215,9 @@ function renderUltra(state) {
   const { total, on, saved, busy } = state.ultra;
   const button = document.querySelector('#ultra');
   const all = total > 0 && on + saved === total;
-  button.textContent = busy ? '⚡ Aplicando…' : `⚡ ULTRA ${on}/${total}`;
+  // Em janelas estreitas a palavra ULTRA some (CSS) para não apertar os nomes das contas.
+  const label = document.createElement('span'); label.className = 'ultra-label'; label.textContent = ' ULTRA';
+  if (busy) button.replaceChildren('⚡', label, ' …'); else button.replaceChildren('⚡', label, ` ${on}/${total}`);
   button.classList.toggle('on', all);
   button.setAttribute('aria-pressed', String(all));
   button.disabled = busy || total === 0;

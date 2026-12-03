@@ -31,10 +31,12 @@ function fakeGame({ inGame = true, stored = null, ready = true } = {}) {
   };
   return page;
 }
+// Troca document/localStorage globais sem ler os originais: no Node 24, ler globalThis.localStorage emite um aviso.
 async function inPage(page, fn) {
-  const saved = { document: globalThis.document, localStorage: globalThis.localStorage };
-  globalThis.document = page.document; globalThis.localStorage = page.localStorage;
-  try { return await fn(); } finally { Object.assign(globalThis, saved); }
+  const saved = ['document', 'localStorage'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]);
+  for (const [key] of saved) Object.defineProperty(globalThis, key, { value: page[key], configurable: true, writable: true });
+  try { return await fn(); }
+  finally { for (const [key, descriptor] of saved) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else delete globalThis[key]; } }
 }
 
 test('no jogo, liga pelo interruptor do próprio jogo', async () => {

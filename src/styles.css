@@ -119,6 +119,7 @@ nav { display: grid; grid-template-columns: repeat(var(--account-count, 4), minm
 
 #ultra { font-weight: 600; }
 #ultra.on { border-color: #fbbf24; background: #49391c; color: #fde68a; }
+@media (max-width: 1400px) { .ultra-label { display: none; } }
 
 /* Respeita a ocultação da quarta conta em elementos flex/grid. */
 [hidden] { display: none !important; }
