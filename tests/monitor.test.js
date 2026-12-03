@@ -1,0 +1,190 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const { createMonitor, nextDaily, memoryLimit } = require('../src/monitor');
+
+// Relógio e temporizadores falsos: `tick(ms)` avança o tempo e dispara o que venceu.
+function fakeTime(start = Date.UTC(2026, 11, 3, 15, 0, 0)) {
+  let now = start, seq = 0;
+  const timers = new Map();
+  const add = (fn, ms, repeat) => { const id = ++seq; timers.set(id, { fn, at: now + ms, ms, repeat }); return id; };
+  return {
+    now: () => now,
+    every: (fn, ms) => add(fn, ms, true), at: (fn, ms) => add(fn, ms, false),
+    stop: id => timers.delete(id), cancel: id => timers.delete(id),
+    async tick(ms) {
+      const end = now + ms;
+      for (;;) {
+        const due = [...timers.entries()].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!due) break;
+        const [id, t] = due;
+        now = t.at;
+        if (t.repeat) t.at += t.ms; else timers.delete(id);
+        await t.fn();
+        await new Promise(resolve => setImmediate(resolve));
+      }
+      now = end;
+    }
+  };
+}
+
+function fakePage(probe) {
+  const dbg = new EventEmitter();
+  let attached = false;
+  Object.assign(dbg, { attach: () => { attached = true; }, isAttached: () => attached, detach: () => { attached = false; dbg.emit('detach'); }, commands: [],
+    sendCommand: (method, params) => { dbg.commands.push([method, params]); return Promise.resolve({}); } });
+  const page = { probe, debugger: dbg, isDestroyed: () => false, getURL: () => 'https://pokeidle.io/',
+    executeJavaScript: async () => (typeof page.probe === 'function' ? page.probe() : page.probe) };
+  page.frame = message => dbg.emit('message', {}, 'Network.webSocketFrameReceived', { requestId: 'ws1', response: { opcode: 1, payloadData: JSON.stringify(message) } });
+  page.open = () => dbg.emit('message', {}, 'Network.webSocketCreated', { requestId: 'ws1', url: 'wss://pokeidle.io/ws' });
+  return page;
+}
+const inGame = (extra = {}) => ({ inGame: true, taken: false, alert: null, vote: false, nick: 'Ash', session: null, purchases: [], ...extra });
+
+function setup({ pages, config = {}, memory = new Map() } = {}) {
+  const time = fakeTime();
+  const notes = [], reloads = [];
+  const options = { alerts: true, notify: { quedas: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false },
+    memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], ...config };
+  const monitor = createMonitor({ accounts: () => pages.map((wc, id) => ({ id, wc })), label: i => `Conta ${i + 1}`, options: () => options,
+    notify: n => notes.push(n), reload: (id, reason) => reloads.push({ id, reason }), memory: () => memory, changed: () => {},
+    now: time.now, every: time.every, at: time.at, stop: time.stop, cancel: time.cancel });
+  return { time, notes, reloads, options, monitor };
+}
+
+test('frames do jogo viram uma notificação agrupada por conta, respeitando as opções', async () => {
+  const page = fakePage(inGame());
+  const { time, notes, monitor, options } = setup({ pages: [page] });
+  monitor.attach(0, page);
+  assert.deepEqual(page.debugger.commands[0][0], 'Network.enable');
+  page.open();
+  page.frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } });
+  page.frame({ t: 'batalha', ev: [{ k: 'capturado', pokemon: { nome: 'Pikachu', level: 5, shiny: true } }, { k: 'morte', quem: 'selvagem', drops: [{ itemId: 70000, qtd: 1 }] }] });
+  // Socket de outro site na mesma página: ignorado.
+  page.debugger.emit('message', {}, 'Network.webSocketCreated', { requestId: 'ws2', url: 'wss://irc-ws.chat.twitch.tv/' });
+  page.debugger.emit('message', {}, 'Network.webSocketFrameReceived', { requestId: 'ws2', response: { opcode: 1, payloadData: '{"t":"batalha","ev":[{"k":"capturado","pokemon":{"nome":"X","shiny":true}}]}' } });
+  assert.equal(notes.length, 0);
+  await time.tick(4000);
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].title, 'Conta 1');
+  assert.equal(notes[0].account, 0);
+  assert.match(notes[0].body, /Shiny capturado: Pikachu[\s\S]*Boss Token/);
+  options.notify.drop = false;
+  page.frame({ t: 'batalha', ev: [{ k: 'morte', quem: 'selvagem', drops: [{ itemId: 70000, qtd: 1 }] }] });
+  await time.tick(5000);
+  assert.equal(notes.length, 1, 'drop desligado não notifica');
+  assert.equal(monitor.state().recent[0].type, 'drop', 'mas fica nos últimos avisos');
+  options.alerts = false;
+  page.frame({ t: 'batalha', ev: [{ k: 'capturado', pokemon: { nome: 'Mew', shiny: true } }] });
+  await time.tick(5000);
+  assert.equal(notes.length, 1, 'notificações do Windows desligadas');
+});
+
+test('conta caída: confirma em duas consultas, avisa uma vez por incidente e sessão tomada avisa na hora', async () => {
+  const page = fakePage(inGame({ inGame: false }));
+  const { time, notes, monitor } = setup({ pages: [page] });
+  monitor.start();
+  await time.tick(20000);
+  assert.equal(notes.length, 0, 'uma consulta só pode ser a página carregando');
+  await time.tick(20000);
+  assert.equal(notes.length, 1);
+  assert.match(notes[0].title, /Conta 1 precisa de atenção/);
+  assert.match(notes[0].body, /tela de login/);
+  assert.equal(monitor.accountState(0).problem, notes[0].body);
+  await time.tick(60000);
+  assert.equal(notes.length, 1, 'o mesmo problema não repete');
+  page.probe = inGame();
+  await time.tick(20000);
+  assert.equal(monitor.accountState(0).problem, null);
+  page.probe = inGame({ taken: true });
+  await time.tick(20000);
+  assert.equal(notes.length, 2);
+  assert.match(notes[1].body, /aberta em outro lugar/);
+  monitor.stopAll();
+});
+
+test('compras do Rotom Sniper, voto disponível e lembrete 24 h depois do voto', async () => {
+  const page = fakePage(inGame({ vote: true, purchases: [{ item: 'Ultra Ball', qty: 5, price: 100, currency: 'gold' }] }));
+  let saved = 0;
+  const time = fakeTime();
+  const notes = [];
+  const options = { alerts: true, notify: { sniper: true, reminders: true, quedas: true }, memory: { enabled: false }, votedAt: [0, 0, 0, 0] };
+  const monitor = createMonitor({ accounts: () => [{ id: 0, wc: page }], label: () => 'Conta 1', options: () => options, saveVotes: () => { saved++; },
+    notify: n => notes.push(n), reload: () => {}, memory: () => new Map(), changed: () => {}, now: time.now, every: time.every, at: time.at, stop: time.stop, cancel: time.cancel });
+  await monitor.probeAll();
+  await time.tick(4000);
+  assert.equal(notes.length, 1);
+  assert.match(notes[0].body, /Sniper comprou 5× Ultra Ball/);
+  assert.match(notes[0].body, /Voto disponível/);
+  page.probe = inGame({ vote: true });
+  await monitor.probeAll(); await time.tick(5000);
+  assert.equal(notes.length, 1, 'voto disponível avisa uma vez');
+  page.probe = inGame({ vote: false });
+  await monitor.probeAll();
+  assert.equal(options.votedAt[0], time.now(), 'o voto foi registrado');
+  assert.equal(saved, 1);
+  await time.tick(24 * 3600000);
+  await monitor.probeAll(); await time.tick(5000);
+  assert.equal(notes.length, 2);
+  assert.match(notes[1].body, /24 h do último voto/);
+  assert.equal(options.votedAt[0], 0);
+});
+
+test('memória: recarrega uma conta por vez, só em lugar seguro, e confere a volta para a hunt', async () => {
+  const pages = [fakePage(inGame()), fakePage(inGame()), fakePage(inGame())];
+  const memory = new Map([[0, 300], [1, 300], [2, 300]]);
+  const { time, notes, reloads, monitor } = setup({ pages, memory });
+  pages.forEach((page, i) => { monitor.attach(i, page); page.open(); monitor.pageLoaded(i); });
+  pages[0].frame({ t: 'welcome', estado: { nick: 'A', huntSlug: 'rota-1' } });
+  pages[1].frame({ t: 'welcome', estado: { nick: 'B', boss: { arena: 'x' } } });
+  pages[2].frame({ t: 'welcome', estado: { nick: 'C', huntSlug: 'rota-2' } });
+  monitor.start();
+  await time.tick(6 * 60000); // base de memória medida aos 5 min: 300 MB
+  assert.equal(monitor.accountState(0).memoryLimit, 500);
+  memory.set(0, 700); memory.set(1, 900); memory.set(2, 650);
+  await time.tick(10 * 60000);
+  assert.equal(reloads.length, 0, 'nenhuma conta com 20 min de página ainda');
+  await time.tick(5 * 60000);
+  assert.equal(reloads.length, 1);
+  assert.equal(reloads[0].id, 0, 'a maior em lugar seguro (a Conta 2 está na arena do Boss)');
+  assert.match(reloads[0].reason, /700 MB/);
+  await time.tick(60000);
+  assert.equal(reloads.length, 1, 'espera 3 min antes da próxima');
+  // Depois da recarga a Conta 1 não voltou para a hunt.
+  monitor.pageLoaded(0);
+  pages[0].frame({ t: 'welcome', estado: { nick: 'A', noCentro: true } });
+  memory.set(0, 300);
+  await time.tick(2 * 60000);
+  assert.equal(reloads.length, 2);
+  assert.equal(reloads[1].id, 2);
+  await time.tick(60000);
+  assert.ok(notes.some(n => /não voltou para a hunt rota-1/.test(n.body)));
+  monitor.stopAll();
+});
+
+test('conta que já abre grande usa 60% acima do próprio começo como limite', () => {
+  assert.equal(memoryLimit(500, 300), 500);
+  assert.equal(memoryLimit(500, 450), 720);
+  assert.equal(memoryLimit(500, undefined), 500);
+});
+
+test('lives novas avisam (quando ligado) e 18h é calculado no horário de Brasília', async () => {
+  const page = fakePage(inGame());
+  const { time, notes, monitor } = setup({ pages: [page], config: { notify: { lives: true, reminders: true } } });
+  monitor.attach(0, page); page.open();
+  page.frame({ t: 'welcome', estado: { nick: 'Ash', twitch: { oficiais: [{ login: 'um', aoVivo: true, ativo: true }] } } });
+  await monitor.probeAll();
+  assert.equal(notes.length, 0, 'a primeira leitura só conhece quem já está no ar');
+  page.frame({ t: 'estado', estado: { twitch: { oficiais: [{ login: 'um', aoVivo: true, ativo: true }, { login: 'dois', aoVivo: true, ativo: true, espectadores: 9 }] } } });
+  await monitor.probeAll();
+  assert.equal(notes.length, 1);
+  assert.match(notes[0].body, /dois entrou ao vivo na Twitch/);
+  assert.deepEqual(monitor.state().lives.map(l => l.name), ['dois', 'um']);
+  // 15:00 UTC = 12:00 em Brasília: o próximo 18h é hoje às 21:00 UTC.
+  assert.equal(new Date(nextDaily(18, Date.UTC(2026, 11, 3, 15))).toISOString(), '2026-12-03T21:00:00.000Z');
+  assert.equal(new Date(nextDaily(18, Date.UTC(2026, 11, 3, 22))).toISOString(), '2026-12-04T21:00:00.000Z');
+  monitor.start();
+  await time.tick(6 * 3600000 + 1000);
+  assert.ok(notes.some(n => /Torre Eterna renovou/.test(n.body)));
+  monitor.stopAll();
+});

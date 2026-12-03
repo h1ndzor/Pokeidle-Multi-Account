@@ -43,6 +43,22 @@ No Chrome o cockpit abre pelo ícone da barra de ferramentas, que não existe de
 
 A Wiki do jogo (**Automações → Automação de fora do jogo**) informa que os Termos de Uso permitem automações no jogo e no Mercado, com as mesmas regras de conduta, e que o servidor limita a taxa de ações por conta. O limite do jogo é de 4 contas por jogador.
 
+## /hunt for PokeIdle
+
+A extensão **/hunt for PokeIdle** (Chrome Web Store) mostra, acima do pokémon em campo, as melhores hunts por XP/h e ouro/h com os dados do jogo. Ela entra nas contas do mesmo jeito que o Rotom Sniper: instale no Chrome, Edge, Brave, Opera ou Vivaldi e, em **Configurações → /hunt for PokeIdle**, clique em **Importar do navegador** (ou **Escolher pasta…**). O app guarda a cópia em `%APPDATA%\PokeIdleMulti\extensions\hunt-for-pokeidle`, carrega nas contas marcadas antes de o jogo abrir e, com **Atualizar pelo navegador ao abrir o app**, pega a versão nova sozinho. Ligar, desligar, importar ou remover recarrega as contas afetadas.
+
+## Resumo, alertas e lembretes
+
+O app acompanha o jogo de cada conta **só lendo**: as mensagens que o servidor manda para a página (pelo protocolo de depuração do Chromium, o mesmo das ferramentas de desenvolvedor) e, a cada 20 segundos, a sessão de caça que o próprio jogo guarda, a janela de "Conta aberta em outro lugar", a tela de login e o selo de voto. Nada é enviado ao jogo. O app não lê a chave de login da conta.
+
+- **📊 Resumo das contas** (topo das Configurações): nick, onde a conta está (hunt, Centro, arena do Boss, Torre…), XP/h, Gold/h, abates, capturas, shinies, drops raros e tempo da sessão de caça atual, memória da página e voto disponível. Passar o mouse no nome da conta mostra o mesmo resumo. Logo abaixo ficam os últimos avisos.
+- **Conta caída ou parada:** "Conta aberta em outro lugar", aviso de conta do jogo (como muitas contas no mesmo IP), tela de login, sem conexão com o servidor há mais de 1 minuto, servidor sem responder há 2 minutos ou conta parada no Centro Pokémon há mais de 3 minutos (sem poção ou revive). A conta fica destacada e o Windows avisa uma vez por ocorrência. Login e conexão precisam aparecer em duas consultas seguidas, para uma recarga normal não virar alarme.
+- **Notificações:** shiny e lendário capturados, P5, drops raros (Boss Token, fragmentos de Chave, Shiny Stone, Bicicleta e Mega Stone, peças de TM, tickets, ovo shiny, osso), casa ou bicicleta rara no drop e compras confirmadas pelo Rotom Sniper. Avisos da mesma conta em sequência viram uma notificação só. Clique na notificação para abrir a conta.
+- **Lembretes:** às 18h (Brasília) a Torre Eterna renova e o prêmio do Boss troca; voto disponível no IdleHub quando o selo aparece no jogo e 24 horas depois de cada voto registrado.
+- **🎥 Lives oficiais:** o botão aparece na barra de cima quando o jogo informa live oficial no ar (Twitch ou Kick) e leva à lista nas Configurações. Cada live tem um botão por conta, que abre no navegador escolhido para aquela conta em "Links e navegador" (com "No aplicativo", no navegador padrão), para os pontos e bônus caírem na conta certa. Aviso de live nova começa desligado.
+
+Em **Alertas e recuperação**, marque o que deve gerar notificação. **Notificações do Windows** desligada silencia tudo; o resumo e os últimos avisos continuam no painel.
+
 ## Monitor em retrato
 
 A visão geral usa três colunas no modo de 3 contas e um grid 2×2 no modo de 4 contas. Em janelas de até 1100 pixels de largura útil, os controles das contas ficam em duas linhas; as configurações se reorganizam e têm rolagem vertical. A janela pode ser reduzida até 620×480 pixels lógicos (a escala do Windows altera a equivalência em pixels físicos).
@@ -78,6 +94,7 @@ Em **Configurações → Desempenho**:
 
 - **Modo econômico (experimental):** permite ao Electron reduzir animações e temporizadores nas páginas ocultas e ao minimizar. Começa desligado. Pode afetar caça, conexões e bônus; confira no jogo real antes de usar continuamente. No grid, as quatro páginas visíveis continuam trabalhando.
 - **Contas ativas:** desmarque as contas que não precisa usar. Isso encerra as páginas e seus popups, liberando recursos; a caça dessas contas para. Cookies e preferências são mantidos. Reativar carrega o jogo novamente. A escolha permanece após reiniciar.
+- **Liberar memória recarregando a conta:** a página do jogo acumula memória com as horas e não devolve (uma conta pode sair de ~260 MB para mais de 550 MB). Com a opção ligada (padrão, 500 MB), o app confere a memória de cada conta a cada minuto e recarrega a que passar do limite, **uma por vez**, com pelo menos 3 minutos entre recargas e só depois de 20 minutos de página aberta. A recarga só acontece com a conta caçando, no Centro ou em casa: nunca na arena do Boss, na Torre, no Místico, no Safari ou com a sessão tomada. Uma conta que já abre grande usa como limite 60% acima do próprio começo, para não recarregar em ciclo. Também dá para recarregar a cada 6, 12 ou 24 horas. Três minutos depois, se a conta estava numa hunt e não voltou para ela, o app avisa.
 - **Impedir que o PC suspenda com o app aberto:** mantém o Windows acordado enquanto o app estiver aberto, para a caça continuar à noite. A tela ainda pode apagar. Começa desligado.
 - **Fechar todos os popups de votação:** encerra as janelas auxiliares; termine a votação antes de usar.
 - **Consumo:** CPU e RAM são atualizados a cada 3 segundos somente com o painel visível e o app não minimizado. A leitura por conta corresponde ao processo principal da página; o total inclui interface, GPU e demais processos. Memória compartilhada pode ser contada mais de uma vez; não equivale exatamente ao Gerenciador de Tarefas.

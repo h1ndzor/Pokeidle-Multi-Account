@@ -1,0 +1,185 @@
+// O que o app sabe do jogo em cada conta, sem tocar na página: as mensagens que o servidor manda pelo WebSocket
+// (lidas pelo depurador do Chromium, só leitura) e uma consulta curta à página a cada poucos segundos.
+//
+// - "welcome" traz o estado inteiro da conta; "estado" traz só os campos que mudaram (o jogo junta com Object.assign).
+//   Daqui saem o lugar (hunt, Centro, arena do boss, Torre…) e as lives oficiais da Twitch e da Kick.
+// - "batalha" traz os eventos da luta: capturas (com shiny e potência) e abates (com os drops).
+// - A consulta à página lê a sessão que o próprio jogo guarda ("sessao-hunt:<nick>"), a janela de "Conta aberta em
+//   outro lugar", a tela de login, o selo de voto e as compras confirmadas pelo Rotom Sniper.
+// Tudo aqui é lógica pura, testável sem Electron.
+
+const RARE_DROPS = new Map([
+  [70000, 'Boss Token'], [70011, 'Fragmento de Chave'], [70012, 'Fragmento de Shiny Stone'], [70013, 'Fragmento de Bicicleta'],
+  [70014, 'Fragmento de Mega Stone'], [70015, 'Fragmento de Mega Stone Shiny'], [59194, 'Peça de TM'], [40530, 'Peça de TM AoE']
+]);
+// Itens raros cujo ID muda de módulo para módulo no jogo: reconhecidos pelo nome.
+const RARE_NAME = /ticket|bone|osso|fragment|fragmento|token|tm disk|egg|ovo/i;
+const SKIP_TYPES = /^\{"t":"(campo|campo\.init|pong|vivo|chat[\w.]*|ranking[\w.]*|praca\.salas|market|mercado[\w.]*|onlineUnicos|comunidade|amigos|comercio)"/;
+const SESSION_DROPS = ['bossTokens', 'fragChave', 'fragShiny', 'fragBicicleta', 'ossoSacrificio', 'fragMega', 'fragMegaShiny', 'tmPeca', 'tmPecaAoe', 'ticketMistico', 'ticketSafari', 'fragOvoShiny'];
+
+const text = (value, max = 40) => String(value ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
+const count = value => Number.isFinite(Number(value)) ? Math.max(0, Math.floor(Number(value))) : 0;
+
+function liveList(source, key) {
+  if (!Array.isArray(source?.oficiais)) return null;
+  return source.oficiais.filter(c => c && c.aoVivo && c.ativo !== false && typeof c[key] === 'string' && /^[\w.-]{1,40}$/.test(c[key]))
+    .map(c => ({ name: c[key], viewers: count(c.espectadores) }))
+    .sort((a, b) => b.viewers - a.viewers);
+}
+
+function createGameState({ now = Date.now } = {}) {
+  let fields = null; // os campos do estado que importam aqui, já juntados
+  let lastFrameAt = 0, socketOpen = false, socketClosedAt = 0;
+  let probe = null, probeAt = 0;
+  let placeSince = 0, lastPlace = null;
+
+  function merge(partial, full) {
+    if (!partial || typeof partial !== 'object') return;
+    const { pokemons: _p, pkMud: _m, pkFora: _f, dexMud: _dm, dexFora: _df, pokedex: _px, cheio, ...rest } = partial;
+    fields = full || cheio || !fields ? rest : Object.assign(fields, rest);
+    const current = place();
+    if (current !== lastPlace) { lastPlace = current; placeSince = now(); }
+  }
+
+  function place() {
+    if (probe && !probe.inGame) return 'login';
+    if (!fields) return null;
+    if (fields.torre && !fields.noCentro) return 'torre';
+    if (fields.boss?.arena) return 'arena';
+    if (fields.mistico) return 'mistico';
+    if (fields.safari?.dentro && !fields.noCentro) return 'safari';
+    if (fields.casa?.dentro) return 'casa';
+    if (fields.noCentro) return 'centro';
+    if (fields.huntSlug) return 'hunt';
+    return 'outro';
+  }
+
+  // Devolve os eventos que merecem aviso, já em texto.
+  function onFrame(payload) {
+    lastFrameAt = now();
+    if (typeof payload !== 'string' || payload.length > 4_000_000 || SKIP_TYPES.test(payload)) return [];
+    let message;
+    try { message = JSON.parse(payload); } catch { return []; }
+    if (!message || typeof message !== 'object') return [];
+    const events = [];
+    const nick = String(fields?.nick ?? '').toLowerCase();
+    switch (message.t) {
+      case 'welcome': merge(message.estado, true); break;
+      case 'estado': merge(message.estado, false); break;
+      case 'batalha':
+        for (const e of Array.isArray(message.ev) ? message.ev : []) {
+          if (e?.k === 'capturado' && e.pokemon) {
+            const p = e.pokemon, what = `${text(p.nome, 30)} Nv ${count(p.level)}`;
+            if (p.shiny) events.push({ type: 'shiny', text: `✨ Shiny capturado: ${what}` });
+            if (count(p.potencia) >= 5) events.push({ type: 'p5', text: `💎 P5 capturado: ${what}` });
+          } else if (e?.k === 'morte' && e.quem === 'selvagem' && Array.isArray(e.drops)) {
+            for (const d of e.drops) {
+              const id = Number(d?.itemId);
+              if (RARE_DROPS.has(id) || RARE_NAME.test(String(d?.nome ?? ''))) {
+                events.push({ type: 'drop', text: `🎁 Drop raro: ${RARE_DROPS.get(id) ?? text(d.nome, 40)}${count(d.qtd) > 1 ? ` ×${count(d.qtd)}` : ''}` });
+              }
+            }
+          }
+        }
+        break;
+      case 'drop.raro':
+        if (nick && String(message.nick ?? '').toLowerCase() === nick) {
+          events.push({ type: 'drop', text: `🎁 ${message.tipo === 'casa' ? 'Casa' : 'Bicicleta'} ${text(message.raridade, 12)} no drop!` });
+        }
+        break;
+      case 'lendario.captura':
+        if (nick && String(message.nick ?? '').toLowerCase() === nick) {
+          events.push({ type: 'shiny', text: `👑 Lendário capturado: ${text(message.pokemon?.nome, 30)}` });
+        }
+        break;
+      default: break;
+    }
+    return events;
+  }
+
+  return {
+    onFrame,
+    socketOpened() { socketOpen = true; },
+    socketClosed() { socketOpen = false; socketClosedAt = now(); },
+    reset() { fields = null; probe = null; socketOpen = false; socketClosedAt = 0; lastFrameAt = 0; lastPlace = null; placeSince = now(); },
+    setProbe(result) {
+      if (!result || typeof result !== 'object') return;
+      probe = result; probeAt = now();
+      const current = place();
+      if (current !== lastPlace) { lastPlace = current; placeSince = now(); }
+    },
+    place,
+    placeFor: () => (lastPlace === place() ? now() - placeSince : 0),
+    hunt: () => (typeof fields?.huntSlug === 'string' ? text(fields.huntSlug, 40) : ''),
+    nick: () => text(probe?.nick || fields?.nick || '', 24),
+    lives: () => ({ twitch: liveList(fields?.twitch, 'login'), kick: liveList(fields?.kick, 'slug') }),
+    // Recarregar agora não atrapalha nada que tenha entrada paga, tentativa única ou tempo contado.
+    safeToReload() {
+      const where = place();
+      return ['hunt', 'centro', 'casa', 'outro', 'login'].includes(where) && !(probe && probe.taken);
+    },
+    // Problemas visíveis para a pessoa, do mais grave ao mais leve: { kind, text }. Null quando está tudo certo (ou
+    // ainda sem dados). `kind` não muda enquanto o problema for o mesmo; o texto pode mudar (minutos parada, por exemplo).
+    problem({ stuckMs = 180000, silentMs = 120000 } = {}) {
+      if (!probe) return null;
+      if (probe.taken) return { kind: 'taken', text: 'Conta aberta em outro lugar: o jogo pausou esta sessão.' };
+      if (probe.alert) return { kind: 'alert', text: `O jogo avisou: ${text(probe.alert, 80)}` };
+      if (!probe.inGame) return { kind: 'login', text: 'Na tela de login: entre de novo nesta conta.' };
+      if (!socketOpen && socketClosedAt && now() - socketClosedAt > 60000) return { kind: 'offline', text: 'Sem conexão com o servidor do jogo há mais de 1 minuto.' };
+      if (lastFrameAt && now() - lastFrameAt > silentMs) return { kind: 'silent', text: 'O servidor do jogo parou de responder.' };
+      if (place() === 'centro' && now() - placeSince > stuckMs) return { kind: 'stuck', text: `Parada no Centro Pokémon há ${Math.round((now() - placeSince) / 60000)} min (sem poção ou revive?).` };
+      return null;
+    },
+    summary() {
+      const s = probe?.session;
+      if (!s || typeof s !== 'object') return null;
+      const hours = Math.max(count(s.ms), 60000) / 3600000;
+      return {
+        minutes: Math.round(count(s.ms) / 60000),
+        xpH: Math.round(count(s.xpTreinador) / hours), goldH: Math.round(count(s.gold) / hours),
+        kills: count(s.abates), captures: count(s.capturas), shinies: count(s.shinies), seen: count(s.shiniesVistos),
+        drops: SESSION_DROPS.reduce((sum, key) => sum + count(s[key]), 0)
+      };
+    },
+    vote: () => Boolean(probe?.vote),
+    probeAge: () => (probeAt ? now() - probeAt : Infinity)
+  };
+}
+
+// Roda dentro da página do jogo a cada consulta (executeJavaScript). Só lê; o ouvinte das compras do Rotom Sniper é
+// instalado uma vez por página e guarda no máximo 20 compras até a próxima consulta.
+const PROBE = `(() => {
+  const visible = sel => { const el = document.querySelector(sel); return Boolean(el && !el.classList.contains('hidden')); };
+  let nick = null, session = null;
+  try {
+    nick = localStorage.getItem('nick');
+    if (nick && nick.startsWith('"')) nick = JSON.parse(nick);
+    if (nick) session = JSON.parse(localStorage.getItem('sessao-hunt:' + String(nick).toLowerCase()) || 'null');
+  } catch {}
+  if (!window.__pokeMultiRotom) {
+    window.__pokeMultiRotom = [];
+    window.addEventListener('message', event => {
+      const d = event.data;
+      if (event.source !== window || !d || d.source !== 'ROTOM_SNIPER' || d.type !== 'SNIPER_LOG' || !d.log || d.log.status !== 'CONFIRMADO') return;
+      if (window.__pokeMultiRotom.length < 20) window.__pokeMultiRotom.push({ item: String(d.log.targetName || '').slice(0, 40), qty: Number(d.log.qty) || 1, price: Number(d.log.price) || 0, currency: String(d.log.currency || '').slice(0, 12) });
+    });
+  }
+  const purchases = window.__pokeMultiRotom.splice(0);
+  const alertBox = visible('#alerta-conta') ? document.querySelector('#alerta-conta') : null;
+  return {
+    inGame: Boolean(document.querySelector('#app')) && !document.querySelector('#app').classList.contains('hidden'),
+    taken: visible('#sessao-tomada'),
+    alert: alertBox ? (alertBox.querySelector('h2, .modal-topo')?.textContent || 'aviso da conta').trim().slice(0, 80) : null,
+    vote: Boolean(document.querySelector('#btn-votar.tem-voto')),
+    nick: nick ? String(nick).slice(0, 24) : null,
+    session,
+    purchases
+  };
+})()`;
+
+function purchaseText(p) {
+  const currency = /^(orb|orbs|gema|gemas|gems)$/i.test(p.currency) ? 'Gemas' : /diamante/i.test(p.currency) ? 'Diamantes' : 'Coins';
+  return `🎯 Sniper comprou ${count(p.qty)}× ${text(p.item, 40)} por ${count(p.price).toLocaleString('pt-BR')} ${currency}`;
+}
+
+module.exports = { createGameState, PROBE, purchaseText, RARE_DROPS };

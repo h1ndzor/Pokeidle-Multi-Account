@@ -46,14 +46,17 @@ function readManifest(dir, fsImpl = fs) {
 }
 
 const isRotom = manifest => /rotom\s*sniper/i.test(`${manifest.name} ${manifest.short_name || ''}`);
+// "/hunt for PokeIdle": mostra as melhores hunts por XP/h e ouro/h acima do pokémon em campo. Sem ID conhecido da
+// Web Store aqui: reconhecida pelo nome.
+const isHunt = manifest => /\/?\s*hunt\s+for\s+poke\s*idle/i.test(`${manifest.name} ${manifest.short_name || ''}`);
 const listDirs = (dir, fsImpl) => {
   try { return fsImpl.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name); }
   catch { return []; }
 };
 
-// Procura o Rotom Sniper em todos os perfis dos navegadores conhecidos. Primeiro pelo ID da Chrome Web Store;
+// Procura a extensão em todos os perfis dos navegadores conhecidos. Primeiro pelo ID da Chrome Web Store;
 // sem ele (Edge Add-ons, cópia com outro ID), pelo nome no manifest.
-function findInstalled({ env = process.env, fsImpl = fs } = {}) {
+function findInstalled({ env = process.env, fsImpl = fs, storeId = STORE_ID, match = isRotom } = {}) {
   const found = [];
   for (const browser of BROWSER_ROOTS) {
     if (!env[browser.base]) continue;
@@ -67,7 +70,7 @@ function findInstalled({ env = process.env, fsImpl = fs } = {}) {
           const dir = path.join(extensions, id, version);
           let manifest;
           try { manifest = readManifest(dir, fsImpl); } catch { continue; }
-          if (id !== STORE_ID && !isRotom(manifest)) continue;
+          if (id !== storeId && !match(manifest)) continue;
           found.push({ browser: browser.name, profile: profile || 'Padrão', dir, version: manifest.version, name: manifest.name });
         }
       }
@@ -120,8 +123,11 @@ function withTimeout(promise, ms, message) {
     .finally(() => clearTimeout(timer));
 }
 
+// Uma extensão da Web Store copiada do navegador e carregada nas contas. Por padrão o Rotom Sniper (com cockpit e
+// cópia de regras); com `title`, `storeId` e `match`, qualquer outra (a /hunt for PokeIdle usa só a parte comum).
 function createRotomSniper({ folder, options, save, sessionOf, isActive, label, reload, changed,
-  BrowserWindow, openExternal, env = process.env, fsImpl = fs }) {
+  BrowserWindow, openExternal, env = process.env, fsImpl = fs, title = 'Rotom Sniper', article = 'o', storeId = STORE_ID, match = isRotom,
+  accepts = (manifest, dir) => match(manifest) || fsImpl.existsSync(path.join(dir, 'cockpit.html')) }) {
   let installed = null; // { version, name, page }
   let message = '';
   let busy = false;
@@ -135,7 +141,7 @@ function createRotomSniper({ folder, options, save, sessionOf, isActive, label, 
   }
   function set(text) { message = text; changed(); }
   async function exclusive(task) {
-    if (busy) throw new Error('Aguarde a operação do Rotom Sniper em andamento.');
+    if (busy) throw new Error(`Aguarde a operação do ${title} em andamento.`);
     busy = true; changed();
     try { return await task(); } finally { busy = false; changed(); }
   }
@@ -165,9 +171,7 @@ function createRotomSniper({ folder, options, save, sessionOf, isActive, label, 
   // Troca os arquivos com as contas descarregadas e recarrega as que usam o Sniper.
   async function replace(source, sourceLabel) {
     const manifest = readManifest(source, fsImpl);
-    if (!isRotom(manifest) && !fsImpl.existsSync(path.join(source, 'cockpit.html'))) {
-      throw new Error(`"${manifest.name}" não parece ser o Rotom Sniper.`);
-    }
+    if (!accepts(manifest, source)) throw new Error(`"${manifest.name}" não parece ser ${article} ${title}.`);
     const before = installed?.version;
     for (let i = 0; i < 4; i++) await unload(i);
     copyExtension(source, folder, fsImpl);
@@ -180,8 +184,8 @@ function createRotomSniper({ folder, options, save, sessionOf, isActive, label, 
   }
 
   function bestInBrowsers() {
-    const best = findInstalled({ env, fsImpl })[0];
-    if (!best) throw new Error('Não encontrei o Rotom Sniper no Chrome, Edge, Brave, Opera ou Vivaldi. Instale pela Chrome Web Store ou use "Escolher pasta…".');
+    const best = findInstalled({ env, fsImpl, storeId, match })[0];
+    if (!best) throw new Error(`Não encontrei ${article} ${title} no Chrome, Edge, Brave, Opera ou Vivaldi. Instale pela Chrome Web Store ou use "Escolher pasta…".`);
     return best;
   }
 
@@ -190,7 +194,7 @@ function createRotomSniper({ folder, options, save, sessionOf, isActive, label, 
     readInstalled();
     if (!options().autoUpdate) return;
     let best;
-    try { best = findInstalled({ env, fsImpl })[0]; } catch { return; }
+    try { best = findInstalled({ env, fsImpl, storeId, match })[0]; } catch { return; }
     if (!best || (installed && compareVersions(best.version, installed.version) <= 0)) return;
     try {
       const before = installed?.version;
@@ -219,7 +223,7 @@ function createRotomSniper({ folder, options, save, sessionOf, isActive, label, 
       await ready;
       if (!installed || !options().enabled[i]) return;
       try { await load(i); }
-      catch (error) { set(`${label(i)}: o Rotom Sniper não carregou (${error.message}).`); throw error; }
+      catch (error) { set(`${label(i)}: ${article} ${title} não carregou (${error.message}).`); throw error; }
       changed();
     },
     closeCockpit,
@@ -238,7 +242,7 @@ function createRotomSniper({ folder, options, save, sessionOf, isActive, label, 
       for (let i = 0; i < 4; i++) { await unload(i); if (isActive(i) && options().enabled[i]) reload(i); }
       fsImpl.rmSync(folder, { recursive: true, force: true });
       readInstalled();
-      set('Rotom Sniper removido do app. As regras de cada conta continuam guardadas caso você importe de novo.');
+      set(`${title} removid${article} do app. Os dados de cada conta continuam guardados caso você importe de novo.`);
     }),
     setAutoUpdate(value) { options().autoUpdate = value; save(); changed(); },
     setEnabled: (i, enabled) => exclusive(async () => {
@@ -286,4 +290,5 @@ function createRotomSniper({ folder, options, save, sessionOf, isActive, label, 
   };
 }
 
-module.exports = { STORE_ID, RULE_KEYS, compareVersions, readManifest, findInstalled, copyExtension, cockpitPage, rulesForCopy, createRotomSniper };
+module.exports = { STORE_ID, RULE_KEYS, compareVersions, readManifest, findInstalled, copyExtension, cockpitPage, rulesForCopy, createRotomSniper,
+  createExtension: createRotomSniper, isRotom, isHunt };

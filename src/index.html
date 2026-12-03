@@ -13,11 +13,19 @@
       <strong><span class="dot"></span> PokeIdle</strong>
       <button id="grid" title="Voltar à visão de todas as contas">▦ Grid</button>
       <button id="ultra" title="Modo ULTRA Economia do jogo em todas as contas (Ctrl+Alt+U)">⚡ ULTRA</button>
+      <button id="lives" hidden title="Lives oficiais do PokeIdle no ar">🎥 0</button>
       <nav id="accounts" aria-label="Contas e controles individuais"></nav>
       <button id="settings" aria-expanded="false" aria-controls="settings-panel">Configurações</button>
     </div>
     <span id="mode" class="sr-only" role="status">4 contas · grid 2 × 2</span>
     <section id="settings-panel" hidden aria-label="Configurações">
+      <section id="summary-panel" aria-label="Resumo das contas"><div class="settings-title"><strong>📊 Resumo das contas</strong><span id="next-reset"></span></div>
+      <div id="summary" role="table" aria-label="Sessão de caça de cada conta"></div>
+      <div id="recent" aria-label="Últimos avisos"></div>
+      <small>Dados da sessão de caça que o próprio jogo guarda (XP/h e Gold/h desde que a conta entrou na hunt atual) e das mensagens que o servidor manda para a página. O app só lê: nada é enviado ao jogo.</small></section>
+      <section id="lives-panel" aria-label="Lives oficiais"><div class="settings-title"><strong>🎥 Lives oficiais no ar</strong><span id="lives-count"></span></div>
+      <div id="lives-list"></div>
+      <small>Lista que o jogo informa (Twitch e Kick). O botão de cada conta abre a live no navegador escolhido para ela em "Links e navegador" (com "No aplicativo", no navegador padrão), para os pontos e bônus caírem na conta certa.</small></section>
       <section id="identity-panel"><strong>Contas e atalhos</strong><label for="account-count">Quantidade de contas</label><select id="account-count"><option value="3">3 contas</option><option value="4">4 contas</option></select><p>No modo de 3 contas, as três telas ficam lado a lado, em colunas verticais, e a quarta conta é encerrada. Seu login e preferências são preservados. Voltar para 4 carrega essa conta novamente.</p><div id="identities"></div><p>Ctrl+Alt+1 a 4: ampliar a conta. Ctrl+Alt+5: voltar ao grid. Funcionam com o app em foco.</p></section>
       <section id="sniper-panel" aria-label="Rotom Sniper"><div class="settings-title"><strong>🎯 Rotom Sniper</strong><span id="sniper-version"></span></div>
       <p>Sniper do Mercado da Comunidade com radar de Shiny, P5 e Nota. O app usa a extensão instalada no seu Chrome, Edge, Brave, Opera ou Vivaldi e a carrega nas contas marcadas. Cada conta tem as próprias regras; o sniper trabalha na página do jogo, com o cockpit aberto ou fechado.</p>
@@ -26,9 +34,16 @@
       <div class="sniper-actions"><label for="sniper-copy-from">Copiar regras e radar de</label><select id="sniper-copy-from"></select><button id="sniper-copy">Copiar para as outras contas ativas</button></div>
       <div id="sniper-status" role="status"></div>
       <small>Importar, atualizar ou ligar/desligar recarrega as contas afetadas. 🎯 na barra de cada conta ou Ctrl+Alt+S abre o cockpit da conta ampliada (ou da última usada).</small></section>
+      <section id="hunt-panel" aria-label="/hunt for PokeIdle"><div class="settings-title"><strong>🗡 /hunt for PokeIdle</strong><span id="hunt-version"></span></div>
+      <p>Mostra, acima do pokémon em campo, as melhores hunts por XP/h e ouro/h com os dados do jogo. Como no Rotom Sniper, o app copia a extensão instalada no seu navegador e a carrega nas contas marcadas.</p>
+      <div class="sniper-actions"><button id="hunt-import">Importar do navegador</button><button id="hunt-folder">Escolher pasta…</button><label><input type="checkbox" id="hunt-auto"> Atualizar pelo navegador ao abrir o app</label><button id="hunt-remove">Remover</button></div>
+      <div id="hunt-accounts" class="extension-accounts"></div>
+      <div id="hunt-status" role="status"></div>
+      <small>Sem a extensão no navegador: instale "/hunt for PokeIdle" pela Chrome Web Store no Chrome, Edge, Brave, Opera ou Vivaldi e clique em Importar.</small></section>
       <section id="health-panel"><strong>Alertas e recuperação</strong>
       <label><input type="checkbox" id="health-alerts"> Notificações do Windows</label>
       <label><input type="checkbox" id="health-recover"> Tentar recuperar automaticamente</label>
+      <div id="notify-options" aria-label="Avisar quando"></div>
       <p>Até 3 recargas (15, 30 e 60 segundos). Detecta erros de carregamento, página sem responder, processo interrompido e rede indisponível no Windows. Não confirma caça ativa nem conexão interna do jogo.</p>
       <div id="health-status" role="status"></div></section>
       <div class="settings-title"><strong>Links e navegador</strong><span id="save-status" role="status">Escolhas salvas automaticamente</span></div>
@@ -44,6 +59,10 @@
         <p><strong>⚡ ULTRA</strong> (barra de cima ou Ctrl+Alt+U) liga o Modo ULTRA Economia do próprio jogo em todas as contas: a tela vira uma caixa com XP, Gold e drops, sem cena, chat nem animações, e a caça continua no servidor. É o que mais economiza CPU, GPU e memória. Clique de novo para desligar em todas; cada conta também pode sair pelo "Voltar ao jogo" dela.</p>
         <label class="economy-label"><input id="keep-awake" type="checkbox"> Impedir que o PC suspenda com o app aberto</label>
         <p>Mantém o Windows acordado para a caça continuar à noite. A tela ainda pode apagar normalmente; vale enquanto o app estiver aberto.</p>
+        <div class="memory-options"><label class="economy-label"><input id="memory-enabled" type="checkbox"> Liberar memória recarregando a conta</label>
+        <label>acima de <select id="memory-limit"><option value="400">400 MB</option><option value="500">500 MB</option><option value="600">600 MB</option><option value="800">800 MB</option><option value="1000">1 GB</option></select></label>
+        <label>e também a cada <select id="memory-hours"><option value="0">nunca</option><option value="6">6 h</option><option value="12">12 h</option><option value="24">24 h</option></select></label></div>
+        <p>A página do jogo acumula memória com as horas e não devolve. O app recarrega uma conta por vez (com pelo menos 3 min entre elas e 20 min de página aberta), só quando ela está caçando, no Centro ou em casa: nunca na arena do Boss, na Torre, no Místico ou no Safari. Uma conta que já abre grande (muitos pokémon) usa como limite 60% acima do próprio começo. Se ela não voltar para a hunt, o app avisa.</p>
         <div id="account-power"></div>
         <p>Desativar encerra o jogo daquela conta, mas mantém seus cookies. Reativar carrega a página novamente. A escolha vale também na próxima abertura.</p>
         <button id="close-popups">Fechar todos os popups de votação</button>

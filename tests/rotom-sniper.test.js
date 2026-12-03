@@ -134,3 +134,25 @@ test('sem extensão no navegador explica o que fazer', async () => {
   await assert.rejects(sniper.importFromBrowser(), /Escolher pasta/);
   assert.throws(() => sniper.openCockpit(0), /Importe/);
 });
+
+test('a mesma importação serve para a /hunt for PokeIdle, reconhecida pelo nome', async () => {
+  const { isHunt } = require('../src/rotom-sniper');
+  const root = temp();
+  const env = { LOCALAPPDATA: path.join(root, 'local') };
+  const chrome = path.join(env.LOCALAPPDATA, 'Google/Chrome/User Data/Default/Extensions');
+  extension(path.join(chrome, 'idhunt/1.0.23_0'), { version: '1.0.23', name: '/hunt for PokeIdle' });
+  extension(path.join(chrome, STORE_ID, '1.5.6_0'), { version: '1.5.6' });
+  const sessions = fakeSessions(), reloads = [];
+  const options = { enabled: [true, true, false, true], autoUpdate: true };
+  const hunt = createRotomSniper({ folder: path.join(root, 'app/hunt-for-pokeidle'), options: () => options, save: () => {},
+    sessionOf: i => sessions[i], isActive: () => true, label: i => 'Conta ' + (i + 1), reload: i => reloads.push(i), changed: () => {},
+    BrowserWindow: class {}, openExternal: async () => {}, env, title: '/hunt for PokeIdle', article: 'a', storeId: '', match: isHunt, accepts: isHunt });
+  await hunt.start();
+  assert.equal(hunt.state().version, '1.0.23', 'só a /hunt, não o Rotom Sniper');
+  assert.match(hunt.state().message, /importada automaticamente do Google Chrome/);
+  await hunt.attach(0); await hunt.attach(2);
+  assert.deepEqual(hunt.state().loaded, [true, false, false, false]);
+  await assert.rejects(hunt.importFromFolder(extension(path.join(root, 'outra'), { version: '1.0.0', name: 'Rotom Sniper' })), /não parece ser a \/hunt for PokeIdle/);
+  await hunt.remove();
+  assert.match(hunt.state().message, /\/hunt for PokeIdle removida/);
+});
