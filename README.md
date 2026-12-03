@@ -72,6 +72,8 @@ npm.cmd ci
 npm.cmd start
 ```
 
+`npm.cmd start` usa os mesmos dados do app instalado e não abre se ele já estiver aberto. Para rodar o código com o app instalado aberto, use `npm.cmd run start:dev`, que usa um perfil separado em `%APPDATA%\PokeIdleMulti-Dev` (com logins próprios). Na primeira execução o Electron baixa o binário automaticamente.
+
 Use `npm.cmd test` para executar os testes e `npm.cmd run dist` para gerar o instalador Windows na pasta `dist/`. Detalhes de publicação estão em [ATUALIZACOES.md](ATUALIZACOES.md).
 
 Para compilar o instalador online no Windows, use `npm.cmd run dist:online`. O resultado fica em `dist/PokeIdle-Multi-Install.exe`. Instruções de manutenção e testes estão em [installer/README.md](installer/README.md).

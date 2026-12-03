@@ -14,7 +14,10 @@ const { createUpdates } = require('./app-updates');
 let updates;
 
 // Nome estável: desenvolvimento e aplicativo instalado usam os mesmos dados.
-app.setPath('userData', path.join(app.getPath('appData'), 'PokeIdleMulti'));
+// Em desenvolvimento, `--dev-profile` (npm run start:dev) usa uma pasta separada,
+// permitindo rodar o código com o aplicativo instalado aberto.
+const devProfile = !app.isPackaged && process.argv.includes('--dev-profile');
+app.setPath('userData', path.join(app.getPath('appData'), devProfile ? 'PokeIdleMulti-Dev' : 'PokeIdleMulti'));
 const configPath = path.join(app.getPath('userData'), 'preferences.json');
 const uiPath = path.join(__dirname, 'index.html');
 const togglePath = path.join(__dirname, 'toggle.html');
@@ -341,7 +344,10 @@ function createWindow() {
   });
 }
 
-if (!app.requestSingleInstanceLock()) app.quit();
+if (!app.requestSingleInstanceLock()) {
+  if (!app.isPackaged) console.error('PokeIdle Multi já está aberto com estes dados (o app instalado, por exemplo). Feche-o ou use "npm run start:dev" para um perfil separado.');
+  app.quit();
+}
 else {
   app.on('second-instance', () => { if (win) { win.restore(); win.focus(); } });
   app.whenReady().then(() => {
