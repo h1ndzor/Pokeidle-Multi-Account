@@ -17,7 +17,7 @@ function createVotePopups({ parent, session, accountId }) {
   function options() {
     return { parent, width: 1000, height: 760, minWidth: 500, minHeight: 400,
       title: `Votação — Conta ${accountId + 1}`, autoHideMenuBar: true,
-      webPreferences: { session, nodeIntegration: false, contextIsolation: true, sandbox: true } };
+      webPreferences: { session, nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false } };
   }
   function allowed(url) {
     if (url === 'about:blank') return true;

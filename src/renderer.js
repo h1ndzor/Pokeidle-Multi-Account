@@ -91,6 +91,47 @@ document.querySelector('#sniper-remove').onclick = event => sniperAction(event.c
 document.querySelector('#sniper-copy').onclick = event => sniperAction(event.currentTarget, 'sniper-copy', { from: Number(document.querySelector('#sniper-copy-from').value) });
 document.querySelector('#sniper-auto').onchange = event => sniperCommand('sniper-auto-update', event.target.checked);
 document.querySelector('#close-popups').onclick = () => command('close-popups');
+// /hunt for PokeIdle: mesmos controles do Rotom Sniper, sem cockpit.
+let huntError = null;
+async function huntCommand(name, value) {
+  const ok = await command(name, value);
+  huntError = ok ? null : { text: message.textContent, until: Date.now() + 20000 };
+  if (!ok) document.querySelector('#hunt-status').textContent = huntError.text;
+  return ok;
+}
+for (let id = 0; id < 4; id++) {
+  const row = document.createElement('div'); row.className = 'sniper-account';
+  const label = document.createElement('label');
+  const input = document.createElement('input'); input.type = 'checkbox';
+  input.onchange = async () => { input.disabled = true; await huntCommand('hunt-enabled', { id, enabled: input.checked }); input.disabled = false; };
+  label.append(input, document.createElement('span'));
+  row.append(label, document.createElement('small'));
+  document.querySelector('#hunt-accounts').append(row);
+}
+for (const action of ['import', 'folder', 'remove']) {
+  document.querySelector(`#hunt-${action}`).onclick = async event => {
+    const button = event.currentTarget; button.disabled = true;
+    try { await huntCommand(`hunt-${action}`); } finally { button.disabled = false; }
+  };
+}
+document.querySelector('#hunt-auto').onchange = event => huntCommand('hunt-auto-update', event.target.checked);
+const NOTIFY_LABELS = { quedas: 'Conta caída ou parada', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', sniper: 'Compras do Rotom Sniper', reminders: 'Lembretes (18h e voto)', lives: 'Live oficial começou' };
+for (const [key, text] of Object.entries(NOTIFY_LABELS)) {
+  const label = document.createElement('label');
+  const input = document.createElement('input'); input.type = 'checkbox'; input.dataset.key = key;
+  input.onchange = () => command('notify-options', { [key]: input.checked });
+  label.append(input, document.createTextNode(' ' + text));
+  document.querySelector('#notify-options').append(label);
+}
+const memoryOptions = () => command('memory-options', { enabled: document.querySelector('#memory-enabled').checked,
+  limitMb: Number(document.querySelector('#memory-limit').value), hours: Number(document.querySelector('#memory-hours').value) });
+for (const id of ['memory-enabled', 'memory-limit', 'memory-hours']) document.getElementById(id).onchange = memoryOptions;
+let scrollToLives = false;
+document.querySelector('#lives').onclick = async () => {
+  scrollToLives = true;
+  const open = !document.querySelector('#settings-panel').hidden;
+  if (!open) await command('address'); else render(await window.poke.command('state'));
+};
 for (let id = 0; id < 4; id++) {
   const form = document.createElement('form'); form.className = 'identity';
   const name = document.createElement('input'); name.maxLength = 24; name.required = true; name.setAttribute('aria-label', 'Nome da conta ' + (id + 1));
@@ -114,6 +155,13 @@ function render(state) {
   document.querySelector('#economy').checked = state.economy;
   document.querySelector('#keep-awake').checked = state.keepAwake;
   renderSniper(state);
+  renderHunt(state);
+  renderUltra(state);
+  renderGame(state);
+  document.querySelectorAll('#notify-options input').forEach(input => { input.checked = state.notify[input.dataset.key] !== false; input.disabled = !state.alerts; });
+  document.querySelector('#memory-enabled').checked = state.memory.enabled;
+  document.querySelector('#memory-limit').value = String(state.memory.limitMb);
+  document.querySelector('#memory-hours').value = String(state.memory.hours);
   const format = value => value ? value.cpu.toFixed(1) + '% CPU · ' + value.memory.toFixed(0) + ' MB RAM' : 'Sem processo ativo';
   document.querySelector('#usage').textContent = state.usage ? 'Total do app: ' + format(state.usage.total) + '\n' + state.usage.accounts.map((a, i) => state.accounts[i].name + ': ' + format(a)).join('\n') : 'Aguardando medição…';
   if (state.update) {
@@ -141,7 +189,7 @@ function render(state) {
     document.querySelectorAll('#account-power label')[account.id].hidden = outsideMode;
     card.querySelector('.select').textContent = account.name;
     card.style.setProperty('--account-color', account.color);
-    card.classList.toggle('attention', account.health?.problem === true);
+    card.classList.toggle('attention', account.health?.problem === true || Boolean(account.game?.problem));
     document.querySelectorAll('#account-power label')[account.id].lastChild.textContent = account.name;
     browserOptions.children[account.id].firstChild.textContent = account.name;
     const identity = document.querySelectorAll('.identity')[account.id];
@@ -163,8 +211,8 @@ function render(state) {
     mute.title = `${account.muted ? 'Ativar' : 'Silenciar'} som da Conta ${account.id + 1}`;
     mute.setAttribute('aria-label', mute.title);
     mute.setAttribute('aria-pressed', String(account.muted));
-    const status = account.health?.problem ? account.health.message : account.linkStatus || account.status;
-    card.querySelector('.select').title = `${account.name}: ${status}`;
+    const status = account.health?.problem ? account.health.message : account.game?.problem || account.linkStatus || account.status;
+    card.querySelector('.select').title = `${account.name}: ${status}${gameLine(account.game)}`;
     card.querySelector('.status').textContent = status;
     card.querySelector('.status').title = status;
     const select = browserOptions.children[account.id].querySelector('select');
@@ -195,7 +243,7 @@ function renderSniper(state) {
   document.querySelector('#sniper-status').classList.toggle('error', !sniper.busy && Boolean(recentError));
   const copyFrom = document.querySelector('#sniper-copy-from');
   state.accounts.forEach(account => {
-    const row = document.querySelectorAll('.sniper-account')[account.id];
+    const row = document.querySelectorAll('#sniper-accounts .sniper-account')[account.id];
     const outsideMode = account.id >= state.accountCount;
     row.hidden = outsideMode || !sniper.installed;
     const input = row.querySelector('input');
@@ -208,7 +256,133 @@ function renderSniper(state) {
   });
   copyFrom.closest('.sniper-actions').hidden = !sniper.installed || !sniper.cockpit;
 }
+function renderHunt(state) {
+  const hunt = state.hunt;
+  document.querySelector('#hunt-version').textContent = hunt.installed ? `v${hunt.version}` : 'não importada';
+  document.querySelector('#hunt-import').textContent = hunt.installed ? 'Atualizar do navegador' : 'Importar do navegador';
+  document.querySelector('#hunt-auto').checked = hunt.autoUpdate;
+  document.querySelector('#hunt-remove').hidden = !hunt.installed;
+  document.querySelectorAll('#hunt-panel button').forEach(el => { el.disabled = hunt.busy; });
+  const recentError = huntError && Date.now() < huntError.until ? huntError.text : '';
+  const status = document.querySelector('#hunt-status');
+  status.textContent = hunt.busy ? 'Trabalhando…' : recentError || hunt.message;
+  status.classList.toggle('error', !hunt.busy && Boolean(recentError));
+  state.accounts.forEach(account => {
+    const row = document.querySelectorAll('#hunt-accounts .sniper-account')[account.id];
+    row.hidden = account.id >= state.accountCount || !hunt.installed;
+    const input = row.querySelector('input');
+    input.checked = account.hunt.enabled; input.disabled = hunt.busy;
+    row.querySelector('span').textContent = account.name;
+    row.querySelector('small').textContent = !account.enabled ? 'conta desativada' : !account.hunt.enabled ? 'desligada' : account.hunt.loaded ? 'carregada' : 'aguardando';
+  });
+}
+// Números curtos: 12,3 mil · 1,2 mi.
+const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
+const short = value => value == null ? '—' : compact.format(value);
+const clock = ms => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+function where(game) {
+  if (!game?.place) return game?.watching === false ? 'sem vigia' : 'aguardando';
+  return game.place === 'hunt' && game.hunt ? `${game.placeName}: ${game.hunt}` : game.placeName;
+}
+function gameLine(game) {
+  if (!game) return '';
+  const s = game.summary;
+  return `\n${game.nick || 'Sem nick'} · ${where(game)}${s ? ` · ${short(s.xpH)} XP/h · ${short(s.goldH)} Gold/h` : ''}${game.vote ? ' · 🗳 voto disponível' : ''}`;
+}
+function cell(row, text, title) {
+  const el = document.createElement('span'); el.setAttribute('role', 'cell'); el.textContent = text;
+  if (title) el.title = title;
+  row.append(el); return el;
+}
+// As listas só são refeitas quando algo muda (o painel recebe estado a cada 3 s).
+const drawn = {};
+const changedPart = (name, value) => { const key = JSON.stringify(value); if (drawn[name] === key) return false; drawn[name] = key; return true; };
+const HEAD_TITLES = { 'Gold/h': 'Ouro ganho por hora, antes dos gastos com bolas e poções', Drops: 'Drops raros da sessão (tokens, fragmentos, peças de TM, tickets…)', Sessão: 'Tempo da sessão de caça atual' };
+function renderGame(state) {
+  // O contador de mensagens muda o tempo todo: fica fora da comparação (refazer a tabela fecharia a dica do mouse).
+  const summaryKey = state.accounts.map(a => [a.name, a.color, a.enabled, a.game && { ...a.game, stats: a.game.stats && [a.game.stats.kills > 0, a.game.stats.captures] }]);
+  if (changedPart('summary', [state.accountCount, summaryKey])) renderSummary(state);
+  const reset = state.game.nextDaily;
+  const today = new Date().toDateString() === new Date(reset).toDateString();
+  document.querySelector('#next-reset').textContent = `Torre e prêmio do Boss renovam às 18h (${today ? 'hoje' : 'amanhã'})`;
+  const names = state.accounts.map(a => a.name);
+  if (changedPart('recent', [names, state.game.recent])) {
+    const recent = state.game.recent.map(item => { const line = document.createElement('div'); line.textContent = `${clock(item.at)} · ${item.account == null ? 'Todas' : names[item.account]} · ${item.text}`; return line; });
+    document.querySelector('#recent').replaceChildren(...recent);
+    document.querySelector('#recent').hidden = !recent.length;
+  }
+  renderLives(state);
+}
+function renderSummary(state) {
+  const table = document.querySelector('#summary');
+  const head = document.createElement('div'); head.className = 'summary-row head'; head.setAttribute('role', 'row');
+  for (const title of ['Conta', 'Onde', 'XP/h', 'Gold/h', 'Abates', 'Capturas', 'Shinies', 'Drops', 'Sessão', 'Memória', 'Voto']) cell(head, title, HEAD_TITLES[title]);
+  const rows = [head];
+  for (const account of state.accounts) {
+    if (account.id >= state.accountCount) continue;
+    const game = account.game, s = game?.summary;
+    const row = document.createElement('div'); row.className = 'summary-row'; row.setAttribute('role', 'row');
+    row.style.setProperty('--account-color', account.color);
+    row.classList.toggle('attention', Boolean(game?.problem));
+    cell(row, game?.nick ? `${account.name} (${game.nick})` : account.name).className = 'name';
+    const watched = game?.stats ? `Mensagens do servidor lidas: ${game.stats.frames.toLocaleString('pt-BR')} · abates vistos: ${game.stats.kills} · capturas vistas: ${game.stats.captures}` : '';
+    cell(row, !account.enabled ? 'desativada' : game?.problem || where(game), [game?.problem, watched].filter(Boolean).join('\n'));
+    cell(row, s ? short(s.xpH) : '—'); cell(row, s ? short(s.goldH) : '—');
+    cell(row, s ? short(s.kills) : '—'); cell(row, s ? short(s.captures) : '—');
+    cell(row, s ? `${s.shinies}${s.seen ? ` / ${s.seen} vistos` : ''}` : '—'); cell(row, s ? short(s.drops) : '—');
+    cell(row, s ? (s.minutes >= 60 ? `${Math.floor(s.minutes / 60)} h ${s.minutes % 60} min` : `${s.minutes} min`) : '—');
+    const memoryTitle = game?.memoryLimit ? `Recarrega acima de ${game.memoryLimit} MB${game.reload ? ` · última recarga automática às ${clock(game.reload.at)} (${game.reload.mb} MB)` : ''}` : '';
+    cell(row, game?.memory != null ? `${game.memory} MB${game.reload ? ' ↻' : ''}` : '—', memoryTitle);
+    cell(row, !game ? '—' : game.vote ? '🗳 disponível' : '—');
+    rows.push(row);
+  }
+  table.replaceChildren(...rows);
+}
+function renderLives(state) {
+  const lives = state.game.lives;
+  const button = document.querySelector('#lives');
+  button.hidden = !lives.length;
+  button.textContent = `🎥 ${lives.length}`;
+  button.title = lives.length ? `Lives oficiais no ar: ${lives.map(l => l.name).join(', ')}` : '';
+  document.querySelector('#lives-count').textContent = lives.length ? `${lives.length} no ar` : 'nenhuma no ar agora';
+  const active = state.accounts.filter(a => a.enabled && a.id < state.accountCount);
+  if (changedPart('lives', [lives, active.map(a => [a.id, a.name])])) {
+  const list = lives.map(live => {
+    const row = document.createElement('div'); row.className = 'live';
+    const name = document.createElement('span');
+    name.textContent = `${live.platform === 'kick' ? 'Kick' : 'Twitch'} · ${live.name}${live.viewers ? ` · ${live.viewers.toLocaleString('pt-BR')} assistindo` : ''}`;
+    row.append(name);
+    for (const account of active) {
+      const open = document.createElement('button');
+      open.textContent = account.name;
+      open.title = `Abrir ${live.name} no navegador da ${account.name}`;
+      open.onclick = () => command('open-live', { platform: live.platform, name: live.name, id: account.id });
+      row.append(open);
+    }
+    return row;
+  });
+  document.querySelector('#lives-list').replaceChildren(...list);
+  }
+  if (scrollToLives && !document.querySelector('#settings-panel').hidden) {
+    scrollToLives = false;
+    document.querySelector('#lives-panel').scrollIntoView({ block: 'start' });
+  }
+}
 document.querySelector('#grid').onclick = () => command('grid');
+document.querySelector('#ultra').onclick = event => { const button = event.currentTarget; button.disabled = true; command('ultra').finally(() => { button.disabled = false; }); };
+function renderUltra(state) {
+  const { total, on, saved, busy } = state.ultra;
+  const button = document.querySelector('#ultra');
+  const all = total > 0 && on + saved === total;
+  // Em janelas estreitas a palavra ULTRA some (CSS) para não apertar os nomes das contas.
+  const label = document.createElement('span'); label.className = 'ultra-label'; label.textContent = ' ULTRA';
+  if (busy) button.replaceChildren('⚡', label, ' …'); else button.replaceChildren('⚡', label, ` ${on}/${total}`);
+  button.classList.toggle('on', all);
+  button.setAttribute('aria-pressed', String(all));
+  button.disabled = busy || total === 0;
+  const pending = saved ? ` (${saved} entra${saved > 1 ? 'm' : ''} ao chegar no jogo)` : '';
+  button.title = `Modo ULTRA Economia do jogo: ${on} de ${total} conta${total === 1 ? '' : 's'}${pending}. Clique para ${all ? 'desligar' : 'ligar'} em todas (Ctrl+Alt+U).`;
+}
 document.querySelector('#settings').onclick = () => command('address');
 document.querySelector('#apply-all').onclick = () => saveBrowsers(Array(4).fill(browserChoices[0]));
 document.querySelector('#address').onsubmit = event => {

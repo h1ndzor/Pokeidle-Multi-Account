@@ -6,7 +6,9 @@ const { pathToFileURL } = require('node:url');
 const { browserIds, detectBrowsers, webURL, isTwitchURL, openBrowserLink } = require('./browser-links');
 const { isVoteURL, createVotePopups } = require('./vote-popups');
 const { createHealth } = require('./account-health');
-const { createRotomSniper } = require('./rotom-sniper');
+const { createRotomSniper, isHunt } = require('./rotom-sniper');
+const { createMonitor } = require('./monitor');
+const { createUltra } = require('./ultra');
 const browsers = detectBrowsers();
 app.setName('PokeIdle Multi');
 if (process.platform === 'win32') app.setAppUserModelId('local.pokeidle.multi');
@@ -23,7 +25,12 @@ const configPath = path.join(app.getPath('userData'), 'preferences.json');
 const uiPath = path.join(__dirname, 'index.html');
 const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
-let config = { accountCount: 4, alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true } };
+let config = { accountCount: 4, alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
+  hunt: { enabled: [true, true, true, true], autoUpdate: true },
+  notify: { quedas: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false },
+  memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0] };
+const NOTIFY_KEYS = Object.keys(config.notify);
+const MEMORY_LIMITS = [400, 500, 600, 800, 1000], MEMORY_HOURS = [0, 6, 12, 24];
 try {
   const saved = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   config.accountCount = saved.accountCount === 3 ? 3 : 4;
@@ -36,6 +43,17 @@ try {
     if (Array.isArray(saved.sniper.enabled) && saved.sniper.enabled.length === 4) config.sniper.enabled = saved.sniper.enabled.map(v => v !== false);
     config.sniper.autoUpdate = saved.sniper.autoUpdate !== false;
   }
+  if (saved.hunt && typeof saved.hunt === 'object') {
+    if (Array.isArray(saved.hunt.enabled) && saved.hunt.enabled.length === 4) config.hunt.enabled = saved.hunt.enabled.map(v => v !== false);
+    config.hunt.autoUpdate = saved.hunt.autoUpdate !== false;
+  }
+  if (saved.notify && typeof saved.notify === 'object') for (const key of NOTIFY_KEYS) if (typeof saved.notify[key] === 'boolean') config.notify[key] = saved.notify[key];
+  if (saved.memory && typeof saved.memory === 'object') {
+    config.memory.enabled = saved.memory.enabled !== false;
+    if (MEMORY_LIMITS.includes(saved.memory.limitMb)) config.memory.limitMb = saved.memory.limitMb;
+    if (MEMORY_HOURS.includes(saved.memory.hours)) config.memory.hours = saved.memory.hours;
+  }
+  if (Array.isArray(saved.votedAt) && saved.votedAt.length === 4) config.votedAt = saved.votedAt.map(v => Number.isFinite(v) && v > 0 ? v : 0);
   if (Array.isArray(saved.enabled) && saved.enabled.length === 4) config.enabled = saved.enabled.map(v => v !== false);
   if (Array.isArray(saved.muted) && saved.muted.length === 4) config.muted = saved.muted.map(value => value === true);
   if (Array.isArray(saved.browsers) && saved.browsers.length === 4) {
@@ -72,11 +90,78 @@ const sniper = createRotomSniper({
   BrowserWindow,
   openExternal: async url => { await shell.openExternal(webURL(url).href); }
 });
+// "/hunt for PokeIdle": mesma importação e carga por conta do Rotom Sniper, sem cockpit.
+const hunt = createRotomSniper({
+  folder: path.join(app.getPath('userData'), 'extensions', 'hunt-for-pokeidle'),
+  options: () => config.hunt, save: () => save(),
+  sessionOf: i => session.fromPartition(partitionOf(i)),
+  isActive: i => Boolean(accounts[i]?.view) && !closing,
+  label: i => config.names[i],
+  reload: i => { if (accounts[i]?.view && !closing) refreshAccount(i); },
+  changed: () => publish(),
+  BrowserWindow,
+  openExternal: async url => { await shell.openExternal(webURL(url).href); },
+  title: '/hunt for PokeIdle', article: 'a', storeId: '', match: isHunt, accepts: manifest => isHunt(manifest)
+});
+const extensions = { sniper, hunt };
+// Notificações do Windows. Guardadas até fechar: sem referência, o clique pode se perder.
+const notifications = new Set();
+function focusAccount(i) {
+  if (closing || !win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show(); win.focus();
+  if (Number.isInteger(i) && accounts[i]?.view) { selected = i; layout(); accounts[i].view.webContents.focus(); }
+  publish();
+}
+function showNotification(title, body, account = null) {
+  if (closing || !Notification.isSupported()) return;
+  const notification = new Notification({ title, body });
+  notifications.add(notification);
+  const done = () => notifications.delete(notification);
+  notification.on('click', () => { done(); focusAccount(account); });
+  notification.on('close', done);
+  setTimeout(done, 10 * 60000).unref();
+  notification.show();
+}
+// Memória de cada conta (processo da página), em MB.
+function accountMemory() {
+  const byPid = new Map(app.getAppMetrics().map(m => [m.pid, m]));
+  const result = new Map();
+  accounts.forEach((a, i) => {
+    if (!a.view || a.view.webContents.isDestroyed()) return;
+    const metric = byPid.get(a.view.webContents.getOSProcessId());
+    if (metric) result.set(i, metric.memory.workingSetSize / 1024);
+  });
+  return result;
+}
+const monitor = createMonitor({
+  accounts: () => closing ? [] : accounts.map((a, i) => ({ id: i, wc: a.view?.webContents })).filter(p => p.wc && !p.wc.isDestroyed()),
+  label: i => config.names[i],
+  options: () => config,
+  saveVotes: () => { try { save(); } catch { /* Tenta de novo no próximo voto. */ } },
+  notify: ({ title, body, account }) => showNotification(title, body, account),
+  reload: (id, reason) => {
+    const account = accounts[id];
+    if (!account?.view || closing) return;
+    refreshAccount(id, false, true);
+    account.linkStatus = reason; publish();
+  },
+  memory: accountMemory,
+  changed: () => publish()
+});
 // Impede a suspensão do Windows (a tela ainda pode apagar) enquanto a opção estiver ligada.
 function applyKeepAwake() {
   const on = config.keepAwake && !closing;
   if (on && keepAwakeId === null) keepAwakeId = powerSaveBlocker.start('prevent-app-suspension');
   else if (!on && keepAwakeId !== null) { powerSaveBlocker.stop(keepAwakeId); keepAwakeId = null; }
+}
+const ultra = createUltra({
+  pages: () => accounts.map((a, i) => ({ id: i, wc: a.view?.webContents })).filter(p => p.wc && !p.wc.isDestroyed()),
+  changed: () => publish()
+});
+let ultraTimer;
+function toggleUltra() {
+  ultra.toggle().catch(error => { const account = accounts[selected ?? lastActiveAccount]; if (account) account.linkStatus = error.message; publish(); });
 }
 function openCockpit(id) {
   const account = accounts[id];
@@ -110,6 +195,9 @@ function installReloadKeys(wc, accountId) {
     }
     if (input.control && input.alt && !input.shift && input.key.toLowerCase() === 's') {
       event.preventDefault(); openCockpit(accountId ?? selected ?? lastActiveAccount); return;
+    }
+    if (input.control && input.alt && !input.shift && input.key.toLowerCase() === 'u') {
+      event.preventDefault(); toggleUltra(); return;
     }
     if (input.alt) return;
     const key = input.key.toLowerCase();
@@ -148,9 +236,11 @@ function updateMetrics() {
   metricsTimer.unref();
 }
 function state() {
-  return { accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, keepAwake: config.keepAwake, sniper: sniper.state(), usage, update: updates?.getState(), url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
+  return { accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), notify: { ...config.notify },
+    memory: { ...config.memory }, game: monitor.state(), usage, update: updates?.getState(), url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
     id: i, name: config.names[i], color: config.colors[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
-    sniper: { enabled: config.sniper.enabled[i], loaded: sniper.loaded(i) }
+    sniper: { enabled: config.sniper.enabled[i], loaded: sniper.loaded(i) }, hunt: { enabled: config.hunt.enabled[i], loaded: hunt.loaded(i) },
+    ultra: ultra.stateOf(i), game: a.view ? monitor.accountState(i) : null
   })) };
 }
 function publish() {
@@ -201,10 +291,12 @@ function loadAccount(account) {
     publish();
   });
 }
-// O Rotom Sniper precisa estar na sessão antes de o jogo carregar; uma falha não impede o jogo de abrir.
+// As extensões precisam estar na sessão antes de o jogo carregar; uma falha não impede o jogo de abrir.
 async function startAccount(account, i) {
   if (!account?.view) return;
-  try { await sniper.attach(i); } catch (error) { account.linkStatus = 'Rotom Sniper: ' + error.message; }
+  const results = await Promise.allSettled([sniper.attach(i), hunt.attach(i)]);
+  const failed = results.map((r, n) => r.status === 'rejected' ? `${n ? '/hunt' : 'Rotom Sniper'}: ${r.reason?.message ?? r.reason}` : null).filter(Boolean);
+  if (failed.length) account.linkStatus = failed.join(' · ');
   if (closing || accounts[i] !== account || !account.view || account.view.webContents.isDestroyed()) return;
   loadAccount(account);
 }
@@ -228,19 +320,17 @@ async function openAccountLink(id, url) {
 function createAccount(i) {
     const view = new WebContentsView({ webPreferences: {
       partition: partitionOf(i),
-      nodeIntegration: false, contextIsolation: true, sandbox: true,
+      nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false,
       backgroundThrottling: config.economy
     } });
     const account = { view, status: 'Carregando…', linkStatus: '' };
     const wc = view.webContents;
     account.health = createHealth({ options: () => config, online: () => net.isOnline(),
       reload: () => { if (!closing && accounts[i] === account) refreshAccount(i, false, true); },
-      notify: message => {
-        if (closing || !Notification.isSupported()) return;
-        const notification = new Notification({ title: config.names[i] + ' precisa de atenção', body: message });
-        notification.on('click', () => { if (!closing && win && accounts[i]?.view) { win.restore(); win.show(); selected = i; layout(); win.focus(); publish(); } });
-        notification.show();
-      }, changed: publish });
+      notify: message => { if (accounts[i] === account) showNotification(config.names[i] + ' precisa de atenção', message, i); },
+      changed: publish });
+    // Vigia do jogo: ligado antes de a página carregar, para ler o "welcome" do servidor desde o início.
+    monitor.attach(i, wc);
     wc.on('unresponsive', () => account.health.fail('Página sem responder'));
     wc.on('responsive', () => { if (account.health.state().message === 'Página sem responder') account.health.loaded(); });
     account.votePopups = createVotePopups({ parent: win, session: wc.session, accountId: i });
@@ -288,7 +378,7 @@ function createAccount(i) {
     wc.on('did-finish-load', () => {
       if (!wc.getURL() || account.loadFailed) return;
       account.reloadUntil = 0;
-      account.health.loaded();
+      account.health.loaded(); ultra.pageLoaded(i); monitor.pageLoaded(i, wc);
       wc.setZoomFactor(currentZoom()[i]); account.status = 'Pronta'; publish();
     });
     wc.on('did-navigate', (_event, _url, status) => { if (status >= 400) { account.loadFailed = true; account.health.fail('Servidor respondeu HTTP ' + status, status >= 500); } });
@@ -319,7 +409,7 @@ async function setAccountEnabled(id, enabled, accountCount = config.accountCount
     win.contentView.removeChildView(gridShortcutView); win.contentView.addChildView(gridShortcutView);
     void startAccount(accounts[id], id);
   } else {
-    old.health.stop(); sniper.closeCockpit(id);
+    old.health.stop(); sniper.closeCockpit(id); ultra.forget(id); monitor.forget(id);
     old.votePopups.close(); win.contentView.removeChildView(old.view);
     old.view.webContents.close();
     accounts[id] = { view: null, status: 'Desativada', linkStatus: '' };
@@ -333,7 +423,7 @@ function createWindow() {
   win = new BrowserWindow({ width: 1360, height: 900, minWidth: 620, minHeight: 480,
     title: 'PokeIdle Multi', backgroundColor: '#101722',
     webPreferences: { preload: path.join(__dirname, 'preload.js'),
-      nodeIntegration: false, contextIsolation: true, sandbox: true } });
+      nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false } });
   Menu.setApplicationMenu(null);
   accounts = Array.from({ length: 4 }, (_, i) => config.enabled[i] ? createAccount(i) : { view: null, status: 'Desativada', linkStatus: '' });
   win.webContents.on('will-navigate', event => event.preventDefault());
@@ -363,23 +453,26 @@ function createWindow() {
   applyKeepAwake();
   networkTimer = setInterval(() => { if (!closing && !net.isOnline()) accounts.forEach(a => a.health?.fail('Rede indisponível no Windows')); }, 15000);
   networkTimer.unref();
+  // Estado do ULTRA de cada conta (a pessoa também pode ligar ou sair pelo próprio jogo).
+  ultraTimer = setInterval(() => { if (!closing && win && !win.isMinimized()) void ultra.refreshAll(); }, 20000);
+  ultraTimer.unref();
   win.on('resize', layout);
   for (const name of ['minimize', 'restore', 'show']) win.on(name, () => { layout(); updateMetrics(); publish(); });
   win.on('close', event => {
     if (closing) return;
     event.preventDefault();
     closing = true;
-    clearInterval(networkTimer); accounts.forEach(a => a.health?.stop());
-    sniper.closeAll(); applyKeepAwake();
+    clearInterval(networkTimer); clearInterval(ultraTimer); accounts.forEach(a => a.health?.stop());
+    monitor.stopAll(); sniper.closeAll(); applyKeepAwake();
     // Garante que as gravações pendentes de cookies sejam enviadas ao disco.
     Promise.allSettled(accounts.filter(a => a.view).map(a => a.view.webContents.session.cookies.flushStore()))
       .finally(() => win.destroy());
   });
   win.on('closed', () => {
     // WebContentsView exige limpeza explícita quando a janela termina.
-    clearInterval(metricsTimer); clearInterval(networkTimer);
+    clearInterval(metricsTimer); clearInterval(networkTimer); clearInterval(ultraTimer);
     accounts.forEach(a => a.health?.stop());
-    sniper.closeAll(); applyKeepAwake();
+    monitor.stopAll(); sniper.closeAll(); applyKeepAwake();
     accounts.filter(a => a.view).forEach(({ view, votePopups }) => { votePopups.close(); if (!view.webContents.isDestroyed()) view.webContents.close(); });
     if (toggleView && !toggleView.webContents.isDestroyed()) toggleView.webContents.close();
     if (gridShortcutView && !gridShortcutView.webContents.isDestroyed()) gridShortcutView.webContents.close();
@@ -394,7 +487,8 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 }
 else {
-  app.on('second-instance', () => { if (win) { win.restore(); win.focus(); } });
+  // Restaurar só se estiver minimizada: restore() tiraria a janela do modo maximizado.
+  app.on('second-instance', () => focusAccount(null));
   app.whenReady().then(() => {
     const configured = fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
     updates = createUpdates({
@@ -445,7 +539,25 @@ else {
         accounts.forEach(a => a.health?.configure());
       }
       else if (command === 'grid') { selected = null; layout(); }
-      else if (command === 'address') { addressOpen = !addressOpen; layout(); updateMetrics(); }
+      else if (command === 'address') { addressOpen = !addressOpen; layout(); updateMetrics(); if (addressOpen) void monitor.probeAll(); }
+      else if (command === 'notify-options') {
+        if (!value || typeof value !== 'object' || !Object.entries(value).every(([k, v]) => NOTIFY_KEYS.includes(k) && typeof v === 'boolean')) throw new Error('Opções inválidas');
+        const previous = { ...config.notify }; Object.assign(config.notify, value);
+        try { save(); } catch (error) { config.notify = previous; throw error; }
+      }
+      else if (command === 'memory-options') {
+        if (typeof value?.enabled !== 'boolean' || !MEMORY_LIMITS.includes(value.limitMb) || !MEMORY_HOURS.includes(value.hours)) throw new Error('Opções inválidas');
+        const previous = config.memory; config.memory = { enabled: value.enabled, limitMb: value.limitMb, hours: value.hours };
+        try { save(); } catch (error) { config.memory = previous; throw error; }
+      }
+      else if (command === 'open-live') {
+        const { platform, name, id } = value ?? {};
+        if (!['twitch', 'kick'].includes(platform) || typeof name !== 'string' || !/^[\w.-]{1,40}$/.test(name) || !Number.isInteger(id) || id < 0 || id > 3) throw new Error('Live inválida');
+        const url = platform === 'kick' ? `https://kick.com/${name}` : `https://www.twitch.tv/${name}`;
+        // "No aplicativo" trocaria o jogo da conta pela live: nesse caso abre no navegador padrão.
+        const choice = config.browsers[id] === 'internal' ? 'default' : config.browsers[id];
+        await openBrowserLink(url, choice, { browsers, openExternal: shell.openExternal });
+      }
       else if (command === 'economy') {
         if (typeof value !== 'boolean') throw new Error('Valor inválido');
         const previous = config.economy; config.economy = value;
@@ -459,24 +571,30 @@ else {
         try { save(); } catch (error) { config.keepAwake = previous; throw error; }
         applyKeepAwake();
       }
-      else if (command === 'sniper-import') { await sniper.importFromBrowser(); }
-      else if (command === 'sniper-folder') {
-        const choice = await dialog.showOpenDialog(win, { title: 'Pasta do Rotom Sniper (com manifest.json)', properties: ['openDirectory'] });
-        if (!choice.canceled && choice.filePaths[0]) await sniper.importFromFolder(choice.filePaths[0]);
-      }
-      else if (command === 'sniper-auto-update') {
-        if (typeof value !== 'boolean') throw new Error('Valor inválido');
-        sniper.setAutoUpdate(value);
-      }
-      else if (command === 'sniper-remove') {
-        const answer = await dialog.showMessageBox(win, { type: 'question', title: 'Rotom Sniper',
-          message: 'Remover o Rotom Sniper do app?', detail: 'As contas com o Sniper serão recarregadas. As regras de cada conta continuam guardadas caso você importe de novo.',
-          buttons: ['Remover', 'Cancelar'], defaultId: 1, cancelId: 1 });
-        if (answer.response === 0) await sniper.remove();
-      }
-      else if (command === 'sniper-enabled') {
-        if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3 || typeof value.enabled !== 'boolean') throw new Error('Conta inválida');
-        await sniper.setEnabled(value.id, value.enabled);
+      else if (command === 'ultra') { await ultra.toggle(); }
+      else if (/^(sniper|hunt)-(import|folder|auto-update|remove|enabled)$/.test(command)) {
+        const [key, ...rest] = command.split('-'), action = rest.join('-'), extension = extensions[key];
+        const name = key === 'sniper' ? 'Rotom Sniper' : '/hunt for PokeIdle';
+        if (action === 'import') await extension.importFromBrowser();
+        else if (action === 'folder') {
+          const choice = await dialog.showOpenDialog(win, { title: `Pasta da extensão ${name} (com manifest.json)`, properties: ['openDirectory'] });
+          if (!choice.canceled && choice.filePaths[0]) await extension.importFromFolder(choice.filePaths[0]);
+        }
+        else if (action === 'auto-update') {
+          if (typeof value !== 'boolean') throw new Error('Valor inválido');
+          extension.setAutoUpdate(value);
+        }
+        else if (action === 'remove') {
+          const detail = key === 'sniper' ? 'As contas com o Sniper serão recarregadas. As regras de cada conta continuam guardadas caso você importe de novo.'
+            : 'As contas com a /hunt serão recarregadas. Dá para importar de novo quando quiser.';
+          const answer = await dialog.showMessageBox(win, { type: 'question', title: name,
+            message: `Remover ${key === 'sniper' ? 'o' : 'a'} ${name} do app?`, detail, buttons: ['Remover', 'Cancelar'], defaultId: 1, cancelId: 1 });
+          if (answer.response === 0) await extension.remove();
+        }
+        else {
+          if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3 || typeof value.enabled !== 'boolean') throw new Error('Conta inválida');
+          await extension.setEnabled(value.id, value.enabled);
+        }
       }
       else if (command === 'sniper-cockpit') {
         if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3) throw new Error('Conta inválida');
@@ -538,8 +656,9 @@ else {
       }
       publish(); return state();
     });
-    void sniper.start();
+    void sniper.start(); void hunt.start();
     createWindow();
+    monitor.start();
     if (app.isPackaged && configured) {
       const timer = setTimeout(() => { if (!closing) void updates.action('check'); }, 10000);
       timer.unref();
