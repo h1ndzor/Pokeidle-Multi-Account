@@ -8,6 +8,7 @@ const { isVoteURL, createVotePopups } = require('./vote-popups');
 const { createHealth } = require('./account-health');
 const { createRotomSniper, isHunt } = require('./rotom-sniper');
 const { createMonitor } = require('./monitor');
+const { createTorreSwap } = require('./torre-swap');
 const { createUltra } = require('./ultra');
 const browsers = detectBrowsers();
 app.setName('PokeIdle Multi');
@@ -28,7 +29,8 @@ const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
 let config = { accountCount: 4, alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false },
-  memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null };
+  memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null,
+  torreSwap: { enabled: [false, false, false, false] } };
 const NOTIFY_KEYS = Object.keys(config.notify);
 const MEMORY_LIMITS = [400, 500, 600, 800, 1000], MEMORY_HOURS = [0, 6, 12, 24];
 try {
@@ -58,6 +60,7 @@ try {
   if (bounds && ['x', 'y', 'width', 'height'].every(k => Number.isInteger(bounds[k])) && bounds.width >= 620 && bounds.height >= 480) {
     config.window = { bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }, maximized: saved.window.maximized === true };
   }
+  if (Array.isArray(saved.torreSwap?.enabled) && saved.torreSwap.enabled.length === 4) config.torreSwap.enabled = saved.torreSwap.enabled.map(v => v === true);
   if (Array.isArray(saved.votedAt) && saved.votedAt.length === 4) config.votedAt = saved.votedAt.map(v => Number.isFinite(v) && v > 0 ? v : 0);
   if (Array.isArray(saved.enabled) && saved.enabled.length === 4) config.enabled = saved.enabled.map(v => v !== false);
   if (Array.isArray(saved.muted) && saved.muted.length === 4) config.muted = saved.muted.map(value => value === true);
@@ -139,6 +142,17 @@ function accountMemory() {
   });
   return result;
 }
+// Troca automática na Torre: a conta roda dentro da página do jogo e o clique é o da lista "Equipe" do jogo.
+const torreSwap = createTorreSwap({
+  enabled: i => config.torreSwap.enabled[i] === true && Boolean(accounts[i]?.view) && !closing,
+  run: (i, code) => {
+    const wc = accounts[i]?.view?.webContents;
+    if (!wc || wc.isDestroyed()) return Promise.reject(new Error('conta fechada'));
+    return wc.executeJavaScript(code, false);
+  },
+  remember: (i, text) => monitor.note(i, 'torre', text),
+  changed: () => publish()
+});
 const monitor = createMonitor({
   accounts: () => closing ? [] : accounts.map((a, i) => ({ id: i, wc: a.view?.webContents })).filter(p => p.wc && !p.wc.isDestroyed()),
   label: i => config.names[i],
@@ -152,7 +166,8 @@ const monitor = createMonitor({
     account.linkStatus = reason; publish();
   },
   memory: accountMemory,
-  changed: () => publish()
+  changed: () => publish(),
+  observe: (i, game) => torreSwap.observe(i, game)
 });
 // Impede a suspensão do Windows (a tela ainda pode apagar) enquanto a opção estiver ligada.
 function applyKeepAwake() {
@@ -245,7 +260,8 @@ function state() {
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
     id: i, name: config.names[i], color: config.colors[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
     sniper: { enabled: config.sniper.enabled[i], loaded: sniper.loaded(i) }, hunt: { enabled: config.hunt.enabled[i], loaded: hunt.loaded(i) },
-    ultra: ultra.stateOf(i), game: a.view ? monitor.accountState(i) : null
+    ultra: ultra.stateOf(i), game: a.view ? monitor.accountState(i) : null,
+    torre: { enabled: config.torreSwap.enabled[i], status: torreSwap.status(i) }
   })) };
 }
 function publish() {
@@ -414,7 +430,7 @@ async function setAccountEnabled(id, enabled, accountCount = config.accountCount
     win.contentView.removeChildView(gridShortcutView); win.contentView.addChildView(gridShortcutView);
     void startAccount(accounts[id], id);
   } else {
-    old.health.stop(); sniper.closeCockpit(id); ultra.forget(id); monitor.forget(id);
+    old.health.stop(); sniper.closeCockpit(id); ultra.forget(id); monitor.forget(id); torreSwap.forget(id);
     old.votePopups.close(); win.contentView.removeChildView(old.view);
     old.view.webContents.close();
     accounts[id] = { view: null, status: 'Desativada', linkStatus: '' };
@@ -505,7 +521,7 @@ function createWindow() {
   });
 }
 
-// "Reiniciar agora" fecha as contas por uns 20 segundos. Conta na arena do Boss, na Torre, no Místico ou no Safari
+// "Reiniciar agora" fecha as contas por uns 30 segundos. Conta na arena do Boss, na Torre, no Místico ou no Safari
 // perderia a tentativa: o app pergunta e pode esperar todas saírem desses lugares.
 const BUSY_PLACES = ['arena', 'torre', 'mistico', 'safari'];
 let restartTimer = null;
@@ -522,7 +538,7 @@ async function installUpdate() {
   if (busy.length) {
     const answer = await dialog.showMessageBox(win, { type: 'question', title: 'Atualizar o PokeIdle Multi',
       message: `${busy.join(', ')} ${busy.length > 1 ? 'estão' : 'está'} num lugar que não deve ser interrompido.`,
-      detail: 'Reiniciar fecha todas as contas por uns 20 segundos. O app pode esperar e reiniciar sozinho assim que nenhuma conta estiver na arena do Boss, na Torre, no Místico ou no Safari.',
+      detail: 'Reiniciar fecha todas as contas por uns 30 segundos. O app pode esperar e reiniciar sozinho assim que nenhuma conta estiver na arena do Boss, na Torre, no Místico ou no Safari.',
       buttons: ['Reiniciar quando der', 'Reiniciar agora', 'Cancelar'], defaultId: 0, cancelId: 2 });
     if (answer.response === 2) return;
     if (answer.response === 0) {
@@ -552,7 +568,7 @@ else {
       updater: applicationUpdater, enabled: app.isPackaged && configured, version: app.getVersion(),
       disabledReason: !app.isPackaged ? 'Disponível no aplicativo instalado. Você está no modo de desenvolvimento.' : 'Canal de atualizações ainda não configurado nesta versão.',
       notify: publish,
-      announce: next => { if (config.alerts) showNotification('PokeIdle Multi', `Versão ${next} baixada. Ela instala sozinha quando você fechar o app, ou clique em "⬆ Atualizar" para reiniciar agora (uns 20 segundos).`); },
+      announce: next => { if (config.alerts) showNotification('PokeIdle Multi', `Versão ${next} baixada. Ela instala sozinha quando você fechar o app, ou clique em "⬆ Atualizar" para reiniciar agora (uns 30 segundos).`); },
       prepareInstall: async () => {
         saveWindowState();
         await Promise.all(accounts.filter(a => a.view).map(a => a.view.webContents.session.cookies.flushStore()));
@@ -601,6 +617,12 @@ else {
       }
       else if (command === 'grid') { selected = null; layout(); }
       else if (command === 'address') { addressOpen = !addressOpen; layout(); updateMetrics(); if (addressOpen) void monitor.probeAll(); }
+      else if (command === 'torre-swap') {
+        if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3 || typeof value.enabled !== 'boolean') throw new Error('Conta inválida');
+        const previous = config.torreSwap.enabled[value.id]; config.torreSwap.enabled[value.id] = value.enabled;
+        try { save(); } catch (error) { config.torreSwap.enabled[value.id] = previous; throw error; }
+        if (!value.enabled) torreSwap.forget(value.id);
+      }
       else if (command === 'notify-options') {
         if (!value || typeof value !== 'object' || !Object.entries(value).every(([k, v]) => NOTIFY_KEYS.includes(k) && typeof v === 'boolean')) throw new Error('Opções inválidas');
         const previous = { ...config.notify }; Object.assign(config.notify, value);

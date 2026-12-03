@@ -23,7 +23,7 @@
       <section id="summary-panel" aria-label="Resumo das contas"><div class="settings-title"><strong>📊 Resumo das contas</strong><span id="next-reset"></span></div>
       <div id="summary" role="table" aria-label="Sessão de caça de cada conta"></div>
       <div id="recent" aria-label="Últimos avisos"></div>
-      <small>Dados da sessão de caça que o próprio jogo guarda (XP/h e Gold/h desde que a conta entrou na hunt atual) e das mensagens que o servidor manda para a página. O app só lê: nada é enviado ao jogo.</small></section>
+      <small>Dados da sessão de caça que o próprio jogo guarda (XP/h e Gold/h desde que a conta entrou na hunt atual) e das mensagens que o servidor manda para a página. O app só lê; a única ação no jogo é a troca automática da Torre, se você ligar.</small></section>
       <section id="lives-panel" aria-label="Lives oficiais"><div class="settings-title"><strong>🎥 Lives oficiais no ar</strong><span id="lives-count"></span></div>
       <div id="lives-list"></div>
       <small>Lista que o jogo informa (Twitch e Kick). O botão de cada conta abre a live no navegador escolhido para ela em "Links e navegador" (com "No aplicativo", no navegador padrão), para os pontos e bônus caírem na conta certa.</small></section>
@@ -35,6 +35,9 @@
       <div class="sniper-actions"><label for="sniper-copy-from">Copiar regras e radar de</label><select id="sniper-copy-from"></select><button id="sniper-copy">Copiar para as outras contas ativas</button></div>
       <div id="sniper-status" role="status"></div>
       <small>Importar, atualizar ou ligar/desligar recarrega as contas afetadas. 🎯 na barra de cada conta ou Ctrl+Alt+S abre o cockpit da conta ampliada (ou da última usada).</small></section>
+      <section id="torre-panel" aria-label="Troca automática na Torre"><div class="settings-title"><strong>🗼 Torre: troca automática</strong></div>
+      <p>A cada andar da Torre Eterna, coloca em campo o pokémon da sua equipe com vantagem real contra os pokémon daquele andar (inclusive o boss do dia) e volta para o seu escolhido quando a vantagem acaba ou a Torre termina. Usa a tabela de tipos, os golpes e o poder que o próprio jogo usa. Só troca com ganho de pelo menos 50%, no máximo uma vez por andar e com 45 s entre trocas, pelo mesmo clique que você daria na lista "Equipe" do jogo. No modo ULTRA a lista some e a troca fica parada.</p>
+      <div id="torre-accounts" class="torre-accounts"></div></section>
       <section id="hunt-panel" aria-label="/hunt for PokeIdle"><div class="settings-title"><strong>🗡 /hunt for PokeIdle</strong><span id="hunt-version"></span></div>
       <p>Mostra, acima do pokémon em campo, as melhores hunts por XP/h e ouro/h com os dados do jogo. Como no Rotom Sniper, o app copia a extensão instalada no seu navegador e a carrega nas contas marcadas.</p>
       <div class="sniper-actions"><button id="hunt-import">Importar do navegador</button><button id="hunt-folder">Escolher pasta…</button><label><input type="checkbox" id="hunt-auto"> Atualizar pelo navegador ao abrir o app</label><button id="hunt-remove">Remover</button></div>
@@ -74,7 +77,7 @@
       <div id="app-updates">
         <div><strong>Atualizações do aplicativo</strong> <span id="app-version"></span></div>
         <div class="update-actions"><span id="update-status" role="status"></span><button id="update-check">Verificar</button><button id="update-install" hidden>Reiniciar agora</button><button id="update-cancel" hidden>Cancelar espera</button></div>
-        <small>Versões novas são baixadas sozinhas (o app procura ao abrir e a cada 6 horas). Pronta, ela instala sem janela quando você fechar o app. "Reiniciar agora" fecha as contas por uns 20 segundos e reabre o app sozinho, do tamanho que estava; se alguma conta estiver na arena do Boss, na Torre, no Místico ou no Safari, o app pergunta antes e pode esperar.</small>
+        <small>Versões novas são baixadas sozinhas (o app procura ao abrir e a cada 6 horas). Pronta, ela instala sem janela quando você fechar o app. "Reiniciar agora" fecha as contas por uns 30 segundos e reabre o app sozinho, do tamanho que estava; se alguma conta estiver na arena do Boss, na Torre, no Místico ou no Safari, o app pergunta antes e pode esperar.</small>
       </div>
     </section>
   </header>

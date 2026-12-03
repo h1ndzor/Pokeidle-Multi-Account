@@ -27,8 +27,19 @@ function liveList(source, key) {
     .sort((a, b) => b.viewers - a.viewers);
 }
 
+// Só o que a troca automática da Torre precisa de cada pokémon da equipe (a lista inteira tem o depot todo).
+function teamMember(p) {
+  if (!p || typeof p !== 'object' || p.slot == null || p.id == null) return null;
+  return { id: p.id, slot: Number(p.slot), nome: text(p.nome, 30), speciesId: Number(p.speciesId) || 0, level: count(p.level),
+    hp: Number(p.hp) || 0, maxHp: Number(p.maxHp) || 0, poder: Number(p.poder) || 0,
+    tipos: Array.isArray(p.tipos) ? p.tipos.slice(0, 2).map(t => text(t, 12).toUpperCase()) : [],
+    tmElemental: p.tmElemental ? text(p.tmElemental, 12).toUpperCase() : null };
+}
+
 function createGameState({ now = Date.now } = {}) {
   let fields = null; // os campos do estado que importam aqui, já juntados
+  let team = new Map(); // equipe (pokémon com slot), atualizada como o jogo junta: lista inteira, pkMud e pkFora
+  let typeChart = null, amplification = 1.5, towerRotation = null;
   let lastFrameAt = 0, socketOpen = false, socketClosedAt = 0;
   let probe = null, probeAt = 0;
   let placeSince = 0, lastPlace = null;
@@ -36,8 +47,12 @@ function createGameState({ now = Date.now } = {}) {
 
   function merge(partial, full) {
     if (!partial || typeof partial !== 'object') return;
-    const { pokemons: _p, pkMud: _m, pkFora: _f, dexMud: _dm, dexFora: _df, pokedex: _px, cheio, ...rest } = partial;
-    fields = full || cheio || !fields ? rest : Object.assign(fields, rest);
+    const { pokemons, pkMud, pkFora, dexMud: _dm, dexFora: _df, pokedex: _px, cheio, ...rest } = partial;
+    const restart = full || cheio || !fields;
+    fields = restart ? rest : Object.assign(fields, rest);
+    if (restart || Array.isArray(pokemons)) team = new Map((Array.isArray(pokemons) ? pokemons : []).map(teamMember).filter(Boolean).map(m => [m.id, m]));
+    for (const p of Array.isArray(pkMud) ? pkMud : []) { const m = teamMember(p); if (m) team.set(m.id, m); else if (p?.id != null) team.delete(p.id); }
+    for (const id of Array.isArray(pkFora) ? pkFora : []) team.delete(id);
     const current = place();
     if (current !== lastPlace) { lastPlace = current; placeSince = now(); }
   }
@@ -66,7 +81,14 @@ function createGameState({ now = Date.now } = {}) {
     const events = [];
     const nick = String(fields?.nick ?? '').toLowerCase();
     switch (message.t) {
-      case 'welcome': merge(message.estado, true); break;
+      case 'welcome':
+        if (message.tabelaTipos && typeof message.tabelaTipos === 'object') typeChart = message.tabelaTipos;
+        if (Number(message.ampliacaoHunt) > 0) amplification = Number(message.ampliacaoHunt);
+        merge(message.estado, true);
+        break;
+      case 'torre':
+        if (Number.isSafeInteger(Number(message.info?.rotacao))) towerRotation = Number(message.info.rotacao);
+        break;
       case 'estado': merge(message.estado, false); break;
       case 'batalha':
         for (const e of Array.isArray(message.ev) ? message.ev : []) {
@@ -105,7 +127,7 @@ function createGameState({ now = Date.now } = {}) {
     onFrame,
     socketOpened() { socketOpen = true; },
     socketClosed() { socketOpen = false; socketClosedAt = now(); },
-    reset() { fields = null; probe = null; socketOpen = false; socketClosedAt = 0; lastFrameAt = 0; lastPlace = null; placeSince = now(); },
+    reset() { fields = null; team = new Map(); probe = null; socketOpen = false; socketClosedAt = 0; lastFrameAt = 0; lastPlace = null; placeSince = now(); },
     setProbe(result) {
       if (!result || typeof result !== 'object') return;
       probe = result; probeAt = now();
@@ -147,6 +169,17 @@ function createGameState({ now = Date.now } = {}) {
     },
     vote: () => Boolean(probe?.vote),
     stats: () => ({ ...stats }),
+    // Para a troca automática da Torre.
+    tower: () => {
+      const t = fields?.torre;
+      return t && Number.isSafeInteger(Number(t.andar)) ? { andar: Number(t.andar), alvo: Number(t.alvo) || 0, rotacao: towerRotation } : null;
+    },
+    inCenter: () => Boolean(fields?.noCentro),
+    activeId: () => fields?.activeId ?? null,
+    trainerLevel: () => count(fields?.level),
+    team: () => [...team.values()].sort((a, b) => a.slot - b.slot).map(m => ({ ...m, tipos: [...m.tipos] })),
+    typeChart: () => typeChart,
+    amplification: () => amplification,
     probeAge: () => (probeAt ? now() - probeAt : Infinity)
   };
 }

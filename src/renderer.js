@@ -115,6 +115,15 @@ for (const action of ['import', 'folder', 'remove']) {
   };
 }
 document.querySelector('#hunt-auto').onchange = event => huntCommand('hunt-auto-update', event.target.checked);
+for (let id = 0; id < 4; id++) {
+  const row = document.createElement('div'); row.className = 'torre-account';
+  const label = document.createElement('label');
+  const input = document.createElement('input'); input.type = 'checkbox';
+  input.onchange = async () => { input.disabled = true; await command('torre-swap', { id, enabled: input.checked }); input.disabled = false; };
+  label.append(input, document.createElement('span'));
+  row.append(label, document.createElement('small'));
+  document.querySelector('#torre-accounts').append(row);
+}
 const NOTIFY_LABELS = { quedas: 'Conta caída ou parada', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', sniper: 'Compras do Rotom Sniper', reminders: 'Lembretes (18h e voto)', lives: 'Live oficial começou' };
 for (const [key, text] of Object.entries(NOTIFY_LABELS)) {
   const label = document.createElement('label');
@@ -156,6 +165,18 @@ function render(state) {
   document.querySelector('#keep-awake').checked = state.keepAwake;
   renderSniper(state);
   renderHunt(state);
+  state.accounts.forEach(account => {
+    const row = document.querySelectorAll('.torre-account')[account.id];
+    row.hidden = account.id >= state.accountCount;
+    const input = row.querySelector('input');
+    if (document.activeElement !== input) input.checked = account.torre.enabled;
+    input.disabled = !account.enabled;
+    row.querySelector('span').textContent = account.name;
+    const small = row.querySelector('small');
+    small.textContent = !account.enabled ? 'conta desativada' : !account.torre.enabled ? 'desligada'
+      : account.torre.status || (account.game?.place === 'torre' ? 'avaliando o andar…' : 'ligada: age quando a conta entrar na Torre');
+    small.title = small.textContent;
+  });
   renderUltra(state);
   renderGame(state);
   document.querySelectorAll('#notify-options input').forEach(input => { input.checked = state.notify[input.dataset.key] !== false; input.disabled = !state.alerts; });
@@ -181,7 +202,7 @@ function render(state) {
     ready.disabled = update.phase === 'installing' || waiting;
     ready.querySelector('.update-label').textContent = update.phase === 'installing' ? ' Reiniciando…' : waiting ? ' Aguardando' : ' Atualizar';
     ready.title = waiting ? 'Reinicia sozinho quando nenhuma conta estiver na arena do Boss, na Torre, no Místico ou no Safari. Cancele em Configurações.'
-      : `Versão ${update.nextVersion} pronta. Clique para reiniciar agora (uns 20 segundos), ou só feche o app quando quiser: ela instala sozinha.`;
+      : `Versão ${update.nextVersion} pronta. Clique para reiniciar agora (uns 30 segundos), ou só feche o app quando quiser: ela instala sozinha.`;
   }
   document.querySelector('header').hidden = state.headerHidden;
   document.querySelector('header').classList.toggle('expanded', state.addressOpen);

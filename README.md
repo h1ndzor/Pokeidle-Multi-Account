@@ -49,7 +49,7 @@ A extensão **/hunt for PokeIdle** (Chrome Web Store) mostra, acima do pokémon 
 
 ## Resumo, alertas e lembretes
 
-O app acompanha o jogo de cada conta **só lendo**: as mensagens que o servidor manda para a página (pelo protocolo de depuração do Chromium, o mesmo das ferramentas de desenvolvedor) e, a cada 20 segundos, a sessão de caça que o próprio jogo guarda, a janela de "Conta aberta em outro lugar", a tela de login e o selo de voto. Nada é enviado ao jogo. O app não lê a chave de login da conta.
+O app acompanha o jogo de cada conta **só lendo**: as mensagens que o servidor manda para a página (pelo protocolo de depuração do Chromium, o mesmo das ferramentas de desenvolvedor) e, a cada 20 segundos, a sessão de caça que o próprio jogo guarda, a janela de "Conta aberta em outro lugar", a tela de login e o selo de voto. Nada é enviado ao jogo (a única ação no jogo é a troca automática da Torre, se você ligar). O app não lê a chave de login da conta.
 
 - **📊 Resumo das contas** (topo das Configurações): nick, onde a conta está (hunt, Centro, arena do Boss, Torre…), XP/h, Gold/h, abates, capturas, shinies, drops raros e tempo da sessão de caça atual, memória da página e voto disponível. Passar o mouse no nome da conta mostra o mesmo resumo. Logo abaixo ficam os últimos avisos.
 - **Conta caída ou parada:** "Conta aberta em outro lugar", aviso de conta do jogo (como muitas contas no mesmo IP), tela de login, sem conexão com o servidor há mais de 1 minuto, servidor sem responder há 2 minutos ou conta parada no Centro Pokémon há mais de 3 minutos (sem poção ou revive). A conta fica destacada e o Windows avisa uma vez por ocorrência. Login e conexão precisam aparecer em duas consultas seguidas, para uma recarga normal não virar alarme.
@@ -58,6 +58,18 @@ O app acompanha o jogo de cada conta **só lendo**: as mensagens que o servidor 
 - **🎥 Lives oficiais:** o botão aparece na barra de cima quando o jogo informa live oficial no ar (Twitch ou Kick) e leva à lista nas Configurações. Cada live tem um botão por conta, que abre no navegador escolhido para aquela conta em "Links e navegador" (com "No aplicativo", no navegador padrão), para os pontos e bônus caírem na conta certa. Aviso de live nova começa desligado.
 
 Em **Alertas e recuperação**, marque o que deve gerar notificação. **Notificações do Windows** desligada silencia tudo; o resumo e os últimos avisos continuam no painel.
+
+## Torre: troca automática
+
+Em **Configurações → 🗼 Torre: troca automática**, ligue as contas que devem trocar o pokémon em campo sozinhas na Torre Eterna (começa desligada). A cada andar, o app olha quais pokémon estão nele (os andares e o boss do dia vêm do próprio jogo) e dá uma nota a cada pokémon da sua equipe: quanto dano os golpes dele fazem contra os tipos do andar, quanto dano ele recebe, e o poder dele. Se algum tiver nota pelo menos 50% maior que a do seu escolhido, ele entra em campo; quando a vantagem acaba, ou a Torre termina, volta o pokémon que você tinha escolhido.
+
+- Usa a tabela de tipos, a ampliação da vantagem nas hunts e os golpes das espécies do próprio jogo.
+- A troca é o clique no pokémon da lista **Equipe** do jogo: o jogo confere o nível do treinador e a espera entre trocas, como quando você clica. Nenhuma mensagem é enviada direto ao servidor.
+- No máximo uma troca por andar, com pelo menos 45 segundos entre trocas. Nunca troca no Centro Pokémon nem fora da Torre.
+- Se você trocar na mão, a sua escolha passa a valer como a "sua" para os próximos andares.
+- No modo ULTRA a lista **Equipe** não aparece; a troca fica parada e o painel avisa.
+
+O que aconteceu em cada andar aparece no painel e nos últimos avisos do resumo.
 
 ## Monitor em retrato
 
@@ -108,7 +120,7 @@ A economia real depende do jogo e do computador. Testes automatizados verificam 
 O app procura versão nova ao abrir e a cada 6 horas e baixa sozinho em segundo plano. Quando ela fica pronta, aparece **⬆ Atualizar** na barra de cima (e um aviso do Windows). Daí:
 
 - **Não precisa fazer nada:** ao fechar o app, a versão nova instala em silêncio, sem assistente; na próxima abertura já é ela.
-- **⬆ Atualizar** (ou **Reiniciar agora** em Configurações → Atualizações do aplicativo): o app fecha, instala em silêncio e reabre sozinho, do tamanho e na posição em que estava, em uns 20 segundos. As contas voltam logadas e caçando. Se alguma conta estiver na arena do Boss, na Torre, no Místico ou no Safari, o app pergunta antes e pode **esperar** e reiniciar sozinho quando nenhuma estiver nesses lugares (dá para cancelar a espera nas Configurações).
+- **⬆ Atualizar** (ou **Reiniciar agora** em Configurações → Atualizações do aplicativo): o app fecha, instala em silêncio e reabre sozinho, do tamanho e na posição em que estava, em uns 30 segundos. As contas voltam logadas e caçando. Se alguma conta estiver na arena do Boss, na Torre, no Místico ou no Safari, o app pergunta antes e pode **esperar** e reiniciar sozinho quando nenhuma estiver nesses lugares (dá para cancelar a espera nas Configurações).
 
 Cookies e dados locais são preservados. Quem está numa versão até a 0.4.0 ainda vê o assistente de instalação uma última vez, porque quem instala é o código da versão antiga; depois disso fica tudo silencioso.
 

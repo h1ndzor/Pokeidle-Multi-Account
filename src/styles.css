@@ -140,6 +140,12 @@ nav { display: grid; grid-template-columns: repeat(var(--account-count, 4), minm
 .live span { min-width: 220px; }
 .live button { max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
 #hunt-panel { border-top: 1px solid #33445c; margin: 8px 0; padding: 8px 0; }
+#torre-panel { border-top: 1px solid #33445c; margin: 8px 0; padding: 8px 0; }
+.torre-accounts { display: grid; gap: 4px; }
+.torre-account { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.torre-account label { display: inline-flex; align-items: center; gap: 6px; min-width: 120px; }
+.torre-account input { width: auto; }
+.torre-account small { color: #c7d5e6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .extension-accounts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 #hunt-status { white-space: pre-line; color: #c7d5e6; min-height: 16px; overflow-wrap: anywhere; }
 #hunt-status.error { color: #fda4af; }
