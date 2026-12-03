@@ -105,7 +105,12 @@ A economia real depende do jogo e do computador. Testes automatizados verificam 
 
 ## Atualizar o aplicativo
 
-Abra **Configurações → Atualizações do aplicativo → Verificar**. Quando houver uma versão nova, clique em **Baixar versão nova** e depois em **Instalar e reiniciar**. A instalação fecha as quatro sessões e preserva os dados locais.
+O app procura versão nova ao abrir e a cada 6 horas e baixa sozinho em segundo plano. Quando ela fica pronta, aparece **⬆ Atualizar** na barra de cima (e um aviso do Windows). Daí:
+
+- **Não precisa fazer nada:** ao fechar o app, a versão nova instala em silêncio, sem assistente; na próxima abertura já é ela.
+- **⬆ Atualizar** (ou **Reiniciar agora** em Configurações → Atualizações do aplicativo): o app fecha, instala em silêncio e reabre sozinho, do tamanho e na posição em que estava, em uns 20 segundos. As contas voltam logadas e caçando. Se alguma conta estiver na arena do Boss, na Torre, no Místico ou no Safari, o app pergunta antes e pode **esperar** e reiniciar sozinho quando nenhuma estiver nesses lugares (dá para cancelar a espera nas Configurações).
+
+Cookies e dados locais são preservados. Quem está numa versão até a 0.4.0 ainda vê o assistente de instalação uma última vez, porque quem instala é o código da versão antiga; depois disso fica tudo silencioso.
 
 ## Executar o código
 

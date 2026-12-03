@@ -1,5 +1,5 @@
 // Processo principal: cria as janelas e mantém as quatro sessões vivas.
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, shell, dialog, Notification, net, session, powerSaveBlocker } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, shell, dialog, Notification, net, session, powerSaveBlocker, screen } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -28,7 +28,7 @@ const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
 let config = { accountCount: 4, alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false },
-  memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0] };
+  memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null };
 const NOTIFY_KEYS = Object.keys(config.notify);
 const MEMORY_LIMITS = [400, 500, 600, 800, 1000], MEMORY_HOURS = [0, 6, 12, 24];
 try {
@@ -52,6 +52,11 @@ try {
     config.memory.enabled = saved.memory.enabled !== false;
     if (MEMORY_LIMITS.includes(saved.memory.limitMb)) config.memory.limitMb = saved.memory.limitMb;
     if (MEMORY_HOURS.includes(saved.memory.hours)) config.memory.hours = saved.memory.hours;
+  }
+  // Tamanho, posição e maximizada: o app reabre como estava (inclusive depois de atualizar).
+  const bounds = saved.window?.bounds;
+  if (bounds && ['x', 'y', 'width', 'height'].every(k => Number.isInteger(bounds[k])) && bounds.width >= 620 && bounds.height >= 480) {
+    config.window = { bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }, maximized: saved.window.maximized === true };
   }
   if (Array.isArray(saved.votedAt) && saved.votedAt.length === 4) config.votedAt = saved.votedAt.map(v => Number.isFinite(v) && v > 0 ? v : 0);
   if (Array.isArray(saved.enabled) && saved.enabled.length === 4) config.enabled = saved.enabled.map(v => v !== false);
@@ -237,7 +242,7 @@ function updateMetrics() {
 }
 function state() {
   return { accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), notify: { ...config.notify },
-    memory: { ...config.memory }, game: monitor.state(), usage, update: updates?.getState(), url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
+    memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
     id: i, name: config.names[i], color: config.colors[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
     sniper: { enabled: config.sniper.enabled[i], loaded: sniper.loaded(i) }, hunt: { enabled: config.hunt.enabled[i], loaded: hunt.loaded(i) },
     ultra: ultra.stateOf(i), game: a.view ? monitor.accountState(i) : null
@@ -418,12 +423,29 @@ async function setAccountEnabled(id, enabled, accountCount = config.accountCount
   layout(); updateMetrics();
   } finally { changingAccounts.delete(id); }
 }
+// Posição salva só vale se ainda cair numa tela conectada (um monitor pode ter sido desligado).
+function savedBounds() {
+  const bounds = config.window?.bounds;
+  if (!bounds) return {};
+  const visible = screen.getAllDisplays().some(({ workArea: a }) =>
+    bounds.x < a.x + a.width - 100 && bounds.x + bounds.width > a.x + 100 && bounds.y < a.y + a.height - 50 && bounds.y + bounds.height > a.y);
+  return visible ? bounds : { width: bounds.width, height: bounds.height };
+}
+function saveWindowState() {
+  if (!win || win.isDestroyed()) return;
+  try {
+    const bounds = win.getNormalBounds();
+    config.window = { bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }, maximized: win.isMaximized() };
+    save();
+  } catch { /* Na próxima abertura a janela usa o tamanho padrão. */ }
+}
 function createWindow() {
   closing = false;
-  win = new BrowserWindow({ width: 1360, height: 900, minWidth: 620, minHeight: 480,
+  win = new BrowserWindow({ width: 1360, height: 900, ...savedBounds(), minWidth: 620, minHeight: 480,
     title: 'PokeIdle Multi', backgroundColor: '#101722',
     webPreferences: { preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false } });
+  if (config.window?.maximized) win.maximize();
   Menu.setApplicationMenu(null);
   accounts = Array.from({ length: 4 }, (_, i) => config.enabled[i] ? createAccount(i) : { view: null, status: 'Desativada', linkStatus: '' });
   win.webContents.on('will-navigate', event => event.preventDefault());
@@ -461,6 +483,7 @@ function createWindow() {
   win.on('close', event => {
     if (closing) return;
     event.preventDefault();
+    saveWindowState();
     closing = true;
     clearInterval(networkTimer); clearInterval(ultraTimer); accounts.forEach(a => a.health?.stop());
     monitor.stopAll(); sniper.closeAll(); applyKeepAwake();
@@ -482,6 +505,40 @@ function createWindow() {
   });
 }
 
+// "Reiniciar agora" fecha as contas por uns 20 segundos. Conta na arena do Boss, na Torre, no Místico ou no Safari
+// perderia a tentativa: o app pergunta e pode esperar todas saírem desses lugares.
+const BUSY_PLACES = ['arena', 'torre', 'mistico', 'safari'];
+let restartTimer = null;
+function busyAccounts() {
+  return accounts.map((a, i) => {
+    const game = a.view ? monitor.accountState(i) : null;
+    return game && BUSY_PLACES.includes(game.place) ? `${config.names[i]} (${game.placeName})` : null;
+  }).filter(Boolean);
+}
+function stopWaitingRestart() { clearInterval(restartTimer); restartTimer = null; }
+async function installUpdate() {
+  if (updates.getState().phase !== 'ready') return;
+  const busy = busyAccounts();
+  if (busy.length) {
+    const answer = await dialog.showMessageBox(win, { type: 'question', title: 'Atualizar o PokeIdle Multi',
+      message: `${busy.join(', ')} ${busy.length > 1 ? 'estão' : 'está'} num lugar que não deve ser interrompido.`,
+      detail: 'Reiniciar fecha todas as contas por uns 20 segundos. O app pode esperar e reiniciar sozinho assim que nenhuma conta estiver na arena do Boss, na Torre, no Místico ou no Safari.',
+      buttons: ['Reiniciar quando der', 'Reiniciar agora', 'Cancelar'], defaultId: 0, cancelId: 2 });
+    if (answer.response === 2) return;
+    if (answer.response === 0) {
+      stopWaitingRestart();
+      restartTimer = setInterval(() => {
+        if (closing || updates.getState().phase !== 'ready') { stopWaitingRestart(); return; }
+        if (!busyAccounts().length) { stopWaitingRestart(); void updates.action('install'); }
+      }, 20000);
+      restartTimer.unref();
+      return;
+    }
+  }
+  stopWaitingRestart();
+  await updates.action('install');
+}
+
 if (!app.requestSingleInstanceLock()) {
   if (!app.isPackaged) console.error('PokeIdle Multi já está aberto com estes dados (o app instalado, por exemplo). Feche-o ou use "npm run start:dev" para um perfil separado.');
   app.quit();
@@ -495,7 +552,9 @@ else {
       updater: applicationUpdater, enabled: app.isPackaged && configured, version: app.getVersion(),
       disabledReason: !app.isPackaged ? 'Disponível no aplicativo instalado. Você está no modo de desenvolvimento.' : 'Canal de atualizações ainda não configurado nesta versão.',
       notify: publish,
+      announce: next => { if (config.alerts) showNotification('PokeIdle Multi', `Versão ${next} baixada. Ela instala sozinha quando você fechar o app, ou clique em "⬆ Atualizar" para reiniciar agora (uns 20 segundos).`); },
       prepareInstall: async () => {
+        saveWindowState();
         await Promise.all(accounts.filter(a => a.view).map(a => a.view.webContents.session.cookies.flushStore()));
       }
     });
@@ -522,9 +581,11 @@ else {
           event.senderFrame.url !== pathToFileURL(uiPath).href) throw new Error('Origem inválida');
       if (command === 'state') return state();
       if (command === 'update') {
-        if (!['check', 'download', 'install'].includes(value)) throw new Error('Ação inválida');
-        void updates.action(value);
-        return state();
+        if (!['check', 'install', 'cancel-wait'].includes(value)) throw new Error('Ação inválida');
+        if (value === 'install') await installUpdate();
+        else if (value === 'cancel-wait') stopWaitingRestart();
+        else void updates.action(value);
+        publish(); return state();
       }
       if (command === 'identity') {
         if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3 || typeof value.name !== 'string' || !value.name.trim() || value.name.trim().length > 24 || !/^#[0-9a-f]{6}$/i.test(value.color)) throw new Error('Informe nome (até 24 caracteres) e cor válidos.');
@@ -662,6 +723,7 @@ else {
     if (app.isPackaged && configured) {
       const timer = setTimeout(() => { if (!closing) void updates.action('check'); }, 10000);
       timer.unref();
+      updates.start();
     }
   });
   app.on('window-all-closed', () => app.quit());

@@ -98,7 +98,7 @@ nav { display: grid; grid-template-columns: repeat(var(--account-count, 4), minm
   #address button { margin-left: auto; }
   #account-power { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .top { gap: 4px; }
-  #grid, #ultra, #settings { padding-left: 4px; padding-right: 4px; font-size: 11px; }
+  #grid, #ultra, #lives, #update-ready, #settings { padding-left: 4px; padding-right: 4px; font-size: 11px; }
 }
 
 #sniper-panel { border-top: 1px solid #33445c; margin: 8px 0; padding: 8px 0; }
@@ -122,6 +122,8 @@ nav { display: grid; grid-template-columns: repeat(var(--account-count, 4), minm
 @media (max-width: 1400px) { .ultra-label { display: none; } }
 
 #lives { font-weight: 600; border-color: #9146ff; }
+#update-ready { font-weight: 600; border-color: #6ee7b7; background: #1d3b33; color: #bbf7d0; }
+@media (max-width: 1400px) { .update-label { display: none; } }
 #summary-panel { margin-bottom: 8px; }
 #summary { display: grid; gap: 2px; margin: 8px 0; overflow-x: auto; }
 .summary-row { display: grid; grid-template-columns: minmax(150px, 1.6fr) minmax(150px, 2fr) repeat(9, minmax(58px, .7fr)); gap: 6px; align-items: center;

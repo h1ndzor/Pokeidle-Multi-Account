@@ -14,6 +14,7 @@
       <button id="grid" title="Voltar à visão de todas as contas">▦ Grid</button>
       <button id="ultra" title="Modo ULTRA Economia do jogo em todas as contas (Ctrl+Alt+U)">⚡ ULTRA</button>
       <button id="lives" hidden title="Lives oficiais do PokeIdle no ar">🎥 0</button>
+      <button id="update-ready" hidden>⬆<span class="update-label"> Atualizar</span></button>
       <nav id="accounts" aria-label="Contas e controles individuais"></nav>
       <button id="settings" aria-expanded="false" aria-controls="settings-panel">Configurações</button>
     </div>
@@ -72,8 +73,8 @@
       </section>
       <div id="app-updates">
         <div><strong>Atualizações do aplicativo</strong> <span id="app-version"></span></div>
-        <div class="update-actions"><span id="update-status" role="status"></span><button id="update-check">Verificar</button><button id="update-download" hidden>Baixar versão nova</button><button id="update-install" hidden>Instalar e reiniciar</button></div>
-        <small>A instalação fecha as quatro sessões. Faça isso quando puder interromper o jogo.</small>
+        <div class="update-actions"><span id="update-status" role="status"></span><button id="update-check">Verificar</button><button id="update-install" hidden>Reiniciar agora</button><button id="update-cancel" hidden>Cancelar espera</button></div>
+        <small>Versões novas são baixadas sozinhas (o app procura ao abrir e a cada 6 horas). Pronta, ela instala sem janela quando você fechar o app. "Reiniciar agora" fecha as contas por uns 20 segundos e reabre o app sozinho, do tamanho que estava; se alguma conta estiver na arena do Boss, na Torre, no Místico ou no Safari, o app pergunta antes e pode esperar.</small>
       </div>
     </section>
   </header>

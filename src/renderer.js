@@ -167,11 +167,21 @@ function render(state) {
   if (state.update) {
     const update = state.update;
     document.querySelector('#app-version').textContent = `v${update.version}`;
-    document.querySelector('#update-status').textContent = update.message + (update.phase === 'downloading' ? ` ${update.percent}%` : '');
-    document.querySelector('#update-check').disabled = !['idle', 'current', 'available', 'error'].includes(update.phase);
-    document.querySelector('#update-download').hidden = update.phase !== 'available';
-    document.querySelector('#update-install').hidden = update.phase !== 'ready';
-    document.querySelector('#settings').textContent = ['available', 'ready'].includes(update.phase) ? 'Configurações •' : 'Configurações';
+    const waiting = update.waiting && update.phase === 'ready';
+    document.querySelector('#update-status').textContent = waiting
+      ? `Versão ${update.nextVersion} pronta. Reinicia sozinho assim que nenhuma conta estiver na arena do Boss, na Torre, no Místico ou no Safari.`
+      : update.message + (update.phase === 'downloading' && update.percent ? ` ${update.percent}%` : '');
+    document.querySelector('#update-check').hidden = update.phase === 'ready';
+    document.querySelector('#update-check').disabled = !['idle', 'current', 'error'].includes(update.phase);
+    document.querySelector('#update-install').hidden = update.phase !== 'ready' || waiting;
+    document.querySelector('#update-cancel').hidden = !waiting;
+    document.querySelector('#settings').textContent = update.phase === 'ready' ? 'Configurações •' : 'Configurações';
+    const ready = document.querySelector('#update-ready');
+    ready.hidden = update.phase !== 'ready' && update.phase !== 'installing';
+    ready.disabled = update.phase === 'installing' || waiting;
+    ready.querySelector('.update-label').textContent = update.phase === 'installing' ? ' Reiniciando…' : waiting ? ' Aguardando' : ' Atualizar';
+    ready.title = waiting ? 'Reinicia sozinho quando nenhuma conta estiver na arena do Boss, na Torre, no Místico ou no Safari. Cancele em Configurações.'
+      : `Versão ${update.nextVersion} pronta. Clique para reiniciar agora (uns 20 segundos), ou só feche o app quando quiser: ela instala sozinha.`;
   }
   document.querySelector('header').hidden = state.headerHidden;
   document.querySelector('header').classList.toggle('expanded', state.addressOpen);
@@ -390,6 +400,7 @@ document.querySelector('#address').onsubmit = event => {
 };
 window.poke.onState(render);
 document.querySelector('#update-check').onclick = () => command('update', 'check');
-document.querySelector('#update-download').onclick = () => command('update', 'download');
 document.querySelector('#update-install').onclick = () => command('update', 'install');
+document.querySelector('#update-ready').onclick = () => command('update', 'install');
+document.querySelector('#update-cancel').onclick = () => command('update', 'cancel-wait');
 command('state');
