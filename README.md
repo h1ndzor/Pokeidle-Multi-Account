@@ -18,11 +18,30 @@ O **instalador online** `PokeIdle-Multi-Install.exe` está disponível nas relea
 - **Recarregar:** clique em **↻** para atualizar apenas aquela conta. Dentro do jogo, **F5** também recarrega. Para atualizações do jogo, use **Ctrl+F5** ou **Shift+clique em ↻** para recarregar ignorando o cache.
 - **Esconder a barra:** clique em **⌃** no canto superior direito para ganhar espaço. O botão flutuante **☰** mostra os controles novamente. Com uma conta ampliada e a barra escondida, o canto superior esquerdo tem uma área clicável de 36×36 pixels para voltar ao grid; ela fica transparente e revela o ícone ao passar o mouse ou receber foco.
 - **Links e lives:** em **Configurações**, escolha o navegador de cada conta: padrão do Windows, Chrome, Edge, Firefox ou **No aplicativo**. Isso vale para links de nova aba/janela e links diretos da Twitch. O navegador externo usa seus próprios logins; **No aplicativo** substitui a página daquela conta pelo link.
-- **Votação nas contas 2, 3 e 4:** links de jogos do TopIdle abrem em um popup com a sessão da conta correspondente, preservando o `playerIdentifier` enviado pelo jogo. O jogo permanece aberto. Faça login e vote manualmente; o popup fecha se o site solicitar, ou pelo **X**. O login Google pode bloquear navegadores embutidos; o login real com Google/Discord ainda precisa ser validado.
+- **Votação nas contas 2, 3 e 4:** o botão VOTE do jogo (IdleHub, `idlehub.io/votar/…`, e o antigo TopIdle) abre em um popup com a sessão da conta correspondente, preservando o nick enviado pelo jogo. O jogo permanece aberto. Faça login e vote manualmente; o popup fecha se o site solicitar, ou pelo **X**. O login Google pode bloquear navegadores embutidos; o login real com Google/Discord ainda precisa ser validado.
 - **Lives da conta principal (Conta 1):** escolha **Padrão do Windows** ou um navegador instalado nas Configurações dessa conta. Os links da Twitch abrem nesse navegador.
 - **Endereço do jogo:** em **Configurações**, edite o endereço e clique em **Abrir nas contas ativas** para navegar todas elas para a página escolhida.
 
 Os logins são mantidos entre aberturas, enquanto forem válidos no site. Dados e preferências ficam em `%APPDATA%\PokeIdleMulti`; preserve essa pasta para manter as contas. Para continuar jogando, deixe o app aberto e o computador sem suspensão.
+
+## Rotom Sniper
+
+O app carrega a extensão **Rotom Sniper - Assistente PokéIdle** (sniper do Mercado da Comunidade com radar de Shiny, P5 e Nota) nas contas. Ele não distribui a extensão: usa a que está instalada no seu navegador.
+
+1. Instale o Rotom Sniper pela Chrome Web Store no Chrome, Edge, Brave, Opera ou Vivaldi.
+2. No app, abra **Configurações → Rotom Sniper → Importar do navegador**. O app copia a versão mais nova que encontrar, em qualquer perfil, e recarrega as contas marcadas. Se ela estiver em outro lugar (uma versão com ajustes seus, por exemplo), use **Escolher pasta…** e selecione a pasta com o `manifest.json`.
+3. Clique em **🎯** na barra de uma conta (ou **Ctrl+Alt+S**, que abre a conta ampliada ou a última usada) para abrir o cockpit dela numa janela própria: regras, radar e liga/desliga. O sniper trabalha na página do jogo, com o cockpit aberto ou fechado.
+
+- **Cada conta tem as próprias regras**, saldo e histórico, como em quatro navegadores separados. Para não configurar quatro vezes, use **Copiar regras e radar de** → **Copiar para as outras contas ativas**: as regras e o radar substituem os das outras contas e os contadores de compras começam do zero; liga/desliga, histórico e saldos não mudam.
+- **Contas:** desmarque uma conta para tirar o Sniper só dela. Ligar ou desligar recarrega aquela conta.
+- **Atualização:** com **Atualizar pelo navegador ao abrir o app** marcado, o app copia sozinho uma versão mais nova que o navegador tiver baixado. **Atualizar do navegador** faz isso na hora e recarrega as contas com o Sniper.
+- **Remover** apaga a cópia do app. As regras de cada conta continuam guardadas e voltam se você importar de novo.
+
+A cópia fica em `%APPDATA%\PokeIdleMulti\extensions\rotom-sniper`, sempre na mesma pasta: o Electron identifica a extensão pelo caminho, e é esse identificador que guarda as regras de cada conta entre atualizações. Não renomeie nem mova essa pasta.
+
+No Chrome o cockpit abre pelo ícone da barra de ferramentas, que não existe dentro do app; por isso o botão 🎯. O Electron implementa só parte das APIs de extensão do Chrome: confira no jogo real se as compras manuais e a lista dos seus anúncios no cockpit respondem. As regras chegam à página pelo `chrome.storage`, que o Electron suporta.
+
+A Wiki do jogo (**Automações → Automação de fora do jogo**) informa que os Termos de Uso permitem automações no jogo e no Mercado, com as mesmas regras de conduta, e que o servidor limita a taxa de ações por conta. O limite do jogo é de 4 contas por jogador.
 
 ## Monitor em retrato
 
@@ -38,6 +57,7 @@ Em **Configurações → Contas e atalhos**, escolha um nome (até 24 caracteres
 
 - **Ctrl+Alt+1 a 4:** ampliar a conta correspondente, se estiver ativa.
 - **Ctrl+Alt+5:** voltar ao grid.
+- **Ctrl+Alt+S:** abrir o cockpit do Rotom Sniper da conta ampliada (ou da última usada).
 - Os atalhos funcionam com o app em foco, inclusive dentro da página do jogo e com a barra escondida.
 
 Em **Alertas e recuperação**, ative ou desative notificações do Windows e a recuperação automática. As notificações começam ativadas; a recuperação começa desligada. Clique na notificação para abrir a conta afetada. A exibição depende das configurações de notificações do Windows.
@@ -52,6 +72,7 @@ Em **Configurações → Desempenho**:
 
 - **Modo econômico (experimental):** permite ao Electron reduzir animações e temporizadores nas páginas ocultas e ao minimizar. Começa desligado. Pode afetar caça, conexões e bônus; confira no jogo real antes de usar continuamente. No grid, as quatro páginas visíveis continuam trabalhando.
 - **Contas ativas:** desmarque as contas que não precisa usar. Isso encerra as páginas e seus popups, liberando recursos; a caça dessas contas para. Cookies e preferências são mantidos. Reativar carrega o jogo novamente. A escolha permanece após reiniciar.
+- **Impedir que o PC suspenda com o app aberto:** mantém o Windows acordado enquanto o app estiver aberto, para a caça continuar à noite. A tela ainda pode apagar. Começa desligado.
 - **Fechar todos os popups de votação:** encerra as janelas auxiliares; termine a votação antes de usar.
 - **Consumo:** CPU e RAM são atualizados a cada 3 segundos somente com o painel visível e o app não minimizado. A leitura por conta corresponde ao processo principal da página; o total inclui interface, GPU e demais processos. Memória compartilhada pode ser contada mais de uma vez; não equivale exatamente ao Gerenciador de Tarefas.
 

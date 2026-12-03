@@ -1,0 +1,136 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { STORE_ID, compareVersions, findInstalled, copyExtension, cockpitPage, rulesForCopy, createRotomSniper } = require('../src/rotom-sniper');
+
+function temp() { return fs.mkdtempSync(path.join(os.tmpdir(), 'rotom-test-')); }
+function extension(dir, manifest, extra = {}) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'Rotom Sniper - Assistente PokéIdle', ...manifest }));
+  for (const [file, content] of Object.entries(extra)) {
+    fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    fs.writeFileSync(path.join(dir, file), content);
+  }
+  return dir;
+}
+
+test('compara versões numericamente', () => {
+  assert.equal(compareVersions('1.5.10', '1.5.9'), 1);
+  assert.equal(compareVersions('1.5', '1.5.0'), 0);
+  assert.equal(compareVersions('1.4.9', '1.5'), -1);
+});
+
+test('encontra a versão mais nova nos perfis dos navegadores', () => {
+  const root = temp();
+  const env = { LOCALAPPDATA: path.join(root, 'local'), APPDATA: path.join(root, 'roaming') };
+  const chrome = path.join(env.LOCALAPPDATA, 'Google/Chrome/User Data');
+  extension(path.join(chrome, 'Default/Extensions', STORE_ID, '1.5.2_0'), { version: '1.5.2' });
+  extension(path.join(chrome, 'Profile 1/Extensions', STORE_ID, '1.5.6_0'), { version: '1.5.6' });
+  // Opera guarda as extensões na raiz do perfil; outro ID, reconhecido pelo nome.
+  extension(path.join(env.APPDATA, 'Opera Software/Opera Stable/Extensions/outroid/1.5.4_0'), { version: '1.5.4' });
+  // Outra extensão qualquer não entra.
+  extension(path.join(chrome, 'Default/Extensions/qualquer/2.0.0_0'), { version: '2.0.0', name: 'Outra extensão' });
+  const found = findInstalled({ env });
+  assert.deepEqual(found.map(f => [f.browser, f.profile, f.version]), [
+    ['Google Chrome', 'Profile 1', '1.5.6'], ['Opera', 'Padrão', '1.5.4'], ['Google Chrome', 'Default', '1.5.2']
+  ]);
+  assert.deepEqual(findInstalled({ env: {} }), []);
+});
+
+test('copia sem _metadata, mantém _locales e substitui a versão anterior', () => {
+  const root = temp();
+  const source = extension(path.join(root, 'src'), { version: '1.5.6' }, {
+    'cockpit.html': '<html></html>', '_metadata/verified_contents.json': '{}', '_locales/pt_BR/messages.json': '{}', 'sub/_interno.js': ''
+  });
+  const destination = path.join(root, 'app/extensions/rotom-sniper');
+  extension(destination, { version: '1.5.2' }, { 'velho.js': '' });
+  const manifest = copyExtension(source, destination);
+  assert.equal(manifest.version, '1.5.6');
+  assert.equal(fs.existsSync(path.join(destination, '_metadata')), false);
+  assert.equal(fs.existsSync(path.join(destination, '_locales/pt_BR/messages.json')), true);
+  assert.equal(fs.existsSync(path.join(destination, 'sub/_interno.js')), true);
+  assert.equal(fs.existsSync(path.join(destination, 'velho.js')), false);
+  assert.equal(fs.existsSync(`${destination}.novo`) || fs.existsSync(`${destination}.antigo`), false);
+  assert.throws(() => copyExtension(path.join(root, 'nada'), destination));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(destination, 'manifest.json'))).version, '1.5.6');
+});
+
+test('escolhe o cockpit e recusa caminhos externos', () => {
+  const root = temp();
+  const withCockpit = extension(path.join(root, 'a'), { version: '1' }, { 'cockpit.html': '' });
+  assert.equal(cockpitPage(withCockpit, {}), 'cockpit.html');
+  const withPopup = extension(path.join(root, 'b'), { version: '1' });
+  assert.equal(cockpitPage(withPopup, { action: { default_popup: 'popup.html' } }), 'popup.html');
+  assert.equal(cockpitPage(withPopup, { action: { default_popup: '../fora.html' }, options_page: 'https://x.y' }), null);
+});
+
+test('regras copiadas começam sem compras', () => {
+  const copy = rulesForCopy({ rotom_sniper_rules: [{ id: 1, maxQty: 5, totalBought: 4 }], rotom_sniper_config: { snipeAnyShiny: true }, rotom_sniper_logs: ['x'] });
+  assert.deepEqual(copy, { rotom_sniper_rules: [{ id: 1, maxQty: 5, totalBought: 0 }], rotom_sniper_config: { snipeAnyShiny: true } });
+  assert.deepEqual(rulesForCopy({}), {});
+});
+
+function fakeSessions() {
+  return Array.from({ length: 4 }, (_, i) => {
+    const loaded = [];
+    return { loaded, extensions: {
+      getAllExtensions: () => [...loaded],
+      loadExtension: async dir => { const ext = { id: 'ext' + i, path: dir }; loaded.push(ext); return ext; },
+      removeExtension: async id => { const index = loaded.findIndex(e => e.id === id); if (index >= 0) loaded.splice(index, 1); }
+    } };
+  });
+}
+
+test('importa, carrega nas contas ligadas e recarrega só elas', async () => {
+  const root = temp();
+  const env = { LOCALAPPDATA: path.join(root, 'local') };
+  extension(path.join(env.LOCALAPPDATA, 'Microsoft/Edge/User Data/Default/Extensions', STORE_ID, '1.5.6_0'), { version: '1.5.6' }, { 'cockpit.html': '' });
+  const sessions = fakeSessions(), reloads = [];
+  const options = { enabled: [true, false, true, true], autoUpdate: false };
+  const sniper = createRotomSniper({ folder: path.join(root, 'app/rotom-sniper'), options: () => options, save: () => {},
+    sessionOf: i => sessions[i], isActive: i => i !== 3, label: i => 'Conta ' + (i + 1), reload: i => reloads.push(i), changed: () => {},
+    BrowserWindow: class {}, openExternal: async () => {}, env });
+  await sniper.start();
+  assert.equal(sniper.state().installed, false); // atualização automática desligada
+  await sniper.attach(0);
+  assert.equal(sessions[0].loaded.length, 0);
+  await sniper.importFromBrowser();
+  const state = sniper.state();
+  assert.equal(state.version, '1.5.6');
+  assert.deepEqual(state.loaded, [true, false, true, false]);
+  assert.deepEqual(reloads, [0, 2]);
+  assert.match(state.message, /Microsoft Edge/);
+  // Já carregada: não duplica.
+  await sniper.attach(0);
+  assert.equal(sessions[0].loaded.length, 1);
+  await sniper.setEnabled(0, false);
+  assert.equal(sessions[0].loaded.length, 0);
+  assert.deepEqual(options.enabled, [false, false, true, true]);
+  assert.throws(() => sniper.openCockpit(0), /desligado/);
+  assert.throws(() => sniper.openCockpit(3), /ainda não carregou/);
+});
+
+test('atualiza sozinho na abertura quando o navegador tem versão mais nova', async () => {
+  const root = temp();
+  const env = { LOCALAPPDATA: path.join(root, 'local') };
+  const folder = path.join(root, 'app/rotom-sniper');
+  extension(folder, { version: '1.5.2' });
+  extension(path.join(env.LOCALAPPDATA, 'Google/Chrome/User Data/Default/Extensions', STORE_ID, '1.5.6_0'), { version: '1.5.6' });
+  const options = { enabled: [true, true, true, true], autoUpdate: true };
+  const sniper = createRotomSniper({ folder, options: () => options, save: () => {}, sessionOf: () => fakeSessions()[0],
+    isActive: () => true, label: i => 'Conta ' + (i + 1), reload: () => {}, changed: () => {}, BrowserWindow: class {}, openExternal: async () => {}, env });
+  await sniper.start();
+  assert.equal(sniper.state().version, '1.5.6');
+  assert.match(sniper.state().message, /1\.5\.2 para a v1\.5\.6/);
+});
+
+test('sem extensão no navegador explica o que fazer', async () => {
+  const options = { enabled: [true, true, true, true], autoUpdate: true };
+  const sniper = createRotomSniper({ folder: path.join(temp(), 'x'), options: () => options, save: () => {}, sessionOf: () => fakeSessions()[0],
+    isActive: () => true, label: () => '', reload: () => {}, changed: () => {}, BrowserWindow: class {}, openExternal: async () => {}, env: {} });
+  await sniper.start();
+  await assert.rejects(sniper.importFromBrowser(), /Escolher pasta/);
+  assert.throws(() => sniper.openCockpit(0), /Importe/);
+});

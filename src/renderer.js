@@ -4,9 +4,18 @@ const message = document.querySelector('#message');
 const browserOptions = document.querySelector('#browser-options');
 let browserChoices = ['default', 'default', 'default', 'default'];
 let savingBrowsers = false;
+let sniperError = null; // { text, until }: erro do Rotom Sniper mostrado no próprio painel
+// O Electron prefixa erros do processo principal com "Error invoking remote method…"; o usuário só precisa do motivo.
+const errorText = error => String(error?.message ?? error).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '');
 async function command(name, value) {
   try { message.textContent = ''; render(await window.poke.command(name, value)); return true; }
-  catch (error) { message.textContent = error.message; try { render(await window.poke.command('state')); } catch {} return false; }
+  catch (error) { message.textContent = errorText(error); try { render(await window.poke.command('state')); } catch {} return false; }
+}
+async function sniperCommand(name, value) {
+  const ok = await command(name, value);
+  sniperError = ok ? null : { text: message.textContent, until: Date.now() + 20000 };
+  if (!ok) document.querySelector('#sniper-status').textContent = sniperError.text;
+  return ok;
 }
 async function saveBrowsers(choices) {
   if (savingBrowsers) return;
@@ -25,6 +34,11 @@ for (let id = 0; id < 4; id++) {
   card.className = 'account';
   card.innerHTML = `<div class="controls"><button class="select">Conta ${id + 1}</button><button class="minus" aria-label="Diminuir zoom da conta ${id + 1}">−</button><button class="zoom" title="Restaurar zoom para 100%">100%</button><button class="plus" aria-label="Aumentar zoom da conta ${id + 1}">+</button><button class="refresh" aria-label="Recarregar conta ${id + 1}">↻</button></div><small class="status">Carregando…</small>`;
   card.querySelector('.select').onclick = () => command('focus', { id });
+  const sniperButton = document.createElement('button');
+  sniperButton.className = 'sniper';
+  sniperButton.textContent = '🎯';
+  sniperButton.onclick = () => command('sniper-cockpit', { id });
+  card.querySelector('.controls').append(sniperButton);
   const mute = document.createElement('button');
   mute.className = 'mute';
   mute.onclick = () => command('mute', { id });
@@ -52,6 +66,30 @@ for (let id = 0; id < 4; id++) {
   document.querySelector('#account-power').append(label);
 }
 document.querySelector('#economy').onchange = event => command('economy', event.target.checked);
+document.querySelector('#keep-awake').onchange = event => command('keep-awake', event.target.checked);
+for (let id = 0; id < 4; id++) {
+  const row = document.createElement('div'); row.className = 'sniper-account';
+  const label = document.createElement('label');
+  const input = document.createElement('input'); input.type = 'checkbox';
+  input.onchange = async () => { input.disabled = true; await sniperCommand('sniper-enabled', { id, enabled: input.checked }); input.disabled = false; };
+  label.append(input, document.createElement('span'));
+  const open = document.createElement('button'); open.textContent = 'Cockpit';
+  open.onclick = () => sniperCommand('sniper-cockpit', { id });
+  const status = document.createElement('small');
+  row.append(label, open, status);
+  document.querySelector('#sniper-accounts').append(row);
+  const option = document.createElement('option'); option.value = String(id);
+  document.querySelector('#sniper-copy-from').append(option);
+}
+async function sniperAction(button, name, value) {
+  button.disabled = true;
+  try { await sniperCommand(name, value); } finally { button.disabled = false; }
+}
+document.querySelector('#sniper-import').onclick = event => sniperAction(event.currentTarget, 'sniper-import');
+document.querySelector('#sniper-folder').onclick = event => sniperAction(event.currentTarget, 'sniper-folder');
+document.querySelector('#sniper-remove').onclick = event => sniperAction(event.currentTarget, 'sniper-remove');
+document.querySelector('#sniper-copy').onclick = event => sniperAction(event.currentTarget, 'sniper-copy', { from: Number(document.querySelector('#sniper-copy-from').value) });
+document.querySelector('#sniper-auto').onchange = event => sniperCommand('sniper-auto-update', event.target.checked);
 document.querySelector('#close-popups').onclick = () => command('close-popups');
 for (let id = 0; id < 4; id++) {
   const form = document.createElement('form'); form.className = 'identity';
@@ -74,6 +112,8 @@ function render(state) {
   document.querySelector('#health-recover').checked = state.autoRecover;
   document.querySelector('#health-status').textContent = state.accounts.map(a => a.name + ': ' + (a.health ? a.health.message + (a.health.nextRetry ? ' · próxima tentativa às ' + new Date(a.health.nextRetry).toLocaleTimeString() : '') + (a.health.attempts ? ' · tentativas: ' + a.health.attempts + '/3' : '') : 'Desativada')).join('\n');
   document.querySelector('#economy').checked = state.economy;
+  document.querySelector('#keep-awake').checked = state.keepAwake;
+  renderSniper(state);
   const format = value => value ? value.cpu.toFixed(1) + '% CPU · ' + value.memory.toFixed(0) + ' MB RAM' : 'Sem processo ativo';
   document.querySelector('#usage').textContent = state.usage ? 'Total do app: ' + format(state.usage.total) + '\n' + state.usage.accounts.map((a, i) => state.accounts[i].name + ': ' + format(a)).join('\n') : 'Aguardando medição…';
   if (state.update) {
@@ -113,6 +153,11 @@ function render(state) {
     card.querySelector('.select').setAttribute('aria-pressed', String(state.selected === account.id));
     card.querySelector('.zoom').textContent = `${Math.round(account.zoom * 100)}%`;
     card.querySelector('.zoom').title = `Zoom no modo ${account.zoomMode}. Clique para restaurar 100% somente neste modo.`;
+    const sniperButton = card.querySelector('.sniper');
+    sniperButton.hidden = !state.sniper.installed || !account.sniper.enabled;
+    sniperButton.classList.toggle('on', account.sniper.loaded);
+    sniperButton.title = account.sniper.loaded ? `Abrir o cockpit do Rotom Sniper da ${account.name} (Ctrl+Alt+S)` : `Rotom Sniper ainda não carregou na ${account.name}`;
+    sniperButton.setAttribute('aria-label', sniperButton.title);
     const mute = card.querySelector('.mute');
     mute.textContent = account.muted ? '🔇' : '🔊';
     mute.title = `${account.muted ? 'Ativar' : 'Silenciar'} som da Conta ${account.id + 1}`;
@@ -137,6 +182,31 @@ function render(state) {
     select.value = account.browser;
   });
   browserChoices = state.accounts.map(a => a.browser);
+}
+function renderSniper(state) {
+  const sniper = state.sniper;
+  document.querySelector('#sniper-version').textContent = sniper.installed ? `v${sniper.version}` : 'não importado';
+  document.querySelector('#sniper-import').textContent = sniper.installed ? 'Atualizar do navegador' : 'Importar do navegador';
+  document.querySelector('#sniper-auto').checked = sniper.autoUpdate;
+  document.querySelector('#sniper-remove').hidden = !sniper.installed;
+  document.querySelectorAll('#sniper-panel button, #sniper-panel select').forEach(el => { if (sniper.busy) el.disabled = true; else if (!el.matches('#sniper-accounts *')) el.disabled = false; });
+  const recentError = sniperError && Date.now() < sniperError.until ? sniperError.text : '';
+  document.querySelector('#sniper-status').textContent = sniper.busy ? 'Trabalhando…' : recentError || sniper.message;
+  document.querySelector('#sniper-status').classList.toggle('error', !sniper.busy && Boolean(recentError));
+  const copyFrom = document.querySelector('#sniper-copy-from');
+  state.accounts.forEach(account => {
+    const row = document.querySelectorAll('.sniper-account')[account.id];
+    const outsideMode = account.id >= state.accountCount;
+    row.hidden = outsideMode || !sniper.installed;
+    const input = row.querySelector('input');
+    input.checked = account.sniper.enabled; input.disabled = sniper.busy;
+    row.querySelector('span').textContent = account.name;
+    row.querySelector('button').disabled = sniper.busy || !account.sniper.loaded;
+    row.querySelector('small').textContent = !account.enabled ? 'conta desativada' : !account.sniper.enabled ? 'desligado' : account.sniper.loaded ? 'carregado' : 'aguardando';
+    const option = copyFrom.options[account.id];
+    option.textContent = account.name; option.hidden = outsideMode; option.disabled = !account.sniper.loaded;
+  });
+  copyFrom.closest('.sniper-actions').hidden = !sniper.installed || !sniper.cockpit;
 }
 document.querySelector('#grid').onclick = () => command('grid');
 document.querySelector('#settings').onclick = () => command('address');
