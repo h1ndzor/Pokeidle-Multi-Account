@@ -1,11 +1,12 @@
 // Processo principal: cria as janelas e mantém as quatro sessões vivas.
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, shell, dialog, Notification, net } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, shell, dialog, Notification, net, session, powerSaveBlocker } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const { browserIds, detectBrowsers, webURL, isTwitchURL, openBrowserLink } = require('./browser-links');
 const { isVoteURL, createVotePopups } = require('./vote-popups');
 const { createHealth } = require('./account-health');
+const { createRotomSniper } = require('./rotom-sniper');
 const browsers = detectBrowsers();
 app.setName('PokeIdle Multi');
 if (process.platform === 'win32') app.setAppUserModelId('local.pokeidle.multi');
@@ -22,7 +23,7 @@ const configPath = path.join(app.getPath('userData'), 'preferences.json');
 const uiPath = path.join(__dirname, 'index.html');
 const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
-let config = { accountCount: 4, alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'] };
+let config = { accountCount: 4, alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true } };
 try {
   const saved = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   config.accountCount = saved.accountCount === 3 ? 3 : 4;
@@ -30,6 +31,11 @@ try {
   if (Array.isArray(saved.names) && saved.names.length === 4) config.names = saved.names.map((v,i) => typeof v === 'string' && v.trim() ? v.trim().slice(0,24) : config.names[i]);
   if (Array.isArray(saved.colors) && saved.colors.length === 4) config.colors = saved.colors.map((v,i) => /^#[0-9a-f]{6}$/i.test(v) ? v : config.colors[i]);
   config.economy = saved.economy === true;
+  config.keepAwake = saved.keepAwake === true;
+  if (saved.sniper && typeof saved.sniper === 'object') {
+    if (Array.isArray(saved.sniper.enabled) && saved.sniper.enabled.length === 4) config.sniper.enabled = saved.sniper.enabled.map(v => v !== false);
+    config.sniper.autoUpdate = saved.sniper.autoUpdate !== false;
+  }
   if (Array.isArray(saved.enabled) && saved.enabled.length === 4) config.enabled = saved.enabled.map(v => v !== false);
   if (Array.isArray(saved.muted) && saved.muted.length === 4) config.muted = saved.muted.map(value => value === true);
   if (Array.isArray(saved.browsers) && saved.browsers.length === 4) {
@@ -53,6 +59,31 @@ let toggleView;
 let gridShortcutView;
 let closing = false;
 let lastActiveAccount = 0;
+let keepAwakeId = null;
+const partitionOf = i => `persist:pokeidle-account-${i + 1}`;
+const sniper = createRotomSniper({
+  folder: path.join(app.getPath('userData'), 'extensions', 'rotom-sniper'),
+  options: () => config.sniper, save: () => save(),
+  sessionOf: i => session.fromPartition(partitionOf(i)),
+  isActive: i => Boolean(accounts[i]?.view) && !closing,
+  label: i => config.names[i],
+  reload: i => { if (accounts[i]?.view && !closing) refreshAccount(i); },
+  changed: () => publish(),
+  BrowserWindow,
+  openExternal: async url => { await shell.openExternal(webURL(url).href); }
+});
+// Impede a suspensão do Windows (a tela ainda pode apagar) enquanto a opção estiver ligada.
+function applyKeepAwake() {
+  const on = config.keepAwake && !closing;
+  if (on && keepAwakeId === null) keepAwakeId = powerSaveBlocker.start('prevent-app-suspension');
+  else if (!on && keepAwakeId !== null) { powerSaveBlocker.stop(keepAwakeId); keepAwakeId = null; }
+}
+function openCockpit(id) {
+  const account = accounts[id];
+  try { sniper.openCockpit(id); if (account) account.linkStatus = ''; }
+  catch (error) { if (account) account.linkStatus = error.message; else throw error; }
+  publish();
+}
 
 function refreshAccount(id, ignoreCache = false, automatic = false) {
   const account = accounts[id];
@@ -76,6 +107,9 @@ function installReloadKeys(wc, accountId) {
       if (id === 4) { selected = null; layout(); publish(); }
       else if (accounts[id]?.view) { selected = id; layout(); accounts[id].view.webContents.focus(); publish(); }
       return;
+    }
+    if (input.control && input.alt && !input.shift && input.key.toLowerCase() === 's') {
+      event.preventDefault(); openCockpit(accountId ?? selected ?? lastActiveAccount); return;
     }
     if (input.alt) return;
     const key = input.key.toLowerCase();
@@ -114,8 +148,9 @@ function updateMetrics() {
   metricsTimer.unref();
 }
 function state() {
-  return { accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, usage, update: updates?.getState(), url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
-    id: i, name: config.names[i], color: config.colors[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i]
+  return { accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, keepAwake: config.keepAwake, sniper: sniper.state(), usage, update: updates?.getState(), url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
+    id: i, name: config.names[i], color: config.colors[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
+    sniper: { enabled: config.sniper.enabled[i], loaded: sniper.loaded(i) }
   })) };
 }
 function publish() {
@@ -166,6 +201,13 @@ function loadAccount(account) {
     publish();
   });
 }
+// O Rotom Sniper precisa estar na sessão antes de o jogo carregar; uma falha não impede o jogo de abrir.
+async function startAccount(account, i) {
+  if (!account?.view) return;
+  try { await sniper.attach(i); } catch (error) { account.linkStatus = 'Rotom Sniper: ' + error.message; }
+  if (closing || accounts[i] !== account || !account.view || account.view.webContents.isDestroyed()) return;
+  loadAccount(account);
+}
 function isWebURL(url) {
   try { webURL(url); return true; } catch { return false; }
 }
@@ -185,7 +227,7 @@ async function openAccountLink(id, url) {
 
 function createAccount(i) {
     const view = new WebContentsView({ webPreferences: {
-      partition: `persist:pokeidle-account-${i + 1}`,
+      partition: partitionOf(i),
       nodeIntegration: false, contextIsolation: true, sandbox: true,
       backgroundThrottling: config.economy
     } });
@@ -275,9 +317,9 @@ async function setAccountEnabled(id, enabled, accountCount = config.accountCount
     // O botão flutuante deve continuar acima das páginas recém-criadas.
     win.contentView.removeChildView(toggleView); win.contentView.addChildView(toggleView);
     win.contentView.removeChildView(gridShortcutView); win.contentView.addChildView(gridShortcutView);
-    loadAccount(accounts[id]);
+    void startAccount(accounts[id], id);
   } else {
-    old.health.stop();
+    old.health.stop(); sniper.closeCockpit(id);
     old.votePopups.close(); win.contentView.removeChildView(old.view);
     old.view.webContents.close();
     accounts[id] = { view: null, status: 'Desativada', linkStatus: '' };
@@ -317,7 +359,8 @@ function createWindow() {
   installReloadKeys(gridShortcutView.webContents);
   gridShortcutView.webContents.loadFile(gridShortcutPath);
   layout();
-  accounts.forEach(loadAccount);
+  accounts.forEach((account, i) => void startAccount(account, i));
+  applyKeepAwake();
   networkTimer = setInterval(() => { if (!closing && !net.isOnline()) accounts.forEach(a => a.health?.fail('Rede indisponível no Windows')); }, 15000);
   networkTimer.unref();
   win.on('resize', layout);
@@ -327,6 +370,7 @@ function createWindow() {
     event.preventDefault();
     closing = true;
     clearInterval(networkTimer); accounts.forEach(a => a.health?.stop());
+    sniper.closeAll(); applyKeepAwake();
     // Garante que as gravações pendentes de cookies sejam enviadas ao disco.
     Promise.allSettled(accounts.filter(a => a.view).map(a => a.view.webContents.session.cookies.flushStore()))
       .finally(() => win.destroy());
@@ -335,6 +379,7 @@ function createWindow() {
     // WebContentsView exige limpeza explícita quando a janela termina.
     clearInterval(metricsTimer); clearInterval(networkTimer);
     accounts.forEach(a => a.health?.stop());
+    sniper.closeAll(); applyKeepAwake();
     accounts.filter(a => a.view).forEach(({ view, votePopups }) => { votePopups.close(); if (!view.webContents.isDestroyed()) view.webContents.close(); });
     if (toggleView && !toggleView.webContents.isDestroyed()) toggleView.webContents.close();
     if (gridShortcutView && !gridShortcutView.webContents.isDestroyed()) gridShortcutView.webContents.close();
@@ -408,6 +453,46 @@ else {
         layout();
       }
       else if (command === 'close-popups') { accounts.forEach(a => a.votePopups?.close()); }
+      else if (command === 'keep-awake') {
+        if (typeof value !== 'boolean') throw new Error('Valor inválido');
+        const previous = config.keepAwake; config.keepAwake = value;
+        try { save(); } catch (error) { config.keepAwake = previous; throw error; }
+        applyKeepAwake();
+      }
+      else if (command === 'sniper-import') { await sniper.importFromBrowser(); }
+      else if (command === 'sniper-folder') {
+        const choice = await dialog.showOpenDialog(win, { title: 'Pasta do Rotom Sniper (com manifest.json)', properties: ['openDirectory'] });
+        if (!choice.canceled && choice.filePaths[0]) await sniper.importFromFolder(choice.filePaths[0]);
+      }
+      else if (command === 'sniper-auto-update') {
+        if (typeof value !== 'boolean') throw new Error('Valor inválido');
+        sniper.setAutoUpdate(value);
+      }
+      else if (command === 'sniper-remove') {
+        const answer = await dialog.showMessageBox(win, { type: 'question', title: 'Rotom Sniper',
+          message: 'Remover o Rotom Sniper do app?', detail: 'As contas com o Sniper serão recarregadas. As regras de cada conta continuam guardadas caso você importe de novo.',
+          buttons: ['Remover', 'Cancelar'], defaultId: 1, cancelId: 1 });
+        if (answer.response === 0) await sniper.remove();
+      }
+      else if (command === 'sniper-enabled') {
+        if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3 || typeof value.enabled !== 'boolean') throw new Error('Conta inválida');
+        await sniper.setEnabled(value.id, value.enabled);
+      }
+      else if (command === 'sniper-cockpit') {
+        if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3) throw new Error('Conta inválida');
+        sniper.openCockpit(value.id);
+      }
+      else if (command === 'sniper-copy') {
+        const from = value?.from;
+        if (!Number.isInteger(from) || from < 0 || from > 3) throw new Error('Conta inválida');
+        const targets = [0, 1, 2, 3].filter(i => i !== from && sniper.loaded(i) && accounts[i]?.view);
+        if (!targets.length) throw new Error('Nenhuma outra conta ativa está com o Rotom Sniper carregado.');
+        const answer = await dialog.showMessageBox(win, { type: 'question', title: 'Rotom Sniper',
+          message: `Copiar regras e radar da ${config.names[from]}?`,
+          detail: `Substitui as regras e o radar de ${targets.map(i => config.names[i]).join(', ')}. Os contadores de compras das regras copiadas começam do zero. Liga/desliga, histórico e saldos de cada conta não mudam.`,
+          buttons: ['Copiar', 'Cancelar'], defaultId: 1, cancelId: 1 });
+        if (answer.response === 0) await sniper.copyRules(from, targets);
+      }
       else if (command === 'account-count') {
         if (![3, 4].includes(value)) throw new Error('Escolha 3 ou 4 contas.');
         if (value !== config.accountCount) await setAccountEnabled(3, value === 4, value);
@@ -453,6 +538,7 @@ else {
       }
       publish(); return state();
     });
+    void sniper.start();
     createWindow();
     if (app.isPackaged && configured) {
       const timer = setTimeout(() => { if (!closing) void updates.action('check'); }, 10000);

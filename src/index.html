@@ -18,6 +18,13 @@
     <span id="mode" class="sr-only" role="status">4 contas · grid 2 × 2</span>
     <section id="settings-panel" hidden aria-label="Configurações">
       <section id="identity-panel"><strong>Contas e atalhos</strong><label for="account-count">Quantidade de contas</label><select id="account-count"><option value="3">3 contas</option><option value="4">4 contas</option></select><p>No modo de 3 contas, as três telas ficam lado a lado, em colunas verticais, e a quarta conta é encerrada. Seu login e preferências são preservados. Voltar para 4 carrega essa conta novamente.</p><div id="identities"></div><p>Ctrl+Alt+1 a 4: ampliar a conta. Ctrl+Alt+5: voltar ao grid. Funcionam com o app em foco.</p></section>
+      <section id="sniper-panel" aria-label="Rotom Sniper"><div class="settings-title"><strong>🎯 Rotom Sniper</strong><span id="sniper-version"></span></div>
+      <p>Sniper do Mercado da Comunidade com radar de Shiny, P5 e Nota. O app usa a extensão instalada no seu Chrome, Edge, Brave, Opera ou Vivaldi e a carrega nas contas marcadas. Cada conta tem as próprias regras; o sniper trabalha na página do jogo, com o cockpit aberto ou fechado.</p>
+      <div class="sniper-actions"><button id="sniper-import">Importar do navegador</button><button id="sniper-folder">Escolher pasta…</button><label><input type="checkbox" id="sniper-auto"> Atualizar pelo navegador ao abrir o app</label><button id="sniper-remove">Remover</button></div>
+      <div id="sniper-accounts"></div>
+      <div class="sniper-actions"><label for="sniper-copy-from">Copiar regras e radar de</label><select id="sniper-copy-from"></select><button id="sniper-copy">Copiar para as outras contas ativas</button></div>
+      <div id="sniper-status" role="status"></div>
+      <small>Importar, atualizar ou ligar/desligar recarrega as contas afetadas. 🎯 na barra de cada conta ou Ctrl+Alt+S abre o cockpit da conta ampliada (ou da última usada).</small></section>
       <section id="health-panel"><strong>Alertas e recuperação</strong>
       <label><input type="checkbox" id="health-alerts"> Notificações do Windows</label>
       <label><input type="checkbox" id="health-recover"> Tentar recuperar automaticamente</label>
@@ -33,6 +40,8 @@
         <strong>Desempenho</strong>
         <label class="economy-label"><input id="economy" type="checkbox"> Modo econômico (experimental)</label>
         <p>Reduz animações e temporizadores das páginas em segundo plano ou com o app minimizado. Pode afetar a caça e conexões; desative se notar atrasos.</p>
+        <label class="economy-label"><input id="keep-awake" type="checkbox"> Impedir que o PC suspenda com o app aberto</label>
+        <p>Mantém o Windows acordado para a caça continuar à noite. A tela ainda pode apagar normalmente; vale enquanto o app estiver aberto.</p>
         <div id="account-power"></div>
         <p>Desativar encerra o jogo daquela conta, mas mantém seus cookies. Reativar carrega a página novamente. A escolha vale também na próxima abertura.</p>
         <button id="close-popups">Fechar todos os popups de votação</button>

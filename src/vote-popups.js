@@ -1,10 +1,15 @@
 // Popups de votação usam a mesma sessão da conta, sem copiar cookies.
 const { BrowserWindow } = require('electron');
 const { webURL } = require('./browser-links');
+// O botão VOTE do jogo passou do TopIdle para o IdleHub (idlehub.io/votar/pokeidle-io?jogador=NICK).
+const voteSites = [
+  { hosts: ['idlehub.io', 'www.idlehub.io'], path: '/votar/' },
+  { hosts: ['topidle.com', 'www.topidle.com'], path: '/jogo/' }
+];
 function isVoteURL(value) {
   try {
     const url = webURL(value);
-    return url.protocol === 'https:' && ['topidle.com', 'www.topidle.com'].includes(url.hostname) && url.pathname.startsWith('/jogo/');
+    return url.protocol === 'https:' && voteSites.some(site => site.hosts.includes(url.hostname) && url.pathname.startsWith(site.path));
   } catch { return false; }
 }
 function createVotePopups({ parent, session, accountId }) {
