@@ -4,9 +4,18 @@ const message = document.querySelector('#message');
 const browserOptions = document.querySelector('#browser-options');
 let browserChoices = ['default', 'default', 'default', 'default'];
 let savingBrowsers = false;
+let sniperError = null; // { text, until }: erro do Rotom Sniper mostrado no próprio painel
+// O Electron prefixa erros do processo principal com "Error invoking remote method…"; o usuário só precisa do motivo.
+const errorText = error => String(error?.message ?? error).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '');
 async function command(name, value) {
   try { message.textContent = ''; render(await window.poke.command(name, value)); return true; }
-  catch (error) { message.textContent = error.message; try { render(await window.poke.command('state')); } catch {} return false; }
+  catch (error) { message.textContent = errorText(error); try { render(await window.poke.command('state')); } catch {} return false; }
+}
+async function sniperCommand(name, value) {
+  const ok = await command(name, value);
+  sniperError = ok ? null : { text: message.textContent, until: Date.now() + 20000 };
+  if (!ok) document.querySelector('#sniper-status').textContent = sniperError.text;
+  return ok;
 }
 async function saveBrowsers(choices) {
   if (savingBrowsers) return;
@@ -62,10 +71,10 @@ for (let id = 0; id < 4; id++) {
   const row = document.createElement('div'); row.className = 'sniper-account';
   const label = document.createElement('label');
   const input = document.createElement('input'); input.type = 'checkbox';
-  input.onchange = async () => { input.disabled = true; await command('sniper-enabled', { id, enabled: input.checked }); input.disabled = false; };
+  input.onchange = async () => { input.disabled = true; await sniperCommand('sniper-enabled', { id, enabled: input.checked }); input.disabled = false; };
   label.append(input, document.createElement('span'));
   const open = document.createElement('button'); open.textContent = 'Cockpit';
-  open.onclick = () => command('sniper-cockpit', { id });
+  open.onclick = () => sniperCommand('sniper-cockpit', { id });
   const status = document.createElement('small');
   row.append(label, open, status);
   document.querySelector('#sniper-accounts').append(row);
@@ -74,13 +83,13 @@ for (let id = 0; id < 4; id++) {
 }
 async function sniperAction(button, name, value) {
   button.disabled = true;
-  try { await command(name, value); } finally { button.disabled = false; }
+  try { await sniperCommand(name, value); } finally { button.disabled = false; }
 }
 document.querySelector('#sniper-import').onclick = event => sniperAction(event.currentTarget, 'sniper-import');
 document.querySelector('#sniper-folder').onclick = event => sniperAction(event.currentTarget, 'sniper-folder');
 document.querySelector('#sniper-remove').onclick = event => sniperAction(event.currentTarget, 'sniper-remove');
 document.querySelector('#sniper-copy').onclick = event => sniperAction(event.currentTarget, 'sniper-copy', { from: Number(document.querySelector('#sniper-copy-from').value) });
-document.querySelector('#sniper-auto').onchange = event => command('sniper-auto-update', event.target.checked);
+document.querySelector('#sniper-auto').onchange = event => sniperCommand('sniper-auto-update', event.target.checked);
 document.querySelector('#close-popups').onclick = () => command('close-popups');
 for (let id = 0; id < 4; id++) {
   const form = document.createElement('form'); form.className = 'identity';
@@ -181,7 +190,9 @@ function renderSniper(state) {
   document.querySelector('#sniper-auto').checked = sniper.autoUpdate;
   document.querySelector('#sniper-remove').hidden = !sniper.installed;
   document.querySelectorAll('#sniper-panel button, #sniper-panel select').forEach(el => { if (sniper.busy) el.disabled = true; else if (!el.matches('#sniper-accounts *')) el.disabled = false; });
-  document.querySelector('#sniper-status').textContent = sniper.busy ? 'Trabalhando…' : sniper.message;
+  const recentError = sniperError && Date.now() < sniperError.until ? sniperError.text : '';
+  document.querySelector('#sniper-status').textContent = sniper.busy ? 'Trabalhando…' : recentError || sniper.message;
+  document.querySelector('#sniper-status').classList.toggle('error', !sniper.busy && Boolean(recentError));
   const copyFrom = document.querySelector('#sniper-copy-from');
   state.accounts.forEach(account => {
     const row = document.querySelectorAll('.sniper-account')[account.id];

@@ -112,6 +112,7 @@ nav { display: grid; grid-template-columns: repeat(var(--account-count, 4), minm
 .sniper-account small { color: #a7b7cc; }
 #sniper-status { white-space: pre-line; color: #c7d5e6; min-height: 16px; overflow-wrap: anywhere; }
 #sniper-version { color: #a7b7cc; }
+#sniper-status.error { color: #fda4af; }
 .sniper { padding: 3px; min-width: 25px; font-size: 13px; }
 .sniper.on { border-color: #6ee7b7; background: #1d3b33; }
 @media (max-width: 1100px) { #sniper-accounts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
