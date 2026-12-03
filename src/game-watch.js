@@ -32,6 +32,7 @@ function createGameState({ now = Date.now } = {}) {
   let lastFrameAt = 0, socketOpen = false, socketClosedAt = 0;
   let probe = null, probeAt = 0;
   let placeSince = 0, lastPlace = null;
+  const stats = { frames: 0, captures: 0, kills: 0 }; // desde que o vigia ligou: mostra que as mensagens estão chegando
 
   function merge(partial, full) {
     if (!partial || typeof partial !== 'object') return;
@@ -57,6 +58,7 @@ function createGameState({ now = Date.now } = {}) {
   // Devolve os eventos que merecem aviso, já em texto.
   function onFrame(payload) {
     lastFrameAt = now();
+    stats.frames++;
     if (typeof payload !== 'string' || payload.length > 4_000_000 || SKIP_TYPES.test(payload)) return [];
     let message;
     try { message = JSON.parse(payload); } catch { return []; }
@@ -69,11 +71,13 @@ function createGameState({ now = Date.now } = {}) {
       case 'batalha':
         for (const e of Array.isArray(message.ev) ? message.ev : []) {
           if (e?.k === 'capturado' && e.pokemon) {
+            stats.captures++;
             const p = e.pokemon, what = `${text(p.nome, 30)} Nv ${count(p.level)}`;
             if (p.shiny) events.push({ type: 'shiny', text: `✨ Shiny capturado: ${what}` });
             if (count(p.potencia) >= 5) events.push({ type: 'p5', text: `💎 P5 capturado: ${what}` });
-          } else if (e?.k === 'morte' && e.quem === 'selvagem' && Array.isArray(e.drops)) {
-            for (const d of e.drops) {
+          } else if (e?.k === 'morte' && e.quem === 'selvagem') {
+            stats.kills++;
+            for (const d of Array.isArray(e.drops) ? e.drops : []) {
               const id = Number(d?.itemId);
               if (RARE_DROPS.has(id) || RARE_NAME.test(String(d?.nome ?? ''))) {
                 events.push({ type: 'drop', text: `🎁 Drop raro: ${RARE_DROPS.get(id) ?? text(d.nome, 40)}${count(d.qtd) > 1 ? ` ×${count(d.qtd)}` : ''}` });
@@ -142,6 +146,7 @@ function createGameState({ now = Date.now } = {}) {
       };
     },
     vote: () => Boolean(probe?.vote),
+    stats: () => ({ ...stats }),
     probeAge: () => (probeAt ? now() - probeAt : Infinity)
   };
 }

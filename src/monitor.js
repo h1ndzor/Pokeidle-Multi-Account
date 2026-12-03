@@ -47,6 +47,7 @@ function createMonitor({ accounts, label, options, saveVotes = () => {}, notify,
   const loadedAt = new Map(), baseline = new Map(), lastMemory = new Map();
   const reloads = new Map(); // conta -> { at, mb, place, hunt, checked }
   const batches = new Map(); // conta -> { items, timer }
+  let votesPending = null; // { accounts: Set, timer }: votos disponíveis de várias contas viram um aviso só
   const recent = [];
   let lives = [], livesKnown = null, lastReloadAt = -Infinity, timers = [], dailyTimer = null, probing = false;
 
@@ -137,13 +138,26 @@ function createMonitor({ accounts, label, options, saveVotes = () => {}, notify,
   function checkVote(id, state) {
     const vote = state.vote();
     const votes = opt().votedAt;
-    if (vote && !voteShown.get(id)) { voteShown.set(id, true); push(id, 'reminders', '🗳 Voto disponível no IdleHub.'); }
+    if (vote && !voteShown.get(id)) { voteShown.set(id, true); voteAvailable(id, '🗳 Voto disponível no IdleHub'); }
     if (!vote && lastVote.get(id) === true && Array.isArray(votes)) { votes[id] = now(); voteShown.set(id, false); saveVotes(); }
     if (Array.isArray(votes) && votes[id] && now() - votes[id] >= VOTE_MS) {
       votes[id] = 0; voteShown.set(id, true); saveVotes();
-      push(id, 'reminders', '🗳 Já passaram 24 h do último voto: o IdleHub libera um voto novo.');
+      voteAvailable(id, '🗳 Voto liberado de novo no IdleHub (24 h desde o último)');
     }
     lastVote.set(id, vote);
+  }
+
+  function voteAvailable(id, text) {
+    remember(id, 'reminders', `${text}.`);
+    if (!votesPending) {
+      const pending = { accounts: new Set(), text, timer: at(() => {
+        votesPending = null;
+        const names = [...pending.accounts].sort((a, b) => a - b).map(label);
+        if (allowed('reminders')) notify({ title: 'PokeIdle Multi', body: `${pending.text}: ${names.join(', ')}.`, account: pending.accounts.size === 1 ? [...pending.accounts][0] : null });
+      }, BATCH_MS) };
+      votesPending = pending;
+    }
+    votesPending.accounts.add(id);
   }
 
   function checkReload(id, state) {
@@ -243,6 +257,8 @@ function createMonitor({ accounts, label, options, saveVotes = () => {}, notify,
       dailyTimer = null;
       for (const batch of batches.values()) cancel(batch.timer);
       batches.clear();
+      if (votesPending) cancel(votesPending.timer);
+      votesPending = null;
       for (const i of [...debuggers.keys()]) detach(i);
     },
     attach,
@@ -268,7 +284,7 @@ function createMonitor({ accounts, label, options, saveVotes = () => {}, notify,
       return { nick: g.nick(), place, placeName: place ? PLACE_NAMES[place] : '', hunt: g.hunt(), summary: g.summary(), vote: g.vote(),
         problem: active.get(i)?.text ?? null, memory: lastMemory.get(i) ?? null,
         memoryLimit: settings ? memoryLimit(settings.limitMb, baseline.get(i)) : null,
-        reload: reloads.get(i) ? { at: reloads.get(i).at, mb: reloads.get(i).mb } : null, watching: debuggers.has(i) };
+        reload: reloads.get(i) ? { at: reloads.get(i).at, mb: reloads.get(i).mb } : null, watching: debuggers.has(i), stats: g.stats() };
     },
     state: () => ({ lives: lives.map(l => ({ ...l })), recent: recent.slice(0, 8).map(r => ({ ...r })), nextDaily: nextDaily(18, now()) })
   };

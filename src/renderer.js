@@ -294,10 +294,29 @@ function cell(row, text, title) {
   if (title) el.title = title;
   row.append(el); return el;
 }
+// As listas só são refeitas quando algo muda (o painel recebe estado a cada 3 s).
+const drawn = {};
+const changedPart = (name, value) => { const key = JSON.stringify(value); if (drawn[name] === key) return false; drawn[name] = key; return true; };
+const HEAD_TITLES = { 'Gold/h': 'Ouro ganho por hora, antes dos gastos com bolas e poções', Drops: 'Drops raros da sessão (tokens, fragmentos, peças de TM, tickets…)', Sessão: 'Tempo da sessão de caça atual' };
 function renderGame(state) {
+  // O contador de mensagens muda o tempo todo: fica fora da comparação (refazer a tabela fecharia a dica do mouse).
+  const summaryKey = state.accounts.map(a => [a.name, a.color, a.enabled, a.game && { ...a.game, stats: a.game.stats && [a.game.stats.kills > 0, a.game.stats.captures] }]);
+  if (changedPart('summary', [state.accountCount, summaryKey])) renderSummary(state);
+  const reset = state.game.nextDaily;
+  const today = new Date().toDateString() === new Date(reset).toDateString();
+  document.querySelector('#next-reset').textContent = `Torre e prêmio do Boss renovam às 18h (${today ? 'hoje' : 'amanhã'})`;
+  const names = state.accounts.map(a => a.name);
+  if (changedPart('recent', [names, state.game.recent])) {
+    const recent = state.game.recent.map(item => { const line = document.createElement('div'); line.textContent = `${clock(item.at)} · ${item.account == null ? 'Todas' : names[item.account]} · ${item.text}`; return line; });
+    document.querySelector('#recent').replaceChildren(...recent);
+    document.querySelector('#recent').hidden = !recent.length;
+  }
+  renderLives(state);
+}
+function renderSummary(state) {
   const table = document.querySelector('#summary');
   const head = document.createElement('div'); head.className = 'summary-row head'; head.setAttribute('role', 'row');
-  for (const title of ['Conta', 'Onde', 'XP/h', 'Gold/h', 'Abates', 'Capturas', 'Shinies', 'Drops', 'Sessão', 'Memória', 'Voto']) cell(head, title);
+  for (const title of ['Conta', 'Onde', 'XP/h', 'Gold/h', 'Abates', 'Capturas', 'Shinies', 'Drops', 'Sessão', 'Memória', 'Voto']) cell(head, title, HEAD_TITLES[title]);
   const rows = [head];
   for (const account of state.accounts) {
     if (account.id >= state.accountCount) continue;
@@ -306,7 +325,8 @@ function renderGame(state) {
     row.style.setProperty('--account-color', account.color);
     row.classList.toggle('attention', Boolean(game?.problem));
     cell(row, game?.nick ? `${account.name} (${game.nick})` : account.name).className = 'name';
-    cell(row, !account.enabled ? 'desativada' : game?.problem || where(game), game?.problem || '');
+    const watched = game?.stats ? `Mensagens do servidor lidas: ${game.stats.frames.toLocaleString('pt-BR')} · abates vistos: ${game.stats.kills} · capturas vistas: ${game.stats.captures}` : '';
+    cell(row, !account.enabled ? 'desativada' : game?.problem || where(game), [game?.problem, watched].filter(Boolean).join('\n'));
     cell(row, s ? short(s.xpH) : '—'); cell(row, s ? short(s.goldH) : '—');
     cell(row, s ? short(s.kills) : '—'); cell(row, s ? short(s.captures) : '—');
     cell(row, s ? `${s.shinies}${s.seen ? ` / ${s.seen} vistos` : ''}` : '—'); cell(row, s ? short(s.drops) : '—');
@@ -317,14 +337,8 @@ function renderGame(state) {
     rows.push(row);
   }
   table.replaceChildren(...rows);
-  const reset = state.game.nextDaily;
-  const today = new Date().toDateString() === new Date(reset).toDateString();
-  document.querySelector('#next-reset').textContent = `Torre e prêmio do Boss renovam às 18h (${today ? 'hoje' : 'amanhã'})`;
-  const names = state.accounts.map(a => a.name);
-  const recent = state.game.recent.map(item => { const line = document.createElement('div'); line.textContent = `${clock(item.at)} · ${item.account == null ? 'Todas' : names[item.account]} · ${item.text}`; return line; });
-  document.querySelector('#recent').replaceChildren(...recent);
-  document.querySelector('#recent').hidden = !recent.length;
-  // Lives
+}
+function renderLives(state) {
   const lives = state.game.lives;
   const button = document.querySelector('#lives');
   button.hidden = !lives.length;
@@ -332,6 +346,7 @@ function renderGame(state) {
   button.title = lives.length ? `Lives oficiais no ar: ${lives.map(l => l.name).join(', ')}` : '';
   document.querySelector('#lives-count').textContent = lives.length ? `${lives.length} no ar` : 'nenhuma no ar agora';
   const active = state.accounts.filter(a => a.enabled && a.id < state.accountCount);
+  if (changedPart('lives', [lives, active.map(a => [a.id, a.name])])) {
   const list = lives.map(live => {
     const row = document.createElement('div'); row.className = 'live';
     const name = document.createElement('span');
@@ -347,6 +362,7 @@ function renderGame(state) {
     return row;
   });
   document.querySelector('#lives-list').replaceChildren(...list);
+  }
   if (scrollToLives && !document.querySelector('#settings-panel').hidden) {
     scrollToLives = false;
     document.querySelector('#lives-panel').scrollIntoView({ block: 'start' });

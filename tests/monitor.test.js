@@ -113,20 +113,21 @@ test('compras do Rotom Sniper, voto disponível e lembrete 24 h depois do voto',
     notify: n => notes.push(n), reload: () => {}, memory: () => new Map(), changed: () => {}, now: time.now, every: time.every, at: time.at, stop: time.stop, cancel: time.cancel });
   await monitor.probeAll();
   await time.tick(4000);
-  assert.equal(notes.length, 1);
+  assert.equal(notes.length, 2);
   assert.match(notes[0].body, /Sniper comprou 5× Ultra Ball/);
-  assert.match(notes[0].body, /Voto disponível/);
+  assert.equal(notes[1].body, '🗳 Voto disponível no IdleHub: Conta 1.');
+  assert.equal(notes[1].account, 0);
   page.probe = inGame({ vote: true });
   await monitor.probeAll(); await time.tick(5000);
-  assert.equal(notes.length, 1, 'voto disponível avisa uma vez');
+  assert.equal(notes.length, 2, 'voto disponível avisa uma vez');
   page.probe = inGame({ vote: false });
   await monitor.probeAll();
   assert.equal(options.votedAt[0], time.now(), 'o voto foi registrado');
   assert.equal(saved, 1);
   await time.tick(24 * 3600000);
   await monitor.probeAll(); await time.tick(5000);
-  assert.equal(notes.length, 2);
-  assert.match(notes[1].body, /24 h do último voto/);
+  assert.equal(notes.length, 3);
+  assert.match(notes[2].body, /Voto liberado de novo no IdleHub \(24 h desde o último\): Conta 1\./);
   assert.equal(options.votedAt[0], 0);
 });
 
@@ -187,4 +188,14 @@ test('lives novas avisam (quando ligado) e 18h é calculado no horário de Bras�
   await time.tick(6 * 3600000 + 1000);
   assert.ok(notes.some(n => /Torre Eterna renovou/.test(n.body)));
   monitor.stopAll();
+});
+
+test('voto disponível em várias contas vira uma notificação só', async () => {
+  const pages = [fakePage(inGame({ vote: true })), fakePage(inGame({ vote: false })), fakePage(inGame({ vote: true }))];
+  const { time, notes, monitor } = setup({ pages });
+  await monitor.probeAll();
+  await time.tick(4000);
+  assert.deepEqual(notes.map(n => n.body), ['🗳 Voto disponível no IdleHub: Conta 1, Conta 3.']);
+  assert.equal(notes[0].account, null);
+  assert.equal(monitor.state().recent.filter(r => r.type === 'reminders').length, 2, 'cada conta aparece nos últimos avisos');
 });
