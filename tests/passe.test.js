@@ -142,3 +142,60 @@ test('ignora páginas fechadas e respostas estranhas', async () => {
   assert.deepEqual(results.map(r => r.status), ['erro', 'erro']);
   assert.deepEqual(reports.map(r => r[1]), ['🎟 Passe: a página não respondeu', '🎟 Passe: a página não respondeu']);
 });
+
+function fakePages(replies, claimResult = () => ({ status: 'ok', title: 'Dia 2!', prizes: ['200 coins'] })) {
+  const claimed = [];
+  const pages = Object.keys(replies).map(Number).map(id => ({ id, wc: {
+    isDestroyed: () => false,
+    executeJavaScript: async code => {
+      if (code === QUERY) return replies[id];
+      claimed.push(id);
+      const result = claimResult(id);
+      if (result.status === 'ok') replies[id] = 'nada';
+      return result;
+    }
+  } }));
+  return { pages, claimed };
+}
+
+test('pega sozinho só nas contas ligadas e fora da conta ampliada, e tenta de novo depois de 5 min', async () => {
+  const replies = { 0: 'pronto', 1: 'pronto', 2: 'pronto', 3: 'nada' };
+  let busyResult = true;
+  const { pages, claimed } = fakePages(replies, id => (id === 2 && busyResult ? { status: 'ocupada', modal: 'mercado' } : { status: 'ok', title: 'Dia 2!', prizes: ['200 coins'] }));
+  let clock = Date.parse('2026-12-05T13:00:00Z'); // 10:00 em Brasília
+  const reports = [], history = [];
+  let zoomed = 1;
+  const passe = createPasse({ pages: () => pages, changed: () => {}, report: (id, text) => reports.push([id, text]), history: (id, text) => history.push([id, text]),
+    auto: id => id !== 3, skip: id => id === zoomed, now: () => clock });
+  await passe.refreshAll();
+  assert.deepEqual(claimed, [0, 2]); // a 1 está ampliada; a 2 estava com o mercado aberto
+  assert.deepEqual(reports, [[0, '🎟 Dia 2: 200 coins']]);
+  assert.deepEqual(history, [[0, '🎟 Dia 2: 200 coins (sozinho).']]);
+  assert.equal(passe.stateOf(0), 'nada');
+  zoomed = null; busyResult = false;
+  await passe.refreshAll();
+  assert.deepEqual(claimed, [0, 2, 1]); // a 2 só volta a tentar depois de 5 min
+  clock += 5 * 60000;
+  await passe.refreshAll();
+  assert.deepEqual(claimed, [0, 2, 1, 2]);
+  assert.equal(passe.summary().ready, 0);
+});
+
+test('lembra às 21h das contas com o Passe de hoje parado, uma vez por dia', async () => {
+  const replies = { 0: 'pronto', 1: 'nada', 2: 'pronto' };
+  const { pages } = fakePages(replies);
+  let clock = Date.parse('2026-12-05T23:59:00Z'); // 20:59 em Brasília
+  const reminders = [];
+  const passe = createPasse({ pages: () => pages, changed: () => {}, remind: ids => reminders.push(ids), now: () => clock });
+  await passe.refreshAll();
+  assert.deepEqual(reminders, []);
+  clock += 60000; // 21:00
+  await passe.refreshAll();
+  assert.deepEqual(reminders, [[0, 2]]);
+  await passe.refreshAll();
+  assert.equal(reminders.length, 1);
+  clock = Date.parse('2026-12-07T00:30:00Z'); // 21:30 do dia seguinte, tudo pego
+  replies[0] = 'nada'; replies[2] = 'nada';
+  await passe.refreshAll();
+  assert.equal(reminders.length, 1);
+});

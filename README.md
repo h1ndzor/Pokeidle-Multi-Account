@@ -50,7 +50,7 @@ A extensão **/hunt for PokeIdle** (Chrome Web Store) mostra, acima do pokémon 
 
 ## Resumo, alertas e lembretes
 
-O app acompanha o jogo de cada conta **só lendo**: as mensagens que o servidor manda para a página (pelo protocolo de depuração do Chromium, o mesmo das ferramentas de desenvolvedor) e, a cada 20 segundos, a sessão de caça que o próprio jogo guarda, a janela de "Conta aberta em outro lugar", a tela de login e o selo de voto. Nada é enviado ao jogo (as ações no jogo são a troca automática da Torre, se você ligar, e o botão **🎟 Passe**, quando você clica). O app não lê a chave de login da conta.
+O app acompanha o jogo de cada conta **só lendo**: as mensagens que o servidor manda para a página (pelo protocolo de depuração do Chromium, o mesmo das ferramentas de desenvolvedor) e, a cada 20 segundos, a sessão de caça que o próprio jogo guarda, a janela de "Conta aberta em outro lugar", a tela de login e o selo de voto. Nada é enviado ao jogo: as ações no jogo são as que você liga (troca e entrada automáticas da Torre, Passe sozinho) e o botão **🎟 Passe**, sempre pelos botões do próprio jogo. O app não lê a chave de login da conta.
 
 - **📊 Resumo das contas** (primeira seção das Configurações, **Resumo**): nick, onde a conta está (hunt, Centro, arena do Boss, Torre…), XP/h, Gold/h, abates, capturas, shinies, drops raros e tempo da sessão de caça atual, memória da página e voto disponível. Passar o mouse no nome da conta mostra o mesmo resumo. Logo abaixo ficam os últimos avisos.
 - **Conta caída ou parada:** "Conta aberta em outro lugar", aviso de conta do jogo (como muitas contas no mesmo IP), tela de login, sem conexão com o servidor há mais de 1 minuto, servidor sem responder há 2 minutos ou conta parada no Centro Pokémon há mais de 3 minutos (sem poção ou revive). A conta fica destacada e o Windows avisa uma vez por ocorrência. Login e conexão precisam aparecer em duas consultas seguidas, para uma recarga normal não virar alarme.
@@ -72,6 +72,19 @@ Em **Configurações → 🗼 Torre**, ligue as contas que devem trocar o pokém
 
 O que aconteceu em cada andar aparece no painel e nos últimos avisos do resumo.
 
+### Entrada diária automática e lembrete
+
+A Torre tem uma entrada por dia, renova às **18h** de Brasília, custa Boss Tokens conforme o andar escolhido e a entrada é pelo Centro Pokémon. Em **Configurações → 🗼 Torre → Entrada diária automática**, ligue as contas e escolha até qual andar subir (começa desligada).
+
+- Entre **18h05 e 17h30**, a conta abre a Torre para ver se a entrada de hoje está livre, sai da hunt para o Centro, cura a equipe com a enfermeira, escolhe o andar e confirma "Entrar na Torre". Tudo pelos botões do jogo.
+- Sem tokens para o andar escolhido, entra no maior andar que der para pagar abaixo dele; sem tokens nenhum, espera e tenta de novo em 1 hora.
+- Uma conta por vez. Não mexe na conta ampliada, nem em conta na arena, no Safari, no Místico ou em casa (espera ela voltar à hunt ou ao Centro).
+- Com a troca automática ligada na mesma conta, o app troca os pokémon a cada andar.
+- No fim da subida, cura a equipe e recarrega a página da conta já na hunt de antes, pelo atalho `?hunt=` do próprio jogo.
+- Subida feita por você conta como feita: o app não entra de novo no mesmo dia.
+
+Às **16h**, se alguma conta ainda não fez a Torre de hoje e tem tokens para entrar, chega um lembrete. Para isso, o app abre e fecha a janela da Torre nas contas (menos na ampliada). O lembrete segue a opção **Lembretes** dos alertas.
+
 ## Passe de Batalha
 
 **🎟 Passe** na barra de cima (ou **Ctrl+Alt+P**) pega o prêmio do dia do Passe de Batalha em todas as contas de uma vez, inclusive o prêmio VIP do dia, se o VIP estiver ativo. O número ao lado do botão mostra quantas contas têm prêmio para pegar agora (o app confere a cada 20 segundos, pelo mesmo selo que o jogo põe no botão do Passe).
@@ -80,6 +93,8 @@ O que aconteceu em cada andar aparece no painel e nos últimos avisos do resumo.
 - Funciona também no modo ULTRA.
 - Conta sem prêmio, fora do jogo ou com outra janela do jogo aberta (mercado, mapa…) não é mexida.
 - O resultado de cada conta (dia e prêmios, ou o motivo de não ter pego) aparece na linha de status dela, na barra, por um minuto.
+
+Em **Configurações → 🎟 Passe**, marque **Pegar sozinho** nas contas em que o app deve pegar o prêmio assim que ele libera (o dia do Passe vira à meia-noite de Brasília). Funciona com o app minimizado; não mexe na conta ampliada nem em conta com outra janela do jogo aberta (tenta de novo em 5 minutos). Às **21h**, se alguma conta ainda não pegou o Passe do dia, chega um lembrete (faltar um dia volta a trilha ao Dia 1). O lembrete segue a opção **Lembretes** dos alertas.
 
 ## Monitor em retrato
 

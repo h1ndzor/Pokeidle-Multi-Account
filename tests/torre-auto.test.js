@@ -1,0 +1,231 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createTorreAuto, pickTarget, pageTorreCheck, pageTorreEnter, pageGoCenter, HEAL, STRIP_HUNT_PARAM } = require('../src/torre-auto');
+
+const at = iso => Date.parse(iso);
+// 19:00 em Brasília = 22:00 UTC: dentro da janela (depois das 18:05, antes das 17:30 do dia seguinte).
+const EVENING = at('2026-12-05T22:00:00Z');
+
+function fakeGame({ place = 'hunt', hunt = 'rota-1' } = {}) {
+  const g = { where: place, slug: hunt, torre: null };
+  return {
+    g,
+    api: {
+      place: () => (g.torre ? 'torre' : g.where),
+      hunt: () => g.slug,
+      inCenter: () => g.where === 'centro' && !g.torre,
+      tower: () => g.torre
+    }
+  };
+}
+
+function setup({ games, settings = {}, check = () => ({ status: 'livre', affordable: [10, 20, 30], tokens: 3 }), enterOk = true, zoomed = null, clock = EVENING } = {}) {
+  const log = [], reports = [], history = [], reminders = [], reloads = [];
+  const doneDays = {};
+  const t = { now: clock };
+  const auto = createTorreAuto({
+    accounts: () => Object.keys(games).map(id => ({ id: Number(id) })),
+    settings: id => ({ enabled: false, alvo: 30, ...settings[id] }),
+    done: { get: id => doneDays[id], set: (id, day) => { doneDays[id] = day; } },
+    zoomed: () => zoomed,
+    run: async (id, code) => {
+      const game = games[id].g;
+      if (code.includes('pageTorreCheck')) { log.push([id, 'check']); return check(id); }
+      if (code.includes('pageGoCenter')) { log.push([id, 'centro']); game.where = 'centro'; return { ok: true }; }
+      if (code === HEAL) { log.push([id, 'curar']); return true; }
+      if (code.includes('pageTorreEnter')) { const alvo = Number(code.match(/\((\d+)\)$/)[1]); log.push([id, `entrar ${alvo}`]); if (enterOk) game.torre = { andar: 1, alvo }; return enterOk ? { ok: true } : { ok: false, step: 'confirmação' }; }
+      if (code === STRIP_HUNT_PARAM) { log.push([id, 'limpar url']); return true; }
+      throw new Error('script inesperado');
+    },
+    reloadToHunt: (id, slug) => { reloads.push([id, slug]); },
+    report: (id, text) => reports.push([id, text]),
+    history: (id, text) => history.push([id, text]),
+    remind: (ids, text) => reminders.push([ids, text]),
+    now: () => t.now,
+    sleep: async ms => { t.now += ms; }
+  });
+  for (const [id, game] of Object.entries(games)) auto.observe(Number(id), game.api);
+  return { auto, log, reports, history, reminders, reloads, doneDays, t };
+}
+
+test('escolhe o maior andar pago sem passar do escolhido', () => {
+  assert.equal(pickTarget(30, [10, 20, 30, 40]), 30);
+  assert.equal(pickTarget(50, [10, 20]), 20);
+  assert.equal(pickTarget(100, [10, 20, 30, 40, 50, 60, 100]), 100);
+  assert.equal(pickTarget(10, []), null);
+});
+
+test('entra sozinha a partir da hunt: Centro, cura, andar, e volta para a hunt no fim', async () => {
+  const games = { 0: fakeGame({ place: 'hunt', hunt: 'floresta' }) };
+  const { auto, log, reports, reloads, doneDays, t } = setup({ games, settings: { 0: { enabled: true, alvo: 30 } } });
+  await auto.tick();
+  assert.deepEqual(log, [[0, 'check'], [0, 'centro'], [0, 'curar'], [0, 'entrar 30']]);
+  assert.equal(doneDays[0], '2026-12-05');
+  assert.equal(auto.status(0), 'na Torre (alvo: andar 30)');
+  assert.equal(auto.busy(0), true);
+  assert.deepEqual(reports, [[0, '🗼 Entrou na Torre sozinha (até o andar 30)']]);
+  games[0].g.torre = { andar: 17, alvo: 30 };
+  await auto.tick();
+  // A subida acabou (derrota no 18): a conta está no Centro.
+  games[0].g.torre = null; games[0].g.where = 'centro';
+  await auto.tick();
+  assert.deepEqual(log.slice(4), [[0, 'curar']]);
+  assert.deepEqual(reloads, [[0, 'floresta']]);
+  assert.equal(auto.returning(0), true);
+  games[0].g.where = 'hunt';
+  t.now += 30000;
+  await auto.tick();
+  assert.deepEqual(log.slice(5), [[0, 'limpar url']]);
+  assert.equal(auto.status(0), 'Torre de hoje feita (andar 17)');
+  assert.equal(auto.busy(0), false);
+  // Mesmo dia da Torre: não entra de novo.
+  t.now += 60 * 60000;
+  await auto.tick();
+  assert.equal(log.length, 6);
+});
+
+test('não mexe em conta desligada, ampliada, ocupada, fora da janela ou com a entrada já usada', async () => {
+  const games = { 0: fakeGame(), 1: fakeGame(), 2: fakeGame({ place: 'arena' }), 3: fakeGame() };
+  const { auto, log } = setup({ games, zoomed: 1, settings: { 1: { enabled: true }, 2: { enabled: true }, 3: { enabled: true } }, check: () => ({ status: 'usada', affordable: [], tokens: 0 }) });
+  await auto.tick();
+  assert.deepEqual(log, [[3, 'check']]); // 0 desligada, 1 ampliada, 2 na arena (só espera)
+  assert.equal(auto.status(2), 'esperando: a conta está na arena do Boss');
+  assert.equal(auto.status(3), 'entrada de hoje já usada');
+  await auto.tick();
+  assert.equal(log.length, 1);
+  // 17:45 em Brasília: perto da renovação, não começa (só confere para o lembrete das 16h).
+  const late = setup({ games: { 0: fakeGame() }, settings: { 0: { enabled: true } }, clock: at('2026-12-05T20:45:00Z') });
+  await late.auto.tick();
+  assert.deepEqual(late.log, [[0, 'check']]);
+  assert.equal(late.reminders.length, 1);
+});
+
+test('janela do jogo aberta ou sem tokens: tenta de novo mais tarde', async () => {
+  let reply = { status: 'ocupada', modal: 'mercado' };
+  const games = { 0: fakeGame() };
+  const { auto, log, t } = setup({ games, settings: { 0: { enabled: true, alvo: 50 } }, check: () => reply });
+  await auto.tick();
+  assert.equal(auto.status(0), 'janela do jogo aberta: tenta de novo em 10 min');
+  t.now += 5 * 60000; await auto.tick();
+  assert.equal(log.length, 1);
+  reply = { status: 'livre', affordable: [], tokens: 0 };
+  t.now += 5 * 60000; await auto.tick();
+  assert.equal(log.length, 2);
+  assert.equal(auto.status(0), 'sem Boss Tokens para entrar (tem 0)');
+  t.now += 30 * 60000; await auto.tick();
+  assert.equal(log.length, 2);
+  reply = { status: 'livre', affordable: [10, 20], tokens: 2 };
+  t.now += 30 * 60000; await auto.tick();
+  assert.deepEqual(log.slice(2), [[0, 'check'], [0, 'centro'], [0, 'curar'], [0, 'entrar 20']]);
+});
+
+test('se não entrar, volta para a hunt de antes', async () => {
+  const games = { 0: fakeGame({ hunt: 'praia' }) };
+  const { auto, reloads } = setup({ games, settings: { 0: { enabled: true } }, enterOk: false });
+  await auto.tick();
+  assert.deepEqual(reloads, [[0, 'praia']]);
+  assert.match(auto.status(0), /não entrou na Torre \(confirmação\)/);
+  assert.equal(auto.returning(0), true);
+});
+
+test('subida feita na mão conta como feita e não vira entrada automática', async () => {
+  const games = { 0: fakeGame() };
+  const { auto, log, doneDays, reloads } = setup({ games, settings: { 0: { enabled: true } } });
+  games[0].g.torre = { andar: 4, alvo: 10 };
+  await auto.tick();
+  assert.equal(doneDays[0], '2026-12-05');
+  assert.equal(auto.status(0), 'na Torre (andar 4)');
+  games[0].g.torre = null; games[0].g.where = 'centro';
+  await auto.tick();
+  assert.equal(auto.status(0), 'Torre de hoje feita (andar 4)');
+  assert.deepEqual(log, []);
+  assert.deepEqual(reloads, []);
+});
+
+test('lembra às 16h das contas sem a Torre de hoje, conferindo as que dá', async () => {
+  const games = { 0: fakeGame(), 1: fakeGame(), 2: fakeGame(), 3: fakeGame() };
+  const replies = { 0: { status: 'livre', affordable: [10], tokens: 1 }, 2: { status: 'usada' }, 3: { status: 'livre', affordable: [], tokens: 0 } };
+  const { auto, log, reminders, t } = setup({ games, zoomed: 1, check: id => replies[id], clock: at('2026-12-06T18:59:00Z') }); // 15:59
+  await auto.tick();
+  assert.deepEqual(reminders, []);
+  t.now += 60000; // 16:00
+  await auto.tick();
+  assert.deepEqual(log, [[0, 'check'], [2, 'check'], [3, 'check']]);
+  assert.deepEqual(reminders, [[[0, 1], '🗼 Torre de hoje ainda não feita (renova às 18:00)']]);
+  t.now += 60 * 60000;
+  await auto.tick();
+  assert.equal(reminders.length, 1);
+});
+
+// ---- Scripts da página, contra uma imitação mínima da janela da Torre do jogo ----
+
+function fakeTorrePage({ estado = 'livre', tokens = 3, otherModal = null, confirmTitle = 'Entrar na Torre?' } = {}) {
+  const page = { modal: otherModal, alvo: 10, confirm: false, entered: null, closed: 0, estado };
+  const classes = list => ({ contains: c => list().includes(c) });
+  const costOf = a => (a === 100 ? 10 : a / 10);
+  const targets = [10, 20, 30, 40, 50, 60, 100].map(a => ({ dataset: { trrAlvo: String(a) }, classList: classes(() => [...(a === page.alvo ? ['on'] : []), ...(costOf(a) > tokens ? ['sem'] : [])]), click: () => { page.alvo = a; } }));
+  const enterButton = { get disabled() { return page.estado !== 'livre' || costOf(page.alvo) > tokens; }, click: () => { page.confirm = true; } };
+  const doc = {
+    querySelector(s) {
+      if (s === 'button[data-modal="torre"]') return { classList: classes(() => []), click: () => { page.modal = 'torre'; } };
+      if (s === '#app') return { classList: classes(() => []) };
+      if (s === '#modal') return { classList: classes(() => (page.modal ? [] : ['hidden'])) };
+      if (s === '#modal .modal-caixa') return { dataset: { modal: page.modal } };
+      if (s === '#modal-fechar') return { click: () => { page.modal = null; page.closed++; } };
+      if (page.modal === 'torre') {
+        if (s === '#trr-janela .trr-j-estado') return { classList: classes(() => [page.estado]) };
+        if (s === '#trr-janela .trr-j-estado.livre') return page.estado === 'livre' ? {} : null;
+        if (s === '#trr-janela .trr-j-entrada .trr-j-topo em') return { textContent: `Você tem ${tokens}` };
+        const m = s.match(/^#trr-janela \[data-trr-alvo="(\d+)"\]$/);
+        if (m) return targets.find(b => b.dataset.trrAlvo === m[1]) ?? null;
+        if (s === '#trr-entrar') return enterButton;
+      }
+      if (s === '#confirmar') return { classList: classes(() => (page.confirm ? [] : ['hidden'])) };
+      if (s === '#confirmar-titulo') return { textContent: confirmTitle };
+      if (s === '#confirmar-sim') return { disabled: false, click: () => { page.confirm = false; page.entered = page.alvo; } };
+      return null;
+    },
+    querySelectorAll(s) { return s === '#trr-janela [data-trr-alvo]' && page.modal === 'torre' ? targets : []; }
+  };
+  return { page, doc };
+}
+
+async function inPage(doc, fn, ...args) {
+  const previous = global.document;
+  global.document = doc;
+  try { return await fn(...args); } finally { global.document = previous; }
+}
+
+test('confere a Torre pela janela do jogo e fecha', async () => {
+  const { page, doc } = fakeTorrePage({ tokens: 3 });
+  assert.deepEqual(await inPage(doc, pageTorreCheck), { status: 'livre', affordable: [10, 20, 30], tokens: 3 });
+  assert.equal(page.modal, null);
+  const used = fakeTorrePage({ estado: 'usada' });
+  assert.equal((await inPage(used.doc, pageTorreCheck)).status, 'usada');
+  const busy = fakeTorrePage({ otherModal: 'mercado' });
+  assert.deepEqual(await inPage(busy.doc, pageTorreCheck), { status: 'ocupada', modal: 'mercado' });
+  assert.equal(busy.page.modal, 'mercado');
+});
+
+test('entra escolhendo o andar e confirmando só a caixa da Torre', async () => {
+  const { page, doc } = fakeTorrePage({ tokens: 3 });
+  assert.deepEqual(await inPage(doc, pageTorreEnter, 30), { ok: true });
+  assert.equal(page.entered, 30);
+  assert.equal(page.modal, null);
+  const poor = fakeTorrePage({ tokens: 1 });
+  assert.deepEqual(await inPage(poor.doc, pageTorreEnter, 30), { ok: false, step: 'botão Entrar' });
+  assert.equal(poor.page.entered, null);
+  const other = fakeTorrePage({ confirmTitle: 'Vender tudo?' });
+  assert.deepEqual(await inPage(other.doc, pageTorreEnter, 10), { ok: false, step: 'confirmação' });
+  assert.equal(other.page.entered, null);
+  const used = fakeTorrePage({ estado: 'usada' });
+  assert.deepEqual(await inPage(used.doc, pageTorreEnter, 10), { ok: false, step: 'entrada de hoje não está livre' });
+});
+
+test('vai ao Centro pelo botão do jogo, esperando o tempo de combate', async () => {
+  let disabledUntil = Date.now() + 400, clicked = 0;
+  const button = { classList: { contains: () => false }, get disabled() { return Date.now() < disabledUntil; }, click: () => { clicked++; } };
+  const doc = { querySelector: s => (s === '#ir-centro' ? button : s === '#eco-ir-centro' ? { classList: { contains: c => c === 'hidden' } } : null) };
+  assert.deepEqual(await inPage(doc, pageGoCenter), { ok: true });
+  assert.equal(clicked, 1);
+});

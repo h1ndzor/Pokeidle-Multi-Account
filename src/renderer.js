@@ -124,7 +124,29 @@ for (let id = 0; id < 4; id++) {
   row.append(label, document.createElement('small'));
   document.querySelector('#torre-accounts').append(row);
 }
-const NOTIFY_LABELS = { quedas: 'Conta caída ou parada', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', sniper: 'Compras do Rotom Sniper', reminders: 'Lembretes (18h e voto)', lives: 'Live oficial começou' };
+const TORRE_TARGETS = [10, 20, 30, 40, 50, 60, 100];
+for (let id = 0; id < 4; id++) {
+  const row = document.createElement('div'); row.className = 'torre-account torre-auto-account';
+  const label = document.createElement('label');
+  const input = document.createElement('input'); input.type = 'checkbox';
+  input.onchange = async () => { input.disabled = true; await command('torre-auto', { id, enabled: input.checked }); input.disabled = false; };
+  label.append(input, document.createElement('span'));
+  const select = document.createElement('select'); select.title = 'Até qual andar subir';
+  for (const alvo of TORRE_TARGETS) { const option = document.createElement('option'); option.value = String(alvo); option.textContent = alvo === 100 ? 'Torre inteira' : `Andar ${alvo}`; select.append(option); }
+  select.onchange = async () => { select.disabled = true; await command('torre-auto', { id, alvo: Number(select.value) }); select.disabled = false; };
+  row.append(label, select, document.createElement('small'));
+  document.querySelector('#torre-auto-accounts').append(row);
+}
+for (let id = 0; id < 4; id++) {
+  const row = document.createElement('div'); row.className = 'torre-account passe-account';
+  const label = document.createElement('label');
+  const input = document.createElement('input'); input.type = 'checkbox';
+  input.onchange = async () => { input.disabled = true; await command('passe-auto', { id, enabled: input.checked }); input.disabled = false; };
+  label.append(input, document.createElement('span'));
+  row.append(label, document.createElement('small'));
+  document.querySelector('#passe-accounts').append(row);
+}
+const NOTIFY_LABELS = { quedas: 'Conta caída ou parada', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', sniper: 'Compras do Rotom Sniper', reminders: 'Lembretes (18h, voto, Passe e Torre)', lives: 'Live oficial começou' };
 for (const [key, text] of Object.entries(NOTIFY_LABELS)) {
   const label = document.createElement('label');
   const input = document.createElement('input'); input.type = 'checkbox'; input.dataset.key = key;
@@ -213,6 +235,28 @@ function render(state) {
     small.textContent = !account.enabled ? 'conta desativada' : !account.torre.enabled ? 'desligada'
       : account.torre.status || (account.game?.place === 'torre' ? 'avaliando o andar…' : 'ligada: age quando a conta entrar na Torre');
     small.title = small.textContent;
+  });
+  state.accounts.forEach(account => {
+    const row = document.querySelectorAll('.torre-auto-account')[account.id];
+    row.hidden = account.id >= state.accountCount;
+    const input = row.querySelector('input'), select = row.querySelector('select');
+    if (document.activeElement !== input) input.checked = account.torreAuto.enabled;
+    if (document.activeElement !== select) select.value = String(account.torreAuto.alvo);
+    input.disabled = !account.enabled;
+    row.querySelector('span').textContent = account.name;
+    const small = row.querySelector('small');
+    small.textContent = !account.enabled ? 'conta desativada' : account.torreAuto.status || (account.torreAuto.enabled ? 'ligada: entra quando a Torre de hoje estiver livre' : 'desligada');
+    small.title = small.textContent;
+    const passeRow = document.querySelectorAll('.passe-account')[account.id];
+    passeRow.hidden = account.id >= state.accountCount;
+    const passeInput = passeRow.querySelector('input');
+    if (document.activeElement !== passeInput) passeInput.checked = account.passeAuto;
+    passeInput.disabled = !account.enabled;
+    passeRow.querySelector('span').textContent = account.name;
+    const passeSmall = passeRow.querySelector('small');
+    const passeState = { pronto: 'prêmio de hoje para pegar', nada: 'nada para pegar agora', fora: 'conta fora do jogo' }[account.passe] ?? 'conferindo…';
+    passeSmall.textContent = !account.enabled ? 'conta desativada' : `${account.passeAuto ? 'pega sozinho' : 'só pelo botão'} · ${passeState}`;
+    passeSmall.title = passeSmall.textContent;
   });
   renderUltra(state);
   renderPasse(state);
@@ -305,7 +349,7 @@ function render(state) {
   });
   browserChoices = state.accounts.map(a => a.browser);
   // Cada cartão por conta leva a cor da conta, como na barra de cima.
-  for (const selector of ['#sniper-accounts', '#hunt-accounts', '#torre-accounts', '#account-power', '#identities', '#browser-options']) {
+  for (const selector of ['#sniper-accounts', '#hunt-accounts', '#torre-accounts', '#torre-auto-accounts', '#passe-accounts', '#account-power', '#identities', '#browser-options']) {
     [...document.querySelector(selector).children].forEach((item, i) => { if (state.accounts[i]) item.style.setProperty('--account-color', state.accounts[i].color); });
   }
 }
@@ -325,8 +369,10 @@ function renderBadges(state) {
     const name = key === 'sniper' ? 'Rotom Sniper' : '/hunt';
     badge(key, state[key].installed && wanted ? `${loaded}/${wanted}` : '', loaded === wanted ? 'ok' : 'warn', `${name} carregado em ${loaded} de ${wanted} conta${wanted === 1 ? '' : 's'}`);
   }
-  const torre = active.filter(a => a.torre.enabled).length;
-  badge('torre', torre ? String(torre) : '', 'ok', `Troca automática ligada em ${torre} conta${torre === 1 ? '' : 's'}`);
+  const torre = active.filter(a => a.torre.enabled || a.torreAuto.enabled).length;
+  badge('torre', torre ? String(torre) : '', 'ok', `Troca ou entrada automática ligada em ${torre} conta${torre === 1 ? '' : 's'}`);
+  const passeReady = active.filter(a => a.passe === 'pronto').length;
+  badge('passe', passeReady ? String(passeReady) : '', 'warn', `Prêmio do Passe para pegar em ${passeReady} conta${passeReady === 1 ? '' : 's'}`);
   const phase = state.update?.phase;
   badge('updates', ['available', 'downloading', 'ready', 'installing'].includes(phase) ? 'nova' : '', 'ok', state.update?.nextVersion ? `Versão ${state.update.nextVersion}` : 'Versão nova');
 }

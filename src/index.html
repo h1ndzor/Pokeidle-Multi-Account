@@ -35,6 +35,7 @@
             <button type="button" role="tab" id="tab-sniper" data-panel="sniper-panel" aria-controls="sniper-panel"><span class="tab-icon" aria-hidden="true">🎯</span><span class="tab-label">Rotom Sniper</span><span class="tab-badge" id="badge-sniper"></span></button>
             <button type="button" role="tab" id="tab-hunt" data-panel="hunt-panel" aria-controls="hunt-panel"><span class="tab-icon" aria-hidden="true">🗡</span><span class="tab-label">/hunt</span><span class="tab-badge" id="badge-hunt"></span></button>
             <button type="button" role="tab" id="tab-torre" data-panel="torre-panel" aria-controls="torre-panel"><span class="tab-icon" aria-hidden="true">🗼</span><span class="tab-label">Torre</span><span class="tab-badge" id="badge-torre"></span></button>
+            <button type="button" role="tab" id="tab-passe" data-panel="passe-panel" aria-controls="passe-panel"><span class="tab-icon" aria-hidden="true">🎟</span><span class="tab-label">Passe</span><span class="tab-badge" id="badge-passe"></span></button>
             <span class="tab-group" role="presentation">Aplicativo</span>
             <button type="button" role="tab" id="tab-health" data-panel="health-panel" aria-controls="health-panel"><span class="tab-icon" aria-hidden="true">🔔</span><span class="tab-label">Alertas</span><span class="tab-badge" id="badge-health"></span></button>
             <button type="button" role="tab" id="tab-performance" data-panel="performance" aria-controls="performance"><span class="tab-icon" aria-hidden="true">⚡</span><span class="tab-label">Desempenho</span><span class="tab-badge" id="badge-performance"></span></button>
@@ -52,7 +53,7 @@
               <p class="section-desc">Onde cada conta está e como vai a sessão de caça atual. Passe o mouse num valor para ver detalhes.</p>
               <div id="summary" role="table" aria-label="Sessão de caça de cada conta"></div>
               <div class="card recent-card"><h3>Últimos avisos</h3><div id="recent" aria-label="Últimos avisos"></div></div>
-              <small class="note">Dados da sessão de caça que o próprio jogo guarda (XP/h e Gold/h desde que a conta entrou na hunt atual) e das mensagens que o servidor manda para a página. O app só lê; as ações no jogo são a troca automática da Torre, se você ligar, e o botão 🎟 Passe, quando você clica.</small>
+              <small class="note">Dados da sessão de caça que o próprio jogo guarda (XP/h e Gold/h desde que a conta entrou na hunt atual) e das mensagens que o servidor manda para a página. O app só lê; as ações no jogo são as que você liga (Torre e Passe automáticos) e o botão 🎟 Passe, sempre pelos botões do jogo.</small>
             </section>
 
             <section id="lives-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-lives" tabindex="-1" hidden>
@@ -146,15 +147,35 @@
             </section>
 
             <section id="torre-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-torre" tabindex="-1" hidden>
-              <div class="section-head"><h2>🗼 Torre: troca automática</h2></div>
-              <p class="section-desc">A cada andar da Torre Eterna, coloca em campo o pokémon da sua equipe com vantagem real e volta para o seu escolhido quando a vantagem acaba ou a Torre termina.</p>
+              <div class="section-head"><h2>🗼 Torre Eterna</h2></div>
+              <p class="section-desc">Troca automática de pokémon a cada andar e, se quiser, a entrada de cada dia feita pelo app. Às 16h, lembrete das contas que ainda não fizeram a Torre de hoje (ela renova às 18h).</p>
               <div class="card">
-                <h3>Contas</h3>
+                <h3>Troca automática</h3>
+                <p class="card-desc">Coloca em campo o pokémon da sua equipe com vantagem real e volta para o seu escolhido quando a vantagem acaba ou a Torre termina.</p>
                 <div id="torre-accounts" class="account-grid torre-accounts"></div>
+              </div>
+              <div class="card">
+                <h3>Entrada diária automática</h3>
+                <p class="card-desc">Entre 18h05 e 17h30, a conta sai da hunt, cura a equipe no Centro e entra na Torre até o andar escolhido (ou o maior que os Boss Tokens pagarem, sem passar dele). No fim, cura e volta para a hunt. Não mexe na conta ampliada nem em conta na arena, no Safari ou em casa.</p>
+                <div id="torre-auto-accounts" class="account-grid torre-accounts"></div>
               </div>
               <details class="card help">
                 <summary>Como funciona</summary>
-                <p>Vale contra os pokémon daquele andar, inclusive o boss do dia. Usa a tabela de tipos, os golpes e o poder que o próprio jogo usa. Só troca com ganho de pelo menos 50%, no máximo uma vez por andar e com 45 s entre trocas, pelo mesmo clique que você daria na lista "Equipe" do jogo. No modo ULTRA a lista some e a troca fica parada.</p>
+                <p><b>Entrada diária:</b> pelos mesmos botões do jogo: abre a Torre, vê se a entrada de hoje está livre, vai ao Centro, fala com a enfermeira, escolhe o andar, clica em "Entrar na Torre" e confirma. Ligue também a troca automática na mesma conta. Na volta, a página da conta recarrega já na hunt de antes (o atalho ?hunt= do próprio jogo).</p>
+                <p><b>Troca automática:</b> vale contra os pokémon daquele andar, inclusive o boss do dia. Usa a tabela de tipos, os golpes e o poder que o próprio jogo usa. Só troca com ganho de pelo menos 50%, no máximo uma vez por andar e com 45 s entre trocas, pelo mesmo clique que você daria na lista "Equipe" do jogo. No modo ULTRA a lista some e a troca fica parada.</p>
+              </details>
+            </section>
+
+            <section id="passe-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-passe" tabindex="-1" hidden>
+              <div class="section-head"><h2>🎟 Passe de Batalha</h2></div>
+              <p class="section-desc">O botão 🎟 Passe na barra pega o prêmio do dia em todas as contas. Aqui você escolhe as contas em que o app pega sozinho assim que o prêmio libera (meia-noite de Brasília). Às 21h, lembrete das contas que ainda não pegaram: faltar um dia volta a trilha ao Dia 1.</p>
+              <div class="card">
+                <h3>Pegar sozinho</h3>
+                <div id="passe-accounts" class="account-grid torre-accounts"></div>
+              </div>
+              <details class="card help">
+                <summary>Como funciona</summary>
+                <p>O app confere a cada 20 segundos o selo que o jogo põe no botão do Passe. Para pegar, abre o Passe, clica em Resgatar, fecha a caixa do prêmio e fecha o Passe, como você faria. Não mexe na conta ampliada nem em conta com outra janela do jogo aberta (tenta de novo em 5 min). Funciona no modo ULTRA e com o app minimizado.</p>
               </details>
             </section>
 

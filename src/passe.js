@@ -1,10 +1,13 @@
-// Passe de Batalha do PokeIdle: pegar o prêmio do dia em todas as contas com um clique.
+// Passe de Batalha do PokeIdle: pegar o prêmio do dia em todas as contas com um clique, sozinho (opção por conta) e
+// lembrete à noite de quem ainda não pegou (o dia vira à meia-noite de Brasília e faltar um dia volta a trilha ao Dia 1).
 //
 // O jogo marca o botão do Passe (menu de cima, data-modal="passe") com a classe "tem-premio" quando há prêmio para
 // pegar hoje (ou o prêmio VIP do dia, se o VIP foi comprado depois). Este módulo usa os mesmos controles que a pessoa
 // usaria: abre o Passe, clica em "Resgatar", fecha a caixa do prêmio e fecha o Passe. Nada é enviado direto ao
 // servidor; quem fala com o servidor é o próprio botão do jogo. Funciona também no modo ULTRA (a tela do Passe abre
 // e fecha por trás da caixa do ULTRA).
+
+const { dayKey, hourOf } = require('./game-clock');
 
 // Roda dentro da página do jogo (executeJavaScript): precisa ser autocontida, porque é enviada como texto.
 async function pageClaim() {
@@ -74,9 +77,16 @@ function describe(result) {
   return `🎟 Passe não foi pego${note}`;
 }
 
-function createPasse({ pages, changed, report = () => {} }) {
+const AUTO_RETRY_MS = 5 * 60000; // conta que não deu para pegar sozinha: tenta de novo depois disso
+const REMIND_HOUR = 21; // lembrete do Passe parado (o dia vira à meia-noite de Brasília)
+
+// pages(): contas abertas ({ id, wc }). auto(id): pegar sozinho ligado. skip(id): não mexer agora (conta ampliada ou
+// entrando na Torre). report(id, texto): linha de status da conta. history(id, texto): últimos avisos do resumo.
+// remind(ids): lembrete das contas com o Passe de hoje ainda não pego.
+function createPasse({ pages, changed, report = () => {}, history = () => {}, auto = () => false, skip = () => false, remind = () => {}, now = Date.now }) {
   const states = new Map(); // conta -> 'pronto' | 'nada' | 'fora'
-  let busy = false;
+  const lastAuto = new Map();
+  let busy = false, autoBusy = false, remindedDay = null;
   const run = async (wc, code) => {
     if (!wc || wc.isDestroyed()) return null;
     try { return await wc.executeJavaScript(code, true); } catch { return null; }
@@ -90,13 +100,41 @@ function createPasse({ pages, changed, report = () => {} }) {
     for (const id of [...states.keys()]) if (!active.some(p => p.id === id)) states.delete(id);
     await Promise.all(active.map(refreshOne));
     changed();
+    await autoClaim();
+    checkReminder();
+  }
+  // Pega sozinho nas contas que pediram, uma de cada vez, sem atrapalhar a conta que a pessoa está usando.
+  async function autoClaim() {
+    if (busy || autoBusy) return;
+    const due = pages().filter(p => states.get(p.id) === 'pronto' && auto(p.id) && !skip(p.id) && now() - (lastAuto.get(p.id) ?? 0) >= AUTO_RETRY_MS);
+    if (!due.length) return;
+    autoBusy = true;
+    try {
+      for (const page of due) {
+        if (busy) break;
+        lastAuto.set(page.id, now());
+        const result = await run(page.wc, `(${pageClaim})()`);
+        if (result?.status === 'ok') { const text = describe(result); report(page.id, text); history(page.id, `${text} (sozinho).`); }
+        await refreshOne(page);
+      }
+    } finally { autoBusy = false; }
+    changed();
+  }
+  function checkReminder() {
+    const t = now(), day = dayKey(t);
+    if (hourOf(t) < REMIND_HOUR || remindedDay === day) return;
+    const active = pages();
+    if (active.some(p => !states.has(p.id))) return; // espera saber de todas as contas
+    remindedDay = day;
+    const pending = active.filter(p => states.get(p.id) === 'pronto').map(p => p.id);
+    if (pending.length) remind(pending);
   }
   const summary = () => {
     const active = pages();
-    return { total: active.length, ready: active.filter(p => states.get(p.id) === 'pronto').length, busy };
+    return { total: active.length, ready: active.filter(p => states.get(p.id) === 'pronto').length, busy: busy || autoBusy };
   };
   async function claimAll() {
-    if (busy) throw new Error('Aguarde: o passe ainda está sendo pego nas contas.');
+    if (busy || autoBusy) throw new Error('Aguarde: o passe ainda está sendo pego nas contas.');
     busy = true; changed();
     let results;
     try {
@@ -104,6 +142,7 @@ function createPasse({ pages, changed, report = () => {} }) {
         const result = await run(page.wc, `(${pageClaim})()`);
         const text = describe(result);
         report(page.id, text);
+        if (result?.status === 'ok') history(page.id, `${text}.`);
         return { id: page.id, status: result?.status ?? 'erro', text };
       }));
     } finally { busy = false; }
@@ -115,8 +154,8 @@ function createPasse({ pages, changed, report = () => {} }) {
     stateOf: id => states.get(id) ?? 'unknown',
     refreshAll,
     claimAll,
-    forget(id) { states.delete(id); }
+    forget(id) { states.delete(id); lastAuto.delete(id); }
   };
 }
 
-module.exports = { createPasse, describe, pageClaim, QUERY };
+module.exports = { createPasse, describe, pageClaim, QUERY, AUTO_RETRY_MS, REMIND_HOUR };

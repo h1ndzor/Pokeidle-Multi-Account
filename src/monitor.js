@@ -279,6 +279,8 @@ function createMonitor({ accounts, label, options, saveVotes = () => {}, notify,
     probeAll,
     checkMemory,
     note: (i, type, text) => { remember(i, type, text); changed(); },
+    // Lembrete com notificação (respeita "Lembretes" nos alertas). Uma conta só: o clique abre a conta.
+    remind: (text, ids = []) => { push(ids.length === 1 ? ids[0] : null, 'reminders', text); changed(); },
     problemOf: i => active.get(i) ?? null,
     accountState(i) {
       const g = games.get(i);
