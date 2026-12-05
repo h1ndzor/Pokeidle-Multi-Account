@@ -94,6 +94,26 @@ async function pageTorreEnter(alvo) {
   return { ok: true };
 }
 
+// Fecha as telas de recompensa da Torre (drops de cada chefe e o resumo do fim) e devolve os itens que caíram.
+async function pageDismissTorreRewards() {
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const $ = selector => document.querySelector(selector);
+  const drops = [];
+  let closed = 0, idle = 0;
+  for (let i = 0; i < 20 && idle < 2; i++) {
+    const loot = $('#boss-loot');
+    if (loot && !loot.classList.contains('hidden') && loot.dataset.torre) {
+      for (const d of loot.querySelectorAll('.boss-loot-drop.trr-caiu')) { const name = (d.getAttribute('title') || '').split(' · ')[0].trim(); if (name) drops.push(name); }
+      $('#boss-loot-ok')?.click(); closed++; idle = 0; await sleep(800); continue;
+    }
+    const reward = $('#recompensa');
+    if (reward && !reward.classList.contains('hidden') && reward.classList.contains('rc-torre')) { $('#rc-ok')?.click(); closed++; idle = 0; await sleep(800); continue; }
+    idle++;
+    await sleep(1500);
+  }
+  return { closed, drops };
+}
+
 const STRIP_HUNT_PARAM = "(() => { if (!/[?&]hunt=/.test(location.search)) return false; history.replaceState(history.state, '', location.pathname + location.hash); return true; })()";
 
 // Maior andar que dá para pagar sem passar do escolhido.
@@ -169,10 +189,13 @@ function createTorreAuto({ accounts, settings, done, zoomed = () => null, run, r
     set(id, { phase: 'voltando', status: 'subida terminou: voltando para a hunt…', backSince: now() });
     await sleep(BACK_DELAY_MS);
     const floor = s.floor;
-    if (g.place() === 'hunt') { set(id, { phase: 'idle', status: `Torre de hoje feita (andar ${floor})` }); history(id, `🗼 Torre feita até o andar ${floor}.`); return; }
+    // Ninguém precisa clicar em "Continuar": o app fecha as telas de recompensa e anota os drops.
+    const rewards = await call(id, `(${pageDismissTorreRewards})()`);
+    const drops = Array.isArray(rewards?.drops) && rewards.drops.length ? ` Drops: ${rewards.drops.join(', ')}.` : '';
+    if (g.place() === 'hunt') { set(id, { phase: 'idle', status: `Torre de hoje feita (andar ${floor})` }); history(id, `🗼 Torre feita até o andar ${floor}.${drops}`); return; }
     await call(id, HEAL);
     await sleep(healWait);
-    history(id, `🗼 Torre feita até o andar ${floor}${s.slug ? '; voltando para a hunt' : ''}.`);
+    history(id, `🗼 Torre feita até o andar ${floor}${s.slug ? '; voltando para a hunt' : ''}.${drops}`);
     if (s.slug) reloadToHunt(id, s.slug);
     else set(id, { phase: 'idle', status: `Torre de hoje feita (andar ${floor}); a conta ficou no Centro` });
   }
@@ -257,4 +280,4 @@ function createTorreAuto({ accounts, settings, done, zoomed = () => null, run, r
   };
 }
 
-module.exports = { createTorreAuto, pickTarget, pageTorreCheck, pageTorreEnter, pageGoCenter, HEAL, STRIP_HUNT_PARAM, TARGETS, REMIND_HOUR };
+module.exports = { createTorreAuto, pickTarget, pageTorreCheck, pageTorreEnter, pageGoCenter, pageDismissTorreRewards, HEAL, STRIP_HUNT_PARAM, TARGETS, REMIND_HOUR };

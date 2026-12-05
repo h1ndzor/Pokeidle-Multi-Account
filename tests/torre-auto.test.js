@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createTorreAuto, pickTarget, pageTorreCheck, pageTorreEnter, pageGoCenter, HEAL, STRIP_HUNT_PARAM } = require('../src/torre-auto');
+const { createTorreAuto, pickTarget, pageTorreCheck, pageTorreEnter, pageGoCenter, pageDismissTorreRewards, HEAL, STRIP_HUNT_PARAM } = require('../src/torre-auto');
 
 const at = iso => Date.parse(iso);
 // 19:00 em Brasília = 22:00 UTC: dentro da janela (depois das 18:05, antes das 17:30 do dia seguinte).
@@ -35,6 +35,7 @@ function setup({ games, settings = {}, check = () => ({ status: 'livre', afforda
       if (code === HEAL) { log.push([id, 'curar']); return true; }
       if (code.includes('pageTorreEnter')) { const alvo = Number(code.match(/\((\d+)\)$/)[1]); log.push([id, `entrar ${alvo}`]); if (enterOk) game.torre = { andar: 1, alvo }; return enterOk ? { ok: true } : { ok: false, step: 'confirmação' }; }
       if (code === STRIP_HUNT_PARAM) { log.push([id, 'limpar url']); return true; }
+      if (code.includes('pageDismissTorreRewards')) { log.push([id, 'fechar recompensas']); return { closed: 2, drops: game.drops ?? [] }; }
       throw new Error('script inesperado');
     },
     reloadToHunt: (id, slug) => { reloads.push([id, slug]); },
@@ -57,7 +58,7 @@ test('escolhe o maior andar pago sem passar do escolhido', () => {
 
 test('entra sozinha a partir da hunt: Centro, cura, andar, e volta para a hunt no fim', async () => {
   const games = { 0: fakeGame({ place: 'hunt', hunt: 'floresta' }) };
-  const { auto, log, reports, reloads, doneDays, t } = setup({ games, settings: { 0: { enabled: true, alvo: 30 } } });
+  const { auto, log, reports, reloads, doneDays, history, t } = setup({ games, settings: { 0: { enabled: true, alvo: 30 } } });
   await auto.tick();
   assert.deepEqual(log, [[0, 'check'], [0, 'centro'], [0, 'curar'], [0, 'entrar 30']]);
   assert.equal(doneDays[0], '2026-12-05');
@@ -67,21 +68,36 @@ test('entra sozinha a partir da hunt: Centro, cura, andar, e volta para a hunt n
   games[0].g.torre = { andar: 17, alvo: 30 };
   await auto.tick();
   // A subida acabou (derrota no 18): a conta está no Centro.
-  games[0].g.torre = null; games[0].g.where = 'centro';
+  games[0].g.torre = null; games[0].g.where = 'centro'; games[0].g.drops = ['Fragmento de Z-Move'];
   await auto.tick();
-  assert.deepEqual(log.slice(4), [[0, 'curar']]);
+  assert.deepEqual(log.slice(4), [[0, 'fechar recompensas'], [0, 'curar']]);
   assert.deepEqual(reloads, [[0, 'floresta']]);
   assert.equal(auto.returning(0), true);
+  assert.deepEqual(history.at(-1), [0, '🗼 Torre feita até o andar 17; voltando para a hunt. Drops: Fragmento de Z-Move.']);
   games[0].g.where = 'hunt';
   t.now += 30000;
   await auto.tick();
-  assert.deepEqual(log.slice(5), [[0, 'limpar url']]);
+  assert.deepEqual(log.slice(6), [[0, 'limpar url']]);
   assert.equal(auto.status(0), 'Torre de hoje feita (andar 17)');
   assert.equal(auto.busy(0), false);
   // Mesmo dia da Torre: não entra de novo.
   t.now += 60 * 60000;
   await auto.tick();
-  assert.equal(log.length, 6);
+  assert.equal(log.length, 7);
+});
+
+test('subida até o alvo que termina já na hunt: só fecha as recompensas e anota', async () => {
+  const games = { 0: fakeGame({ hunt: 'vulcao' }) };
+  const { auto, log, reloads, history } = setup({ games, settings: { 0: { enabled: true, alvo: 10 } } });
+  await auto.tick();
+  games[0].g.torre = { andar: 10, alvo: 10 };
+  await auto.tick();
+  games[0].g.torre = null; games[0].g.where = 'hunt';
+  await auto.tick();
+  assert.deepEqual(log.slice(4), [[0, 'fechar recompensas']]);
+  assert.deepEqual(reloads, []);
+  assert.equal(auto.status(0), 'Torre de hoje feita (andar 10)');
+  assert.deepEqual(history.at(-1), [0, '🗼 Torre feita até o andar 10.']);
 });
 
 test('não mexe em conta desligada, ampliada, ocupada, fora da janela ou com a entrada já usada', async () => {
@@ -228,4 +244,21 @@ test('vai ao Centro pelo botão do jogo, esperando o tempo de combate', async ()
   const doc = { querySelector: s => (s === '#ir-centro' ? button : s === '#eco-ir-centro' ? { classList: { contains: c => c === 'hidden' } } : null) };
   assert.deepEqual(await inPage(doc, pageGoCenter), { ok: true });
   assert.equal(clicked, 1);
+});
+
+test('fecha os drops de cada chefe e o resumo do fim da Torre, anotando o que caiu', async () => {
+  const page = { loots: [['Fragmento de Z-Move'], []], reward: false };
+  const el = (visible, extra = {}) => ({ classList: { contains: c => (c === 'hidden' ? !visible() : (extra.classes ?? []).includes(c)) }, ...extra });
+  const doc = {
+    querySelector(s) {
+      if (s === '#boss-loot') return el(() => page.loots.length > 0, { dataset: { torre: '1' }, querySelectorAll: () => (page.loots[0] ?? []).map(name => ({ getAttribute: () => `${name} · 1%` })) });
+      if (s === '#boss-loot-ok') return { click: () => { page.loots.shift(); if (!page.loots.length) page.reward = true; } };
+      if (s === '#recompensa') return el(() => page.reward, { classes: ['rc-torre'] });
+      if (s === '#rc-ok') return { click: () => { page.reward = false; } };
+      return null;
+    }
+  };
+  const result = await inPage(doc, pageDismissTorreRewards);
+  assert.deepEqual(result, { closed: 3, drops: ['Fragmento de Z-Move'] });
+  assert.equal(page.reward, false);
 });

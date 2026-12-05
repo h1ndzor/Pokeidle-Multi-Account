@@ -80,7 +80,7 @@ A Torre tem uma entrada por dia, renova às **18h** de Brasília, custa Boss Tok
 - Sem tokens para o andar escolhido, entra no maior andar que der para pagar abaixo dele; sem tokens nenhum, espera e tenta de novo em 1 hora.
 - Uma conta por vez. Não mexe na conta ampliada, nem em conta na arena, no Safari, no Místico ou em casa (espera ela voltar à hunt ou ao Centro).
 - Com a troca automática ligada na mesma conta, o app troca os pokémon a cada andar.
-- No fim da subida, cura a equipe e recarrega a página da conta já na hunt de antes, pelo atalho `?hunt=` do próprio jogo.
+- No fim da subida, fecha as telas de recompensa (os drops ficam anotados nos últimos avisos do Resumo). Se o jogo não devolveu a conta para a hunt, cura a equipe e recarrega a página da conta já na hunt de antes, pelo atalho `?hunt=` do próprio jogo.
 - Subida feita por você conta como feita: o app não entra de novo no mesmo dia.
 
 Às **16h**, se alguma conta ainda não fez a Torre de hoje e tem tokens para entrar, chega um lembrete. Para isso, o app abre e fecha a janela da Torre nas contas (menos na ampliada). O lembrete segue a opção **Lembretes** dos alertas.
@@ -92,7 +92,7 @@ A Torre tem uma entrada por dia, renova às **18h** de Brasília, custa Boss Tok
 - É o mesmo caminho que você faria: abre o Passe, clica em **Resgatar**, fecha a caixa do prêmio e fecha o Passe. Nenhuma mensagem é enviada direto ao servidor; o jogo confere o nível mínimo e se o prêmio de hoje já foi pego.
 - Funciona também no modo ULTRA.
 - Conta sem prêmio, fora do jogo ou com outra janela do jogo aberta (mercado, mapa…) não é mexida.
-- O resultado de cada conta (dia e prêmios, ou o motivo de não ter pego) aparece na linha de status dela, na barra, por um minuto.
+- O resultado de cada conta (dia e prêmios, ou o motivo de não ter pego) aparece nos últimos avisos do Resumo e, por um minuto, no balão do nome da conta na barra.
 
 Em **Configurações → 🎟 Passe**, marque **Pegar sozinho** nas contas em que o app deve pegar o prêmio assim que ele libera (o dia do Passe vira à meia-noite de Brasília). Funciona com o app minimizado; não mexe na conta ampliada nem em conta com outra janela do jogo aberta (tenta de novo em 5 minutos). Às **21h**, se alguma conta ainda não pegou o Passe do dia, chega um lembrete (faltar um dia volta a trilha ao Dia 1). O lembrete segue a opção **Lembretes** dos alertas.
 
