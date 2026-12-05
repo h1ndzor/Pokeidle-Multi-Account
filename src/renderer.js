@@ -115,7 +115,38 @@ for (const action of ['import', 'folder', 'remove']) {
   };
 }
 document.querySelector('#hunt-auto').onchange = event => huntCommand('hunt-auto-update', event.target.checked);
-const NOTIFY_LABELS = { quedas: 'Conta caída ou parada', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', sniper: 'Compras do Rotom Sniper', reminders: 'Lembretes (18h e voto)', lives: 'Live oficial começou' };
+for (let id = 0; id < 4; id++) {
+  const row = document.createElement('div'); row.className = 'torre-account';
+  const label = document.createElement('label');
+  const input = document.createElement('input'); input.type = 'checkbox';
+  input.onchange = async () => { input.disabled = true; await command('torre-swap', { id, enabled: input.checked }); input.disabled = false; };
+  label.append(input, document.createElement('span'));
+  row.append(label, document.createElement('small'));
+  document.querySelector('#torre-accounts').append(row);
+}
+const TORRE_TARGETS = [10, 20, 30, 40, 50, 60, 100];
+for (let id = 0; id < 4; id++) {
+  const row = document.createElement('div'); row.className = 'torre-account torre-auto-account';
+  const label = document.createElement('label');
+  const input = document.createElement('input'); input.type = 'checkbox';
+  input.onchange = async () => { input.disabled = true; await command('torre-auto', { id, enabled: input.checked }); input.disabled = false; };
+  label.append(input, document.createElement('span'));
+  const select = document.createElement('select'); select.title = 'Até qual andar subir';
+  for (const alvo of TORRE_TARGETS) { const option = document.createElement('option'); option.value = String(alvo); option.textContent = alvo === 100 ? 'Torre inteira' : `Andar ${alvo}`; select.append(option); }
+  select.onchange = async () => { select.disabled = true; await command('torre-auto', { id, alvo: Number(select.value) }); select.disabled = false; };
+  row.append(label, select, document.createElement('small'));
+  document.querySelector('#torre-auto-accounts').append(row);
+}
+for (let id = 0; id < 4; id++) {
+  const row = document.createElement('div'); row.className = 'torre-account passe-account';
+  const label = document.createElement('label');
+  const input = document.createElement('input'); input.type = 'checkbox';
+  input.onchange = async () => { input.disabled = true; await command('passe-auto', { id, enabled: input.checked }); input.disabled = false; };
+  label.append(input, document.createElement('span'));
+  row.append(label, document.createElement('small'));
+  document.querySelector('#passe-accounts').append(row);
+}
+const NOTIFY_LABELS = { quedas: 'Conta caída ou parada', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', sniper: 'Compras do Rotom Sniper', reminders: 'Lembretes (18h, voto, Passe e Torre)', lives: 'Live oficial começou' };
 for (const [key, text] of Object.entries(NOTIFY_LABELS)) {
   const label = document.createElement('label');
   const input = document.createElement('input'); input.type = 'checkbox'; input.dataset.key = key;
@@ -126,11 +157,48 @@ for (const [key, text] of Object.entries(NOTIFY_LABELS)) {
 const memoryOptions = () => command('memory-options', { enabled: document.querySelector('#memory-enabled').checked,
   limitMb: Number(document.querySelector('#memory-limit').value), hours: Number(document.querySelector('#memory-hours').value) });
 for (const id of ['memory-enabled', 'memory-limit', 'memory-hours']) document.getElementById(id).onchange = memoryOptions;
-let scrollToLives = false;
+// Configurações: menu à esquerda e uma seção por vez, num painel que desce por cima das telas.
+const settingsPanel = document.querySelector('#settings-panel');
+const settingsTabs = [...document.querySelectorAll('#settings-tabs [role=tab]')];
+const hasSection = id => settingsTabs.some(tab => tab.dataset.panel === id);
+const storedSection = () => { try { return localStorage.getItem('settings-section'); } catch { return null; } };
+let settingsOpen = false;
+let pendingSection = null; // Seção pedida por um atalho (ex.: 🎥) enquanto o painel abre.
+let currentSection = hasSection(storedSection()) ? storedSection() : 'summary-panel';
+function showSection(id, focusTab = false) {
+  if (!hasSection(id)) id = 'summary-panel';
+  if (id !== currentSection) document.querySelector('#settings-scroll').scrollTop = 0;
+  currentSection = id;
+  try { localStorage.setItem('settings-section', id); } catch { /* Sem armazenamento, a escolha vale até fechar o app. */ }
+  for (const tab of settingsTabs) {
+    const active = tab.dataset.panel === id;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    document.getElementById(tab.dataset.panel).hidden = !active;
+    if (active && focusTab) tab.focus();
+  }
+}
+settingsTabs.forEach((tab, index) => {
+  tab.onclick = () => showSection(tab.dataset.panel);
+  tab.onkeydown = event => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+    const target = event.key === 'Home' ? 0 : event.key === 'End' ? settingsTabs.length - 1
+      : step ? (index + step + settingsTabs.length) % settingsTabs.length : null;
+    if (target === null) return;
+    event.preventDefault(); showSection(settingsTabs[target].dataset.panel, true);
+  };
+});
+showSection(currentSection);
+const closeSettings = () => { if (settingsOpen) void command('address', false); };
+document.querySelector('#settings-close').onclick = closeSettings;
+document.querySelector('#settings-backdrop').onclick = closeSettings;
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && settingsOpen && !event.defaultPrevented) { event.preventDefault(); closeSettings(); }
+});
 document.querySelector('#lives').onclick = async () => {
-  scrollToLives = true;
-  const open = !document.querySelector('#settings-panel').hidden;
-  if (!open) await command('address'); else render(await window.poke.command('state'));
+  if (settingsOpen) { showSection('lives-panel', true); return; }
+  pendingSection = 'lives-panel';
+  if (!await command('address', true)) pendingSection = null;
 };
 for (let id = 0; id < 4; id++) {
   const form = document.createElement('form'); form.className = 'identity';
@@ -156,7 +224,42 @@ function render(state) {
   document.querySelector('#keep-awake').checked = state.keepAwake;
   renderSniper(state);
   renderHunt(state);
+  state.accounts.forEach(account => {
+    const row = document.querySelectorAll('.torre-account')[account.id];
+    row.hidden = account.id >= state.accountCount;
+    const input = row.querySelector('input');
+    if (document.activeElement !== input) input.checked = account.torre.enabled;
+    input.disabled = !account.enabled;
+    row.querySelector('span').textContent = account.name;
+    const small = row.querySelector('small');
+    small.textContent = !account.enabled ? 'conta desativada' : !account.torre.enabled ? 'desligada'
+      : account.torre.status || (account.game?.place === 'torre' ? 'avaliando o andar…' : 'ligada: age quando a conta entrar na Torre');
+    small.title = small.textContent;
+  });
+  state.accounts.forEach(account => {
+    const row = document.querySelectorAll('.torre-auto-account')[account.id];
+    row.hidden = account.id >= state.accountCount;
+    const input = row.querySelector('input'), select = row.querySelector('select');
+    if (document.activeElement !== input) input.checked = account.torreAuto.enabled;
+    if (document.activeElement !== select) select.value = String(account.torreAuto.alvo);
+    input.disabled = !account.enabled;
+    row.querySelector('span').textContent = account.name;
+    const small = row.querySelector('small');
+    small.textContent = !account.enabled ? 'conta desativada' : account.torreAuto.status || (account.torreAuto.enabled ? 'ligada: entra quando a Torre de hoje estiver livre' : 'desligada');
+    small.title = small.textContent;
+    const passeRow = document.querySelectorAll('.passe-account')[account.id];
+    passeRow.hidden = account.id >= state.accountCount;
+    const passeInput = passeRow.querySelector('input');
+    if (document.activeElement !== passeInput) passeInput.checked = account.passeAuto;
+    passeInput.disabled = !account.enabled;
+    passeRow.querySelector('span').textContent = account.name;
+    const passeSmall = passeRow.querySelector('small');
+    const passeState = { pronto: 'prêmio de hoje para pegar', nada: 'nada para pegar agora', fora: 'conta fora do jogo' }[account.passe] ?? 'conferindo…';
+    passeSmall.textContent = !account.enabled ? 'conta desativada' : `${account.passeAuto ? 'pega sozinho' : 'só pelo botão'} · ${passeState}`;
+    passeSmall.title = passeSmall.textContent;
+  });
   renderUltra(state);
+  renderPasse(state);
   renderGame(state);
   document.querySelectorAll('#notify-options input').forEach(input => { input.checked = state.notify[input.dataset.key] !== false; input.disabled = !state.alerts; });
   document.querySelector('#memory-enabled').checked = state.memory.enabled;
@@ -167,16 +270,31 @@ function render(state) {
   if (state.update) {
     const update = state.update;
     document.querySelector('#app-version').textContent = `v${update.version}`;
-    document.querySelector('#update-status').textContent = update.message + (update.phase === 'downloading' ? ` ${update.percent}%` : '');
-    document.querySelector('#update-check').disabled = !['idle', 'current', 'available', 'error'].includes(update.phase);
-    document.querySelector('#update-download').hidden = update.phase !== 'available';
-    document.querySelector('#update-install').hidden = update.phase !== 'ready';
-    document.querySelector('#settings').textContent = ['available', 'ready'].includes(update.phase) ? 'Configurações •' : 'Configurações';
+    const waiting = update.waiting && update.phase === 'ready';
+    document.querySelector('#update-status').textContent = waiting
+      ? `Versão ${update.nextVersion} pronta. Reinicia sozinho assim que nenhuma conta estiver na arena do Boss, na Torre, no Místico ou no Safari.`
+      : update.message + (update.phase === 'downloading' && update.percent ? ` ${update.percent}%` : '');
+    document.querySelector('#update-check').hidden = update.phase === 'ready';
+    document.querySelector('#update-check').disabled = !['idle', 'current', 'error'].includes(update.phase);
+    document.querySelector('#update-install').hidden = update.phase !== 'ready' || waiting;
+    document.querySelector('#update-cancel').hidden = !waiting;
+    document.querySelector('#settings').textContent = update.phase === 'ready' ? 'Configurações •' : 'Configurações';
+    const ready = document.querySelector('#update-ready');
+    ready.hidden = update.phase !== 'ready' && update.phase !== 'installing';
+    ready.disabled = update.phase === 'installing' || waiting;
+    ready.querySelector('.update-label').textContent = update.phase === 'installing' ? ' Reiniciando…' : waiting ? ' Aguardando' : ' Atualizar';
+    ready.title = waiting ? 'Reinicia sozinho quando nenhuma conta estiver na arena do Boss, na Torre, no Místico ou no Safari. Cancele em Configurações.'
+      : `Versão ${update.nextVersion} pronta. Clique para reiniciar agora (uns 30 segundos), ou só feche o app quando quiser: ela instala sozinha.`;
   }
   document.querySelector('header').hidden = state.headerHidden;
-  document.querySelector('header').classList.toggle('expanded', state.addressOpen);
-  document.querySelector('#settings-panel').hidden = !state.addressOpen;
-  document.querySelector('#settings').setAttribute('aria-expanded', String(state.addressOpen));
+  const opening = state.addressOpen && !settingsOpen;
+  const closingPanel = !state.addressOpen && settingsOpen;
+  settingsOpen = state.addressOpen;
+  settingsPanel.hidden = !settingsOpen;
+  document.querySelector('#settings').setAttribute('aria-expanded', String(settingsOpen));
+  if (opening) { showSection(pendingSection ?? currentSection, true); pendingSection = null; }
+  if (closingPanel && settingsPanel.contains(document.activeElement)) document.querySelector('#settings').focus();
+  renderBadges(state);
   if (document.activeElement !== document.querySelector('#url')) document.querySelector('#url').value = state.url;
   const gridLabel = state.accountCount === 3 ? '3 contas · três colunas' : '4 contas · grid 2 × 2';
   document.querySelector('#mode').textContent = state.selected === null ? gridLabel : `${state.accounts[state.selected].name} ampliada`;
@@ -230,6 +348,33 @@ function render(state) {
     select.value = account.browser;
   });
   browserChoices = state.accounts.map(a => a.browser);
+  // Cada cartão por conta leva a cor da conta, como na barra de cima.
+  for (const selector of ['#sniper-accounts', '#hunt-accounts', '#torre-accounts', '#torre-auto-accounts', '#passe-accounts', '#account-power', '#identities', '#browser-options']) {
+    [...document.querySelector(selector).children].forEach((item, i) => { if (state.accounts[i]) item.style.setProperty('--account-color', state.accounts[i].color); });
+  }
+}
+// Números ao lado de cada item do menu: o que precisa de atenção sem abrir a seção.
+function renderBadges(state) {
+  const active = state.accounts.filter(a => a.id < state.accountCount && a.enabled);
+  const badge = (id, text, kind, title = '') => {
+    const element = document.querySelector(`#badge-${id}`);
+    element.textContent = text; element.className = `tab-badge${text && kind ? ` badge-${kind}` : ''}`; element.title = text ? title : '';
+  };
+  const problems = active.filter(a => a.health?.problem || a.game?.problem).length;
+  badge('summary', problems ? String(problems) : '', 'alert', `${problems} conta${problems === 1 ? '' : 's'} precisando de atenção`);
+  const lives = state.game.lives.length;
+  badge('lives', lives ? String(lives) : '', 'live', lives === 1 ? '1 live oficial no ar' : `${lives} lives oficiais no ar`);
+  for (const key of ['sniper', 'hunt']) {
+    const wanted = active.filter(a => a[key].enabled).length, loaded = active.filter(a => a[key].enabled && a[key].loaded).length;
+    const name = key === 'sniper' ? 'Rotom Sniper' : '/hunt';
+    badge(key, state[key].installed && wanted ? `${loaded}/${wanted}` : '', loaded === wanted ? 'ok' : 'warn', `${name} carregado em ${loaded} de ${wanted} conta${wanted === 1 ? '' : 's'}`);
+  }
+  const torre = active.filter(a => a.torre.enabled || a.torreAuto.enabled).length;
+  badge('torre', torre ? String(torre) : '', 'ok', `Troca ou entrada automática ligada em ${torre} conta${torre === 1 ? '' : 's'}`);
+  const passeReady = active.filter(a => a.passe === 'pronto').length;
+  badge('passe', passeReady ? String(passeReady) : '', 'warn', `Prêmio do Passe para pegar em ${passeReady} conta${passeReady === 1 ? '' : 's'}`);
+  const phase = state.update?.phase;
+  badge('updates', ['available', 'downloading', 'ready', 'installing'].includes(phase) ? 'nova' : '', 'ok', state.update?.nextVersion ? `Versão ${state.update.nextVersion}` : 'Versão nova');
 }
 function renderSniper(state) {
   const sniper = state.sniper;
@@ -254,7 +399,8 @@ function renderSniper(state) {
     const option = copyFrom.options[account.id];
     option.textContent = account.name; option.hidden = outsideMode; option.disabled = !account.sniper.loaded;
   });
-  copyFrom.closest('.sniper-actions').hidden = !sniper.installed || !sniper.cockpit;
+  document.querySelector('#sniper-accounts').closest('.card').hidden = !sniper.installed;
+  document.querySelector('#sniper-copy-card').hidden = !sniper.installed || !sniper.cockpit;
 }
 function renderHunt(state) {
   const hunt = state.hunt;
@@ -275,6 +421,7 @@ function renderHunt(state) {
     row.querySelector('span').textContent = account.name;
     row.querySelector('small').textContent = !account.enabled ? 'conta desativada' : !account.hunt.enabled ? 'desligada' : account.hunt.loaded ? 'carregada' : 'aguardando';
   });
+  document.querySelector('#hunt-accounts').closest('.card').hidden = !hunt.installed;
 }
 // Números curtos: 12,3 mil · 1,2 mi.
 const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
@@ -346,7 +493,7 @@ function renderLives(state) {
   button.title = lives.length ? `Lives oficiais no ar: ${lives.map(l => l.name).join(', ')}` : '';
   document.querySelector('#lives-count').textContent = lives.length ? `${lives.length} no ar` : 'nenhuma no ar agora';
   const active = state.accounts.filter(a => a.enabled && a.id < state.accountCount);
-  if (changedPart('lives', [lives, active.map(a => [a.id, a.name])])) {
+  if (changedPart('lives', [lives, active.map(a => [a.id, a.name, a.color])])) {
   const list = lives.map(live => {
     const row = document.createElement('div'); row.className = 'live';
     const name = document.createElement('span');
@@ -356,16 +503,13 @@ function renderLives(state) {
       const open = document.createElement('button');
       open.textContent = account.name;
       open.title = `Abrir ${live.name} no navegador da ${account.name}`;
+      open.style.setProperty('--account-color', account.color);
       open.onclick = () => command('open-live', { platform: live.platform, name: live.name, id: account.id });
       row.append(open);
     }
     return row;
   });
   document.querySelector('#lives-list').replaceChildren(...list);
-  }
-  if (scrollToLives && !document.querySelector('#settings-panel').hidden) {
-    scrollToLives = false;
-    document.querySelector('#lives-panel').scrollIntoView({ block: 'start' });
   }
 }
 document.querySelector('#grid').onclick = () => command('grid');
@@ -383,6 +527,20 @@ function renderUltra(state) {
   const pending = saved ? ` (${saved} entra${saved > 1 ? 'm' : ''} ao chegar no jogo)` : '';
   button.title = `Modo ULTRA Economia do jogo: ${on} de ${total} conta${total === 1 ? '' : 's'}${pending}. Clique para ${all ? 'desligar' : 'ligar'} em todas (Ctrl+Alt+U).`;
 }
+document.querySelector('#passe').onclick = event => { const button = event.currentTarget; button.disabled = true; command('passe').finally(() => { button.disabled = false; }); };
+function renderPasse(state) {
+  const { total, ready, busy } = state.passe;
+  const button = document.querySelector('#passe');
+  // Como no ULTRA, em janelas estreitas a palavra some e fica só o ícone com a contagem.
+  const label = document.createElement('span'); label.className = 'passe-label'; label.textContent = ' Passe';
+  if (busy) button.replaceChildren('🎟', label, ' …'); else button.replaceChildren('🎟', label, ready ? ` ${ready}` : '');
+  button.classList.toggle('on', ready > 0 && !busy);
+  button.disabled = busy || total === 0;
+  const names = state.accounts.filter(a => a.passe === 'pronto').map(a => a.name);
+  button.title = busy ? 'Pegando o Passe nas contas…'
+    : ready ? `Prêmio do Passe de Batalha para pegar: ${names.join(', ')}. Clique para pegar em todas as contas (Ctrl+Alt+P).`
+      : 'Passe de Batalha: nenhum prêmio pendente agora. Clique para conferir em todas as contas (Ctrl+Alt+P).';
+}
 document.querySelector('#settings').onclick = () => command('address');
 document.querySelector('#apply-all').onclick = () => saveBrowsers(Array(4).fill(browserChoices[0]));
 document.querySelector('#address').onsubmit = event => {
@@ -390,6 +548,7 @@ document.querySelector('#address').onsubmit = event => {
 };
 window.poke.onState(render);
 document.querySelector('#update-check').onclick = () => command('update', 'check');
-document.querySelector('#update-download').onclick = () => command('update', 'download');
 document.querySelector('#update-install').onclick = () => command('update', 'install');
+document.querySelector('#update-ready').onclick = () => command('update', 'install');
+document.querySelector('#update-cancel').onclick = () => command('update', 'cancel-wait');
 command('state');

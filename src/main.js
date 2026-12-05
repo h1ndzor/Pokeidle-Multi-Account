@@ -1,5 +1,5 @@
 // Processo principal: cria as janelas e mantém as quatro sessões vivas.
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, shell, dialog, Notification, net, session, powerSaveBlocker } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, shell, dialog, Notification, net, session, powerSaveBlocker, screen } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -8,7 +8,11 @@ const { isVoteURL, createVotePopups } = require('./vote-popups');
 const { createHealth } = require('./account-health');
 const { createRotomSniper, isHunt } = require('./rotom-sniper');
 const { createMonitor } = require('./monitor');
+const { createTorreSwap } = require('./torre-swap');
 const { createUltra } = require('./ultra');
+const { createPasse } = require('./passe');
+const { createTorreAuto, TARGETS: TORRE_TARGETS } = require('./torre-auto');
+const { frame } = require('./ui-layout');
 const browsers = detectBrowsers();
 app.setName('PokeIdle Multi');
 if (process.platform === 'win32') app.setAppUserModelId('local.pokeidle.multi');
@@ -28,7 +32,9 @@ const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
 let config = { accountCount: 4, alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false },
-  memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0] };
+  memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null,
+  torreSwap: { enabled: [false, false, false, false] }, passeAuto: [false, false, false, false],
+  torreAuto: { enabled: [false, false, false, false], alvo: [10, 10, 10, 10], done: ['', '', '', ''] } };
 const NOTIFY_KEYS = Object.keys(config.notify);
 const MEMORY_LIMITS = [400, 500, 600, 800, 1000], MEMORY_HOURS = [0, 6, 12, 24];
 try {
@@ -53,6 +59,16 @@ try {
     if (MEMORY_LIMITS.includes(saved.memory.limitMb)) config.memory.limitMb = saved.memory.limitMb;
     if (MEMORY_HOURS.includes(saved.memory.hours)) config.memory.hours = saved.memory.hours;
   }
+  // Tamanho, posição e maximizada: o app reabre como estava (inclusive depois de atualizar).
+  const bounds = saved.window?.bounds;
+  if (bounds && ['x', 'y', 'width', 'height'].every(k => Number.isInteger(bounds[k])) && bounds.width >= 620 && bounds.height >= 480) {
+    config.window = { bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }, maximized: saved.window.maximized === true };
+  }
+  if (Array.isArray(saved.torreSwap?.enabled) && saved.torreSwap.enabled.length === 4) config.torreSwap.enabled = saved.torreSwap.enabled.map(v => v === true);
+  if (Array.isArray(saved.passeAuto) && saved.passeAuto.length === 4) config.passeAuto = saved.passeAuto.map(v => v === true);
+  if (Array.isArray(saved.torreAuto?.enabled) && saved.torreAuto.enabled.length === 4) config.torreAuto.enabled = saved.torreAuto.enabled.map(v => v === true);
+  if (Array.isArray(saved.torreAuto?.alvo) && saved.torreAuto.alvo.length === 4) config.torreAuto.alvo = saved.torreAuto.alvo.map(v => (TORRE_TARGETS.includes(v) ? v : 10));
+  if (Array.isArray(saved.torreAuto?.done) && saved.torreAuto.done.length === 4) config.torreAuto.done = saved.torreAuto.done.map(v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''));
   if (Array.isArray(saved.votedAt) && saved.votedAt.length === 4) config.votedAt = saved.votedAt.map(v => Number.isFinite(v) && v > 0 ? v : 0);
   if (Array.isArray(saved.enabled) && saved.enabled.length === 4) config.enabled = saved.enabled.map(v => v !== false);
   if (Array.isArray(saved.muted) && saved.muted.length === 4) config.muted = saved.muted.map(value => value === true);
@@ -73,6 +89,8 @@ let accounts = [];
 let selected = null; // null significa grid; 0 a 3 significa uma conta ampliada.
 let addressOpen = false;
 let headerHidden = false;
+let uiView; // Barra de cima e Configurações (index.html), acima das contas.
+let uiTransparent = null;
 let toggleView;
 let gridShortcutView;
 let closing = false;
@@ -106,11 +124,13 @@ const hunt = createRotomSniper({
 const extensions = { sniper, hunt };
 // Notificações do Windows. Guardadas até fechar: sem referência, o clique pode se perder.
 const notifications = new Set();
+// Mostrar uma conta (ou o grid) fecha as Configurações, que ficariam por cima dela.
+function closeSettingsPanel() { if (!addressOpen) return; addressOpen = false; updateMetrics(); }
 function focusAccount(i) {
   if (closing || !win || win.isDestroyed()) return;
   if (win.isMinimized()) win.restore();
   win.show(); win.focus();
-  if (Number.isInteger(i) && accounts[i]?.view) { selected = i; layout(); accounts[i].view.webContents.focus(); }
+  if (Number.isInteger(i) && accounts[i]?.view) { selected = i; closeSettingsPanel(); layout(); accounts[i].view.webContents.focus(); }
   publish();
 }
 function showNotification(title, body, account = null) {
@@ -134,6 +154,17 @@ function accountMemory() {
   });
   return result;
 }
+// Troca automática na Torre: a conta roda dentro da página do jogo e o clique é o da lista "Equipe" do jogo.
+const torreSwap = createTorreSwap({
+  enabled: i => config.torreSwap.enabled[i] === true && Boolean(accounts[i]?.view) && !closing,
+  run: (i, code) => {
+    const wc = accounts[i]?.view?.webContents;
+    if (!wc || wc.isDestroyed()) return Promise.reject(new Error('conta fechada'));
+    return wc.executeJavaScript(code, false);
+  },
+  remember: (i, text) => monitor.note(i, 'torre', text),
+  changed: () => publish()
+});
 const monitor = createMonitor({
   accounts: () => closing ? [] : accounts.map((a, i) => ({ id: i, wc: a.view?.webContents })).filter(p => p.wc && !p.wc.isDestroyed()),
   label: i => config.names[i],
@@ -147,7 +178,8 @@ const monitor = createMonitor({
     account.linkStatus = reason; publish();
   },
   memory: accountMemory,
-  changed: () => publish()
+  changed: () => publish(),
+  observe: (i, game) => { torreSwap.observe(i, game); torreAuto.observe(i, game); }
 });
 // Impede a suspensão do Windows (a tela ainda pode apagar) enquanto a opção estiver ligada.
 function applyKeepAwake() {
@@ -159,9 +191,58 @@ const ultra = createUltra({
   pages: () => accounts.map((a, i) => ({ id: i, wc: a.view?.webContents })).filter(p => p.wc && !p.wc.isDestroyed()),
   changed: () => publish()
 });
-let ultraTimer;
+let ultraTimer, dailyTimer;
 function toggleUltra() {
   ultra.toggle().catch(error => { const account = accounts[selected ?? lastActiveAccount]; if (account) account.linkStatus = error.message; publish(); });
+}
+// Passe de Batalha: o resultado de cada conta aparece na linha de status dela por um minuto.
+const passe = createPasse({
+  pages: () => accounts.map((a, i) => ({ id: i, wc: a.view?.webContents })).filter(p => p.wc && !p.wc.isDestroyed()),
+  changed: () => publish(),
+  report: (id, text) => showAccountNote(id, text),
+  history: (id, text) => monitor.note(id, 'reminders', text),
+  auto: id => config.passeAuto[id] === true && config.enabled[id] !== false,
+  skip: id => id === selected || torreAuto.busy(id),
+  remind: ids => monitor.remind(`🎟 Passe de hoje ainda não pego (o dia vira à meia-noite e a trilha volta ao Dia 1): ${ids.map(i => config.names[i]).join(', ')}`, ids)
+});
+// Mensagem curta na linha de status da conta, por um minuto.
+function showAccountNote(id, text) {
+  const account = accounts[id];
+  if (!account) return;
+  account.linkStatus = text; publish();
+  setTimeout(() => { if (account.linkStatus === text) { account.linkStatus = ''; publish(); } }, 60000).unref?.();
+}
+// Torre diária: lembrete às 16h e entrada automática por conta (ver torre-auto.js).
+const torreAuto = createTorreAuto({
+  accounts: () => closing ? [] : accounts.map((a, i) => ({ id: i, wc: a.view?.webContents })).filter(p => p.wc && !p.wc.isDestroyed() && p.id < config.accountCount),
+  settings: id => ({ enabled: config.torreAuto.enabled[id] === true && config.enabled[id] !== false, alvo: config.torreAuto.alvo[id] }),
+  done: {
+    get: id => config.torreAuto.done[id],
+    set: (id, day) => { if (config.torreAuto.done[id] === day) return; config.torreAuto.done[id] = day; try { save(); } catch { /* Tenta de novo na próxima vez. */ } }
+  },
+  zoomed: () => selected,
+  run: (id, code) => {
+    const wc = accounts[id]?.view?.webContents;
+    if (!wc || wc.isDestroyed()) return Promise.reject(new Error('conta fechada'));
+    return wc.executeJavaScript(code, true);
+  },
+  reloadToHunt: (id, slug) => {
+    const account = accounts[id], wc = account?.view?.webContents;
+    if (!wc || wc.isDestroyed() || closing) return;
+    // ?hunt= é o atalho do próprio jogo: ao entrar, ele escolhe essa hunt.
+    const url = new URL('/', config.url); url.searchParams.set('hunt', slug);
+    account.reloadUntil = Date.now() + 10000;
+    account.status = 'Voltando para a hunt…'; publish();
+    wc.loadURL(url.href).catch(() => { account.status = 'Falha ao carregar. Use ↻ para tentar novamente.'; publish(); });
+  },
+  report: (id, text) => showAccountNote(id, text),
+  history: (id, text) => monitor.note(id, 'torre', text),
+  remind: (ids, text) => monitor.remind(`${text}: ${ids.map(i => config.names[i]).join(', ')}`, ids),
+  busyElsewhere: () => passe.summary().busy,
+  changed: () => publish()
+});
+function claimPasse() {
+  passe.claimAll().catch(error => { const account = accounts[selected ?? lastActiveAccount]; if (account) account.linkStatus = error.message; publish(); });
 }
 function openCockpit(id) {
   const account = accounts[id];
@@ -189,8 +270,8 @@ function installReloadKeys(wc, accountId) {
     if (input.type !== 'keyDown' || input.isAutoRepeat) return;
     if (input.control && input.alt && !input.shift && /^[1-5]$/.test(input.key)) {
       event.preventDefault(); const id = Number(input.key) - 1;
-      if (id === 4) { selected = null; layout(); publish(); }
-      else if (accounts[id]?.view) { selected = id; layout(); accounts[id].view.webContents.focus(); publish(); }
+      if (id === 4) { selected = null; closeSettingsPanel(); layout(); publish(); }
+      else if (accounts[id]?.view) { selected = id; closeSettingsPanel(); layout(); accounts[id].view.webContents.focus(); publish(); }
       return;
     }
     if (input.control && input.alt && !input.shift && input.key.toLowerCase() === 's') {
@@ -198,6 +279,9 @@ function installReloadKeys(wc, accountId) {
     }
     if (input.control && input.alt && !input.shift && input.key.toLowerCase() === 'u') {
       event.preventDefault(); toggleUltra(); return;
+    }
+    if (input.control && input.alt && !input.shift && input.key.toLowerCase() === 'p') {
+      event.preventDefault(); claimPasse(); return;
     }
     if (input.alt) return;
     const key = input.key.toLowerCase();
@@ -236,24 +320,29 @@ function updateMetrics() {
   metricsTimer.unref();
 }
 function state() {
-  return { accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), notify: { ...config.notify },
-    memory: { ...config.memory }, game: monitor.state(), usage, update: updates?.getState(), url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
+  return { accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+    memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
     id: i, name: config.names[i], color: config.colors[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
     sniper: { enabled: config.sniper.enabled[i], loaded: sniper.loaded(i) }, hunt: { enabled: config.hunt.enabled[i], loaded: hunt.loaded(i) },
-    ultra: ultra.stateOf(i), game: a.view ? monitor.accountState(i) : null
+    ultra: ultra.stateOf(i), passe: passe.stateOf(i), passeAuto: config.passeAuto[i], torreAuto: { enabled: config.torreAuto.enabled[i], alvo: config.torreAuto.alvo[i], status: torreAuto.status(i) }, game: a.view ? monitor.accountState(i) : null,
+    torre: { enabled: config.torreSwap.enabled[i], status: torreSwap.status(i) }
   })) };
 }
 function publish() {
-  if (win && !win.isDestroyed() && !closing) win.webContents.send('state', state());
+  if (uiView && !uiView.webContents.isDestroyed() && !closing) uiView.webContents.send('state', state());
   if (toggleView && !toggleView.webContents.isDestroyed() && !closing) toggleView.webContents.send('state', { headerHidden });
 }
 function layout() {
   if (!win || win.isDestroyed()) return;
   const [width, height] = win.getContentSize();
-  const compact = width <= 1100;
-  const barHeight = compact ? 74 : 44;
-  const panelHeight = compact ? Math.min(500, height - 180) : 360;
-  const top = headerHidden ? 0 : (addressOpen ? panelHeight : barHeight);
+  // As contas sempre começam abaixo da barra: as Configurações abrem por cima delas, sem redimensionar o jogo.
+  const { top, ui, overlay } = frame({ width, height, headerHidden, settingsOpen: addressOpen });
+  if (uiView) {
+    uiView.setVisible(Boolean(ui));
+    if (ui) uiView.setBounds(ui);
+    // Aberta, a view fica transparente fora do painel e o jogo continua aparecendo em volta.
+    if (uiTransparent !== overlay) { uiTransparent = overlay; uiView.setBackgroundColor(overlay ? '#00000000' : '#101722'); }
+  }
   if (toggleView) toggleView.setBounds({ x: width - 36, y: 7, width: 30, height: 28 });
   if (gridShortcutView) {
     gridShortcutView.setBounds({ x: 0, y: 0, width: 36, height: 36 });
@@ -404,12 +493,11 @@ async function setAccountEnabled(id, enabled, accountCount = config.accountCount
   if (Boolean(old.view) === enabled) { layout(); updateMetrics(); return; }
   if (enabled) {
     accounts[id] = createAccount(id);
-    // O botão flutuante deve continuar acima das páginas recém-criadas.
-    win.contentView.removeChildView(toggleView); win.contentView.addChildView(toggleView);
-    win.contentView.removeChildView(gridShortcutView); win.contentView.addChildView(gridShortcutView);
+    // A barra (com as Configurações) e os botões flutuantes devem continuar acima das páginas recém-criadas.
+    for (const view of [uiView, toggleView, gridShortcutView]) { win.contentView.removeChildView(view); win.contentView.addChildView(view); }
     void startAccount(accounts[id], id);
   } else {
-    old.health.stop(); sniper.closeCockpit(id); ultra.forget(id); monitor.forget(id);
+    old.health.stop(); sniper.closeCockpit(id); ultra.forget(id); passe.forget(id); monitor.forget(id); torreSwap.forget(id); torreAuto.forget(id);
     old.votePopups.close(); win.contentView.removeChildView(old.view);
     old.view.webContents.close();
     accounts[id] = { view: null, status: 'Desativada', linkStatus: '' };
@@ -418,18 +506,44 @@ async function setAccountEnabled(id, enabled, accountCount = config.accountCount
   layout(); updateMetrics();
   } finally { changingAccounts.delete(id); }
 }
+// Posição salva só vale se ainda cair numa tela conectada (um monitor pode ter sido desligado).
+function savedBounds() {
+  const bounds = config.window?.bounds;
+  if (!bounds) return {};
+  const visible = screen.getAllDisplays().some(({ workArea: a }) =>
+    bounds.x < a.x + a.width - 100 && bounds.x + bounds.width > a.x + 100 && bounds.y < a.y + a.height - 50 && bounds.y + bounds.height > a.y);
+  return visible ? bounds : { width: bounds.width, height: bounds.height };
+}
+function saveWindowState() {
+  if (!win || win.isDestroyed()) return;
+  try {
+    const bounds = win.getNormalBounds();
+    config.window = { bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }, maximized: win.isMaximized() };
+    save();
+  } catch { /* Na próxima abertura a janela usa o tamanho padrão. */ }
+}
 function createWindow() {
   closing = false;
-  win = new BrowserWindow({ width: 1360, height: 900, minWidth: 620, minHeight: 480,
+  win = new BrowserWindow({ width: 1360, height: 900, ...savedBounds(), minWidth: 620, minHeight: 480,
     title: 'PokeIdle Multi', backgroundColor: '#101722',
     webPreferences: { preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false } });
+  if (config.window?.maximized) win.maximize();
   Menu.setApplicationMenu(null);
   accounts = Array.from({ length: 4 }, (_, i) => config.enabled[i] ? createAccount(i) : { view: null, status: 'Desativada', linkStatus: '' });
   win.webContents.on('will-navigate', event => event.preventDefault());
   installReloadKeys(win.webContents);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.loadFile(uiPath);
+  // A interface fica numa view acima das contas: assim o painel de Configurações desce por cima das telas.
+  uiView = new WebContentsView({ webPreferences: {
+    preload: path.join(__dirname, 'preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false
+  } });
+  uiTransparent = null;
+  win.contentView.addChildView(uiView);
+  uiView.webContents.on('will-navigate', event => event.preventDefault());
+  installReloadKeys(uiView.webContents);
+  uiView.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  uiView.webContents.loadFile(uiPath);
   // Uma view pequena fica acima das páginas nativas, inclusive com o cabeçalho oculto.
   toggleView = new WebContentsView({ webPreferences: {
     preload: path.join(__dirname, 'preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true
@@ -453,16 +567,19 @@ function createWindow() {
   applyKeepAwake();
   networkTimer = setInterval(() => { if (!closing && !net.isOnline()) accounts.forEach(a => a.health?.fail('Rede indisponível no Windows')); }, 15000);
   networkTimer.unref();
-  // Estado do ULTRA de cada conta (a pessoa também pode ligar ou sair pelo próprio jogo).
+  // Estado do ULTRA de cada conta (a pessoa também pode ligar ou sair pelo próprio jogo) e prêmio do Passe disponível.
   ultraTimer = setInterval(() => { if (!closing && win && !win.isMinimized()) void ultra.refreshAll(); }, 20000);
+  // Passe e Torre diária continuam com o app minimizado (pegar sozinho e lembretes).
+  dailyTimer = setInterval(() => { if (!closing) { void passe.refreshAll(); void torreAuto.tick(); } }, 20000);
   ultraTimer.unref();
   win.on('resize', layout);
   for (const name of ['minimize', 'restore', 'show']) win.on(name, () => { layout(); updateMetrics(); publish(); });
   win.on('close', event => {
     if (closing) return;
     event.preventDefault();
+    saveWindowState();
     closing = true;
-    clearInterval(networkTimer); clearInterval(ultraTimer); accounts.forEach(a => a.health?.stop());
+    clearInterval(networkTimer); clearInterval(ultraTimer); clearInterval(dailyTimer); accounts.forEach(a => a.health?.stop());
     monitor.stopAll(); sniper.closeAll(); applyKeepAwake();
     // Garante que as gravações pendentes de cookies sejam enviadas ao disco.
     Promise.allSettled(accounts.filter(a => a.view).map(a => a.view.webContents.session.cookies.flushStore()))
@@ -470,16 +587,52 @@ function createWindow() {
   });
   win.on('closed', () => {
     // WebContentsView exige limpeza explícita quando a janela termina.
-    clearInterval(metricsTimer); clearInterval(networkTimer); clearInterval(ultraTimer);
+    clearInterval(metricsTimer); clearInterval(networkTimer); clearInterval(ultraTimer); clearInterval(dailyTimer);
     accounts.forEach(a => a.health?.stop());
     monitor.stopAll(); sniper.closeAll(); applyKeepAwake();
     accounts.filter(a => a.view).forEach(({ view, votePopups }) => { votePopups.close(); if (!view.webContents.isDestroyed()) view.webContents.close(); });
+    if (uiView && !uiView.webContents.isDestroyed()) uiView.webContents.close();
     if (toggleView && !toggleView.webContents.isDestroyed()) toggleView.webContents.close();
     if (gridShortcutView && !gridShortcutView.webContents.isDestroyed()) gridShortcutView.webContents.close();
     gridShortcutView = null;
     toggleView = null;
+    uiView = null;
     accounts = []; win = null;
   });
+}
+
+// "Reiniciar agora" fecha as contas por uns 30 segundos. Conta na arena do Boss, na Torre, no Místico ou no Safari
+// perderia a tentativa: o app pergunta e pode esperar todas saírem desses lugares.
+const BUSY_PLACES = ['arena', 'torre', 'mistico', 'safari'];
+let restartTimer = null;
+function busyAccounts() {
+  return accounts.map((a, i) => {
+    const game = a.view ? monitor.accountState(i) : null;
+    return game && BUSY_PLACES.includes(game.place) ? `${config.names[i]} (${game.placeName})` : null;
+  }).filter(Boolean);
+}
+function stopWaitingRestart() { clearInterval(restartTimer); restartTimer = null; }
+async function installUpdate() {
+  if (updates.getState().phase !== 'ready') return;
+  const busy = busyAccounts();
+  if (busy.length) {
+    const answer = await dialog.showMessageBox(win, { type: 'question', title: 'Atualizar o PokeIdle Multi',
+      message: `${busy.join(', ')} ${busy.length > 1 ? 'estão' : 'está'} num lugar que não deve ser interrompido.`,
+      detail: 'Reiniciar fecha todas as contas por uns 30 segundos. O app pode esperar e reiniciar sozinho assim que nenhuma conta estiver na arena do Boss, na Torre, no Místico ou no Safari.',
+      buttons: ['Reiniciar quando der', 'Reiniciar agora', 'Cancelar'], defaultId: 0, cancelId: 2 });
+    if (answer.response === 2) return;
+    if (answer.response === 0) {
+      stopWaitingRestart();
+      restartTimer = setInterval(() => {
+        if (closing || updates.getState().phase !== 'ready') { stopWaitingRestart(); return; }
+        if (!busyAccounts().length) { stopWaitingRestart(); void updates.action('install'); }
+      }, 20000);
+      restartTimer.unref();
+      return;
+    }
+  }
+  stopWaitingRestart();
+  await updates.action('install');
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -495,7 +648,9 @@ else {
       updater: applicationUpdater, enabled: app.isPackaged && configured, version: app.getVersion(),
       disabledReason: !app.isPackaged ? 'Disponível no aplicativo instalado. Você está no modo de desenvolvimento.' : 'Canal de atualizações ainda não configurado nesta versão.',
       notify: publish,
+      announce: next => { if (config.alerts) showNotification('PokeIdle Multi', `Versão ${next} baixada. Ela instala sozinha quando você fechar o app, ou clique em "⬆ Atualizar" para reiniciar agora (uns 30 segundos).`); },
       prepareInstall: async () => {
+        saveWindowState();
         await Promise.all(accounts.filter(a => a.view).map(a => a.view.webContents.session.cookies.flushStore()));
       }
     });
@@ -513,18 +668,21 @@ else {
       const fromToggle = toggleView && event.sender === toggleView.webContents &&
         event.senderFrame === toggleView.webContents.mainFrame && event.senderFrame.url === pathToFileURL(togglePath).href;
       if (fromToggle) {
-        if (command === 'toggle-header') { headerHidden = !headerHidden; layout(); updateMetrics(); publish(); }
+        // Ocultar a barra também fecha as Configurações, que ficam nela.
+        if (command === 'toggle-header') { headerHidden = !headerHidden; if (headerHidden) addressOpen = false; layout(); updateMetrics(); publish(); }
         else if (command !== 'state') throw new Error('Comando inválido');
         return { headerHidden };
       }
-      if (!win || event.sender !== win.webContents ||
-          event.senderFrame !== win.webContents.mainFrame ||
+      if (!win || !uiView || event.sender !== uiView.webContents ||
+          event.senderFrame !== uiView.webContents.mainFrame ||
           event.senderFrame.url !== pathToFileURL(uiPath).href) throw new Error('Origem inválida');
       if (command === 'state') return state();
       if (command === 'update') {
-        if (!['check', 'download', 'install'].includes(value)) throw new Error('Ação inválida');
-        void updates.action(value);
-        return state();
+        if (!['check', 'install', 'cancel-wait'].includes(value)) throw new Error('Ação inválida');
+        if (value === 'install') await installUpdate();
+        else if (value === 'cancel-wait') stopWaitingRestart();
+        else void updates.action(value);
+        publish(); return state();
       }
       if (command === 'identity') {
         if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3 || typeof value.name !== 'string' || !value.name.trim() || value.name.trim().length > 24 || !/^#[0-9a-f]{6}$/i.test(value.color)) throw new Error('Informe nome (até 24 caracteres) e cor válidos.');
@@ -538,8 +696,18 @@ else {
         try { save(); } catch (error) { Object.assign(config, previous); throw error; }
         accounts.forEach(a => a.health?.configure());
       }
-      else if (command === 'grid') { selected = null; layout(); }
-      else if (command === 'address') { addressOpen = !addressOpen; layout(); updateMetrics(); if (addressOpen) void monitor.probeAll(); }
+      else if (command === 'grid') { selected = null; closeSettingsPanel(); layout(); }
+      else if (command === 'address') {
+        // true abre, false fecha (Esc, ✕ ou clique fora do painel); sem valor, alterna.
+        if (value != null && typeof value !== 'boolean') throw new Error('Valor inválido');
+        addressOpen = typeof value === 'boolean' ? value : !addressOpen; layout(); updateMetrics(); if (addressOpen) void monitor.probeAll();
+      }
+      else if (command === 'torre-swap') {
+        if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3 || typeof value.enabled !== 'boolean') throw new Error('Conta inválida');
+        const previous = config.torreSwap.enabled[value.id]; config.torreSwap.enabled[value.id] = value.enabled;
+        try { save(); } catch (error) { config.torreSwap.enabled[value.id] = previous; throw error; }
+        if (!value.enabled) torreSwap.forget(value.id);
+      }
       else if (command === 'notify-options') {
         if (!value || typeof value !== 'object' || !Object.entries(value).every(([k, v]) => NOTIFY_KEYS.includes(k) && typeof v === 'boolean')) throw new Error('Opções inválidas');
         const previous = { ...config.notify }; Object.assign(config.notify, value);
@@ -572,6 +740,23 @@ else {
         applyKeepAwake();
       }
       else if (command === 'ultra') { await ultra.toggle(); }
+      else if (command === 'passe') { await passe.claimAll(); }
+      else if (command === 'passe-auto') {
+        if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3 || typeof value.enabled !== 'boolean') throw new Error('Opção inválida.');
+        const previous = config.passeAuto[value.id]; config.passeAuto[value.id] = value.enabled;
+        try { save(); } catch (error) { config.passeAuto[value.id] = previous; throw error; }
+        if (value.enabled) void passe.refreshAll();
+      }
+      else if (command === 'torre-auto') {
+        if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3) throw new Error('Opção inválida.');
+        if (value.enabled !== undefined && typeof value.enabled !== 'boolean') throw new Error('Opção inválida.');
+        if (value.alvo !== undefined && !TORRE_TARGETS.includes(value.alvo)) throw new Error('Andar inválido.');
+        const previous = { enabled: config.torreAuto.enabled[value.id], alvo: config.torreAuto.alvo[value.id] };
+        if (value.enabled !== undefined) config.torreAuto.enabled[value.id] = value.enabled;
+        if (value.alvo !== undefined) config.torreAuto.alvo[value.id] = value.alvo;
+        try { save(); } catch (error) { config.torreAuto.enabled[value.id] = previous.enabled; config.torreAuto.alvo[value.id] = previous.alvo; throw error; }
+        if (value.enabled) void torreAuto.tick();
+      }
       else if (/^(sniper|hunt)-(import|folder|auto-update|remove|enabled)$/.test(command)) {
         const [key, ...rest] = command.split('-'), action = rest.join('-'), extension = extensions[key];
         const name = key === 'sniper' ? 'Rotom Sniper' : '/hunt for PokeIdle';
@@ -637,7 +822,7 @@ else {
         if (!Number.isInteger(id) || id < 0 || id > 3) throw new Error('Conta inválida');
         if (!accounts[id].view) throw new Error('Ative esta conta em Configurações.');
         const wc = accounts[id].view.webContents;
-        if (command === 'focus') { selected = selected === id ? null : id; layout(); wc.focus(); }
+        if (command === 'focus') { selected = selected === id ? null : id; closeSettingsPanel(); layout(); wc.focus(); }
         else if (command === 'refresh') { refreshAccount(id, value.ignoreCache === true); }
         else if (command === 'mute') {
           const previous = config.muted[id];
@@ -662,6 +847,7 @@ else {
     if (app.isPackaged && configured) {
       const timer = setTimeout(() => { if (!closing) void updates.action('check'); }, 10000);
       timer.unref();
+      updates.start();
     }
   });
   app.on('window-all-closed', () => app.quit());

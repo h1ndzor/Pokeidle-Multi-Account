@@ -2,9 +2,9 @@
 
 ## Para quem usa
 
-No aplicativo instalado, abra **Configurações → Atualizações do aplicativo**. Ele verifica novas versões ao iniciar; você também pode clicar em **Verificar**. Se houver uma versão nova, clique em **Baixar versão nova**, acompanhe o percentual e depois em **Instalar e reiniciar**.
+O aplicativo instalado procura versões novas ao iniciar e a cada 6 horas (ou em **Configurações → Atualizações → Verificar**) e baixa em segundo plano. Pronta, a versão nova instala em silêncio quando o app é fechado; **⬆ Atualizar** na barra de cima reinicia na hora: fecha, instala sem assistente e reabre o app sozinho, como estava. Com conta na arena do Boss, na Torre, no Místico ou no Safari, o app pergunta antes e pode esperar.
 
-A instalação fecha as quatro sessões. Cookies pendentes são gravados antes da instalação; a pasta `%APPDATA%\PokeIdleMulti` e os nomes das partitions permanecem os mesmos. O site ainda pode expirar um login. Fechar normalmente o app não instala automaticamente uma atualização baixada.
+A instalação fecha as quatro sessões por alguns segundos. Cookies pendentes são gravados antes; a pasta `%APPDATA%\PokeIdleMulti` e os nomes das partitions permanecem os mesmos. O site ainda pode expirar um login. Versões até a 0.4.0 instalam com o assistente uma última vez (quem instala é o código da versão antiga).
 
 Ao executar com `npm.cmd start`, a atualização fica desativada: o código de desenvolvimento é atualizado pelo desenvolvedor. Para começar a receber atualizações, é necessário instalar uma primeira versão com o canal configurado.
 

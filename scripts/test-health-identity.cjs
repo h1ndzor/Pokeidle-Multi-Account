@@ -11,7 +11,7 @@ fs.writeFileSync(path.join(tmp,'main.cjs'),`const e=require('electron');e.app.se
  await cmd('identity',{id:0,name:'Minha Principal',color:'#123456'});
  assert.equal(await page.locator('.select').first().textContent(),'Minha Principal');
  await assert.rejects(cmd('identity',{id:0,name:'',color:'red'}));
- await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].webContents.sendInputEvent({type:'keyDown',keyCode:'2',modifiers:['control','alt']}));
+ await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].contentView.children.find(v=>v.webContents?.getURL().endsWith('/index.html')).webContents.sendInputEvent({type:'keyDown',keyCode:'2',modifiers:['control','alt']}));
  await page.waitForFunction(async ()=>(await window.poke.command('state')).selected===1);
  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].contentView.children[1].webContents.sendInputEvent({type:'keyDown',keyCode:'5',modifiers:['control','alt']}));
  await page.waitForFunction(async ()=>(await window.poke.command('state')).selected===null);

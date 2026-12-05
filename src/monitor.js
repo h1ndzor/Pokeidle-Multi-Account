@@ -3,7 +3,8 @@
 // devolve a memória que a página do jogo acumula com as horas.
 //
 // Fontes (ver game-watch.js): o depurador do Chromium em cada conta, só para LER os frames do WebSocket do jogo
-// (Network.webSocketFrameReceived), e uma consulta curta à página a cada 20 s. Nada é enviado ao jogo.
+// (Network.webSocketFrameReceived), e uma consulta curta à página a cada 20 s. Nada é enviado ao jogo por aqui (a troca
+// automática da Torre, em torre-swap.js, é a única ação, e só quando ligada).
 const { createGameState, PROBE, purchaseText } = require('./game-watch');
 
 const PROBE_MS = 20000;
@@ -35,7 +36,7 @@ const memoryLimit = (limitMb, baseline) => Math.max(limitMb, baseline ? Math.rou
 const PLACE_NAMES = { hunt: 'Caçando', centro: 'Centro Pokémon', casa: 'Casa', arena: 'Arena do Boss', torre: 'Torre Eterna',
   mistico: 'Místico', safari: 'Safari', login: 'Tela de login', outro: 'No jogo' };
 
-function createMonitor({ accounts, label, options, saveVotes = () => {}, notify, reload, memory, changed, now = Date.now,
+function createMonitor({ accounts, label, options, saveVotes = () => {}, notify, reload, memory, changed, observe = () => {}, now = Date.now,
   every = (fn, ms) => { const t = setInterval(fn, ms); t.unref?.(); return t; }, stop = clearInterval,
   at = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, cancel = clearTimeout }) {
   const games = new Map(); // conta -> createGameState()
@@ -99,6 +100,7 @@ function createMonitor({ accounts, label, options, saveVotes = () => {}, notify,
         if (!socketId && !ignored.has(params.requestId) && String(params.response.payloadData).startsWith('{"t":')) adopt(params.requestId);
         if (params.requestId !== socketId) return;
         for (const e of state.onFrame(params.response.payloadData)) push(i, e.type, e.text);
+        try { observe(i, state); } catch { /* Um erro na Torre não pode parar o vigia. */ }
       } else if (method === 'Network.webSocketCreated') {
         if (gameHost(params?.url)) adopt(params.requestId); else ignored.add(params?.requestId);
       } else if (method === 'Network.webSocketHandshakeResponseReceived') {
@@ -276,6 +278,9 @@ function createMonitor({ accounts, label, options, saveVotes = () => {}, notify,
     },
     probeAll,
     checkMemory,
+    note: (i, type, text) => { remember(i, type, text); changed(); },
+    // Lembrete com notificação (respeita "Lembretes" nos alertas). Uma conta só: o clique abre a conta.
+    remind: (text, ids = []) => { push(ids.length === 1 ? ids[0] : null, 'reminders', text); changed(); },
     problemOf: i => active.get(i) ?? null,
     accountState(i) {
       const g = games.get(i);

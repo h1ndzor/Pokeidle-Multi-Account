@@ -17,10 +17,11 @@ O **instalador online** `PokeIdle-Multi-Install.exe` está disponível nas relea
 - **Áudio:** use **🔊 / 🔇** para silenciar ou ativar o som de cada conta. A escolha fica salva.
 - **Recarregar:** clique em **↻** para atualizar apenas aquela conta. Dentro do jogo, **F5** também recarrega. Para atualizações do jogo, use **Ctrl+F5** ou **Shift+clique em ↻** para recarregar ignorando o cache.
 - **Esconder a barra:** clique em **⌃** no canto superior direito para ganhar espaço. O botão flutuante **☰** mostra os controles novamente. Com uma conta ampliada e a barra escondida, o canto superior esquerdo tem uma área clicável de 36×36 pixels para voltar ao grid; ela fica transparente e revela o ícone ao passar o mouse ou receber foco.
-- **Links e lives:** em **Configurações**, escolha o navegador de cada conta: padrão do Windows, Chrome, Edge, Firefox ou **No aplicativo**. Isso vale para links de nova aba/janela e links diretos da Twitch. O navegador externo usa seus próprios logins; **No aplicativo** substitui a página daquela conta pelo link.
+- **Configurações:** o botão **Configurações** (canto direito da barra) abre um painel que desce por cima das telas, sem mudar o tamanho das contas. O menu à esquerda divide os assuntos (**Resumo**, **Lives e links**, **Contas**, **Rotom Sniper**, **/hunt**, **Torre**, **Alertas**, **Desempenho** e **Atualizações**) e mostra uma seção por vez; os números ao lado de cada item avisam o que precisa de atenção (contas com problema, lives no ar, extensões carregadas, versão nova). Feche com **Esc**, com o **✕** ou clicando fora do painel; ampliar uma conta, voltar ao grid ou clicar numa notificação também fecha. Ele reabre na última seção usada.
+- **Links e lives:** em **Configurações → Lives e links**, escolha o navegador de cada conta: padrão do Windows, Chrome, Edge, Firefox ou **No aplicativo**. Isso vale para links de nova aba/janela e links diretos da Twitch. O navegador externo usa seus próprios logins; **No aplicativo** substitui a página daquela conta pelo link.
 - **Votação nas contas 2, 3 e 4:** o botão VOTE do jogo (IdleHub, `idlehub.io/votar/…`, e o antigo TopIdle) abre em um popup com a sessão da conta correspondente, preservando o nick enviado pelo jogo. O jogo permanece aberto. Faça login e vote manualmente; o popup fecha se o site solicitar, ou pelo **X**. O login Google pode bloquear navegadores embutidos; o login real com Google/Discord ainda precisa ser validado.
-- **Lives da conta principal (Conta 1):** escolha **Padrão do Windows** ou um navegador instalado nas Configurações dessa conta. Os links da Twitch abrem nesse navegador.
-- **Endereço do jogo:** em **Configurações**, edite o endereço e clique em **Abrir nas contas ativas** para navegar todas elas para a página escolhida.
+- **Lives da conta principal (Conta 1):** escolha **Padrão do Windows** ou um navegador instalado em **Configurações → Lives e links** para essa conta. Os links da Twitch abrem nesse navegador.
+- **Endereço do jogo:** em **Configurações → Contas → Endereço do jogo**, edite o endereço e clique em **Abrir nas contas ativas** para navegar todas elas para a página escolhida.
 
 Os logins são mantidos entre aberturas, enquanto forem válidos no site. Dados e preferências ficam em `%APPDATA%\PokeIdleMulti`; preserve essa pasta para manter as contas. Para continuar jogando, deixe o app aberto e o computador sem suspensão.
 
@@ -45,35 +46,73 @@ A Wiki do jogo (**Automações → Automação de fora do jogo**) informa que os
 
 ## /hunt for PokeIdle
 
-A extensão **/hunt for PokeIdle** (Chrome Web Store) mostra, acima do pokémon em campo, as melhores hunts por XP/h e ouro/h com os dados do jogo. Ela entra nas contas do mesmo jeito que o Rotom Sniper: instale no Chrome, Edge, Brave, Opera ou Vivaldi e, em **Configurações → /hunt for PokeIdle**, clique em **Importar do navegador** (ou **Escolher pasta…**). O app guarda a cópia em `%APPDATA%\PokeIdleMulti\extensions\hunt-for-pokeidle`, carrega nas contas marcadas antes de o jogo abrir e, com **Atualizar pelo navegador ao abrir o app**, pega a versão nova sozinho. Ligar, desligar, importar ou remover recarrega as contas afetadas.
+A extensão **/hunt for PokeIdle** (Chrome Web Store) mostra, acima do pokémon em campo, as melhores hunts por XP/h e ouro/h com os dados do jogo. Ela entra nas contas do mesmo jeito que o Rotom Sniper: instale no Chrome, Edge, Brave, Opera ou Vivaldi e, em **Configurações → /hunt**, clique em **Importar do navegador** (ou **Escolher pasta…**). O app guarda a cópia em `%APPDATA%\PokeIdleMulti\extensions\hunt-for-pokeidle`, carrega nas contas marcadas antes de o jogo abrir e, com **Atualizar pelo navegador ao abrir o app**, pega a versão nova sozinho. Ligar, desligar, importar ou remover recarrega as contas afetadas.
 
 ## Resumo, alertas e lembretes
 
-O app acompanha o jogo de cada conta **só lendo**: as mensagens que o servidor manda para a página (pelo protocolo de depuração do Chromium, o mesmo das ferramentas de desenvolvedor) e, a cada 20 segundos, a sessão de caça que o próprio jogo guarda, a janela de "Conta aberta em outro lugar", a tela de login e o selo de voto. Nada é enviado ao jogo. O app não lê a chave de login da conta.
+O app acompanha o jogo de cada conta **só lendo**: as mensagens que o servidor manda para a página (pelo protocolo de depuração do Chromium, o mesmo das ferramentas de desenvolvedor) e, a cada 20 segundos, a sessão de caça que o próprio jogo guarda, a janela de "Conta aberta em outro lugar", a tela de login e o selo de voto. Nada é enviado ao jogo: as ações no jogo são as que você liga (troca e entrada automáticas da Torre, Passe sozinho) e o botão **🎟 Passe**, sempre pelos botões do próprio jogo. O app não lê a chave de login da conta.
 
-- **📊 Resumo das contas** (topo das Configurações): nick, onde a conta está (hunt, Centro, arena do Boss, Torre…), XP/h, Gold/h, abates, capturas, shinies, drops raros e tempo da sessão de caça atual, memória da página e voto disponível. Passar o mouse no nome da conta mostra o mesmo resumo. Logo abaixo ficam os últimos avisos.
+- **📊 Resumo das contas** (primeira seção das Configurações, **Resumo**): nick, onde a conta está (hunt, Centro, arena do Boss, Torre…), XP/h, Gold/h, abates, capturas, shinies, drops raros e tempo da sessão de caça atual, memória da página e voto disponível. Passar o mouse no nome da conta mostra o mesmo resumo. Logo abaixo ficam os últimos avisos.
 - **Conta caída ou parada:** "Conta aberta em outro lugar", aviso de conta do jogo (como muitas contas no mesmo IP), tela de login, sem conexão com o servidor há mais de 1 minuto, servidor sem responder há 2 minutos ou conta parada no Centro Pokémon há mais de 3 minutos (sem poção ou revive). A conta fica destacada e o Windows avisa uma vez por ocorrência. Login e conexão precisam aparecer em duas consultas seguidas, para uma recarga normal não virar alarme.
 - **Notificações:** shiny e lendário capturados, P5, drops raros (Boss Token, fragmentos de Chave, Shiny Stone, Bicicleta e Mega Stone, peças de TM, tickets, ovo shiny, osso), casa ou bicicleta rara no drop e compras confirmadas pelo Rotom Sniper. Avisos da mesma conta em sequência viram uma notificação só. Clique na notificação para abrir a conta.
 - **Lembretes:** às 18h (Brasília) a Torre Eterna renova e o prêmio do Boss troca; voto disponível no IdleHub quando o selo aparece no jogo e 24 horas depois de cada voto registrado.
-- **🎥 Lives oficiais:** o botão aparece na barra de cima quando o jogo informa live oficial no ar (Twitch ou Kick) e leva à lista nas Configurações. Cada live tem um botão por conta, que abre no navegador escolhido para aquela conta em "Links e navegador" (com "No aplicativo", no navegador padrão), para os pontos e bônus caírem na conta certa. Aviso de live nova começa desligado.
+- **🎥 Lives oficiais:** o botão aparece na barra de cima quando o jogo informa live oficial no ar (Twitch ou Kick) e abre as Configurações direto em **Lives e links**. Cada live tem um botão por conta, que abre no navegador escolhido para aquela conta em "Navegador de cada conta" (com "No aplicativo", no navegador padrão), para os pontos e bônus caírem na conta certa. Aviso de live nova começa desligado.
 
-Em **Alertas e recuperação**, marque o que deve gerar notificação. **Notificações do Windows** desligada silencia tudo; o resumo e os últimos avisos continuam no painel.
+Em **Configurações → Alertas**, marque o que deve gerar notificação. **Notificações do Windows** desligada silencia tudo; o resumo e os últimos avisos continuam no painel.
+
+## Torre: troca automática
+
+Em **Configurações → 🗼 Torre**, ligue as contas que devem trocar o pokémon em campo sozinhas na Torre Eterna (começa desligada). A cada andar, o app olha quais pokémon estão nele (os andares e o boss do dia vêm do próprio jogo) e dá uma nota a cada pokémon da sua equipe: quanto dano os golpes dele fazem contra os tipos do andar, quanto dano ele recebe, e o poder dele. Se algum tiver nota pelo menos 50% maior que a do seu escolhido, ele entra em campo; quando a vantagem acaba, ou a Torre termina, volta o pokémon que você tinha escolhido.
+
+- Usa a tabela de tipos, a ampliação da vantagem nas hunts e os golpes das espécies do próprio jogo.
+- A troca é o clique no pokémon da lista **Equipe** do jogo: o jogo confere o nível do treinador e a espera entre trocas, como quando você clica. Nenhuma mensagem é enviada direto ao servidor.
+- No máximo uma troca por andar, com pelo menos 45 segundos entre trocas. Nunca troca no Centro Pokémon nem fora da Torre.
+- Se você trocar na mão, a sua escolha passa a valer como a "sua" para os próximos andares.
+- No modo ULTRA a lista **Equipe** não aparece; a troca fica parada e o painel avisa.
+
+O que aconteceu em cada andar aparece no painel e nos últimos avisos do resumo.
+
+### Entrada diária automática e lembrete
+
+A Torre tem uma entrada por dia, renova às **18h** de Brasília, custa Boss Tokens conforme o andar escolhido e a entrada é pelo Centro Pokémon. Em **Configurações → 🗼 Torre → Entrada diária automática**, ligue as contas e escolha até qual andar subir (começa desligada).
+
+- Entre **18h05 e 17h30**, a conta abre a Torre para ver se a entrada de hoje está livre, sai da hunt para o Centro, cura a equipe com a enfermeira, escolhe o andar e confirma "Entrar na Torre". Tudo pelos botões do jogo.
+- Sem tokens para o andar escolhido, entra no maior andar que der para pagar abaixo dele; sem tokens nenhum, espera e tenta de novo em 1 hora.
+- Uma conta por vez. Não mexe na conta ampliada, nem em conta na arena, no Safari, no Místico ou em casa (espera ela voltar à hunt ou ao Centro).
+- Com a troca automática ligada na mesma conta, o app troca os pokémon a cada andar.
+- No fim da subida, fecha as telas de recompensa (os drops ficam anotados nos últimos avisos do Resumo). Se o jogo não devolveu a conta para a hunt, cura a equipe e recarrega a página da conta já na hunt de antes, pelo atalho `?hunt=` do próprio jogo.
+- Subida feita por você conta como feita: o app não entra de novo no mesmo dia.
+
+Às **16h**, se alguma conta ainda não fez a Torre de hoje e tem tokens para entrar, chega um lembrete. Para isso, o app abre e fecha a janela da Torre nas contas (menos na ampliada). O lembrete segue a opção **Lembretes** dos alertas.
+
+## Passe de Batalha
+
+**🎟 Passe** na barra de cima (ou **Ctrl+Alt+P**) pega o prêmio do dia do Passe de Batalha em todas as contas de uma vez, inclusive o prêmio VIP do dia, se o VIP estiver ativo. O número ao lado do botão mostra quantas contas têm prêmio para pegar agora (o app confere a cada 20 segundos, pelo mesmo selo que o jogo põe no botão do Passe).
+
+- É o mesmo caminho que você faria: abre o Passe, clica em **Resgatar**, fecha a caixa do prêmio e fecha o Passe. Nenhuma mensagem é enviada direto ao servidor; o jogo confere o nível mínimo e se o prêmio de hoje já foi pego.
+- Funciona também no modo ULTRA.
+- Conta sem prêmio, fora do jogo ou com outra janela do jogo aberta (mercado, mapa…) não é mexida.
+- O resultado de cada conta (dia e prêmios, ou o motivo de não ter pego) aparece nos últimos avisos do Resumo e, por um minuto, no balão do nome da conta na barra.
+
+Em **Configurações → 🎟 Passe**, marque **Pegar sozinho** nas contas em que o app deve pegar o prêmio assim que ele libera (o dia do Passe vira à meia-noite de Brasília). Funciona com o app minimizado; não mexe na conta ampliada nem em conta com outra janela do jogo aberta (tenta de novo em 5 minutos). Às **21h**, se alguma conta ainda não pegou o Passe do dia, chega um lembrete (faltar um dia volta a trilha ao Dia 1). O lembrete segue a opção **Lembretes** dos alertas.
 
 ## Monitor em retrato
 
-A visão geral usa três colunas no modo de 3 contas e um grid 2×2 no modo de 4 contas. Em janelas de até 1100 pixels de largura útil, os controles das contas ficam em duas linhas; as configurações se reorganizam e têm rolagem vertical. A janela pode ser reduzida até 620×480 pixels lógicos (a escala do Windows altera a equivalência em pixels físicos).
+A visão geral usa três colunas no modo de 3 contas e um grid 2×2 no modo de 4 contas. Em janelas de até 1100 pixels de largura útil, os controles das contas ficam em duas linhas. Em janelas de até 900 pixels, o painel de Configurações ocupa toda a largura e o menu vira uma faixa de abas em cima; cada seção tem rolagem vertical. A janela pode ser reduzida até 620×480 pixels lógicos (a escala do Windows altera a equivalência em pixels físicos).
 
 O zoom de cada conta é preservado. Para ganhar mais área, esconda a barra ou amplie uma conta. A interface interna do PokeIdle continua dependendo da adaptação do próprio site; se necessário, ajuste o zoom do grid independentemente do ampliado.
 
 ## Contas, atalhos e alertas
 
-Em **Configurações → Contas e atalhos → Quantidade de contas**, escolha **3 contas** ou **4 contas**. A escolha é salva. No modo de 3, a quarta página e seus popups são encerrados (a caça dessa conta para), seu controle fica oculto e as três telas ocupam toda a área do jogo em colunas verticais lado a lado. O login e as preferências são preservados. Voltar a 4 carrega a quarta conta novamente; as três primeiras não são recarregadas e mantêm suas escolhas individuais de ativação.
+Em **Configurações → Contas → Quantidade de contas**, escolha **3 contas** ou **4 contas**. A escolha é salva. No modo de 3, a quarta página e seus popups são encerrados (a caça dessa conta para), seu controle fica oculto e as três telas ocupam toda a área do jogo em colunas verticais lado a lado. O login e as preferências são preservados. Voltar a 4 carrega a quarta conta novamente; as três primeiras não são recarregadas e mantêm suas escolhas individuais de ativação.
 
-Em **Configurações → Contas e atalhos**, escolha um nome (até 24 caracteres) e uma cor para cada conta e clique em **Salvar**. Isso muda a identificação visual, sem trocar os cookies ou o login.
+Em **Configurações → Contas → Nome e cor**, escolha um nome (até 24 caracteres) e uma cor para cada conta e clique em **Salvar**. Isso muda a identificação visual, sem trocar os cookies ou o login.
 
 - **Ctrl+Alt+1 a 4:** ampliar a conta correspondente, se estiver ativa.
 - **Ctrl+Alt+5:** voltar ao grid.
 - **Ctrl+Alt+S:** abrir o cockpit do Rotom Sniper da conta ampliada (ou da última usada).
+- **Ctrl+Alt+U:** ligar/desligar o ULTRA em todas as contas.
+- **Ctrl+Alt+P:** pegar o Passe de Batalha em todas as contas.
 - Os atalhos funcionam com o app em foco, inclusive dentro da página do jogo e com a barra escondida.
 
 Em **Alertas e recuperação**, ative ou desative notificações do Windows e a recuperação automática. As notificações começam ativadas; a recuperação começa desligada. Clique na notificação para abrir a conta afetada. A exibição depende das configurações de notificações do Windows.
@@ -93,7 +132,7 @@ Com recuperação ativada, falhas recuperáveis permitem até **3 recargas**, co
 Em **Configurações → Desempenho**:
 
 - **Modo econômico (experimental):** permite ao Electron reduzir animações e temporizadores nas páginas ocultas e ao minimizar. Começa desligado. Pode afetar caça, conexões e bônus; confira no jogo real antes de usar continuamente. No grid, as quatro páginas visíveis continuam trabalhando.
-- **Contas ativas:** desmarque as contas que não precisa usar. Isso encerra as páginas e seus popups, liberando recursos; a caça dessas contas para. Cookies e preferências são mantidos. Reativar carrega o jogo novamente. A escolha permanece após reiniciar.
+- **Contas ligadas** (agora em **Configurações → Contas**): desmarque as contas que não precisa usar. Isso encerra as páginas e seus popups, liberando recursos; a caça dessas contas para. Cookies e preferências são mantidos. Reativar carrega o jogo novamente. A escolha permanece após reiniciar.
 - **Liberar memória recarregando a conta:** a página do jogo acumula memória com as horas e não devolve (uma conta pode sair de ~260 MB para mais de 550 MB). Com a opção ligada (padrão, 500 MB), o app confere a memória de cada conta a cada minuto e recarrega a que passar do limite, **uma por vez**, com pelo menos 3 minutos entre recargas e só depois de 20 minutos de página aberta. A recarga só acontece com a conta caçando, no Centro ou em casa: nunca na arena do Boss, na Torre, no Místico, no Safari ou com a sessão tomada. Uma conta que já abre grande usa como limite 60% acima do próprio começo, para não recarregar em ciclo. Também dá para recarregar a cada 6, 12 ou 24 horas. Três minutos depois, se a conta estava numa hunt e não voltou para ela, o app avisa.
 - **Impedir que o PC suspenda com o app aberto:** mantém o Windows acordado enquanto o app estiver aberto, para a caça continuar à noite. A tela ainda pode apagar. Começa desligado.
 - **Fechar todos os popups de votação:** encerra as janelas auxiliares; termine a votação antes de usar.
@@ -105,7 +144,12 @@ A economia real depende do jogo e do computador. Testes automatizados verificam 
 
 ## Atualizar o aplicativo
 
-Abra **Configurações → Atualizações do aplicativo → Verificar**. Quando houver uma versão nova, clique em **Baixar versão nova** e depois em **Instalar e reiniciar**. A instalação fecha as quatro sessões e preserva os dados locais.
+O app procura versão nova ao abrir e a cada 6 horas e baixa sozinho em segundo plano. Quando ela fica pronta, aparece **⬆ Atualizar** na barra de cima (e um aviso do Windows). Daí:
+
+- **Não precisa fazer nada:** ao fechar o app, a versão nova instala em silêncio, sem assistente; na próxima abertura já é ela.
+- **⬆ Atualizar** (ou **Reiniciar agora** em Configurações → Atualizações): o app fecha, instala em silêncio e reabre sozinho, do tamanho e na posição em que estava, em uns 30 segundos. As contas voltam logadas e caçando. Se alguma conta estiver na arena do Boss, na Torre, no Místico ou no Safari, o app pergunta antes e pode **esperar** e reiniciar sozinho quando nenhuma estiver nesses lugares (dá para cancelar a espera nas Configurações).
+
+Cookies e dados locais são preservados. Quem está numa versão até a 0.4.0 ainda vê o assistente de instalação uma última vez, porque quem instala é o código da versão antiga; depois disso fica tudo silencioso.
 
 ## Executar o código
 
