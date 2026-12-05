@@ -215,6 +215,7 @@ function render(state) {
     small.title = small.textContent;
   });
   renderUltra(state);
+  renderPasse(state);
   renderGame(state);
   document.querySelectorAll('#notify-options input').forEach(input => { input.checked = state.notify[input.dataset.key] !== false; input.disabled = !state.alerts; });
   document.querySelector('#memory-enabled').checked = state.memory.enabled;
@@ -479,6 +480,20 @@ function renderUltra(state) {
   button.disabled = busy || total === 0;
   const pending = saved ? ` (${saved} entra${saved > 1 ? 'm' : ''} ao chegar no jogo)` : '';
   button.title = `Modo ULTRA Economia do jogo: ${on} de ${total} conta${total === 1 ? '' : 's'}${pending}. Clique para ${all ? 'desligar' : 'ligar'} em todas (Ctrl+Alt+U).`;
+}
+document.querySelector('#passe').onclick = event => { const button = event.currentTarget; button.disabled = true; command('passe').finally(() => { button.disabled = false; }); };
+function renderPasse(state) {
+  const { total, ready, busy } = state.passe;
+  const button = document.querySelector('#passe');
+  // Como no ULTRA, em janelas estreitas a palavra some e fica só o ícone com a contagem.
+  const label = document.createElement('span'); label.className = 'passe-label'; label.textContent = ' Passe';
+  if (busy) button.replaceChildren('🎟', label, ' …'); else button.replaceChildren('🎟', label, ready ? ` ${ready}` : '');
+  button.classList.toggle('on', ready > 0 && !busy);
+  button.disabled = busy || total === 0;
+  const names = state.accounts.filter(a => a.passe === 'pronto').map(a => a.name);
+  button.title = busy ? 'Pegando o Passe nas contas…'
+    : ready ? `Prêmio do Passe de Batalha para pegar: ${names.join(', ')}. Clique para pegar em todas as contas (Ctrl+Alt+P).`
+      : 'Passe de Batalha: nenhum prêmio pendente agora. Clique para conferir em todas as contas (Ctrl+Alt+P).';
 }
 document.querySelector('#settings').onclick = () => command('address');
 document.querySelector('#apply-all').onclick = () => saveBrowsers(Array(4).fill(browserChoices[0]));

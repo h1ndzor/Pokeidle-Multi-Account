@@ -37,10 +37,12 @@ nav { display: grid; grid-template-columns: repeat(var(--account-count, 4), minm
 .sniper.on { border-color: #6ee7b7; background: #1d3b33; }
 #ultra { font-weight: 600; }
 #ultra.on { border-color: #fbbf24; background: #49391c; color: #fde68a; }
+#passe { font-weight: 600; }
+#passe.on { border-color: #f472b6; background: #4a1d3a; color: #fbcfe8; }
 #lives { font-weight: 600; border-color: #9146ff; }
 #update-ready { font-weight: 600; border-color: #6ee7b7; background: #1d3b33; color: #bbf7d0; }
 #settings[aria-expanded="true"] { background: #1d3b33; border-color: #6ee7b7; }
-@media (max-width: 1400px) { .ultra-label, .update-label { display: none; } }
+@media (max-width: 1400px) { .ultra-label, .passe-label, .update-label { display: none; } }
 @media (max-width: 1250px) {
   .top > strong { display: none; }
   .controls { gap: 2px; }
@@ -60,7 +62,7 @@ nav { display: grid; grid-template-columns: repeat(var(--account-count, 4), minm
 }
 @media (max-width: 700px) {
   .top { gap: 4px; }
-  #grid, #ultra, #lives, #update-ready, #settings { padding-left: 4px; padding-right: 4px; font-size: 11px; }
+  #grid, #ultra, #passe, #lives, #update-ready, #settings { padding-left: 4px; padding-right: 4px; font-size: 11px; }
 }
 
 /* Configurações: painel que desce por cima das telas */

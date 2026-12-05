@@ -10,6 +10,7 @@ const { createRotomSniper, isHunt } = require('./rotom-sniper');
 const { createMonitor } = require('./monitor');
 const { createTorreSwap } = require('./torre-swap');
 const { createUltra } = require('./ultra');
+const { createPasse } = require('./passe');
 const { frame } = require('./ui-layout');
 const browsers = detectBrowsers();
 app.setName('PokeIdle Multi');
@@ -188,6 +189,20 @@ let ultraTimer;
 function toggleUltra() {
   ultra.toggle().catch(error => { const account = accounts[selected ?? lastActiveAccount]; if (account) account.linkStatus = error.message; publish(); });
 }
+// Passe de Batalha: o resultado de cada conta aparece na linha de status dela por um minuto.
+const passe = createPasse({
+  pages: () => accounts.map((a, i) => ({ id: i, wc: a.view?.webContents })).filter(p => p.wc && !p.wc.isDestroyed()),
+  changed: () => publish(),
+  report: (id, text) => {
+    const account = accounts[id];
+    if (!account) return;
+    account.linkStatus = text;
+    setTimeout(() => { if (account.linkStatus === text) { account.linkStatus = ''; publish(); } }, 60000).unref?.();
+  }
+});
+function claimPasse() {
+  passe.claimAll().catch(error => { const account = accounts[selected ?? lastActiveAccount]; if (account) account.linkStatus = error.message; publish(); });
+}
 function openCockpit(id) {
   const account = accounts[id];
   try { sniper.openCockpit(id); if (account) account.linkStatus = ''; }
@@ -223,6 +238,9 @@ function installReloadKeys(wc, accountId) {
     }
     if (input.control && input.alt && !input.shift && input.key.toLowerCase() === 'u') {
       event.preventDefault(); toggleUltra(); return;
+    }
+    if (input.control && input.alt && !input.shift && input.key.toLowerCase() === 'p') {
+      event.preventDefault(); claimPasse(); return;
     }
     if (input.alt) return;
     const key = input.key.toLowerCase();
@@ -261,11 +279,11 @@ function updateMetrics() {
   metricsTimer.unref();
 }
 function state() {
-  return { accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), notify: { ...config.notify },
+  return { accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
     id: i, name: config.names[i], color: config.colors[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
     sniper: { enabled: config.sniper.enabled[i], loaded: sniper.loaded(i) }, hunt: { enabled: config.hunt.enabled[i], loaded: hunt.loaded(i) },
-    ultra: ultra.stateOf(i), game: a.view ? monitor.accountState(i) : null,
+    ultra: ultra.stateOf(i), passe: passe.stateOf(i), game: a.view ? monitor.accountState(i) : null,
     torre: { enabled: config.torreSwap.enabled[i], status: torreSwap.status(i) }
   })) };
 }
@@ -438,7 +456,7 @@ async function setAccountEnabled(id, enabled, accountCount = config.accountCount
     for (const view of [uiView, toggleView, gridShortcutView]) { win.contentView.removeChildView(view); win.contentView.addChildView(view); }
     void startAccount(accounts[id], id);
   } else {
-    old.health.stop(); sniper.closeCockpit(id); ultra.forget(id); monitor.forget(id); torreSwap.forget(id);
+    old.health.stop(); sniper.closeCockpit(id); ultra.forget(id); passe.forget(id); monitor.forget(id); torreSwap.forget(id);
     old.votePopups.close(); win.contentView.removeChildView(old.view);
     old.view.webContents.close();
     accounts[id] = { view: null, status: 'Desativada', linkStatus: '' };
@@ -508,8 +526,8 @@ function createWindow() {
   applyKeepAwake();
   networkTimer = setInterval(() => { if (!closing && !net.isOnline()) accounts.forEach(a => a.health?.fail('Rede indisponível no Windows')); }, 15000);
   networkTimer.unref();
-  // Estado do ULTRA de cada conta (a pessoa também pode ligar ou sair pelo próprio jogo).
-  ultraTimer = setInterval(() => { if (!closing && win && !win.isMinimized()) void ultra.refreshAll(); }, 20000);
+  // Estado do ULTRA de cada conta (a pessoa também pode ligar ou sair pelo próprio jogo) e prêmio do Passe disponível.
+  ultraTimer = setInterval(() => { if (!closing && win && !win.isMinimized()) { void ultra.refreshAll(); void passe.refreshAll(); } }, 20000);
   ultraTimer.unref();
   win.on('resize', layout);
   for (const name of ['minimize', 'restore', 'show']) win.on(name, () => { layout(); updateMetrics(); publish(); });
@@ -679,6 +697,7 @@ else {
         applyKeepAwake();
       }
       else if (command === 'ultra') { await ultra.toggle(); }
+      else if (command === 'passe') { await passe.claimAll(); }
       else if (/^(sniper|hunt)-(import|folder|auto-update|remove|enabled)$/.test(command)) {
         const [key, ...rest] = command.split('-'), action = rest.join('-'), extension = extensions[key];
         const name = key === 'sniper' ? 'Rotom Sniper' : '/hunt for PokeIdle';

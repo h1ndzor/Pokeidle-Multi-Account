@@ -1,0 +1,122 @@
+// Passe de Batalha do PokeIdle: pegar o prêmio do dia em todas as contas com um clique.
+//
+// O jogo marca o botão do Passe (menu de cima, data-modal="passe") com a classe "tem-premio" quando há prêmio para
+// pegar hoje (ou o prêmio VIP do dia, se o VIP foi comprado depois). Este módulo usa os mesmos controles que a pessoa
+// usaria: abre o Passe, clica em "Resgatar", fecha a caixa do prêmio e fecha o Passe. Nada é enviado direto ao
+// servidor; quem fala com o servidor é o próprio botão do jogo. Funciona também no modo ULTRA (a tela do Passe abre
+// e fecha por trás da caixa do ULTRA).
+
+// Roda dentro da página do jogo (executeJavaScript): precisa ser autocontida, porque é enviada como texto.
+async function pageClaim() {
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const $ = selector => document.querySelector(selector);
+  const waitFor = async (test, ms) => {
+    const end = Date.now() + ms;
+    let value = test();
+    while (!value && Date.now() < end) { await sleep(100); value = test(); }
+    return value;
+  };
+  const opener = $('.menu-topo button[data-modal="passe"]') || $('#btn-passe');
+  const app = $('#app');
+  if (!opener || (app && app.classList.contains('hidden'))) return { status: 'fora' };
+  if (!opener.classList.contains('tem-premio')) return { status: 'nada' };
+  const openModal = () => {
+    const modal = $('#modal');
+    if (!modal || modal.classList.contains('hidden')) return null;
+    return $('#modal .modal-caixa')?.dataset?.modal || 'outro';
+  };
+  const before = openModal();
+  // Outra janela do jogo aberta (mercado, mapa…): não fecha o que a pessoa estava fazendo.
+  if (before && before !== 'passe') return { status: 'ocupada', modal: before };
+  if (before !== 'passe') opener.click();
+  const prizes = [];
+  let title = '';
+  let claims = 0;
+  let note = '';
+  for (let round = 0; round < 2; round++) {
+    // Caixa de um prêmio anterior ainda aberta: fecha antes, para não confundir com a nova.
+    const stale = $('#ps-abrir');
+    if (stale && !stale.classList.contains('hidden')) stale.querySelector('#ps-abrir-ok')?.click();
+    const button = await waitFor(() => { const b = $('#ps-resgatar'); return b && !b.disabled ? b : null; }, round ? 1500 : 4000);
+    if (!button) { if (!claims) note = ($('.ps-resgatar')?.textContent || '').replace(/\s+/g, ' ').trim(); break; }
+    button.click();
+    const box = await waitFor(() => {
+      const host = $('#ps-abrir');
+      return host && !host.classList.contains('hidden') && host.querySelector('#ps-abrir-ok') ? host : null;
+    }, 10000);
+    if (!box) break;
+    claims++;
+    title = (box.querySelector('.ps-abrir-tit')?.textContent || '').trim() || title;
+    for (const item of box.querySelectorAll('.ps-abrir-pr b')) { const text = (item.textContent || '').trim(); if (text) prizes.push(text); }
+    box.querySelector('#ps-abrir-ok').click();
+    await sleep(300);
+  }
+  // Fecha o Passe se foi o app que abriu (o jogo também pode tê-lo aberto sozinho ao receber o prêmio).
+  if (before !== 'passe' && openModal() === 'passe') $('#modal-fechar')?.click();
+  if (claims) return { status: 'ok', title, prizes };
+  return { status: 'falhou', note };
+}
+
+const QUERY = "(() => { const b = document.querySelector('.menu-topo button[data-modal=\"passe\"]') || document.querySelector('#btn-passe'); const app = document.querySelector('#app'); if (!b || (app && app.classList.contains('hidden'))) return 'fora'; return b.classList.contains('tem-premio') ? 'pronto' : 'nada'; })()";
+
+// Texto curto para a linha de status da conta na barra.
+function describe(result) {
+  if (!result || typeof result !== 'object') return '🎟 Passe: a página não respondeu';
+  if (result.status === 'ok') {
+    const prizes = Array.isArray(result.prizes) ? result.prizes.filter(p => typeof p === 'string' && p) : [];
+    const head = typeof result.title === 'string' && result.title ? result.title.replace(/[!.]+$/, '') : 'Passe pego';
+    return `🎟 ${head}${prizes.length ? ': ' + prizes.join(' + ') : ''}`;
+  }
+  if (result.status === 'nada') return '🎟 Passe: nada para pegar agora';
+  if (result.status === 'fora') return '🎟 Passe: a conta não está no jogo';
+  if (result.status === 'ocupada') return '🎟 Passe: feche a janela aberta no jogo e tente de novo';
+  const note = typeof result.note === 'string' && result.note ? ` (${result.note})` : '';
+  return `🎟 Passe não foi pego${note}`;
+}
+
+function createPasse({ pages, changed, report = () => {} }) {
+  const states = new Map(); // conta -> 'pronto' | 'nada' | 'fora'
+  let busy = false;
+  const run = async (wc, code) => {
+    if (!wc || wc.isDestroyed()) return null;
+    try { return await wc.executeJavaScript(code, true); } catch { return null; }
+  };
+  async function refreshOne({ id, wc }) {
+    const result = await run(wc, QUERY);
+    if (['pronto', 'nada', 'fora'].includes(result)) states.set(id, result);
+  }
+  async function refreshAll() {
+    const active = pages();
+    for (const id of [...states.keys()]) if (!active.some(p => p.id === id)) states.delete(id);
+    await Promise.all(active.map(refreshOne));
+    changed();
+  }
+  const summary = () => {
+    const active = pages();
+    return { total: active.length, ready: active.filter(p => states.get(p.id) === 'pronto').length, busy };
+  };
+  async function claimAll() {
+    if (busy) throw new Error('Aguarde: o passe ainda está sendo pego nas contas.');
+    busy = true; changed();
+    let results;
+    try {
+      results = await Promise.all(pages().map(async page => {
+        const result = await run(page.wc, `(${pageClaim})()`);
+        const text = describe(result);
+        report(page.id, text);
+        return { id: page.id, status: result?.status ?? 'erro', text };
+      }));
+    } finally { busy = false; }
+    await refreshAll();
+    return results;
+  }
+  return {
+    summary,
+    stateOf: id => states.get(id) ?? 'unknown',
+    refreshAll,
+    claimAll,
+    forget(id) { states.delete(id); }
+  };
+}
+
+module.exports = { createPasse, describe, pageClaim, QUERY };

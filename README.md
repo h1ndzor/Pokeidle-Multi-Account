@@ -50,7 +50,7 @@ A extensão **/hunt for PokeIdle** (Chrome Web Store) mostra, acima do pokémon 
 
 ## Resumo, alertas e lembretes
 
-O app acompanha o jogo de cada conta **só lendo**: as mensagens que o servidor manda para a página (pelo protocolo de depuração do Chromium, o mesmo das ferramentas de desenvolvedor) e, a cada 20 segundos, a sessão de caça que o próprio jogo guarda, a janela de "Conta aberta em outro lugar", a tela de login e o selo de voto. Nada é enviado ao jogo (a única ação no jogo é a troca automática da Torre, se você ligar). O app não lê a chave de login da conta.
+O app acompanha o jogo de cada conta **só lendo**: as mensagens que o servidor manda para a página (pelo protocolo de depuração do Chromium, o mesmo das ferramentas de desenvolvedor) e, a cada 20 segundos, a sessão de caça que o próprio jogo guarda, a janela de "Conta aberta em outro lugar", a tela de login e o selo de voto. Nada é enviado ao jogo (as ações no jogo são a troca automática da Torre, se você ligar, e o botão **🎟 Passe**, quando você clica). O app não lê a chave de login da conta.
 
 - **📊 Resumo das contas** (primeira seção das Configurações, **Resumo**): nick, onde a conta está (hunt, Centro, arena do Boss, Torre…), XP/h, Gold/h, abates, capturas, shinies, drops raros e tempo da sessão de caça atual, memória da página e voto disponível. Passar o mouse no nome da conta mostra o mesmo resumo. Logo abaixo ficam os últimos avisos.
 - **Conta caída ou parada:** "Conta aberta em outro lugar", aviso de conta do jogo (como muitas contas no mesmo IP), tela de login, sem conexão com o servidor há mais de 1 minuto, servidor sem responder há 2 minutos ou conta parada no Centro Pokémon há mais de 3 minutos (sem poção ou revive). A conta fica destacada e o Windows avisa uma vez por ocorrência. Login e conexão precisam aparecer em duas consultas seguidas, para uma recarga normal não virar alarme.
@@ -72,6 +72,15 @@ Em **Configurações → 🗼 Torre**, ligue as contas que devem trocar o pokém
 
 O que aconteceu em cada andar aparece no painel e nos últimos avisos do resumo.
 
+## Passe de Batalha
+
+**🎟 Passe** na barra de cima (ou **Ctrl+Alt+P**) pega o prêmio do dia do Passe de Batalha em todas as contas de uma vez, inclusive o prêmio VIP do dia, se o VIP estiver ativo. O número ao lado do botão mostra quantas contas têm prêmio para pegar agora (o app confere a cada 20 segundos, pelo mesmo selo que o jogo põe no botão do Passe).
+
+- É o mesmo caminho que você faria: abre o Passe, clica em **Resgatar**, fecha a caixa do prêmio e fecha o Passe. Nenhuma mensagem é enviada direto ao servidor; o jogo confere o nível mínimo e se o prêmio de hoje já foi pego.
+- Funciona também no modo ULTRA.
+- Conta sem prêmio, fora do jogo ou com outra janela do jogo aberta (mercado, mapa…) não é mexida.
+- O resultado de cada conta (dia e prêmios, ou o motivo de não ter pego) aparece na linha de status dela, na barra, por um minuto.
+
 ## Monitor em retrato
 
 A visão geral usa três colunas no modo de 3 contas e um grid 2×2 no modo de 4 contas. Em janelas de até 1100 pixels de largura útil, os controles das contas ficam em duas linhas. Em janelas de até 900 pixels, o painel de Configurações ocupa toda a largura e o menu vira uma faixa de abas em cima; cada seção tem rolagem vertical. A janela pode ser reduzida até 620×480 pixels lógicos (a escala do Windows altera a equivalência em pixels físicos).
@@ -87,6 +96,8 @@ Em **Configurações → Contas → Nome e cor**, escolha um nome (até 24 carac
 - **Ctrl+Alt+1 a 4:** ampliar a conta correspondente, se estiver ativa.
 - **Ctrl+Alt+5:** voltar ao grid.
 - **Ctrl+Alt+S:** abrir o cockpit do Rotom Sniper da conta ampliada (ou da última usada).
+- **Ctrl+Alt+U:** ligar/desligar o ULTRA em todas as contas.
+- **Ctrl+Alt+P:** pegar o Passe de Batalha em todas as contas.
 - Os atalhos funcionam com o app em foco, inclusive dentro da página do jogo e com a barra escondida.
 
 Em **Alertas e recuperação**, ative ou desative notificações do Windows e a recuperação automática. As notificações começam ativadas; a recuperação começa desligada. Clique na notificação para abrir a conta afetada. A exibição depende das configurações de notificações do Windows.
