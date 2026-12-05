@@ -14,6 +14,7 @@
       <button id="grid" title="Voltar à visão de todas as contas">▦ Grid</button>
       <button id="ultra" title="Modo ULTRA Economia do jogo em todas as contas (Ctrl+Alt+U)">⚡ ULTRA</button>
       <button id="passe" title="Pegar o prêmio do Passe de Batalha em todas as contas (Ctrl+Alt+P)">🎟<span class="passe-label"> Passe</span></button>
+      <button id="dailies" title="Diárias de cada conta: voto, Passe e Torre">✅<span class="dailies-label"> Diárias</span></button>
       <button id="lives" hidden title="Lives oficiais do PokeIdle no ar">🎥 0</button>
       <button id="update-ready" hidden>⬆<span class="update-label"> Atualizar</span></button>
       <nav id="accounts" aria-label="Contas e controles individuais"></nav>
@@ -29,6 +30,7 @@
           <div id="settings-tabs" role="tablist" aria-orientation="vertical" aria-label="Seções">
             <span class="tab-group" role="presentation">Visão geral</span>
             <button type="button" role="tab" id="tab-summary" data-panel="summary-panel" aria-controls="summary-panel"><span class="tab-icon" aria-hidden="true">📊</span><span class="tab-label">Resumo</span><span class="tab-badge" id="badge-summary"></span></button>
+            <button type="button" role="tab" id="tab-dailies" data-panel="dailies-panel" aria-controls="dailies-panel"><span class="tab-icon" aria-hidden="true">✅</span><span class="tab-label">Diárias</span><span class="tab-badge" id="badge-dailies"></span></button>
             <button type="button" role="tab" id="tab-lives" data-panel="lives-panel" aria-controls="lives-panel"><span class="tab-icon" aria-hidden="true">🎥</span><span class="tab-label">Lives e links</span><span class="tab-badge" id="badge-lives"></span></button>
             <span class="tab-group" role="presentation">Contas e extras</span>
             <button type="button" role="tab" id="tab-identity" data-panel="identity-panel" aria-controls="identity-panel"><span class="tab-icon" aria-hidden="true">👥</span><span class="tab-label">Contas</span><span class="tab-badge" id="badge-identity"></span></button>
@@ -47,6 +49,23 @@
           <button type="button" id="settings-close" class="sheet-close" title="Fechar (Esc)" aria-label="Fechar as Configurações">✕</button>
           <span id="message" role="alert"></span>
           <div id="settings-scroll" class="sheet-scroll">
+
+            <section id="dailies-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-dailies" tabindex="-1" hidden>
+              <div class="section-head"><h2>✅ Diárias</h2></div>
+              <p class="section-desc">O que falta fazer hoje em cada conta. O botão de cada item faz por você.</p>
+              <div class="card">
+                <table id="dailies-table" class="dailies-table">
+                  <thead><tr><th scope="col">Conta</th><th scope="col">🗳 Voto</th><th scope="col">🎟 Passe</th><th scope="col">🗼 Torre</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+              <details class="card help">
+                <summary>Como funciona</summary>
+                <p><b>Voto:</b> o jogo deixa votar a cada 24 h. "Abrir" amplia a conta para você votar.</p>
+                <p><b>Passe:</b> o prêmio vira à meia-noite de Brasília. "Pegar" pega nesta conta.</p>
+                <p><b>Torre:</b> uma entrada por dia, renova às 18h. "Conferir" abre a janela da Torre e vê se a entrada está livre; "Entrar" faz a entrada (gasta Boss Tokens) até o andar escolhido em Torre.</p>
+              </details>
+            </section>
 
             <section id="summary-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-summary" tabindex="-1">
               <div class="section-head"><h2>📊 Resumo das contas</h2><span id="next-reset" class="pill"></span></div>
@@ -185,6 +204,21 @@
               <div class="card">
                 <label class="setting"><span class="setting-text"><strong>Notificações do Windows</strong><small>Escolha abaixo o que deve avisar.</small></span><input type="checkbox" id="health-alerts" class="switch"></label>
                 <div id="notify-options" aria-label="Avisar quando"></div>
+              </div>
+              <div class="card" id="remote-card">
+                <h3>📱 Avisos no celular</h3>
+                <p class="card-desc">Os mesmos avisos de "Últimos avisos", mandados para o Discord, o Telegram ou o app ntfy. Funciona mesmo com as notificações do Windows desligadas.</p>
+                <label class="setting"><span class="setting-text"><strong>Mandar para</strong></span>
+                  <select id="remote-channel"><option value="off">Desligado</option><option value="discord">Discord (webhook)</option><option value="telegram">Telegram (bot)</option><option value="ntfy">ntfy (app no celular)</option></select></label>
+                <form id="remote-form" class="remote-form" hidden>
+                  <input id="remote-secret" type="password" autocomplete="off" spellcheck="false">
+                  <input id="remote-chat" type="text" autocomplete="off" spellcheck="false" placeholder="ID do chat (ex.: 123456789)" aria-label="ID do chat do Telegram">
+                  <button type="submit">Salvar</button>
+                  <button type="button" id="remote-test">Testar</button>
+                </form>
+                <small id="remote-help" class="remote-help"></small>
+                <small id="remote-status" class="remote-status" role="status"></small>
+                <div id="remote-types" class="chip-options" aria-label="Mandar quando"></div>
               </div>
               <div class="card">
                 <label class="setting"><span class="setting-text"><strong>Tentar recuperar automaticamente</strong><small>Até 3 recargas (15, 30 e 60 segundos) quando a página falha.</small></span><input type="checkbox" id="health-recover" class="switch"></label>

@@ -36,6 +36,8 @@ function teamMember(p) {
     tmElemental: p.tmElemental ? text(p.tmElemental, 12).toUpperCase() : null };
 }
 
+const PACE_KEEP_MS = 80 * 60000;
+
 function createGameState({ now = Date.now } = {}) {
   let fields = null; // os campos do estado que importam aqui, já juntados
   let team = new Map(); // equipe (pokémon com slot), atualizada como o jogo junta: lista inteira, pkMud e pkFora
@@ -43,7 +45,17 @@ function createGameState({ now = Date.now } = {}) {
   let lastFrameAt = 0, socketOpen = false, socketClosedAt = 0;
   let probe = null, probeAt = 0;
   let placeSince = 0, lastPlace = null;
+  // Abates da sessão de caça (o contador do próprio jogo), a cada leitura: mostra se a conta parou ou ficou lenta.
+  let paceSamples = [];
   const stats = { frames: 0, captures: 0, kills: 0 }; // desde que o vigia ligou: mostra que as mensagens estão chegando
+
+  // Há quanto tempo o contador de abates não sobe (só na hunt, com leituras suficientes).
+  function idleFor() {
+    if (paceSamples.length < 2) return 0;
+    let since = paceSamples[0].at;
+    for (let i = 1; i < paceSamples.length; i++) if (paceSamples[i].k > paceSamples[i - 1].k) since = paceSamples[i].at;
+    return now() - since;
+  }
 
   function merge(partial, full) {
     if (!partial || typeof partial !== 'object') return;
@@ -127,13 +139,30 @@ function createGameState({ now = Date.now } = {}) {
     onFrame,
     socketOpened() { socketOpen = true; },
     socketClosed() { socketOpen = false; socketClosedAt = now(); },
-    reset() { fields = null; team = new Map(); probe = null; socketOpen = false; socketClosedAt = 0; lastFrameAt = 0; lastPlace = null; placeSince = now(); },
+    reset() { fields = null; team = new Map(); probe = null; socketOpen = false; socketClosedAt = 0; lastFrameAt = 0; lastPlace = null; placeSince = now(); paceSamples = []; },
     setProbe(result) {
       if (!result || typeof result !== 'object') return;
       probe = result; probeAt = now();
       const current = place();
-      if (current !== lastPlace) { lastPlace = current; placeSince = now(); }
+      if (current !== lastPlace) { lastPlace = current; placeSince = now(); paceSamples = []; }
+      const s = result.session, kills = Number(s?.abates);
+      if (current === 'hunt' && s && Number.isFinite(kills) && kills >= 0) {
+        const last = paceSamples.at(-1), ms = count(s.ms);
+        if (last && (kills < last.k || ms < last.ms)) paceSamples = []; // sessão nova (outra hunt ou zerou)
+        paceSamples.push({ at: now(), k: kills, ms });
+        const cut = now() - PACE_KEEP_MS;
+        while (paceSamples.length > 2 && paceSamples[0].at < cut) paceSamples.shift();
+      }
     },
+    // Ritmo: abates nos últimos 15 min e a média de 15 min na hora anterior. Precisa de 75 min na mesma hunt.
+    pace() {
+      if (paceSamples.length < 3 || now() - paceSamples[0].at < 74 * 60000) return null;
+      const at = t => { let v = null; for (const p of paceSamples) { if (p.at <= t) v = p.k; else break; } return v; };
+      const last = paceSamples.at(-1).k, k15 = at(now() - 15 * 60000), k75 = at(now() - 75 * 60000) ?? paceSamples[0].k;
+      if (k15 === null) return null;
+      return { last: last - k15, prev: Math.round((k15 - k75) / 4) };
+    },
+    idleFor,
     place,
     placeFor: () => (lastPlace === place() ? now() - placeSince : 0),
     hunt: () => (typeof fields?.huntSlug === 'string' ? text(fields.huntSlug, 40) : ''),
@@ -146,7 +175,7 @@ function createGameState({ now = Date.now } = {}) {
     },
     // Problemas visíveis para a pessoa, do mais grave ao mais leve: { kind, text }. Null quando está tudo certo (ou
     // ainda sem dados). `kind` não muda enquanto o problema for o mesmo; o texto pode mudar (minutos parada, por exemplo).
-    problem({ stuckMs = 180000, silentMs = 120000 } = {}) {
+    problem({ stuckMs = 180000, silentMs = 120000, idleMs = 8 * 60000 } = {}) {
       if (!probe) return null;
       if (probe.taken) return { kind: 'taken', text: 'Conta aberta em outro lugar: o jogo pausou esta sessão.' };
       if (probe.alert) return { kind: 'alert', text: `O jogo avisou: ${text(probe.alert, 80)}` };
@@ -154,6 +183,7 @@ function createGameState({ now = Date.now } = {}) {
       if (!socketOpen && socketClosedAt && now() - socketClosedAt > 60000) return { kind: 'offline', text: 'Sem conexão com o servidor do jogo há mais de 1 minuto.' };
       if (lastFrameAt && now() - lastFrameAt > silentMs) return { kind: 'silent', text: 'O servidor do jogo parou de responder.' };
       if (place() === 'centro' && now() - placeSince > stuckMs) return { kind: 'stuck', text: `Parada no Centro Pokémon há ${Math.round((now() - placeSince) / 60000)} min (sem poção ou revive?).` };
+      if (place() === 'hunt' && idleFor() > idleMs) return { kind: 'semAbates', text: `Sem abater nada na hunt há ${Math.round(idleFor() / 60000)} min (equipe sem força ou sem poção?).` };
       return null;
     },
     summary() {

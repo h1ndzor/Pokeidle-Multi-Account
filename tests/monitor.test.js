@@ -199,3 +199,30 @@ test('voto disponível em várias contas vira uma notificação só', async () =
   assert.equal(notes[0].account, null);
   assert.equal(monitor.state().recent.filter(r => r.type === 'reminders').length, 2, 'cada conta aparece nos últimos avisos');
 });
+
+test('ritmo caindo vira aviso "lenta" (um por hora) e tudo que vai para os últimos avisos passa pelo envio ao celular', async () => {
+  let kills = 0, ms = 0;
+  const page = fakePage(() => inGame({ session: { abates: kills, ms } }));
+  const time = fakeTime();
+  const notes = [], forwarded = [];
+  const options = { alerts: true, notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false },
+    memory: { enabled: false, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0] };
+  const monitor = createMonitor({ accounts: () => [{ id: 0, wc: page }], label: i => `Conta ${i + 1}`, options: () => options,
+    notify: n => notes.push(n), reload: () => {}, memory: () => new Map(), changed: () => {}, forward: f => forwarded.push(f),
+    now: time.now, every: time.every, at: time.at, stop: time.stop, cancel: time.cancel });
+  monitor.attach(0, page);
+  page.open();
+  page.frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } });
+  monitor.start();
+  // 80 min caçando a 10 abates por minuto (as leituras são a cada 20 s).
+  for (let i = 0; i < 80 * 3; i++) { kills += 3; ms += 20000; page.frame({ t: 'pong' }); await time.tick(20000); }
+  assert.equal(notes.length, 0);
+  // 15 min bem devagar.
+  for (let i = 0; i < 15 * 3; i++) { kills += i % 3 === 0 ? 1 : 0; ms += 20000; page.frame({ t: 'pong' }); await time.tick(20000); }
+  await time.tick(5000);
+  const slow = notes.filter(n => n.body.includes('Ritmo caiu'));
+  assert.equal(slow.length, 1);
+  assert.match(slow[0].body, /📉 Ritmo caiu: \d+ abates nos últimos 15 min \(antes, uns \d+\)\./);
+  assert.ok(forwarded.some(f => f.account === 0 && f.type === 'lenta' && f.text.startsWith('📉 Ritmo caiu')));
+  monitor.stop?.();
+});

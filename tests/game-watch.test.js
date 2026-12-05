@@ -128,3 +128,27 @@ test('consulta à página lê sessão, voto, telas de aviso e compras do Rotom S
   assert.equal(purchaseText(second.purchases[0]), '🎯 Sniper comprou 10× Ultra Ball por 1.500 Coins');
   assert.equal(vm.runInContext(PROBE, context).purchases.length, 0, 'cada compra é entregue uma vez');
 });
+
+test('ritmo de abates: avisa da conta sem abates na hunt e compara os últimos 15 min com a hora anterior', () => {
+  let clock = Date.UTC(2026, 11, 5, 12, 0, 0);
+  const g = createGameState({ now: () => clock });
+  g.onFrame(JSON.stringify({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } }));
+  const probe = (abates, ms) => g.setProbe({ inGame: true, nick: 'Ash', session: { abates, ms } });
+  let kills = 0, ms = 0;
+  const minute = perMinute => { clock += 60000; ms += 60000; kills += perMinute; g.onFrame(JSON.stringify({ t: 'pong' })); probe(kills, ms); };
+  probe(0, 0);
+  // 80 min a 10 abates por minuto, leitura a cada minuto.
+  for (let i = 0; i < 80; i++) minute(10);
+  assert.deepEqual(g.pace(), { last: 150, prev: 150 });
+  assert.equal(g.problem(), null);
+  // Fica lenta: 2 abates por minuto por 15 min.
+  for (let i = 0; i < 15; i++) minute(2);
+  assert.deepEqual(g.pace(), { last: 30, prev: 150 });
+  // Para de vez: 9 min sem subir o contador.
+  for (let i = 0; i < 9; i++) minute(0);
+  assert.deepEqual(g.problem(), { kind: 'semAbates', text: 'Sem abater nada na hunt há 9 min (equipe sem força ou sem poção?).' });
+  // Sessão nova (outra hunt): zera a comparação.
+  probe(0, 1000);
+  assert.equal(g.pace(), null);
+  assert.equal(g.idleFor(), 0);
+});

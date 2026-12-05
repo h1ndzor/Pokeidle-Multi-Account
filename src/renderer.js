@@ -146,7 +146,7 @@ for (let id = 0; id < 4; id++) {
   row.append(label, document.createElement('small'));
   document.querySelector('#passe-accounts').append(row);
 }
-const NOTIFY_LABELS = { quedas: 'Conta caída ou parada', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', sniper: 'Compras do Rotom Sniper', reminders: 'Lembretes (18h, voto, Passe e Torre)', lives: 'Live oficial começou' };
+const NOTIFY_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo de abates caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', sniper: 'Compras do Rotom Sniper', reminders: 'Lembretes (18h, voto, Passe e Torre)', lives: 'Live oficial começou' };
 for (const [key, text] of Object.entries(NOTIFY_LABELS)) {
   const label = document.createElement('label');
   const input = document.createElement('input'); input.type = 'checkbox'; input.dataset.key = key;
@@ -154,6 +154,102 @@ for (const [key, text] of Object.entries(NOTIFY_LABELS)) {
   label.append(input, document.createTextNode(' ' + text));
   document.querySelector('#notify-options').append(label);
 }
+// Avisos no celular.
+const REMOTE_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', reminders: 'Lembretes', 'torre-dia': 'Torre diária', sniper: 'Rotom Sniper', lives: 'Live oficial' };
+const REMOTE_HELP = {
+  off: '',
+  discord: 'No Discord: Editar canal → Integrações → Webhooks → Novo webhook → Copiar URL do webhook. Cole aqui e clique em Salvar.',
+  telegram: 'No Telegram: fale com @BotFather, mande /newbot e copie o token. Mande um "oi" para o seu bot e pegue o seu ID com @userinfobot.',
+  ntfy: 'Instale o app ntfy no celular e assine um tópico com nome difícil de adivinhar (ex.: pokeidle-seunome-4821). Cole aqui o link: https://ntfy.sh/seu-topico.'
+};
+const REMOTE_PLACEHOLDER = { discord: 'https://discord.com/api/webhooks/…', telegram: 'Token do bot (123456:ABC…)', ntfy: 'https://ntfy.sh/seu-topico' };
+for (const [key, text] of Object.entries(REMOTE_LABELS)) {
+  const label = document.createElement('label');
+  const input = document.createElement('input'); input.type = 'checkbox'; input.dataset.key = key;
+  input.onchange = () => command('remote-options', { types: { [key]: input.checked } });
+  label.append(input, document.createTextNode(' ' + text));
+  document.querySelector('#remote-types').append(label);
+}
+document.querySelector('#remote-channel').onchange = event => command('remote-options', { channel: event.target.value });
+document.querySelector('#remote-form').onsubmit = async event => {
+  event.preventDefault();
+  const secret = document.querySelector('#remote-secret'), chat = document.querySelector('#remote-chat');
+  const value = {};
+  if (secret.value.trim()) value.secret = secret.value.trim();
+  if (!chat.hidden) value.chat = chat.value.trim();
+  if (await command('remote-options', value)) secret.value = '';
+};
+document.querySelector('#remote-test').onclick = async event => { const button = event.currentTarget; button.disabled = true; await command('remote-test'); button.disabled = false; };
+function renderRemote(state) {
+  const r = state.remote;
+  const select = document.querySelector('#remote-channel');
+  if (document.activeElement !== select) select.value = r.channel;
+  const off = r.channel === 'off';
+  document.querySelector('#remote-form').hidden = off;
+  const secret = document.querySelector('#remote-secret'), chat = document.querySelector('#remote-chat');
+  secret.placeholder = r.hasSecret ? '🔒 Salvo. Cole outro para trocar.' : (REMOTE_PLACEHOLDER[r.channel] ?? '');
+  secret.setAttribute('aria-label', REMOTE_PLACEHOLDER[r.channel] ?? 'Link ou token');
+  chat.hidden = r.channel !== 'telegram';
+  if (document.activeElement !== chat) chat.value = r.chat;
+  document.querySelector('#remote-test').disabled = off || !r.hasSecret;
+  document.querySelector('#remote-help').textContent = REMOTE_HELP[r.channel] ?? '';
+  const status = document.querySelector('#remote-status');
+  const when = r.status.at ? new Date(r.status.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
+  status.textContent = off ? '' : !r.hasSecret ? 'Falta colar o link ou o token.' : r.status.ok === null ? '🔒 Salvo. Clique em Testar para conferir.' : `Último envio (${when}): ${r.status.ok ? '✅ chegou' : '❌ ' + r.status.text}`;
+  status.classList.toggle('ok', r.status.ok === true && !off);
+  status.classList.toggle('bad', r.status.ok === false && !off);
+  document.querySelectorAll('#remote-types input').forEach(input => { input.checked = r.types[input.dataset.key] === true; input.disabled = off; });
+}
+// Diárias.
+const DAILY = {
+  vote: { pendente: ['⬜', 'disponível', 'Abrir'], feito: ['✅', 'votado'], desconhecido: ['·', '—'] },
+  passe: { pendente: ['⬜', 'prêmio para pegar', 'Pegar'], feito: ['✅', 'pego'], fora: ['·', 'fora do jogo'], desconhecido: ['·', 'conferindo…'] },
+  torre: { feita: ['✅', 'feita'], andamento: ['⏳', 'em andamento'], livre: ['⬜', 'entrada livre', 'Entrar'], 'sem-tokens': ['·', 'sem Boss Tokens'], fechada: ['·', 'fechada'], desconhecida: ['?', 'não conferida', 'Conferir'] }
+};
+const pendingDaily = daily => (daily.vote === 'pendente') + (daily.passe === 'pendente') + (daily.torre === 'livre');
+for (let id = 0; id < 4; id++) {
+  const row = document.createElement('tr'); row.className = 'daily-row';
+  const name = document.createElement('th'); name.scope = 'row'; row.append(name);
+  for (const item of ['vote', 'passe', 'torre']) {
+    const cell = document.createElement('td'); cell.dataset.item = item;
+    const box = document.createElement('span'); box.className = 'daily';
+    const icon = document.createElement('span'), text = document.createElement('span');
+    const button = document.createElement('button'); button.type = 'button'; button.hidden = true;
+    button.onclick = async () => { button.disabled = true; await command('daily', { id, item }); button.disabled = false; };
+    box.append(icon, text, button); cell.append(box); row.append(cell);
+  }
+  document.querySelector('#dailies-table tbody').append(row);
+}
+function renderDailies(state) {
+  let pending = 0;
+  state.accounts.forEach(account => {
+    const row = document.querySelectorAll('.daily-row')[account.id];
+    row.hidden = account.id >= state.accountCount || !account.enabled;
+    if (row.hidden) return;
+    row.querySelector('th').textContent = account.name;
+    pending += pendingDaily(account.daily);
+    for (const cell of row.querySelectorAll('td')) {
+      const item = cell.dataset.item, value = account.daily[item];
+      const [icon, text, action] = DAILY[item][value] ?? ['·', '—'];
+      const [iconEl, textEl, button] = cell.querySelector('.daily').children;
+      iconEl.textContent = icon; textEl.textContent = text;
+      button.hidden = !action;
+      if (action) button.textContent = item === 'torre' && value === 'livre' ? `Entrar (andar ${account.torreAuto.alvo})` : action;
+      cell.classList.toggle('pending', icon === '⬜');
+    }
+  });
+  const header = document.querySelector('#dailies');
+  const label = document.createElement('span'); label.className = 'dailies-label'; label.textContent = ' Diárias';
+  header.replaceChildren('✅', label, pending ? ` ${pending}` : '');
+  header.classList.toggle('on', pending > 0);
+  header.title = pending ? `${pending} diária${pending === 1 ? '' : 's'} para fazer (voto, Passe ou Torre). Clique para ver.` : 'Diárias de cada conta: voto, Passe e Torre.';
+  return pending;
+}
+document.querySelector('#dailies').onclick = async () => {
+  if (settingsOpen) { showSection('dailies-panel', true); return; }
+  pendingSection = 'dailies-panel';
+  if (!await command('address', true)) pendingSection = null;
+};
 const memoryOptions = () => command('memory-options', { enabled: document.querySelector('#memory-enabled').checked,
   limitMb: Number(document.querySelector('#memory-limit').value), hours: Number(document.querySelector('#memory-hours').value) });
 for (const id of ['memory-enabled', 'memory-limit', 'memory-hours']) document.getElementById(id).onchange = memoryOptions;
@@ -260,6 +356,8 @@ function render(state) {
   });
   renderUltra(state);
   renderPasse(state);
+  renderRemote(state);
+  renderDailies(state);
   renderGame(state);
   document.querySelectorAll('#notify-options input').forEach(input => { input.checked = state.notify[input.dataset.key] !== false; input.disabled = !state.alerts; });
   document.querySelector('#memory-enabled').checked = state.memory.enabled;
@@ -371,6 +469,8 @@ function renderBadges(state) {
   }
   const torre = active.filter(a => a.torre.enabled || a.torreAuto.enabled).length;
   badge('torre', torre ? String(torre) : '', 'ok', `Troca ou entrada automática ligada em ${torre} conta${torre === 1 ? '' : 's'}`);
+  const dailiesPending = active.reduce((sum, a) => sum + pendingDaily(a.daily), 0);
+  badge('dailies', dailiesPending ? String(dailiesPending) : '', 'warn', `${dailiesPending} diária${dailiesPending === 1 ? '' : 's'} para fazer`);
   const passeReady = active.filter(a => a.passe === 'pronto').length;
   badge('passe', passeReady ? String(passeReady) : '', 'warn', `Prêmio do Passe para pegar em ${passeReady} conta${passeReady === 1 ? '' : 's'}`);
   const phase = state.update?.phase;
