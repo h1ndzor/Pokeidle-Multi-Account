@@ -66,7 +66,7 @@ Em **Configurações → Alertas**, marque o que deve gerar notificação. **Not
 Em **Configurações → Alertas → Avisos no celular**, escolha para onde mandar os mesmos avisos dos últimos avisos e marque os tipos (começa com quedas, ritmo, shiny, P5, drops, lembretes e Torre diária). Funciona mesmo com as notificações do Windows desligadas. **Testar** manda uma mensagem de teste e mostra se chegou.
 
 - **Discord:** no canal, Editar canal → Integrações → Webhooks → Novo webhook → Copiar URL do webhook, e cole no app.
-- **Telegram:** fale com @BotFather, mande `/newbot` e cole o token no app. Mande um "oi" para o seu bot e coloque o seu ID (o @userinfobot mostra) no campo do chat.
+- **Telegram:** fale com @BotFather, mande `/newbot` e cole o token no app. Mande um "oi" para o seu bot e clique em **Descobrir meu chat**: o app acha o Id do chat nas mensagens que o bot recebeu, salva e manda um teste.
 - **ntfy:** instale o app ntfy no celular, assine um tópico com nome difícil de adivinhar (quem souber o nome lê os avisos) e cole `https://ntfy.sh/seu-topico`.
 
 O link ou token fica guardado cifrado pelo Windows e não aparece de novo na tela. Um envio por vez, com intervalo de 1,5 s.
@@ -83,22 +83,23 @@ Em **Configurações → 🗼 Torre**, ligue as contas que devem trocar o pokém
 - A troca é o clique no pokémon da lista **Equipe** do jogo: o jogo confere o nível do treinador e a espera entre trocas, como quando você clica. Nenhuma mensagem é enviada direto ao servidor.
 - No máximo uma troca por andar, com pelo menos 45 segundos entre trocas. Nunca troca no Centro Pokémon nem fora da Torre.
 - Se você trocar na mão, a sua escolha passa a valer como a "sua" para os próximos andares.
+- Se o seu escolhido desmaiar e o jogo puser outro em campo, a escolha continua a mesma: no fim da Torre, depois da cura (Centro ou revive), ele volta ao campo. O app tenta por 3 minutos e, se não der, avisa nos últimos avisos.
 - No modo ULTRA a lista **Equipe** não aparece; a troca fica parada e o painel avisa.
 
 O que aconteceu em cada andar aparece no painel e nos últimos avisos do resumo.
 
 ### Entrada diária automática e lembrete
 
-A Torre tem uma entrada por dia, renova às **18h** de Brasília, custa Boss Tokens conforme o andar escolhido e a entrada é pelo Centro Pokémon. Em **Configurações → 🗼 Torre → Entrada diária automática**, ligue as contas e escolha até qual andar subir (começa desligada).
+A Torre tem uma entrada por dia, renova às **18h** de Brasília, custa Boss Tokens conforme o andar escolhido e a entrada é pelo Centro Pokémon. Em **Configurações → 🗼 Torre → Entrada diária automática** (ou em **🧩 Por conta**), ligue as contas e escolha até qual andar subir e a partir de que horas entrar (começa desligada; o horário padrão é 18h05, logo depois da renovação).
 
-- Entre **18h05 e 17h30**, a conta abre a Torre para ver se a entrada de hoje está livre, sai da hunt para o Centro, cura a equipe com a enfermeira, escolhe o andar e confirma "Entrar na Torre". Tudo pelos botões do jogo.
+- A partir do horário da conta (até **17h30**), a conta abre a Torre para ver se a entrada de hoje está livre, sai da hunt para o Centro, cura a equipe com a enfermeira, escolhe o andar e confirma "Entrar na Torre". Tudo pelos botões do jogo.
 - Sem tokens para o andar escolhido, entra no maior andar que der para pagar abaixo dele; sem tokens nenhum, espera e tenta de novo em 1 hora.
 - Uma conta por vez. Não mexe na conta ampliada, nem em conta na arena, no Safari, no Místico ou em casa (espera ela voltar à hunt ou ao Centro).
 - Com a troca automática ligada na mesma conta, o app troca os pokémon a cada andar.
 - No fim da subida, fecha as telas de recompensa (os drops ficam anotados nos últimos avisos do Resumo). Se o jogo não devolveu a conta para a hunt, cura a equipe e recarrega a página da conta já na hunt de antes, pelo atalho `?hunt=` do próprio jogo.
 - Subida feita por você conta como feita: o app não entra de novo no mesmo dia.
 
-Às **16h**, se alguma conta ainda não fez a Torre de hoje e tem tokens para entrar, chega um lembrete. Para isso, o app abre e fecha a janela da Torre nas contas (menos na ampliada). O lembrete segue a opção **Lembretes** dos alertas.
+**Lembrete:** no horário de cada conta (padrão **16h**; liga, desliga e muda em **🗼 Torre → Lembrete** ou em **🧩 Por conta**), se ela ainda não fez a Torre de hoje e tem tokens para entrar, chega um lembrete. Com a entrada automática ligada, o lembrete espera 15 minutos depois do horário da entrada: vira o aviso de que ela não deu certo. Para conferir, o app abre e fecha a janela da Torre nas contas (menos na ampliada). O lembrete segue a opção **Lembretes** dos alertas.
 
 ## Passe de Batalha
 
@@ -109,7 +110,7 @@ A Torre tem uma entrada por dia, renova às **18h** de Brasília, custa Boss Tok
 - Conta sem prêmio, fora do jogo ou com outra janela do jogo aberta (mercado, mapa…) não é mexida.
 - O resultado de cada conta (dia e prêmios, ou o motivo de não ter pego) aparece nos últimos avisos do Resumo e, por um minuto, no balão do nome da conta na barra.
 
-Em **Configurações → 🎟 Passe**, marque **Pegar sozinho** nas contas em que o app deve pegar o prêmio assim que ele libera (o dia do Passe vira à meia-noite de Brasília). Funciona com o app minimizado; não mexe na conta ampliada nem em conta com outra janela do jogo aberta (tenta de novo em 5 minutos). Às **21h**, se alguma conta ainda não pegou o Passe do dia, chega um lembrete (faltar um dia volta a trilha ao Dia 1). O lembrete segue a opção **Lembretes** dos alertas.
+Em **Configurações → 🎟 Passe**, marque **Pegar sozinho** nas contas em que o app deve pegar o prêmio assim que ele libera (o dia do Passe vira à meia-noite de Brasília). Funciona com o app minimizado; não mexe na conta ampliada nem em conta com outra janela do jogo aberta (tenta de novo em 5 minutos). Às **21h**, se alguma conta ainda não pegou o Passe do dia, chega um lembrete (faltar um dia volta a trilha ao Dia 1). O lembrete segue a opção **Lembretes** dos alertas e desliga por conta em **🧩 Por conta**.
 
 ## Monitor em retrato
 
@@ -121,9 +122,20 @@ O zoom de cada conta é preservado. Para ganhar mais área, esconda a barra ou a
 
 Em **Configurações → Contas → Quantidade de contas**, escolha **3 contas** ou **4 contas**. A escolha é salva. No modo de 3, a quarta página e seus popups são encerrados (a caça dessa conta para), seu controle fica oculto e as três telas ocupam toda a área do jogo em colunas verticais lado a lado. O login e as preferências são preservados. Voltar a 4 carrega a quarta conta novamente; as três primeiras não são recarregadas e mantêm suas escolhas individuais de ativação.
 
-Em **Configurações → Contas → Nome e cor**, escolha um nome (até 24 caracteres) e uma cor para cada conta e clique em **Salvar**. Isso muda a identificação visual, sem trocar os cookies ou o login.
+Em **Configurações → Contas → Nome e cor** (ou em **🧩 Por conta**), escolha um nome (até 24 caracteres) e uma cor para cada conta e clique em **Salvar**. Isso muda a identificação visual, sem trocar os cookies ou o login.
 
-- **Ctrl+Alt+1 a 4:** ampliar a conta correspondente, se estiver ativa.
+### 🧩 Por conta
+
+**Configurações → 🧩 Por conta** junta todas as opções de uma conta num lugar só, como as configurações por conta do Rotom Sniper. Escolha a conta nos botões de cima:
+
+- **Nome, cor e lugar na grade:** o lugar muda a posição da conta na grade e na barra (troca com a conta que estava lá). Login, cookies e opções continuam com a conta.
+- **Conta ligada** e **som**.
+- **Torre:** troca automática, entrada automática (andar e horário) e lembrete (liga/desliga e horário).
+- **Passe:** pegar sozinho e lembrete das 21h.
+- **Avisos desta conta:** no Windows e no celular. O que avisa (shiny, drops…) e o canal do celular continuam em Alertas, para todas.
+- **Rotom Sniper**, **/hunt** e o **navegador dos links** da conta.
+
+- **Ctrl+Alt+1 a 4:** ampliar a conta que está nesse lugar da grade, se estiver ativa.
 - **Ctrl+Alt+5:** voltar ao grid.
 - **Ctrl+Alt+S:** abrir o cockpit do Rotom Sniper da conta ampliada (ou da última usada).
 - **Ctrl+Alt+U:** ligar/desligar o ULTRA em todas as contas.

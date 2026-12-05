@@ -173,6 +173,73 @@ test('lembra às 16h das contas sem a Torre de hoje, conferindo as que dá', asy
   assert.equal(reminders.length, 1);
 });
 
+test('entrada no horário escolhido da conta (ex.: 16h, já que a Torre vira às 18h)', async () => {
+  const games = { 0: fakeGame({ hunt: 'mata' }), 1: fakeGame() };
+  const { auto, log, t } = setup({ games, settings: { 0: { enabled: true, alvo: 30, hour: 16 }, 1: { enabled: true, alvo: 10, hour: 21 } } }); // 19:00
+  await auto.tick();
+  assert.deepEqual(log, []);
+  assert.equal(auto.status(0), 'ligada: entra às 16h');
+  assert.equal(auto.status(1), 'ligada: entra às 21h');
+  t.now = at('2026-12-06T00:00:00Z'); // 21:00
+  await auto.tick();
+  assert.deepEqual(log, [[1, 'check'], [1, 'centro'], [1, 'curar'], [1, 'entrar 10']]);
+  t.now = at('2026-12-06T18:59:00Z'); // 15:59 do dia seguinte: ainda não
+  await auto.tick();
+  assert.equal(log.length, 4);
+  t.now += 60000; // 16:00
+  await auto.tick();
+  assert.deepEqual(log.slice(4), [[0, 'check'], [0, 'centro'], [0, 'curar'], [0, 'entrar 30']]);
+});
+
+test('horário 17h: só entre 17h e 17h30; 18h é logo depois da renovação', async () => {
+  const games = { 0: fakeGame() };
+  const late = setup({ games, settings: { 0: { enabled: true, hour: 17 } }, clock: at('2026-12-06T20:20:00Z') }); // 17:20
+  await late.auto.tick();
+  assert.deepEqual(late.log.slice(0, 1), [[0, 'check']]);
+  const tooLate = setup({ games: { 0: fakeGame() }, settings: { 0: { enabled: true, hour: 17, remind: false } }, clock: at('2026-12-06T20:40:00Z') }); // 17:40
+  await tooLate.auto.tick();
+  assert.deepEqual(tooLate.log, []);
+  const early = setup({ games: { 0: fakeGame() }, settings: { 0: { enabled: true, hour: 18 } }, clock: at('2026-12-06T21:03:00Z') }); // 18:03
+  await early.auto.tick();
+  assert.deepEqual(early.log, []);
+  early.t.now += 2 * 60000; // 18:05
+  await early.auto.tick();
+  assert.deepEqual(early.log[0], [0, 'check']);
+});
+
+test('lembrete por conta: liga/desliga e horário de cada uma; com entrada automática, espera ela tentar', async () => {
+  const games = { 0: fakeGame(), 1: fakeGame(), 2: fakeGame({ place: 'arena' }) };
+  const settings = { 0: { remind: false }, 1: { remindHour: 20 }, 2: { enabled: true, hour: 16, remindHour: 16 } };
+  const { auto, reminders, t } = setup({ games, settings, check: () => ({ status: 'livre', affordable: [10], tokens: 1 }), clock: at('2026-12-05T22:59:00Z') }); // 19:59
+  await auto.tick();
+  assert.deepEqual(reminders, []);
+  t.now += 60000; // 20:00
+  await auto.tick();
+  assert.deepEqual(reminders, [[[1], '🗼 Torre de hoje ainda não feita (renova às 18:00)']]);
+  t.now = at('2026-12-06T19:10:00Z'); // 16:10: a entrada automática da conta 2 ainda pode dar certo
+  await auto.tick();
+  assert.equal(reminders.length, 1);
+  assert.equal(auto.status(2), 'esperando: a conta está na arena do Boss');
+  t.now = at('2026-12-06T19:15:00Z'); // 16:15: não entrou (ficou na arena)
+  await auto.tick();
+  assert.deepEqual(reminders.at(-1), [[2], '🗼 Torre de hoje ainda não feita (renova às 18:00)']);
+  t.now += 30 * 60000;
+  await auto.tick();
+  assert.equal(reminders.length, 2);
+});
+
+test('o estado "feita" de ontem não aparece no dia seguinte', async () => {
+  const games = { 0: fakeGame() };
+  const { auto, t } = setup({ games });
+  games[0].g.torre = { andar: 9, alvo: 10 };
+  await auto.tick();
+  games[0].g.torre = null;
+  await auto.tick();
+  assert.equal(auto.status(0), 'Torre de hoje feita (andar 9)');
+  t.now += 24 * 3600000; // 19:00 do dia seguinte
+  assert.equal(auto.status(0), '');
+});
+
 // ---- Scripts da página, contra uma imitação mínima da janela da Torre do jogo ----
 
 function fakeTorrePage({ estado = 'livre', tokens = 3, otherModal = null, confirmTitle = 'Entrar na Torre?' } = {}) {

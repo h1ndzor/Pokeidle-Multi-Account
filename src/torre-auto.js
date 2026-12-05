@@ -13,7 +13,10 @@ const TICK_RETRY_MS = 10 * 60000; // depois de uma tentativa que não deu, esper
 const NO_TOKENS_RETRY_MS = 60 * 60000;
 const START_AFTER_RESET_MS = 5 * 60000; // dá um tempo depois da renovação das 18:00
 const STOP_BEFORE_RESET_MS = 30 * 60000; // o próprio jogo pede confirmação nos 30 min antes da renovação
-const REMIND_HOUR = 16; // lembrete: 2 h antes da renovação
+const REMIND_HOUR = 16; // lembrete padrão: 2 h antes da renovação
+const ENTRY_HOUR = 18; // entrada padrão: logo depois da renovação (18h05)
+const AUTO_GRACE_MS = 15 * 60000; // com a entrada automática ligada, o lembrete espera ela tentar
+const HOUR_MS = 3600000;
 const BACK_DELAY_MS = 8000; // espera a tela de recompensa do fim da subida
 const BACK_TIMEOUT_MS = 3 * 60000;
 const TARGETS = [10, 20, 30, 40, 50, 60, 100];
@@ -116,13 +119,19 @@ async function pageDismissTorreRewards() {
 
 const STRIP_HUNT_PARAM = "(() => { if (!/[?&]hunt=/.test(location.search)) return false; history.replaceState(history.state, '', location.pathname + location.hash); return true; })()";
 
+// Horário escolhido (0 a 23, de Brasília) contado a partir da renovação das 18h: 18 = 0 h depois, 16 = 22 h depois.
+const hoursAfterReset = hour => ((Math.round(Number(hour)) % 24) - 18 + 24) % 24;
+const validHour = hour => Number.isInteger(hour) && hour >= 0 && hour <= 23;
+const hourLabel = hour => (hour === ENTRY_HOUR ? '18h05' : `${hour}h`);
+
 // Maior andar que dá para pagar sem passar do escolhido.
 function pickTarget(wanted, affordable) {
   const ok = new Set(Array.isArray(affordable) ? affordable : []);
   return TARGETS.filter(t => t <= wanted && ok.has(t)).pop() ?? null;
 }
 
-// accounts(): contas abertas ({ id }). settings(id): { enabled, alvo }. done: { get(id), set(id, dia) } (dia da Torre já
+// accounts(): contas abertas ({ id }). settings(id): { enabled, alvo, hour, remind, remindHour } (hour e remindHour: hora de
+// Brasília em que a entrada começa e em que o lembrete sai; sem elas, 18h05 e 16h). done: { get(id), set(id, dia) } (dia da Torre já
 // feito, salvo). zoomed(): conta ampliada (a pessoa está usando; não mexe). run(id, code): executeJavaScript.
 // reloadToHunt(id, slug): recarrega a conta com ?hunt=. report(id, texto): linha de status. history(id, texto): últimos
 // avisos. remind(ids, texto): lembrete (notificação). busyElsewhere(id): outra automação mexendo na conta.
@@ -131,12 +140,21 @@ function createTorreAuto({ accounts, settings, done, zoomed = () => null, run, r
   const games = new Map();
   const states = new Map();
   const centerTimeout = timeouts.center ?? 45000, startTimeout = timeouts.start ?? 20000, healWait = timeouts.heal ?? 3000;
-  let running = false, remindedDay = null;
+  let running = false;
+  const reminded = new Map(); // conta -> dia da Torre em que o lembrete já saiu
   const st = id => { if (!states.has(id)) states.set(id, { phase: 'idle', status: '', lastTry: 0, retryMs: TICK_RETRY_MS, slug: '', alvo: 0, floor: 0, backSince: 0, check: null }); return states.get(id); };
   const call = async (id, code) => { try { return await run(id, code); } catch { return null; } };
   const waitUntil = async (test, ms) => { const end = now() + ms; while (now() < end) { if (test()) return true; await sleep(1000); } return Boolean(test()); };
-  const set = (id, patch) => { Object.assign(st(id), patch); changed(); };
-  const inWindow = t => { const reset = nextTorreReset(t); const since = t - (reset - 24 * 3600000); return since >= START_AFTER_RESET_MS && reset - t >= STOP_BEFORE_RESET_MS; };
+  // Cada texto de estado vale para o dia da Torre em que foi escrito ("feita hoje" não pode aparecer amanhã).
+  const set = (id, patch) => { Object.assign(st(id), patch, 'status' in patch ? { statusDay: torreDayKey(now()) } : {}); changed(); };
+  const sinceReset = t => t - (nextTorreReset(t) - 24 * HOUR_MS);
+  const options = id => {
+    const s = settings(id) ?? {};
+    return { ...s, hour: validHour(s.hour) ? s.hour : ENTRY_HOUR, remind: s.remind !== false, remindHour: validHour(s.remindHour) ? s.remindHour : REMIND_HOUR };
+  };
+  // A entrada de cada conta começa no horário dela e vai até 30 min antes da renovação (o jogo pede confirmação aí).
+  const entryStart = id => Math.max(START_AFTER_RESET_MS, hoursAfterReset(options(id).hour) * HOUR_MS);
+  const inWindow = (id, t) => sinceReset(t) >= entryStart(id) && nextTorreReset(t) - t >= STOP_BEFORE_RESET_MS;
 
   function observe(id, game) { games.set(id, game); }
 
@@ -201,16 +219,23 @@ function createTorreAuto({ accounts, settings, done, zoomed = () => null, run, r
     else set(id, { phase: 'idle', status: `Torre de hoje feita (andar ${floor}); a conta ficou no Centro` });
   }
 
+  // Lembrete por conta, no horário dela. Com a entrada automática ligada, espera 15 min depois do horário da entrada:
+  // o lembrete vira o aviso de que a entrada automática não deu certo.
   async function remindIfNeeded(t) {
-    const day = torreDayKey(t);
-    const hour = hourOf(t);
-    if (remindedDay === day || hour < REMIND_HOUR || hour >= 18) return;
-    const active = accounts().filter(({ id }) => games.has(id));
-    if (!active.length) return;
-    remindedDay = day;
+    const day = torreDayKey(t), since = sinceReset(t);
+    const due = accounts().filter(({ id }) => {
+      if (!games.has(id) || reminded.get(id) === day) return false;
+      const o = options(id);
+      if (!o.remind) return false;
+      let at = hoursAfterReset(o.remindHour) * HOUR_MS;
+      if (o.enabled) at = Math.max(at, entryStart(id) + AUTO_GRACE_MS);
+      return since >= at;
+    });
+    if (!due.length) return;
     const pending = [];
-    for (const { id } of active) {
-      if (done.get(id) === day || games.get(id).tower()) continue;
+    for (const { id } of due) {
+      reminded.set(id, day);
+      if (done.get(id) === day || games.get(id).tower() || ['conferindo', 'indo-centro', 'curando', 'entrando', 'na-torre', 'voltando'].includes(states.get(id)?.phase)) continue;
       // Confere de verdade (a entrada pode ter sido usada com o app fechado), menos na conta que a pessoa está usando.
       if (zoomed() !== id && !busyElsewhere(id)) {
         const info = await check(id);
@@ -246,19 +271,23 @@ function createTorreAuto({ accounts, settings, done, zoomed = () => null, run, r
           continue;
         }
       }
-      if (inWindow(t)) {
-        for (const { id } of accounts()) {
-          const g = games.get(id), s = st(id);
-          if (!g || !settings(id).enabled || done.get(id) === day || s.phase !== 'idle' || zoomed() === id || busyElsewhere(id) || t - s.lastTry < s.retryMs) continue;
-          const place = g.place();
-          if (!['hunt', 'centro'].includes(place)) {
-            const status = `esperando: a conta está ${PLACE_NAMES[place] ?? 'fora da hunt'}`;
-            if (s.status !== status) set(id, { status });
-            continue;
-          }
-          await enter(id, day);
-          break; // uma conta por vez
+      for (const { id } of accounts()) {
+        const g = games.get(id), s = st(id);
+        if (!g || !options(id).enabled || done.get(id) === day || s.phase !== 'idle') continue;
+        if (!inWindow(id, t)) {
+          // Antes do horário escolhido: mostra quando vai entrar.
+          if (sinceReset(t) < entryStart(id)) { const status = `ligada: entra às ${hourLabel(options(id).hour)}`; if (s.status !== status || s.statusDay !== day) set(id, { status }); }
+          continue;
         }
+        if (zoomed() === id || busyElsewhere(id) || t - s.lastTry < s.retryMs) continue;
+        const place = g.place();
+        if (!['hunt', 'centro'].includes(place)) {
+          const status = `esperando: a conta está ${PLACE_NAMES[place] ?? 'fora da hunt'}`;
+          if (s.status !== status) set(id, { status });
+          continue;
+        }
+        await enter(id, day);
+        break; // uma conta por vez
       }
       await remindIfNeeded(now());
     } finally { running = false; }
@@ -299,7 +328,7 @@ function createTorreAuto({ accounts, settings, done, zoomed = () => null, run, r
 
   function status(id) {
     const s = states.get(id), day = torreDayKey(now());
-    if (s?.status) return s.status;
+    if (s?.status && (s.statusDay === day || !['idle', 'na-torre-manual'].includes(s.phase))) return s.status;
     if (done.get(id) === day) return 'Torre de hoje feita';
     return '';
   }
@@ -317,4 +346,4 @@ function createTorreAuto({ accounts, settings, done, zoomed = () => null, run, r
   };
 }
 
-module.exports = { createTorreAuto, pickTarget, pageTorreCheck, pageTorreEnter, pageGoCenter, pageDismissTorreRewards, HEAL, STRIP_HUNT_PARAM, TARGETS, REMIND_HOUR };
+module.exports = { createTorreAuto, pickTarget, pageTorreCheck, pageTorreEnter, pageGoCenter, pageDismissTorreRewards, HEAL, STRIP_HUNT_PARAM, TARGETS, REMIND_HOUR, ENTRY_HOUR, hoursAfterReset, validHour, hourLabel };

@@ -14,3 +14,10 @@
 - **Avisos no celular:** Discord, Telegram ou ntfy, por tipo (`src/remote-alerts.js`).
 - **Conta parada ou lenta:** sem abates na hunt há 8 min e ritmo caindo para menos de 40% da hora anterior (`src/game-watch.js`, `src/monitor.js`).
 - **Diárias:** lista de voto, Passe e Torre por conta, com botão para cada item.
+- **Conta principal da Torre:** troca e entrada automáticas saíram das Contas 2 e 3 e foram para a Conta 4.
+- **Torre: horário e lembrete por conta:** entrada a partir do horário escolhido e lembrete com liga/desliga e horário (`src/torre-auto.js`).
+- **Torre: o escolhido volta depois de desmaiar:** desmaio não muda a escolha; no fim, depois da cura, ele volta ao campo (`src/torre-swap.js`).
+- **Página Por conta:** todas as opções de cada conta num lugar só, no estilo do Rotom Sniper.
+- **Lugar de cada conta na grade:** escolhido pelo app (a ordem vale para a grade, a barra e as listas); nome e cor já existiam.
+- **Telegram:** botão "Descobrir meu chat".
+- **Alerta falso do GitHub:** token de mentira trocado nos testes.

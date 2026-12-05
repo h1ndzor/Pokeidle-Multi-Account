@@ -87,6 +87,43 @@ test('troca feita pela pessoa vira a nova escolha; fora da Torre e no Centro nã
   assert.match(swap.status(0), /P2 já é a melhor escolha/);
 });
 
+test('desmaio na Torre não muda a escolha: no fim, depois da cura, o escolhido volta ao campo', async () => {
+  const floors = { 1: [n(1, 100), n(2, 90), n(3, 95)], 2: [n(1, 100), n(2, 90), n(3, 95)] };
+  const { swap, game, calls, notes, tick } = setup(floors);
+  swap.observe(0, game); await tick(3000);
+  assert.deepEqual(calls, ['score 1']);
+  // O Kricketune (1) desmaia e o jogo põe o Lapras (3) em campo.
+  game.team_[0].hp = 0; game.active = 3; swap.observe(0, game);
+  game.tower_ = null; swap.observe(0, game); // derrota: a Torre terminou
+  await tick(3000);
+  assert.deepEqual(calls, ['score 1'], 'desmaiado: espera a cura');
+  game.team_[0].hp = 100; // curado (Centro ou revive)
+  await tick(10000);
+  assert.deepEqual(calls, ['score 1', 'click 1']);
+  assert.match(notes.at(-1), /Torre terminou: voltou para Kricketune/);
+});
+
+test('vida zerada que chega depois da troca do jogo também conta como desmaio', async () => {
+  const { swap, game, calls, tick } = setup({ 1: [n(1, 100), n(2, 90), n(3, 95)] });
+  swap.observe(0, game); await tick(3000);
+  game.active = 2; swap.observe(0, game); // parece clique da pessoa…
+  game.team_[0].hp = 0; swap.observe(0, game); // …mas a vida do 1 zerou logo depois
+  game.team_[0].hp = 100;
+  game.tower_ = null; swap.observe(0, game);
+  await tick(3000);
+  assert.deepEqual(calls.slice(1), ['click 1']);
+});
+
+test('escolhido desmaiado que não é curado: tenta por 3 min e avisa', async () => {
+  const { swap, game, calls, notes, tick } = setup({ 1: [n(1, 100), n(2, 90), n(3, 95)] });
+  swap.observe(0, game); await tick(3000);
+  game.team_[0].hp = 0; game.active = 3; swap.observe(0, game);
+  game.tower_ = null; swap.observe(0, game);
+  for (let k = 0; k < 20; k++) await tick(10000);
+  assert.deepEqual(calls, ['score 1']);
+  assert.match(notes.at(-1), /não deu para devolver Kricketune ao campo \(desmaiado\)/);
+});
+
 test('sem a lista "Equipe" (modo ULTRA) avisa e não troca', async () => {
   const { swap, game, calls, tick } = setup({ 1: [n(1, 100), n(2, 300)] });
   const run = swap.evaluate;

@@ -12,7 +12,7 @@ const { createTorreSwap } = require('./torre-swap');
 const { createUltra } = require('./ultra');
 const { createRemoteAlerts, validSecret, validChat, CHANNELS: REMOTE_CHANNELS, DEFAULT_TYPES: REMOTE_DEFAULT_TYPES } = require('./remote-alerts');
 const { createPasse } = require('./passe');
-const { createTorreAuto, TARGETS: TORRE_TARGETS } = require('./torre-auto');
+const { createTorreAuto, TARGETS: TORRE_TARGETS, validHour, ENTRY_HOUR, REMIND_HOUR: TORRE_REMIND_HOUR } = require('./torre-auto');
 const { frame } = require('./ui-layout');
 const browsers = detectBrowsers();
 app.setName('PokeIdle Multi');
@@ -35,8 +35,15 @@ let config = { accountCount: 4, alerts: true, autoRecover: false, names: ['Conta
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null,
   torreSwap: { enabled: [false, false, false, false] }, passeAuto: [false, false, false, false],
-  torreAuto: { enabled: [false, false, false, false], alvo: [10, 10, 10, 10], done: ['', '', '', ''] },
+  torreAuto: { enabled: [false, false, false, false], alvo: [10, 10, 10, 10], done: ['', '', '', ''], hour: Array(4).fill(ENTRY_HOUR), remind: [true, true, true, true], remindHour: Array(4).fill(TORRE_REMIND_HOUR) },
+  passeRemind: [true, true, true, true],
+  // Avisos de cada conta: no Windows e no celular (os dois também têm as opções gerais em Alertas).
+  accountAlerts: { windows: [true, true, true, true], remote: [true, true, true, true] },
+  // Posição de cada conta na grade e na barra: order[posição] = conta. Login e dados continuam presos à conta.
+  order: [0, 1, 2, 3],
   remote: { channel: 'off', secret: '', chat: '', types: { ...REMOTE_DEFAULT_TYPES } } };
+const bools = (value, fallback) => (Array.isArray(value) && value.length === 4 ? value.map(v => (typeof v === 'boolean' ? v : fallback)) : null);
+const isOrder = value => Array.isArray(value) && value.length === 4 && [0, 1, 2, 3].every(id => value.includes(id));
 const NOTIFY_KEYS = Object.keys(config.notify);
 const MEMORY_LIMITS = [400, 500, 600, 800, 1000], MEMORY_HOURS = [0, 6, 12, 24];
 try {
@@ -77,6 +84,13 @@ try {
   if (Array.isArray(saved.torreAuto?.enabled) && saved.torreAuto.enabled.length === 4) config.torreAuto.enabled = saved.torreAuto.enabled.map(v => v === true);
   if (Array.isArray(saved.torreAuto?.alvo) && saved.torreAuto.alvo.length === 4) config.torreAuto.alvo = saved.torreAuto.alvo.map(v => (TORRE_TARGETS.includes(v) ? v : 10));
   if (Array.isArray(saved.torreAuto?.done) && saved.torreAuto.done.length === 4) config.torreAuto.done = saved.torreAuto.done.map(v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''));
+  if (Array.isArray(saved.torreAuto?.hour) && saved.torreAuto.hour.length === 4) config.torreAuto.hour = saved.torreAuto.hour.map(v => (validHour(v) ? v : ENTRY_HOUR));
+  if (Array.isArray(saved.torreAuto?.remindHour) && saved.torreAuto.remindHour.length === 4) config.torreAuto.remindHour = saved.torreAuto.remindHour.map(v => (validHour(v) ? v : TORRE_REMIND_HOUR));
+  config.torreAuto.remind = bools(saved.torreAuto?.remind, true) ?? config.torreAuto.remind;
+  config.passeRemind = bools(saved.passeRemind, true) ?? config.passeRemind;
+  config.accountAlerts.windows = bools(saved.accountAlerts?.windows, true) ?? config.accountAlerts.windows;
+  config.accountAlerts.remote = bools(saved.accountAlerts?.remote, true) ?? config.accountAlerts.remote;
+  if (isOrder(saved.order)) config.order = [...saved.order];
   if (Array.isArray(saved.votedAt) && saved.votedAt.length === 4) config.votedAt = saved.votedAt.map(v => Number.isFinite(v) && v > 0 ? v : 0);
   if (Array.isArray(saved.enabled) && saved.enabled.length === 4) config.enabled = saved.enabled.map(v => v !== false);
   if (Array.isArray(saved.muted) && saved.muted.length === 4) config.muted = saved.muted.map(value => value === true);
@@ -146,6 +160,7 @@ function focusAccount(i) {
 }
 function showNotification(title, body, account = null) {
   if (closing || !Notification.isSupported()) return;
+  if (Number.isInteger(account) && config.accountAlerts.windows[account] === false) return;
   const notification = new Notification({ title, body });
   notifications.add(notification);
   const done = () => notifications.delete(notification);
@@ -207,7 +222,10 @@ const monitor = createMonitor({
   memory: accountMemory,
   changed: () => publish(),
   observe: (i, game) => { torreSwap.observe(i, game); torreAuto.observe(i, game); },
-  forward: ({ account, type, text }) => remote.forward({ type, text, title: account === null || account === undefined ? 'PokeIdle Multi' : `PokeIdle · ${config.names[account]}` })
+  forward: ({ account, type, text }) => {
+    if (Number.isInteger(account) && config.accountAlerts.remote[account] === false) return;
+    remote.forward({ type, text, title: account === null || account === undefined ? 'PokeIdle Multi' : `PokeIdle · ${config.names[account]}` });
+  }
 });
 // Impede a suspensão do Windows (a tela ainda pode apagar) enquanto a opção estiver ligada.
 function applyKeepAwake() {
@@ -231,7 +249,10 @@ const passe = createPasse({
   history: (id, text) => monitor.note(id, 'reminders', text),
   auto: id => config.passeAuto[id] === true && config.enabled[id] !== false,
   skip: id => id === selected || torreAuto.busy(id),
-  remind: ids => monitor.remind(`🎟 Passe de hoje ainda não pego (o dia vira à meia-noite e a trilha volta ao Dia 1): ${ids.map(i => config.names[i]).join(', ')}`, ids)
+  remind: all => {
+    const ids = all.filter(i => config.passeRemind[i] !== false);
+    if (ids.length) monitor.remind(`🎟 Passe de hoje ainda não pego (o dia vira à meia-noite e a trilha volta ao Dia 1): ${ids.map(i => config.names[i]).join(', ')}`, ids);
+  }
 });
 // Diárias de uma conta: voto (24 h desde o último), prêmio do Passe e entrada da Torre.
 function dailyOf(i) {
@@ -248,10 +269,11 @@ function showAccountNote(id, text) {
   account.linkStatus = text; publish();
   setTimeout(() => { if (account.linkStatus === text) { account.linkStatus = ''; publish(); } }, 60000).unref?.();
 }
-// Torre diária: lembrete às 16h e entrada automática por conta (ver torre-auto.js).
+// Torre diária: lembrete e entrada automática por conta, cada uma no seu horário (ver torre-auto.js).
 const torreAuto = createTorreAuto({
   accounts: () => closing ? [] : accounts.map((a, i) => ({ id: i, wc: a.view?.webContents })).filter(p => p.wc && !p.wc.isDestroyed() && p.id < config.accountCount),
-  settings: id => ({ enabled: config.torreAuto.enabled[id] === true && config.enabled[id] !== false, alvo: config.torreAuto.alvo[id] }),
+  settings: id => ({ enabled: config.torreAuto.enabled[id] === true && config.enabled[id] !== false, alvo: config.torreAuto.alvo[id],
+    hour: config.torreAuto.hour[id], remind: config.torreAuto.remind[id] !== false, remindHour: config.torreAuto.remindHour[id] }),
   done: {
     get: id => config.torreAuto.done[id],
     set: (id, day) => { if (config.torreAuto.done[id] === day) return; config.torreAuto.done[id] = day; try { save(); } catch { /* Tenta de novo na próxima vez. */ } }
@@ -305,7 +327,8 @@ function installReloadKeys(wc, accountId) {
   wc.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown' || input.isAutoRepeat) return;
     if (input.control && input.alt && !input.shift && /^[1-5]$/.test(input.key)) {
-      event.preventDefault(); const id = Number(input.key) - 1;
+      event.preventDefault(); const position = Number(input.key) - 1;
+      const id = position === 4 ? 4 : visibleOrder()[position];
       if (id === 4) { selected = null; closeSettingsPanel(); layout(); publish(); }
       else if (accounts[id]?.view) { selected = id; closeSettingsPanel(); layout(); accounts[id].view.webContents.focus(); publish(); }
       return;
@@ -334,6 +357,8 @@ function save() {
   fs.writeFileSync(temporary, JSON.stringify(config, null, 2));
   fs.renameSync(temporary, configPath);
 }
+// Contas na ordem em que aparecem na grade (no modo de 3 contas, só as três primeiras contas).
+function visibleOrder() { return config.order.filter(id => id < config.accountCount); }
 // O zoom antigo passa a ser o zoom do grid; ampliada começa em 100%.
 function currentZoom() { return selected === null ? config.zoom : config.zoomFull; }
 let usage = null;
@@ -356,12 +381,14 @@ function updateMetrics() {
   metricsTimer.unref();
 }
 function state() {
-  return { accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+  return { order: visibleOrder(), accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
     remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
     id: i, name: config.names[i], color: config.colors[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
     sniper: { enabled: config.sniper.enabled[i], loaded: sniper.loaded(i) }, hunt: { enabled: config.hunt.enabled[i], loaded: hunt.loaded(i) },
-    ultra: ultra.stateOf(i), passe: passe.stateOf(i), passeAuto: config.passeAuto[i], daily: dailyOf(i), torreAuto: { enabled: config.torreAuto.enabled[i], alvo: config.torreAuto.alvo[i], status: torreAuto.status(i) }, game: a.view ? monitor.accountState(i) : null,
+    ultra: ultra.stateOf(i), passe: passe.stateOf(i), passeAuto: config.passeAuto[i], passeRemind: config.passeRemind[i] !== false, daily: dailyOf(i), game: a.view ? monitor.accountState(i) : null,
+    torreAuto: { enabled: config.torreAuto.enabled[i], alvo: config.torreAuto.alvo[i], hour: config.torreAuto.hour[i], remind: config.torreAuto.remind[i] !== false, remindHour: config.torreAuto.remindHour[i], status: torreAuto.status(i) },
+    alerts: { windows: config.accountAlerts.windows[i] !== false, remote: config.accountAlerts.remote[i] !== false }, position: config.order.indexOf(i),
     torre: { enabled: config.torreSwap.enabled[i], status: torreSwap.status(i) }
   })) };
 }
@@ -386,12 +413,14 @@ function layout() {
     gridShortcutView.setVisible(headerHidden && selected !== null);
   }
   const available = Math.max(1, height - top);
-  accounts.forEach(({ view }, i) => {
+  const order = visibleOrder();
+  accounts.forEach(({ view }, id) => {
+    const i = order.indexOf(id); // posição na grade
     if (!view) return;
     if (view.webContents.getBackgroundThrottling() !== config.economy) view.webContents.setBackgroundThrottling(config.economy);
-    const zoom = currentZoom()[i];
+    const zoom = currentZoom()[id];
     if (view.webContents.getZoomFactor() !== zoom) view.webContents.setZoomFactor(zoom);
-    const visible = selected === null || selected === i;
+    const visible = (selected === null && i >= 0) || selected === id;
     view.setVisible(visible);
     if (!visible) return; // Ocultar não fecha nem recria a página.
     if (selected !== null) {
@@ -806,20 +835,52 @@ else {
       }
       else if (command === 'remote-test') { await remote.test(); }
       else if (command === 'passe-auto') {
-        if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3 || typeof value.enabled !== 'boolean') throw new Error('Opção inválida.');
-        const previous = config.passeAuto[value.id]; config.passeAuto[value.id] = value.enabled;
-        try { save(); } catch (error) { config.passeAuto[value.id] = previous; throw error; }
+        if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3) throw new Error('Opção inválida.');
+        if (value.enabled === undefined && value.remind === undefined) throw new Error('Opção inválida.');
+        if ([value.enabled, value.remind].some(v => v !== undefined && typeof v !== 'boolean')) throw new Error('Opção inválida.');
+        const previous = { auto: config.passeAuto[value.id], remind: config.passeRemind[value.id] };
+        if (value.enabled !== undefined) config.passeAuto[value.id] = value.enabled;
+        if (value.remind !== undefined) config.passeRemind[value.id] = value.remind;
+        try { save(); } catch (error) { config.passeAuto[value.id] = previous.auto; config.passeRemind[value.id] = previous.remind; throw error; }
         if (value.enabled) void passe.refreshAll();
       }
       else if (command === 'torre-auto') {
         if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3) throw new Error('Opção inválida.');
-        if (value.enabled !== undefined && typeof value.enabled !== 'boolean') throw new Error('Opção inválida.');
+        for (const key of ['enabled', 'remind']) if (value[key] !== undefined && typeof value[key] !== 'boolean') throw new Error('Opção inválida.');
         if (value.alvo !== undefined && !TORRE_TARGETS.includes(value.alvo)) throw new Error('Andar inválido.');
-        const previous = { enabled: config.torreAuto.enabled[value.id], alvo: config.torreAuto.alvo[value.id] };
-        if (value.enabled !== undefined) config.torreAuto.enabled[value.id] = value.enabled;
-        if (value.alvo !== undefined) config.torreAuto.alvo[value.id] = value.alvo;
-        try { save(); } catch (error) { config.torreAuto.enabled[value.id] = previous.enabled; config.torreAuto.alvo[value.id] = previous.alvo; throw error; }
-        if (value.enabled) void torreAuto.tick();
+        for (const key of ['hour', 'remindHour']) if (value[key] !== undefined && !validHour(value[key])) throw new Error('Horário inválido.');
+        const keys = ['enabled', 'alvo', 'hour', 'remind', 'remindHour'].filter(key => value[key] !== undefined);
+        const previous = Object.fromEntries(keys.map(key => [key, config.torreAuto[key][value.id]]));
+        for (const key of keys) config.torreAuto[key][value.id] = value[key];
+        try { save(); } catch (error) { for (const key of keys) config.torreAuto[key][value.id] = previous[key]; throw error; }
+        if (keys.some(key => ['enabled', 'hour'].includes(key))) void torreAuto.tick();
+      }
+      else if (command === 'account-alerts') {
+        if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3) throw new Error('Opção inválida.');
+        const keys = ['windows', 'remote'].filter(key => value[key] !== undefined);
+        if (!keys.length || keys.some(key => typeof value[key] !== 'boolean')) throw new Error('Opção inválida.');
+        const previous = Object.fromEntries(keys.map(key => [key, config.accountAlerts[key][value.id]]));
+        for (const key of keys) config.accountAlerts[key][value.id] = value[key];
+        try { save(); } catch (error) { for (const key of keys) config.accountAlerts[key][value.id] = previous[key]; throw error; }
+      }
+      else if (command === 'order') {
+        // Coloca a conta na posição escolhida; quem estava lá vai para a posição antiga dela.
+        if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3 || !Number.isInteger(value.position) || value.position < 0 || value.position >= config.accountCount) throw new Error('Posição inválida.');
+        if (value.id >= config.accountCount) throw new Error('Escolha o modo de 4 contas primeiro.');
+        const previous = [...config.order], other = visibleOrder()[value.position];
+        if (other !== value.id) {
+          const a = config.order.indexOf(value.id), b = config.order.indexOf(other);
+          [config.order[a], config.order[b]] = [config.order[b], config.order[a]];
+          try { save(); } catch (error) { config.order = previous; throw error; }
+          layout();
+        }
+      }
+      else if (command === 'remote-discover') {
+        const found = await remote.discoverChat();
+        if (!validChat(found.id)) throw new Error('O Telegram mandou um chat que o app não reconhece.');
+        const previous = config.remote; config.remote = { ...config.remote, types: { ...config.remote.types }, chat: found.id };
+        try { save(); } catch (error) { config.remote = previous; throw error; }
+        await remote.test();
       }
       else if (/^(sniper|hunt)-(import|folder|auto-update|remove|enabled)$/.test(command)) {
         const [key, ...rest] = command.split('-'), action = rest.join('-'), extension = extensions[key];

@@ -125,17 +125,47 @@ for (let id = 0; id < 4; id++) {
   document.querySelector('#torre-accounts').append(row);
 }
 const TORRE_TARGETS = [10, 20, 30, 40, 50, 60, 100];
+// Horários da Torre na ordem do dia dela (renova às 18h): a entrada pode começar logo depois; o lembrete, a partir das 19h.
+const ENTRY_HOURS = [18, 19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
+const REMIND_HOURS = ENTRY_HOURS.slice(1);
+const hourText = (hour, entry = false, short = false) => (entry && hour === 18 ? (short ? '18h05' : '18h05 (logo que renova)') : `${hour}h`);
+function fillTargets(select) {
+  for (const alvo of TORRE_TARGETS) { const option = document.createElement('option'); option.value = String(alvo); option.textContent = alvo === 100 ? 'Torre inteira' : `Andar ${alvo}`; select.append(option); }
+}
+function fillHours(select, hours, entry, short = false) {
+  for (const hour of hours) { const option = document.createElement('option'); option.value = String(hour); option.textContent = hourText(hour, entry, short); select.append(option); }
+}
+// Liga um controle a um comando: desativa enquanto salva.
+function bind(element, send) {
+  element.onchange = async () => { element.disabled = true; try { await send(); } finally { element.disabled = false; } };
+}
 for (let id = 0; id < 4; id++) {
   const row = document.createElement('div'); row.className = 'torre-account torre-auto-account';
   const label = document.createElement('label');
   const input = document.createElement('input'); input.type = 'checkbox';
-  input.onchange = async () => { input.disabled = true; await command('torre-auto', { id, enabled: input.checked }); input.disabled = false; };
+  bind(input, () => command('torre-auto', { id, enabled: input.checked }));
   label.append(input, document.createElement('span'));
   const select = document.createElement('select'); select.title = 'Até qual andar subir';
-  for (const alvo of TORRE_TARGETS) { const option = document.createElement('option'); option.value = String(alvo); option.textContent = alvo === 100 ? 'Torre inteira' : `Andar ${alvo}`; select.append(option); }
-  select.onchange = async () => { select.disabled = true; await command('torre-auto', { id, alvo: Number(select.value) }); select.disabled = false; };
-  row.append(label, select, document.createElement('small'));
+  fillTargets(select);
+  bind(select, () => command('torre-auto', { id, alvo: Number(select.value) }));
+  const hour = document.createElement('select'); hour.className = 'torre-hour'; hour.title = 'Entrar a partir de que horas (a Torre renova às 18h)';
+  fillHours(hour, ENTRY_HOURS, true, true);
+  bind(hour, () => command('torre-auto', { id, hour: Number(hour.value) }));
+  const selects = document.createElement('div'); selects.className = 'torre-selects'; selects.append(select, hour);
+  row.append(label, selects, document.createElement('small'));
   document.querySelector('#torre-auto-accounts').append(row);
+}
+for (let id = 0; id < 4; id++) {
+  const row = document.createElement('div'); row.className = 'torre-account torre-remind-account';
+  const label = document.createElement('label');
+  const input = document.createElement('input'); input.type = 'checkbox';
+  bind(input, () => command('torre-auto', { id, remind: input.checked }));
+  label.append(input, document.createElement('span'));
+  const hour = document.createElement('select'); hour.title = 'Horário do lembrete';
+  fillHours(hour, REMIND_HOURS, false);
+  bind(hour, () => command('torre-auto', { id, remindHour: Number(hour.value) }));
+  row.append(label, hour, document.createElement('small'));
+  document.querySelector('#torre-remind-accounts').append(row);
 }
 for (let id = 0; id < 4; id++) {
   const row = document.createElement('div'); row.className = 'torre-account passe-account';
@@ -159,7 +189,7 @@ const REMOTE_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo caiu', s
 const REMOTE_HELP = {
   off: '',
   discord: 'No Discord: Editar canal → Integrações → Webhooks → Novo webhook → Copiar URL do webhook. Cole aqui e clique em Salvar.',
-  telegram: 'No Telegram: fale com @BotFather, mande /newbot e copie o token. Mande um "oi" para o seu bot e pegue o seu ID com @userinfobot.',
+  telegram: 'No Telegram: fale com @BotFather, mande /newbot e copie o token. Cole aqui, mande um "oi" para o seu bot e clique em "Descobrir meu chat".',
   ntfy: 'Instale o app ntfy no celular e assine um tópico com nome difícil de adivinhar (ex.: pokeidle-seunome-4821). Cole aqui o link: https://ntfy.sh/seu-topico.'
 };
 const REMOTE_PLACEHOLDER = { discord: 'https://discord.com/api/webhooks/…', telegram: 'Token do bot (123456:ABC…)', ntfy: 'https://ntfy.sh/seu-topico' };
@@ -180,6 +210,15 @@ document.querySelector('#remote-form').onsubmit = async event => {
   if (await command('remote-options', value)) secret.value = '';
 };
 document.querySelector('#remote-test').onclick = async event => { const button = event.currentTarget; button.disabled = true; await command('remote-test'); button.disabled = false; };
+// Telegram: salva o token colado (se tiver) e acha o Id do chat nas mensagens que o bot recebeu.
+document.querySelector('#remote-discover').onclick = async event => {
+  const button = event.currentTarget, secret = document.querySelector('#remote-secret');
+  button.disabled = true;
+  try {
+    if (secret.value.trim()) { if (!await command('remote-options', { secret: secret.value.trim() })) return; secret.value = ''; }
+    if (await command('remote-discover')) message.textContent = '✅ Chat encontrado e salvo. Mandei um teste para o Telegram.';
+  } finally { button.disabled = false; }
+};
 function renderRemote(state) {
   const r = state.remote;
   const select = document.querySelector('#remote-channel');
@@ -192,6 +231,7 @@ function renderRemote(state) {
   chat.hidden = r.channel !== 'telegram';
   if (document.activeElement !== chat) chat.value = r.chat;
   document.querySelector('#remote-test').disabled = off || !r.hasSecret;
+  document.querySelector('#remote-discover').hidden = r.channel !== 'telegram';
   document.querySelector('#remote-help').textContent = REMOTE_HELP[r.channel] ?? '';
   const status = document.querySelector('#remote-status');
   const when = r.status.at ? new Date(r.status.at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '';
@@ -207,8 +247,9 @@ const DAILY = {
   torre: { feita: ['✅', 'feita'], andamento: ['⏳', 'em andamento'], livre: ['⬜', 'entrada livre', 'Entrar'], 'sem-tokens': ['·', 'sem Boss Tokens'], fechada: ['·', 'fechada'], desconhecida: ['?', 'não conferida', 'Conferir'] }
 };
 const pendingDaily = daily => (daily.vote === 'pendente') + (daily.passe === 'pendente') + (daily.torre === 'livre');
+const dailyRows = [];
 for (let id = 0; id < 4; id++) {
-  const row = document.createElement('tr'); row.className = 'daily-row';
+  const row = document.createElement('tr'); row.className = 'daily-row'; dailyRows.push(row);
   const name = document.createElement('th'); name.scope = 'row'; row.append(name);
   for (const item of ['vote', 'passe', 'torre']) {
     const cell = document.createElement('td'); cell.dataset.item = item;
@@ -222,8 +263,11 @@ for (let id = 0; id < 4; id++) {
 }
 function renderDailies(state) {
   let pending = 0;
+  const body = document.querySelector('#dailies-table tbody');
+  const ordered = [...state.order, ...[0, 1, 2, 3].filter(id => !state.order.includes(id))].map(id => dailyRows[id]);
+  if (ordered.some((row, i) => body.children[i] !== row)) body.append(...ordered);
   state.accounts.forEach(account => {
-    const row = document.querySelectorAll('.daily-row')[account.id];
+    const row = dailyRows[account.id];
     row.hidden = account.id >= state.accountCount || !account.enabled;
     if (row.hidden) return;
     row.querySelector('th').textContent = account.name;
@@ -310,6 +354,93 @@ document.querySelector('#account-count').onchange = async event => {
   try { await command('account-count', Number(select.value)); }
   finally { select.disabled = false; }
 };
+// Por conta: todas as opções de uma conta num lugar só (como as configurações por conta do Rotom Sniper).
+const pa = selector => document.querySelector(selector);
+let lastState = null;
+const storedAccount = () => { try { return Number(localStorage.getItem('per-account')); } catch { return NaN; } };
+let paId = [0, 1, 2, 3].includes(storedAccount()) ? storedAccount() : null; // sem escolha salva: a 1ª da grade
+for (let id = 0; id < 4; id++) {
+  const button = document.createElement('button'); button.type = 'button'; button.className = 'pa-pick';
+  button.onclick = () => { paId = id; try { localStorage.setItem('per-account', String(id)); } catch { /* Vale até fechar. */ } if (lastState) renderAccountPage(lastState); };
+  pa('#pa-picker').append(button);
+}
+fillTargets(pa('#pa-torre-alvo'));
+fillHours(pa('#pa-torre-hour'), ENTRY_HOURS, true);
+fillHours(pa('#pa-torre-remind-hour'), REMIND_HOURS, false);
+pa('#pa-identity').onsubmit = async event => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button'); button.disabled = true;
+  try { await command('identity', { id: paId, name: pa('#pa-name').value, color: pa('#pa-color').value }); } finally { button.disabled = false; }
+};
+bind(pa('#pa-position'), () => command('order', { id: paId, position: Number(pa('#pa-position').value) }));
+bind(pa('#pa-enabled'), () => command('enabled', { id: paId, enabled: pa('#pa-enabled').checked }));
+bind(pa('#pa-sound'), async () => { if (lastState?.accounts[paId]?.muted === pa('#pa-sound').checked) await command('mute', { id: paId }); });
+bind(pa('#pa-torre-swap'), () => command('torre-swap', { id: paId, enabled: pa('#pa-torre-swap').checked }));
+bind(pa('#pa-torre-auto'), () => command('torre-auto', { id: paId, enabled: pa('#pa-torre-auto').checked }));
+bind(pa('#pa-torre-alvo'), () => command('torre-auto', { id: paId, alvo: Number(pa('#pa-torre-alvo').value) }));
+bind(pa('#pa-torre-hour'), () => command('torre-auto', { id: paId, hour: Number(pa('#pa-torre-hour').value) }));
+bind(pa('#pa-torre-remind'), () => command('torre-auto', { id: paId, remind: pa('#pa-torre-remind').checked }));
+bind(pa('#pa-torre-remind-hour'), () => command('torre-auto', { id: paId, remindHour: Number(pa('#pa-torre-remind-hour').value) }));
+bind(pa('#pa-passe-auto'), () => command('passe-auto', { id: paId, enabled: pa('#pa-passe-auto').checked }));
+bind(pa('#pa-passe-remind'), () => command('passe-auto', { id: paId, remind: pa('#pa-passe-remind').checked }));
+bind(pa('#pa-alert-windows'), () => command('account-alerts', { id: paId, windows: pa('#pa-alert-windows').checked }));
+bind(pa('#pa-alert-remote'), () => command('account-alerts', { id: paId, remote: pa('#pa-alert-remote').checked }));
+bind(pa('#pa-sniper'), () => sniperCommand('sniper-enabled', { id: paId, enabled: pa('#pa-sniper').checked }));
+bind(pa('#pa-hunt'), () => huntCommand('hunt-enabled', { id: paId, enabled: pa('#pa-hunt').checked }));
+bind(pa('#pa-browser'), async () => { const choices = [...browserChoices]; choices[paId] = pa('#pa-browser').value; await saveBrowsers(choices); });
+function renderAccountPage(state) {
+  lastState = state;
+  if (!state.order.includes(paId)) paId = state.order[0] ?? 0;
+  const a = state.accounts[paId];
+  [...pa('#pa-picker').children].forEach((button, id) => {
+    const account = state.accounts[id];
+    button.hidden = !state.order.includes(id);
+    button.style.order = String(Math.max(0, state.order.indexOf(id)));
+    button.textContent = account.name;
+    button.style.setProperty('--account-color', account.color);
+    button.classList.toggle('on', id === paId);
+    button.setAttribute('aria-pressed', String(id === paId));
+  });
+  pa('#account-panel').style.setProperty('--account-color', a.color);
+  // Não sobrescreve o controle que a pessoa está mexendo.
+  const check = (selector, value, disabled = false) => { const el = pa(selector); if (document.activeElement !== el) el.checked = value; el.disabled = disabled; };
+  const choose = (selector, value, disabled = false) => { const el = pa(selector); if (document.activeElement !== el) el.value = String(value); el.disabled = disabled; };
+  if (!pa('#pa-identity').contains(document.activeElement)) { pa('#pa-name').value = a.name; pa('#pa-color').value = a.color; }
+  const position = pa('#pa-position');
+  if (position.options.length !== state.order.length) {
+    position.replaceChildren(...state.order.map((_, i) => { const option = document.createElement('option'); option.value = String(i); option.textContent = `${i + 1}º lugar`; return option; }));
+  }
+  choose('#pa-position', state.order.indexOf(paId));
+  check('#pa-enabled', a.enabled);
+  const off = !a.enabled;
+  check('#pa-sound', !a.muted, off);
+  check('#pa-torre-swap', a.torre.enabled, off);
+  check('#pa-torre-auto', a.torreAuto.enabled, off);
+  choose('#pa-torre-alvo', a.torreAuto.alvo, off);
+  choose('#pa-torre-hour', a.torreAuto.hour, off);
+  check('#pa-torre-remind', a.torreAuto.remind, off);
+  choose('#pa-torre-remind-hour', a.torreAuto.remindHour, off || !a.torreAuto.remind);
+  pa('#pa-torre-status').textContent = off ? 'Conta desativada.' : [
+    a.torre.enabled ? `Troca: ${a.torre.status || (a.game?.place === 'torre' ? 'avaliando o andar…' : 'ligada, age quando a conta entrar na Torre')}` : '',
+    `Entrada: ${a.torreAuto.status || (a.torreAuto.enabled ? `ligada, entra a partir das ${hourText(a.torreAuto.hour, true)}` : 'desligada')}`
+  ].filter(Boolean).join('\n');
+  check('#pa-passe-auto', a.passeAuto, off);
+  check('#pa-passe-remind', a.passeRemind, off);
+  check('#pa-alert-windows', a.alerts.windows, !state.alerts);
+  check('#pa-alert-remote', a.alerts.remote, state.remote.channel === 'off');
+  for (const key of ['sniper', 'hunt']) {
+    const ext = state[key];
+    check(`#pa-${key}`, a[key].enabled, !ext.installed || ext.busy);
+    pa(`#pa-${key}-note`).textContent = !ext.installed ? `Não importad${key === 'sniper' ? 'o' : 'a'}: veja a seção ${key === 'sniper' ? 'Rotom Sniper' : '/hunt'}.` : !a[key].enabled ? 'desligad' + (key === 'sniper' ? 'o' : 'a') : a[key].loaded ? 'carregad' + (key === 'sniper' ? 'o' : 'a') : 'aguardando';
+  }
+  const browser = pa('#pa-browser');
+  if (!browser.options.length) {
+    [{ id: 'default', name: 'Padrão do Windows', available: true }, ...state.browsers, { id: 'internal', name: 'No aplicativo (substitui o jogo)', available: true }].forEach(b => {
+      const option = document.createElement('option'); option.value = b.id; option.textContent = b.name + (b.available ? '' : ' — não encontrado'); option.disabled = !b.available; browser.append(option);
+    });
+  }
+  choose('#pa-browser', a.browser);
+}
 function render(state) {
   document.querySelector('#account-count').value = String(state.accountCount);
   document.documentElement.style.setProperty('--account-count', state.accountCount);
@@ -335,14 +466,24 @@ function render(state) {
   state.accounts.forEach(account => {
     const row = document.querySelectorAll('.torre-auto-account')[account.id];
     row.hidden = account.id >= state.accountCount;
-    const input = row.querySelector('input'), select = row.querySelector('select');
+    const input = row.querySelector('input'), select = row.querySelector('select'), hour = row.querySelector('.torre-hour');
     if (document.activeElement !== input) input.checked = account.torreAuto.enabled;
     if (document.activeElement !== select) select.value = String(account.torreAuto.alvo);
+    if (document.activeElement !== hour) hour.value = String(account.torreAuto.hour);
     input.disabled = !account.enabled;
     row.querySelector('span').textContent = account.name;
     const small = row.querySelector('small');
-    small.textContent = !account.enabled ? 'conta desativada' : account.torreAuto.status || (account.torreAuto.enabled ? 'ligada: entra quando a Torre de hoje estiver livre' : 'desligada');
+    small.textContent = !account.enabled ? 'conta desativada' : account.torreAuto.status || (account.torreAuto.enabled ? `ligada: entra a partir das ${hourText(account.torreAuto.hour, true)}` : 'desligada');
     small.title = small.textContent;
+    const remindRow = document.querySelectorAll('.torre-remind-account')[account.id];
+    remindRow.hidden = account.id >= state.accountCount;
+    const remindInput = remindRow.querySelector('input'), remindHour = remindRow.querySelector('select');
+    if (document.activeElement !== remindInput) remindInput.checked = account.torreAuto.remind;
+    if (document.activeElement !== remindHour) remindHour.value = String(account.torreAuto.remindHour);
+    remindInput.disabled = !account.enabled; remindHour.disabled = !account.enabled || !account.torreAuto.remind;
+    remindRow.querySelector('span').textContent = account.name;
+    remindRow.querySelector('small').textContent = !account.enabled ? 'conta desativada' : !account.torreAuto.remind ? 'desligado'
+      : `avisa às ${account.torreAuto.remindHour}h${account.torreAuto.enabled ? ' (ou 15 min depois da entrada automática)' : ''}`;
     const passeRow = document.querySelectorAll('.passe-account')[account.id];
     passeRow.hidden = account.id >= state.accountCount;
     const passeInput = passeRow.querySelector('input');
@@ -405,6 +546,7 @@ function render(state) {
     document.querySelectorAll('#account-power label')[account.id].hidden = outsideMode;
     card.querySelector('.select').textContent = account.name;
     card.style.setProperty('--account-color', account.color);
+    card.style.order = String(Math.max(0, state.order.indexOf(account.id)));
     card.classList.toggle('attention', account.health?.problem === true || Boolean(account.game?.problem));
     document.querySelectorAll('#account-power label')[account.id].lastChild.textContent = account.name;
     browserOptions.children[account.id].firstChild.textContent = account.name;
@@ -447,9 +589,14 @@ function render(state) {
   });
   browserChoices = state.accounts.map(a => a.browser);
   // Cada cartão por conta leva a cor da conta, como na barra de cima.
-  for (const selector of ['#sniper-accounts', '#hunt-accounts', '#torre-accounts', '#torre-auto-accounts', '#passe-accounts', '#account-power', '#identities', '#browser-options']) {
-    [...document.querySelector(selector).children].forEach((item, i) => { if (state.accounts[i]) item.style.setProperty('--account-color', state.accounts[i].color); });
+  for (const selector of ['#sniper-accounts', '#hunt-accounts', '#torre-accounts', '#torre-auto-accounts', '#torre-remind-accounts', '#passe-accounts', '#account-power', '#identities', '#browser-options']) {
+    [...document.querySelector(selector).children].forEach((item, i) => {
+      if (!state.accounts[i]) return;
+      item.style.setProperty('--account-color', state.accounts[i].color);
+      item.style.order = String(Math.max(0, state.order.indexOf(i))); // mesma ordem da grade
+    });
   }
+  renderAccountPage(state);
 }
 // Números ao lado de cada item do menu: o que precisa de atenção sem abrir a seção.
 function renderBadges(state) {
@@ -548,7 +695,7 @@ const HEAD_TITLES = { 'Gold/h': 'Ouro ganho por hora, antes dos gastos com bolas
 function renderGame(state) {
   // O contador de mensagens muda o tempo todo: fica fora da comparação (refazer a tabela fecharia a dica do mouse).
   const summaryKey = state.accounts.map(a => [a.name, a.color, a.enabled, a.game && { ...a.game, stats: a.game.stats && [a.game.stats.kills > 0, a.game.stats.captures] }]);
-  if (changedPart('summary', [state.accountCount, summaryKey])) renderSummary(state);
+  if (changedPart('summary', [state.accountCount, state.order, summaryKey])) renderSummary(state);
   const reset = state.game.nextDaily;
   const today = new Date().toDateString() === new Date(reset).toDateString();
   document.querySelector('#next-reset').textContent = `Torre e prêmio do Boss renovam às 18h (${today ? 'hoje' : 'amanhã'})`;
@@ -565,8 +712,7 @@ function renderSummary(state) {
   const head = document.createElement('div'); head.className = 'summary-row head'; head.setAttribute('role', 'row');
   for (const title of ['Conta', 'Onde', 'XP/h', 'Gold/h', 'Abates', 'Capturas', 'Shinies', 'Drops', 'Sessão', 'Memória', 'Voto']) cell(head, title, HEAD_TITLES[title]);
   const rows = [head];
-  for (const account of state.accounts) {
-    if (account.id >= state.accountCount) continue;
+  for (const account of state.order.map(id => state.accounts[id])) {
     const game = account.game, s = game?.summary;
     const row = document.createElement('div'); row.className = 'summary-row'; row.setAttribute('role', 'row');
     row.style.setProperty('--account-color', account.color);

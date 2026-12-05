@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const { createRemoteAlerts, validSecret, validChat, buildRequest, DEFAULT_TYPES } = require('../src/remote-alerts');
 
 const DISCORD = 'https://discord.com/api/webhooks/123456789012345678/AbC-dEf_123';
-const TOKEN = '1234567890:AAEhBP0av28AbCdEfGhIjKlMnOpQrStUvWx';
+// Token de mentira, curto demais para ser de um bot de verdade (e para os detectores de segredo do GitHub).
+const TOKEN = '12345:token-falso-so-para-teste';
 
 test('confere o que a pessoa cola em cada canal', () => {
   assert.equal(validSecret('discord', DISCORD), true);
@@ -71,4 +72,19 @@ test('canal desligado ou incompleto não manda nada; erros viram status', async 
   assert.equal(bad.sent[0].body.text, 'PokeIdle Multi\n✅ Teste: os avisos do app vão chegar aqui.');
   const offline = createRemoteAlerts({ settings: () => ({ channel: 'ntfy', secret: 'https://ntfy.sh/abc', types: {} }), fetch: async () => { throw new TypeError('fetch failed'); } });
   assert.deepEqual(await offline.test(), { ok: false, text: 'sem conexão' });
+});
+
+test('Telegram: acha o Id do chat na última mensagem que o bot recebeu', async () => {
+  const urls = [];
+  const reply = { ok: true, result: [{ update_id: 1, message: { chat: { id: 111, first_name: 'Velho' } } }, { update_id: 2, message: { chat: { id: 987654321, first_name: 'Yuri' } } }] };
+  const make = (settings, answer) => createRemoteAlerts({ settings: () => settings, fetch: async url => { urls.push(url); return answer(); } });
+  const alerts = make({ channel: 'telegram', secret: TOKEN, chat: '' }, () => ({ ok: true, status: 200, json: async () => reply }));
+  assert.deepEqual(await alerts.discoverChat(), { id: '987654321', name: 'Yuri' });
+  assert.equal(urls[0], `https://api.telegram.org/bot${TOKEN}/getUpdates?limit=100&timeout=0`);
+  const empty = make({ channel: 'telegram', secret: TOKEN, chat: '' }, () => ({ ok: true, status: 200, json: async () => ({ ok: true, result: [] }) }));
+  await assert.rejects(empty.discoverChat(), /mande um "oi"/);
+  const refused = make({ channel: 'telegram', secret: TOKEN, chat: '' }, () => ({ ok: false, status: 401 }));
+  await assert.rejects(refused.discoverChat(), /recusou o token/);
+  const noToken = make({ channel: 'telegram', secret: '', chat: '' }, () => { throw new Error('não deveria chamar'); });
+  await assert.rejects(noToken.discoverChat(), /token do bot/);
 });
