@@ -16,6 +16,9 @@ const GAIN = 1.5; // quanto a nota precisa crescer para valer a troca
 const MIN_GAP_MS = 45000; // entre duas trocas da mesma conta
 const SETTLE_MS = 3000; // espera o andar novo começar antes de avaliar
 const CONFIRM_MS = 12000; // tempo para o jogo confirmar a troca
+const FAINT_LATE_MS = 5000; // a vida zerada pode chegar um pouco depois da troca feita pelo jogo
+const RESTORE_RETRY_MS = 10000; // depois da Torre, tenta devolver o escolhido de novo a cada 10 s
+const RESTORE_MS = 3 * 60000; // e desiste depois de 3 min (avisa)
 
 // Escolha pura (testável): quem deve estar em campo neste andar.
 // `notes`: [{ id, nota, ataque, defesa, usavel }], de quem está na equipe.
@@ -126,7 +129,7 @@ const times = v => `${Number(v).toLocaleString('pt-BR', { maximumFractionDigits:
 function createTorreSwap({ enabled, run, remember, changed, now = Date.now,
   later = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; } }) {
   const accounts = new Map(); // conta -> { home, floor, lastSwapAt, pending, busy, status, swapped }
-  const get = i => { if (!accounts.has(i)) accounts.set(i, { home: null, floor: null, lastSwapAt: -Infinity, pending: null, busy: false, status: '', swapped: null, lastActive: null }); return accounts.get(i); };
+  const get = i => { if (!accounts.has(i)) accounts.set(i, { home: null, floor: null, lastSwapAt: -Infinity, pending: null, busy: false, status: '', swapped: null, lastActive: null, pick: null }); return accounts.get(i); };
   const setStatus = (a, text) => { if (a.status !== text) { a.status = text; changed(); } };
 
   async function swap(i, a, target, why) {
@@ -145,14 +148,25 @@ function createTorreSwap({ enabled, run, remember, changed, now = Date.now,
     return true;
   }
 
-  // Depois da Torre, devolve o pokémon que a pessoa tinha escolhido (respeitando o intervalo entre trocas).
-  function restoreHome(i, a, game, homeId, swappedId) {
-    const attempt = async () => {
-      if (!enabled(i) || game.tower() || game.activeId() !== swappedId || a.busy) return;
+  // Depois da Torre, devolve o pokémon que a pessoa tinha escolhido (respeitando o intervalo entre trocas). Se ele
+  // desmaiou na Torre, espera a cura (Centro, revive) e tenta de novo por até 3 min; depois disso, avisa.
+  function restoreHome(i, a, game, homeId) {
+    const deadline = now() + RESTORE_MS;
+    const again = () => {
+      if (now() < deadline) { later(() => { void attempt(); }, RESTORE_RETRY_MS); return; }
       const home = game.team().find(p => p.id === homeId);
-      if (!home || home.hp <= 0) return;
+      const text = `Torre terminou: não deu para devolver ${home?.nome ?? 'o seu escolhido'} ao campo${home && home.hp <= 0 ? ' (desmaiado)' : ''}. Confira a conta.`;
+      remember(i, `🗼 ${text}`); setStatus(a, text);
+    };
+    const attempt = async () => {
+      if (!enabled(i) || game.tower() || game.activeId() === homeId) return;
+      const home = game.team().find(p => p.id === homeId);
+      if (!home) { if (!game.team().length) again(); return; } // equipe ainda carregando (página recarregou) ou a pessoa mudou o time
+      if (a.busy || home.hp <= 0 || now() - a.lastSwapAt < MIN_GAP_MS) { again(); return; }
       a.busy = true;
-      try { await swap(i, a, home, `Torre terminou: voltou para ${home.nome}.`); } finally { a.busy = false; }
+      let ok = false;
+      try { ok = await swap(i, a, home, `Torre terminou: voltou para ${home.nome}.`); } finally { a.busy = false; }
+      if (!ok) again();
     };
     later(() => { void attempt(); }, Math.max(SETTLE_MS, MIN_GAP_MS - (now() - a.lastSwapAt)));
   }
@@ -195,18 +209,29 @@ function createTorreSwap({ enabled, run, remember, changed, now = Date.now,
       const a = get(i);
       const tower = game.tower();
       const activeId = game.activeId();
-      if (!enabled(i)) { a.floor = null; a.home = null; a.swapped = null; a.pending = null; return; }
+      if (!enabled(i)) { a.floor = null; a.home = null; a.swapped = null; a.pending = null; a.lastActive = null; return; }
       if (!tower) {
-        // Saiu da Torre: devolve o escolhido da pessoa se a troca ainda estiver em campo.
-        if (a.swapped != null && activeId === a.swapped && a.home != null) restoreHome(i, a, game, a.home, a.swapped);
-        a.floor = null; a.home = null; a.swapped = null; a.pending = null;
+        // Saiu da Torre: devolve o escolhido da pessoa se outro ficou em campo (troca nossa ou do jogo, por desmaio).
+        if (a.home != null && activeId != null && activeId !== a.home) restoreHome(i, a, game, a.home);
+        a.floor = null; a.home = null; a.swapped = null; a.pending = null; a.lastActive = null; a.pick = null;
         return;
       }
+      const hpOf = id => game.team().find(p => p.id === id)?.hp;
       if (activeId !== a.lastActive) {
-        // Troca que não foi nossa (a pessoa clicou, ou o jogo trocou por desmaio): vira a nova escolha da pessoa.
         if (a.pending?.id === activeId) a.pending = null;
-        else if (activeId != null) { a.home = activeId; a.swapped = null; }
+        else if (activeId != null) {
+          // Troca que não foi nossa. Se quem estava em campo desmaiou, foi o jogo: a escolha da pessoa continua a mesma
+          // e volta no fim. Se não, foi a pessoa que clicou: vira a nova escolha.
+          const previous = a.lastActive;
+          if (previous != null && a.home != null && !(hpOf(previous) > 0)) a.swapped = activeId === a.home ? null : activeId;
+          else { a.home = activeId; a.swapped = null; a.pick = previous != null ? { previous, at: now() } : null; }
+        }
         a.lastActive = activeId;
+      }
+      // A vida zerada chegou depois da troca: era desmaio, não escolha da pessoa.
+      if (a.pick) {
+        if (now() - a.pick.at > FAINT_LATE_MS) a.pick = null;
+        else if (hpOf(a.pick.previous) <= 0) { a.home = a.pick.previous; a.swapped = activeId === a.home ? null : activeId; a.pick = null; }
       }
       if (a.home == null) a.home = activeId;
       if (a.pending && now() - a.pending.at > CONFIRM_MS) { setStatus(a, 'O jogo não confirmou a troca.'); a.pending = null; }
@@ -220,4 +245,4 @@ function createTorreSwap({ enabled, run, remember, changed, now = Date.now,
   };
 }
 
-module.exports = { createTorreSwap, choose, scoreScript, clickScript, GAIN, MIN_GAP_MS };
+module.exports = { createTorreSwap, choose, scoreScript, clickScript, GAIN, MIN_GAP_MS, RESTORE_MS };

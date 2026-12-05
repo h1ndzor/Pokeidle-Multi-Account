@@ -141,7 +141,19 @@ input.switch:disabled { opacity: .45; cursor: not-allowed; }
 .sniper-account label, .torre-account label { display: flex; align-items: center; gap: 7px; min-width: 0; font-weight: 600; cursor: pointer; }
 .sniper-account label span, .torre-account label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sniper-account small, .torre-account small { grid-column: 1 / -1; margin: 0; color: #8fa1b9; overflow-wrap: anywhere; }
-.torre-auto-account select { max-width: 130px; }
+.torre-auto-account select, .torre-remind-account select { max-width: 130px; }
+.torre-auto-account { grid-template-columns: minmax(0, 1fr); }
+.torre-selects { display: flex; gap: 6px; min-width: 0; }
+.torre-selects select { flex: 1 1 0; max-width: none; }
+/* Por conta */
+.pa-picker { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.pa-pick { min-width: 110px; padding: 6px 12px; border-left: 3px solid var(--account-color, #304159); font-weight: 600; }
+.pa-pick.on { background: #1d2d44; border-color: var(--account-color, #6ee7b7); box-shadow: inset 0 -2px 0 var(--account-color, #6ee7b7); }
+#account-panel .card { border-left: 3px solid var(--account-color, #243349); }
+.pa-identity { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.pa-identity #pa-name { flex: 1 1 180px; width: auto; min-width: 0; }
+.pa-identity #pa-color { flex-shrink: 0; width: 44px; padding: 2px; }
+#pa-torre-status { white-space: pre-line; }
 #account-power label { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; font-weight: 600; cursor: pointer; }
 #identities { display: grid; grid-template-columns: repeat(var(--account-count, 4), minmax(0, 1fr)); gap: 8px; }
 @media (max-width: 1180px) { #identities { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

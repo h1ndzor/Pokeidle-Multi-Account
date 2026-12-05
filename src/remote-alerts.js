@@ -78,6 +78,28 @@ function createRemoteAlerts({ settings, fetch = globalThis.fetch, now = Date.now
       return true;
     },
     async test() { const result = await deliver('PokeIdle Multi', '✅ Teste: os avisos do app vão chegar aqui.'); record(result); return result; },
+    // Telegram: acha o Id do chat nas mensagens que o bot recebeu (a pessoa manda um "oi" para o bot antes).
+    async discoverChat() {
+      const s = settings();
+      if (s.channel !== 'telegram' || !validSecret('telegram', s.secret)) throw new Error('Cole o token do bot e clique em Salvar primeiro.');
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+      let data;
+      try {
+        const response = await fetch(`https://api.telegram.org/bot${s.secret}/getUpdates?limit=100&timeout=0`, { method: 'GET', signal: controller.signal });
+        if (!response.ok) throw new Error(response.status === 401 || response.status === 404 ? 'O Telegram recusou o token: confira e salve de novo.' : `O Telegram recusou (${response.status}).`);
+        data = await response.json();
+      } catch (error) {
+        if (error?.name === 'AbortError') throw new Error('O Telegram não respondeu em 10 s.');
+        throw error instanceof TypeError ? new Error('Sem conexão com o Telegram.') : error;
+      } finally { clearTimeout(timer); }
+      const chats = (Array.isArray(data?.result) ? data.result : [])
+        .map(u => (u?.message ?? u?.edited_message ?? u?.channel_post ?? u?.my_chat_member)?.chat)
+        .filter(c => c && (typeof c.id === 'number' || typeof c.id === 'string'));
+      if (!chats.length) throw new Error('Nenhuma mensagem nova para o bot: mande um "oi" para ele no Telegram e clique de novo.');
+      const chat = chats.at(-1);
+      return { id: String(chat.id), name: String(chat.title || [chat.first_name, chat.last_name].filter(Boolean).join(' ') || chat.username || '').slice(0, 40) };
+    },
     status: () => ({ ...status })
   };
 }

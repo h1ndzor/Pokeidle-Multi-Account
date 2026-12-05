@@ -33,6 +33,7 @@
             <button type="button" role="tab" id="tab-dailies" data-panel="dailies-panel" aria-controls="dailies-panel"><span class="tab-icon" aria-hidden="true">✅</span><span class="tab-label">Diárias</span><span class="tab-badge" id="badge-dailies"></span></button>
             <button type="button" role="tab" id="tab-lives" data-panel="lives-panel" aria-controls="lives-panel"><span class="tab-icon" aria-hidden="true">🎥</span><span class="tab-label">Lives e links</span><span class="tab-badge" id="badge-lives"></span></button>
             <span class="tab-group" role="presentation">Contas e extras</span>
+            <button type="button" role="tab" id="tab-account" data-panel="account-panel" aria-controls="account-panel"><span class="tab-icon" aria-hidden="true">🧩</span><span class="tab-label">Por conta</span><span class="tab-badge" id="badge-account"></span></button>
             <button type="button" role="tab" id="tab-identity" data-panel="identity-panel" aria-controls="identity-panel"><span class="tab-icon" aria-hidden="true">👥</span><span class="tab-label">Contas</span><span class="tab-badge" id="badge-identity"></span></button>
             <button type="button" role="tab" id="tab-sniper" data-panel="sniper-panel" aria-controls="sniper-panel"><span class="tab-icon" aria-hidden="true">🎯</span><span class="tab-label">Rotom Sniper</span><span class="tab-badge" id="badge-sniper"></span></button>
             <button type="button" role="tab" id="tab-hunt" data-panel="hunt-panel" aria-controls="hunt-panel"><span class="tab-icon" aria-hidden="true">🗡</span><span class="tab-label">/hunt</span><span class="tab-badge" id="badge-hunt"></span></button>
@@ -91,9 +92,53 @@
               </div>
             </section>
 
+            <section id="account-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-account" tabindex="-1" hidden>
+              <div class="section-head"><h2>🧩 Por conta</h2></div>
+              <p class="section-desc">Todas as opções de uma conta num lugar só. Escolha a conta:</p>
+              <div id="pa-picker" class="pa-picker" role="group" aria-label="Escolher a conta"></div>
+              <div class="card">
+                <h3>Nome, cor e lugar na grade</h3>
+                <form id="pa-identity" class="pa-identity">
+                  <input id="pa-name" maxlength="24" required spellcheck="false" aria-label="Nome da conta">
+                  <input id="pa-color" type="color" aria-label="Cor da conta">
+                  <button type="submit">Salvar nome e cor</button>
+                </form>
+                <label class="setting" for="pa-position"><span class="setting-text"><strong>Lugar na grade e na barra</strong><small>Troca de lugar com a conta que está na posição escolhida. Login, cookies e opções continuam com a conta.</small></span><select id="pa-position"></select></label>
+                <label class="setting" for="pa-enabled"><span class="setting-text"><strong>Conta ligada</strong><small>Desligar encerra o jogo desta conta (e a caça dela), mas mantém o login.</small></span><input type="checkbox" id="pa-enabled" class="switch"></label>
+                <label class="setting" for="pa-sound"><span class="setting-text"><strong>Som</strong></span><input type="checkbox" id="pa-sound" class="switch"></label>
+              </div>
+              <div class="card">
+                <h3>🗼 Torre</h3>
+                <label class="setting" for="pa-torre-swap"><span class="setting-text"><strong>Troca automática de pokémon</strong><small>A cada andar, põe em campo quem tem vantagem e, no fim, devolve o seu escolhido.</small></span><input type="checkbox" id="pa-torre-swap" class="switch"></label>
+                <label class="setting" for="pa-torre-auto"><span class="setting-text"><strong>Entrada diária automática</strong><small>Sai da hunt, cura no Centro, entra na Torre e volta para a hunt no fim. Gasta Boss Tokens.</small></span><input type="checkbox" id="pa-torre-auto" class="switch"></label>
+                <label class="setting" for="pa-torre-alvo"><span class="setting-text"><strong>Até o andar</strong><small>Ou o maior que os Boss Tokens pagarem, sem passar dele.</small></span><select id="pa-torre-alvo"></select></label>
+                <label class="setting" for="pa-torre-hour"><span class="setting-text"><strong>Entrar a partir das</strong><small>A Torre renova às 18h; a entrada vai até 17h30.</small></span><select id="pa-torre-hour"></select></label>
+                <label class="setting" for="pa-torre-remind"><span class="setting-text"><strong>Lembrete se a Torre de hoje não foi feita</strong><small>Com a entrada automática ligada, ele espera 15 min depois do horário dela.</small></span><input type="checkbox" id="pa-torre-remind" class="switch"></label>
+                <label class="setting" for="pa-torre-remind-hour"><span class="setting-text"><strong>Horário do lembrete</strong></span><select id="pa-torre-remind-hour"></select></label>
+                <small id="pa-torre-status" role="status"></small>
+              </div>
+              <div class="card">
+                <h3>🎟 Passe de Batalha</h3>
+                <label class="setting" for="pa-passe-auto"><span class="setting-text"><strong>Pegar sozinho</strong><small>Assim que o prêmio libera (meia-noite de Brasília).</small></span><input type="checkbox" id="pa-passe-auto" class="switch"></label>
+                <label class="setting" for="pa-passe-remind"><span class="setting-text"><strong>Lembrete às 21h se não pegou</strong><small>Faltar um dia volta a trilha ao Dia 1.</small></span><input type="checkbox" id="pa-passe-remind" class="switch"></label>
+              </div>
+              <div class="card">
+                <h3>🔔 Avisos desta conta</h3>
+                <label class="setting" for="pa-alert-windows"><span class="setting-text"><strong>No Windows</strong><small>Notificações desta conta (caída, shiny, drops, lembretes…).</small></span><input type="checkbox" id="pa-alert-windows" class="switch"></label>
+                <label class="setting" for="pa-alert-remote"><span class="setting-text"><strong>No celular</strong><small>Discord, Telegram ou ntfy, configurados em Alertas.</small></span><input type="checkbox" id="pa-alert-remote" class="switch"></label>
+                <small>O que avisa (shiny, drops, ritmo…) e o canal do celular valem para todas as contas e ficam em Alertas.</small>
+              </div>
+              <div class="card">
+                <h3>🧩 Extensões e links</h3>
+                <label class="setting" for="pa-sniper"><span class="setting-text"><strong>Rotom Sniper</strong><small id="pa-sniper-note"></small></span><input type="checkbox" id="pa-sniper" class="switch"></label>
+                <label class="setting" for="pa-hunt"><span class="setting-text"><strong>/hunt for PokeIdle</strong><small id="pa-hunt-note"></small></span><input type="checkbox" id="pa-hunt" class="switch"></label>
+                <label class="setting" for="pa-browser"><span class="setting-text"><strong>Navegador dos links</strong><small>Links de nova aba e lives desta conta.</small></span><select id="pa-browser"></select></label>
+              </div>
+            </section>
+
             <section id="identity-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-identity" tabindex="-1" hidden>
               <div class="section-head"><h2>👥 Contas</h2></div>
-              <p class="section-desc">Quantas contas abrir, quais ficam ligadas e como cada uma aparece na barra.</p>
+              <p class="section-desc">Quantas contas abrir, quais ficam ligadas e como cada uma aparece na barra. Lugar na grade e as opções de cada conta: em Por conta.</p>
               <div class="card">
                 <label class="setting" for="account-count"><span class="setting-text"><strong>Quantidade de contas</strong><small>No modo de 3 contas, as três telas ficam lado a lado, em colunas verticais, e a quarta conta é encerrada. Login e preferências são preservados; voltar para 4 carrega essa conta de novo.</small></span>
                 <select id="account-count"><option value="3">3 contas</option><option value="4">4 contas</option></select></label>
@@ -115,7 +160,7 @@
               <div class="card">
                 <h3>Atalhos</h3>
                 <dl class="shortcuts">
-                  <div><dt><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd> a <kbd>4</kbd></dt><dd>Ampliar a conta</dd></div>
+                  <div><dt><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd> a <kbd>4</kbd></dt><dd>Ampliar a conta que está nesse lugar da grade</dd></div>
                   <div><dt><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>5</kbd></dt><dd>Voltar ao grid</dd></div>
                   <div><dt><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd></dt><dd>Cockpit do Rotom Sniper</dd></div>
                   <div><dt><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>U</kbd></dt><dd>Ligar/desligar o ULTRA</dd></div>
@@ -167,7 +212,7 @@
 
             <section id="torre-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-torre" tabindex="-1" hidden>
               <div class="section-head"><h2>🗼 Torre Eterna</h2></div>
-              <p class="section-desc">Troca automática de pokémon a cada andar e, se quiser, a entrada de cada dia feita pelo app. Às 16h, lembrete das contas que ainda não fizeram a Torre de hoje (ela renova às 18h).</p>
+              <p class="section-desc">Troca automática de pokémon a cada andar, a entrada de cada dia feita pelo app (no horário de cada conta) e o lembrete das contas que ainda não fizeram a Torre de hoje (ela renova às 18h).</p>
               <div class="card">
                 <h3>Troca automática</h3>
                 <p class="card-desc">Coloca em campo o pokémon da sua equipe com vantagem real e volta para o seu escolhido quando a vantagem acaba ou a Torre termina.</p>
@@ -175,8 +220,13 @@
               </div>
               <div class="card">
                 <h3>Entrada diária automática</h3>
-                <p class="card-desc">Entre 18h05 e 17h30, a conta sai da hunt, cura a equipe no Centro e entra na Torre até o andar escolhido (ou o maior que os Boss Tokens pagarem, sem passar dele). No fim, cura e volta para a hunt. Não mexe na conta ampliada nem em conta na arena, no Safari ou em casa.</p>
+                <p class="card-desc">A partir do horário escolhido (até 17h30), a conta sai da hunt, cura a equipe no Centro e entra na Torre até o andar escolhido (ou o maior que os Boss Tokens pagarem, sem passar dele). No fim, cura e volta para a hunt. Não mexe na conta ampliada nem em conta na arena, no Safari ou em casa.</p>
                 <div id="torre-auto-accounts" class="account-grid torre-accounts"></div>
+              </div>
+              <div class="card">
+                <h3>Lembrete</h3>
+                <p class="card-desc">Aviso no horário de cada conta se a Torre de hoje ainda não foi feita. Com a entrada automática ligada, ele espera 15 min depois do horário dela (vira o aviso de que ela não deu certo).</p>
+                <div id="torre-remind-accounts" class="account-grid torre-accounts"></div>
               </div>
               <details class="card help">
                 <summary>Como funciona</summary>
@@ -187,7 +237,7 @@
 
             <section id="passe-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-passe" tabindex="-1" hidden>
               <div class="section-head"><h2>🎟 Passe de Batalha</h2></div>
-              <p class="section-desc">O botão 🎟 Passe na barra pega o prêmio do dia em todas as contas. Aqui você escolhe as contas em que o app pega sozinho assim que o prêmio libera (meia-noite de Brasília). Às 21h, lembrete das contas que ainda não pegaram: faltar um dia volta a trilha ao Dia 1.</p>
+              <p class="section-desc">O botão 🎟 Passe na barra pega o prêmio do dia em todas as contas. Aqui você escolhe as contas em que o app pega sozinho assim que o prêmio libera (meia-noite de Brasília). Às 21h, lembrete das contas que ainda não pegaram: faltar um dia volta a trilha ao Dia 1 (o lembrete liga e desliga por conta em Por conta).</p>
               <div class="card">
                 <h3>Pegar sozinho</h3>
                 <div id="passe-accounts" class="account-grid torre-accounts"></div>
@@ -214,6 +264,7 @@
                   <input id="remote-secret" type="password" autocomplete="off" spellcheck="false">
                   <input id="remote-chat" type="text" autocomplete="off" spellcheck="false" placeholder="ID do chat (ex.: 123456789)" aria-label="ID do chat do Telegram">
                   <button type="submit">Salvar</button>
+                  <button type="button" id="remote-discover" hidden title="Mande um oi para o seu bot no Telegram antes">Descobrir meu chat</button>
                   <button type="button" id="remote-test">Testar</button>
                 </form>
                 <small id="remote-help" class="remote-help"></small>
