@@ -10,6 +10,7 @@ const { createRotomSniper, isHunt } = require('./rotom-sniper');
 const { createMonitor } = require('./monitor');
 const { createTorreSwap } = require('./torre-swap');
 const { createUltra } = require('./ultra');
+const { frame } = require('./ui-layout');
 const browsers = detectBrowsers();
 app.setName('PokeIdle Multi');
 if (process.platform === 'win32') app.setAppUserModelId('local.pokeidle.multi');
@@ -81,6 +82,8 @@ let accounts = [];
 let selected = null; // null significa grid; 0 a 3 significa uma conta ampliada.
 let addressOpen = false;
 let headerHidden = false;
+let uiView; // Barra de cima e Configurações (index.html), acima das contas.
+let uiTransparent = null;
 let toggleView;
 let gridShortcutView;
 let closing = false;
@@ -114,11 +117,13 @@ const hunt = createRotomSniper({
 const extensions = { sniper, hunt };
 // Notificações do Windows. Guardadas até fechar: sem referência, o clique pode se perder.
 const notifications = new Set();
+// Mostrar uma conta (ou o grid) fecha as Configurações, que ficariam por cima dela.
+function closeSettingsPanel() { if (!addressOpen) return; addressOpen = false; updateMetrics(); }
 function focusAccount(i) {
   if (closing || !win || win.isDestroyed()) return;
   if (win.isMinimized()) win.restore();
   win.show(); win.focus();
-  if (Number.isInteger(i) && accounts[i]?.view) { selected = i; layout(); accounts[i].view.webContents.focus(); }
+  if (Number.isInteger(i) && accounts[i]?.view) { selected = i; closeSettingsPanel(); layout(); accounts[i].view.webContents.focus(); }
   publish();
 }
 function showNotification(title, body, account = null) {
@@ -209,8 +214,8 @@ function installReloadKeys(wc, accountId) {
     if (input.type !== 'keyDown' || input.isAutoRepeat) return;
     if (input.control && input.alt && !input.shift && /^[1-5]$/.test(input.key)) {
       event.preventDefault(); const id = Number(input.key) - 1;
-      if (id === 4) { selected = null; layout(); publish(); }
-      else if (accounts[id]?.view) { selected = id; layout(); accounts[id].view.webContents.focus(); publish(); }
+      if (id === 4) { selected = null; closeSettingsPanel(); layout(); publish(); }
+      else if (accounts[id]?.view) { selected = id; closeSettingsPanel(); layout(); accounts[id].view.webContents.focus(); publish(); }
       return;
     }
     if (input.control && input.alt && !input.shift && input.key.toLowerCase() === 's') {
@@ -265,16 +270,20 @@ function state() {
   })) };
 }
 function publish() {
-  if (win && !win.isDestroyed() && !closing) win.webContents.send('state', state());
+  if (uiView && !uiView.webContents.isDestroyed() && !closing) uiView.webContents.send('state', state());
   if (toggleView && !toggleView.webContents.isDestroyed() && !closing) toggleView.webContents.send('state', { headerHidden });
 }
 function layout() {
   if (!win || win.isDestroyed()) return;
   const [width, height] = win.getContentSize();
-  const compact = width <= 1100;
-  const barHeight = compact ? 74 : 44;
-  const panelHeight = compact ? Math.min(500, height - 180) : 360;
-  const top = headerHidden ? 0 : (addressOpen ? panelHeight : barHeight);
+  // As contas sempre começam abaixo da barra: as Configurações abrem por cima delas, sem redimensionar o jogo.
+  const { top, ui, overlay } = frame({ width, height, headerHidden, settingsOpen: addressOpen });
+  if (uiView) {
+    uiView.setVisible(Boolean(ui));
+    if (ui) uiView.setBounds(ui);
+    // Aberta, a view fica transparente fora do painel e o jogo continua aparecendo em volta.
+    if (uiTransparent !== overlay) { uiTransparent = overlay; uiView.setBackgroundColor(overlay ? '#00000000' : '#101722'); }
+  }
   if (toggleView) toggleView.setBounds({ x: width - 36, y: 7, width: 30, height: 28 });
   if (gridShortcutView) {
     gridShortcutView.setBounds({ x: 0, y: 0, width: 36, height: 36 });
@@ -425,9 +434,8 @@ async function setAccountEnabled(id, enabled, accountCount = config.accountCount
   if (Boolean(old.view) === enabled) { layout(); updateMetrics(); return; }
   if (enabled) {
     accounts[id] = createAccount(id);
-    // O botão flutuante deve continuar acima das páginas recém-criadas.
-    win.contentView.removeChildView(toggleView); win.contentView.addChildView(toggleView);
-    win.contentView.removeChildView(gridShortcutView); win.contentView.addChildView(gridShortcutView);
+    // A barra (com as Configurações) e os botões flutuantes devem continuar acima das páginas recém-criadas.
+    for (const view of [uiView, toggleView, gridShortcutView]) { win.contentView.removeChildView(view); win.contentView.addChildView(view); }
     void startAccount(accounts[id], id);
   } else {
     old.health.stop(); sniper.closeCockpit(id); ultra.forget(id); monitor.forget(id); torreSwap.forget(id);
@@ -467,7 +475,16 @@ function createWindow() {
   win.webContents.on('will-navigate', event => event.preventDefault());
   installReloadKeys(win.webContents);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.loadFile(uiPath);
+  // A interface fica numa view acima das contas: assim o painel de Configurações desce por cima das telas.
+  uiView = new WebContentsView({ webPreferences: {
+    preload: path.join(__dirname, 'preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false
+  } });
+  uiTransparent = null;
+  win.contentView.addChildView(uiView);
+  uiView.webContents.on('will-navigate', event => event.preventDefault());
+  installReloadKeys(uiView.webContents);
+  uiView.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  uiView.webContents.loadFile(uiPath);
   // Uma view pequena fica acima das páginas nativas, inclusive com o cabeçalho oculto.
   toggleView = new WebContentsView({ webPreferences: {
     preload: path.join(__dirname, 'preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true
@@ -513,10 +530,12 @@ function createWindow() {
     accounts.forEach(a => a.health?.stop());
     monitor.stopAll(); sniper.closeAll(); applyKeepAwake();
     accounts.filter(a => a.view).forEach(({ view, votePopups }) => { votePopups.close(); if (!view.webContents.isDestroyed()) view.webContents.close(); });
+    if (uiView && !uiView.webContents.isDestroyed()) uiView.webContents.close();
     if (toggleView && !toggleView.webContents.isDestroyed()) toggleView.webContents.close();
     if (gridShortcutView && !gridShortcutView.webContents.isDestroyed()) gridShortcutView.webContents.close();
     gridShortcutView = null;
     toggleView = null;
+    uiView = null;
     accounts = []; win = null;
   });
 }
@@ -588,12 +607,13 @@ else {
       const fromToggle = toggleView && event.sender === toggleView.webContents &&
         event.senderFrame === toggleView.webContents.mainFrame && event.senderFrame.url === pathToFileURL(togglePath).href;
       if (fromToggle) {
-        if (command === 'toggle-header') { headerHidden = !headerHidden; layout(); updateMetrics(); publish(); }
+        // Ocultar a barra também fecha as Configurações, que ficam nela.
+        if (command === 'toggle-header') { headerHidden = !headerHidden; if (headerHidden) addressOpen = false; layout(); updateMetrics(); publish(); }
         else if (command !== 'state') throw new Error('Comando inválido');
         return { headerHidden };
       }
-      if (!win || event.sender !== win.webContents ||
-          event.senderFrame !== win.webContents.mainFrame ||
+      if (!win || !uiView || event.sender !== uiView.webContents ||
+          event.senderFrame !== uiView.webContents.mainFrame ||
           event.senderFrame.url !== pathToFileURL(uiPath).href) throw new Error('Origem inválida');
       if (command === 'state') return state();
       if (command === 'update') {
@@ -615,8 +635,12 @@ else {
         try { save(); } catch (error) { Object.assign(config, previous); throw error; }
         accounts.forEach(a => a.health?.configure());
       }
-      else if (command === 'grid') { selected = null; layout(); }
-      else if (command === 'address') { addressOpen = !addressOpen; layout(); updateMetrics(); if (addressOpen) void monitor.probeAll(); }
+      else if (command === 'grid') { selected = null; closeSettingsPanel(); layout(); }
+      else if (command === 'address') {
+        // true abre, false fecha (Esc, ✕ ou clique fora do painel); sem valor, alterna.
+        if (value != null && typeof value !== 'boolean') throw new Error('Valor inválido');
+        addressOpen = typeof value === 'boolean' ? value : !addressOpen; layout(); updateMetrics(); if (addressOpen) void monitor.probeAll();
+      }
       else if (command === 'torre-swap') {
         if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3 || typeof value.enabled !== 'boolean') throw new Error('Conta inválida');
         const previous = config.torreSwap.enabled[value.id]; config.torreSwap.enabled[value.id] = value.enabled;
@@ -720,7 +744,7 @@ else {
         if (!Number.isInteger(id) || id < 0 || id > 3) throw new Error('Conta inválida');
         if (!accounts[id].view) throw new Error('Ative esta conta em Configurações.');
         const wc = accounts[id].view.webContents;
-        if (command === 'focus') { selected = selected === id ? null : id; layout(); wc.focus(); }
+        if (command === 'focus') { selected = selected === id ? null : id; closeSettingsPanel(); layout(); wc.focus(); }
         else if (command === 'refresh') { refreshAccount(id, value.ignoreCache === true); }
         else if (command === 'mute') {
           const previous = config.muted[id];

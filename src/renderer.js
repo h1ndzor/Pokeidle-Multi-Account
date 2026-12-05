@@ -135,11 +135,48 @@ for (const [key, text] of Object.entries(NOTIFY_LABELS)) {
 const memoryOptions = () => command('memory-options', { enabled: document.querySelector('#memory-enabled').checked,
   limitMb: Number(document.querySelector('#memory-limit').value), hours: Number(document.querySelector('#memory-hours').value) });
 for (const id of ['memory-enabled', 'memory-limit', 'memory-hours']) document.getElementById(id).onchange = memoryOptions;
-let scrollToLives = false;
+// Configurações: menu à esquerda e uma seção por vez, num painel que desce por cima das telas.
+const settingsPanel = document.querySelector('#settings-panel');
+const settingsTabs = [...document.querySelectorAll('#settings-tabs [role=tab]')];
+const hasSection = id => settingsTabs.some(tab => tab.dataset.panel === id);
+const storedSection = () => { try { return localStorage.getItem('settings-section'); } catch { return null; } };
+let settingsOpen = false;
+let pendingSection = null; // Seção pedida por um atalho (ex.: 🎥) enquanto o painel abre.
+let currentSection = hasSection(storedSection()) ? storedSection() : 'summary-panel';
+function showSection(id, focusTab = false) {
+  if (!hasSection(id)) id = 'summary-panel';
+  if (id !== currentSection) document.querySelector('#settings-scroll').scrollTop = 0;
+  currentSection = id;
+  try { localStorage.setItem('settings-section', id); } catch { /* Sem armazenamento, a escolha vale até fechar o app. */ }
+  for (const tab of settingsTabs) {
+    const active = tab.dataset.panel === id;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    document.getElementById(tab.dataset.panel).hidden = !active;
+    if (active && focusTab) tab.focus();
+  }
+}
+settingsTabs.forEach((tab, index) => {
+  tab.onclick = () => showSection(tab.dataset.panel);
+  tab.onkeydown = event => {
+    const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+    const target = event.key === 'Home' ? 0 : event.key === 'End' ? settingsTabs.length - 1
+      : step ? (index + step + settingsTabs.length) % settingsTabs.length : null;
+    if (target === null) return;
+    event.preventDefault(); showSection(settingsTabs[target].dataset.panel, true);
+  };
+});
+showSection(currentSection);
+const closeSettings = () => { if (settingsOpen) void command('address', false); };
+document.querySelector('#settings-close').onclick = closeSettings;
+document.querySelector('#settings-backdrop').onclick = closeSettings;
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && settingsOpen && !event.defaultPrevented) { event.preventDefault(); closeSettings(); }
+});
 document.querySelector('#lives').onclick = async () => {
-  scrollToLives = true;
-  const open = !document.querySelector('#settings-panel').hidden;
-  if (!open) await command('address'); else render(await window.poke.command('state'));
+  if (settingsOpen) { showSection('lives-panel', true); return; }
+  pendingSection = 'lives-panel';
+  if (!await command('address', true)) pendingSection = null;
 };
 for (let id = 0; id < 4; id++) {
   const form = document.createElement('form'); form.className = 'identity';
@@ -205,9 +242,14 @@ function render(state) {
       : `Versão ${update.nextVersion} pronta. Clique para reiniciar agora (uns 30 segundos), ou só feche o app quando quiser: ela instala sozinha.`;
   }
   document.querySelector('header').hidden = state.headerHidden;
-  document.querySelector('header').classList.toggle('expanded', state.addressOpen);
-  document.querySelector('#settings-panel').hidden = !state.addressOpen;
-  document.querySelector('#settings').setAttribute('aria-expanded', String(state.addressOpen));
+  const opening = state.addressOpen && !settingsOpen;
+  const closingPanel = !state.addressOpen && settingsOpen;
+  settingsOpen = state.addressOpen;
+  settingsPanel.hidden = !settingsOpen;
+  document.querySelector('#settings').setAttribute('aria-expanded', String(settingsOpen));
+  if (opening) { showSection(pendingSection ?? currentSection, true); pendingSection = null; }
+  if (closingPanel && settingsPanel.contains(document.activeElement)) document.querySelector('#settings').focus();
+  renderBadges(state);
   if (document.activeElement !== document.querySelector('#url')) document.querySelector('#url').value = state.url;
   const gridLabel = state.accountCount === 3 ? '3 contas · três colunas' : '4 contas · grid 2 × 2';
   document.querySelector('#mode').textContent = state.selected === null ? gridLabel : `${state.accounts[state.selected].name} ampliada`;
@@ -261,6 +303,31 @@ function render(state) {
     select.value = account.browser;
   });
   browserChoices = state.accounts.map(a => a.browser);
+  // Cada cartão por conta leva a cor da conta, como na barra de cima.
+  for (const selector of ['#sniper-accounts', '#hunt-accounts', '#torre-accounts', '#account-power', '#identities', '#browser-options']) {
+    [...document.querySelector(selector).children].forEach((item, i) => { if (state.accounts[i]) item.style.setProperty('--account-color', state.accounts[i].color); });
+  }
+}
+// Números ao lado de cada item do menu: o que precisa de atenção sem abrir a seção.
+function renderBadges(state) {
+  const active = state.accounts.filter(a => a.id < state.accountCount && a.enabled);
+  const badge = (id, text, kind, title = '') => {
+    const element = document.querySelector(`#badge-${id}`);
+    element.textContent = text; element.className = `tab-badge${text && kind ? ` badge-${kind}` : ''}`; element.title = text ? title : '';
+  };
+  const problems = active.filter(a => a.health?.problem || a.game?.problem).length;
+  badge('summary', problems ? String(problems) : '', 'alert', `${problems} conta${problems === 1 ? '' : 's'} precisando de atenção`);
+  const lives = state.game.lives.length;
+  badge('lives', lives ? String(lives) : '', 'live', lives === 1 ? '1 live oficial no ar' : `${lives} lives oficiais no ar`);
+  for (const key of ['sniper', 'hunt']) {
+    const wanted = active.filter(a => a[key].enabled).length, loaded = active.filter(a => a[key].enabled && a[key].loaded).length;
+    const name = key === 'sniper' ? 'Rotom Sniper' : '/hunt';
+    badge(key, state[key].installed && wanted ? `${loaded}/${wanted}` : '', loaded === wanted ? 'ok' : 'warn', `${name} carregado em ${loaded} de ${wanted} conta${wanted === 1 ? '' : 's'}`);
+  }
+  const torre = active.filter(a => a.torre.enabled).length;
+  badge('torre', torre ? String(torre) : '', 'ok', `Troca automática ligada em ${torre} conta${torre === 1 ? '' : 's'}`);
+  const phase = state.update?.phase;
+  badge('updates', ['available', 'downloading', 'ready', 'installing'].includes(phase) ? 'nova' : '', 'ok', state.update?.nextVersion ? `Versão ${state.update.nextVersion}` : 'Versão nova');
 }
 function renderSniper(state) {
   const sniper = state.sniper;
@@ -285,7 +352,8 @@ function renderSniper(state) {
     const option = copyFrom.options[account.id];
     option.textContent = account.name; option.hidden = outsideMode; option.disabled = !account.sniper.loaded;
   });
-  copyFrom.closest('.sniper-actions').hidden = !sniper.installed || !sniper.cockpit;
+  document.querySelector('#sniper-accounts').closest('.card').hidden = !sniper.installed;
+  document.querySelector('#sniper-copy-card').hidden = !sniper.installed || !sniper.cockpit;
 }
 function renderHunt(state) {
   const hunt = state.hunt;
@@ -306,6 +374,7 @@ function renderHunt(state) {
     row.querySelector('span').textContent = account.name;
     row.querySelector('small').textContent = !account.enabled ? 'conta desativada' : !account.hunt.enabled ? 'desligada' : account.hunt.loaded ? 'carregada' : 'aguardando';
   });
+  document.querySelector('#hunt-accounts').closest('.card').hidden = !hunt.installed;
 }
 // Números curtos: 12,3 mil · 1,2 mi.
 const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
@@ -377,7 +446,7 @@ function renderLives(state) {
   button.title = lives.length ? `Lives oficiais no ar: ${lives.map(l => l.name).join(', ')}` : '';
   document.querySelector('#lives-count').textContent = lives.length ? `${lives.length} no ar` : 'nenhuma no ar agora';
   const active = state.accounts.filter(a => a.enabled && a.id < state.accountCount);
-  if (changedPart('lives', [lives, active.map(a => [a.id, a.name])])) {
+  if (changedPart('lives', [lives, active.map(a => [a.id, a.name, a.color])])) {
   const list = lives.map(live => {
     const row = document.createElement('div'); row.className = 'live';
     const name = document.createElement('span');
@@ -387,16 +456,13 @@ function renderLives(state) {
       const open = document.createElement('button');
       open.textContent = account.name;
       open.title = `Abrir ${live.name} no navegador da ${account.name}`;
+      open.style.setProperty('--account-color', account.color);
       open.onclick = () => command('open-live', { platform: live.platform, name: live.name, id: account.id });
       row.append(open);
     }
     return row;
   });
   document.querySelector('#lives-list').replaceChildren(...list);
-  }
-  if (scrollToLives && !document.querySelector('#settings-panel').hidden) {
-    scrollToLives = false;
-    document.querySelector('#lives-panel').scrollIntoView({ block: 'start' });
   }
 }
 document.querySelector('#grid').onclick = () => command('grid');

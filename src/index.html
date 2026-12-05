@@ -19,65 +19,208 @@
       <button id="settings" aria-expanded="false" aria-controls="settings-panel">Configurações</button>
     </div>
     <span id="mode" class="sr-only" role="status">4 contas · grid 2 × 2</span>
+    <!-- Painel que desce por cima das telas: menu à esquerda, uma seção por vez à direita. -->
     <section id="settings-panel" hidden aria-label="Configurações">
-      <section id="summary-panel" aria-label="Resumo das contas"><div class="settings-title"><strong>📊 Resumo das contas</strong><span id="next-reset"></span></div>
-      <div id="summary" role="table" aria-label="Sessão de caça de cada conta"></div>
-      <div id="recent" aria-label="Últimos avisos"></div>
-      <small>Dados da sessão de caça que o próprio jogo guarda (XP/h e Gold/h desde que a conta entrou na hunt atual) e das mensagens que o servidor manda para a página. O app só lê; a única ação no jogo é a troca automática da Torre, se você ligar.</small></section>
-      <section id="lives-panel" aria-label="Lives oficiais"><div class="settings-title"><strong>🎥 Lives oficiais no ar</strong><span id="lives-count"></span></div>
-      <div id="lives-list"></div>
-      <small>Lista que o jogo informa (Twitch e Kick). O botão de cada conta abre a live no navegador escolhido para ela em "Links e navegador" (com "No aplicativo", no navegador padrão), para os pontos e bônus caírem na conta certa.</small></section>
-      <section id="identity-panel"><strong>Contas e atalhos</strong><label for="account-count">Quantidade de contas</label><select id="account-count"><option value="3">3 contas</option><option value="4">4 contas</option></select><p>No modo de 3 contas, as três telas ficam lado a lado, em colunas verticais, e a quarta conta é encerrada. Seu login e preferências são preservados. Voltar para 4 carrega essa conta novamente.</p><div id="identities"></div><p>Ctrl+Alt+1 a 4: ampliar a conta. Ctrl+Alt+5: voltar ao grid. Funcionam com o app em foco.</p></section>
-      <section id="sniper-panel" aria-label="Rotom Sniper"><div class="settings-title"><strong>🎯 Rotom Sniper</strong><span id="sniper-version"></span></div>
-      <p>Sniper do Mercado da Comunidade com radar de Shiny, P5 e Nota. O app usa a extensão instalada no seu Chrome, Edge, Brave, Opera ou Vivaldi e a carrega nas contas marcadas. Cada conta tem as próprias regras; o sniper trabalha na página do jogo, com o cockpit aberto ou fechado.</p>
-      <div class="sniper-actions"><button id="sniper-import">Importar do navegador</button><button id="sniper-folder">Escolher pasta…</button><label><input type="checkbox" id="sniper-auto"> Atualizar pelo navegador ao abrir o app</label><button id="sniper-remove">Remover</button></div>
-      <div id="sniper-accounts"></div>
-      <div class="sniper-actions"><label for="sniper-copy-from">Copiar regras e radar de</label><select id="sniper-copy-from"></select><button id="sniper-copy">Copiar para as outras contas ativas</button></div>
-      <div id="sniper-status" role="status"></div>
-      <small>Importar, atualizar ou ligar/desligar recarrega as contas afetadas. 🎯 na barra de cada conta ou Ctrl+Alt+S abre o cockpit da conta ampliada (ou da última usada).</small></section>
-      <section id="torre-panel" aria-label="Troca automática na Torre"><div class="settings-title"><strong>🗼 Torre: troca automática</strong></div>
-      <p>A cada andar da Torre Eterna, coloca em campo o pokémon da sua equipe com vantagem real contra os pokémon daquele andar (inclusive o boss do dia) e volta para o seu escolhido quando a vantagem acaba ou a Torre termina. Usa a tabela de tipos, os golpes e o poder que o próprio jogo usa. Só troca com ganho de pelo menos 50%, no máximo uma vez por andar e com 45 s entre trocas, pelo mesmo clique que você daria na lista "Equipe" do jogo. No modo ULTRA a lista some e a troca fica parada.</p>
-      <div id="torre-accounts" class="torre-accounts"></div></section>
-      <section id="hunt-panel" aria-label="/hunt for PokeIdle"><div class="settings-title"><strong>🗡 /hunt for PokeIdle</strong><span id="hunt-version"></span></div>
-      <p>Mostra, acima do pokémon em campo, as melhores hunts por XP/h e ouro/h com os dados do jogo. Como no Rotom Sniper, o app copia a extensão instalada no seu navegador e a carrega nas contas marcadas.</p>
-      <div class="sniper-actions"><button id="hunt-import">Importar do navegador</button><button id="hunt-folder">Escolher pasta…</button><label><input type="checkbox" id="hunt-auto"> Atualizar pelo navegador ao abrir o app</label><button id="hunt-remove">Remover</button></div>
-      <div id="hunt-accounts" class="extension-accounts"></div>
-      <div id="hunt-status" role="status"></div>
-      <small>Sem a extensão no navegador: instale "/hunt for PokeIdle" pela Chrome Web Store no Chrome, Edge, Brave, Opera ou Vivaldi e clique em Importar.</small></section>
-      <section id="health-panel"><strong>Alertas e recuperação</strong>
-      <label><input type="checkbox" id="health-alerts"> Notificações do Windows</label>
-      <label><input type="checkbox" id="health-recover"> Tentar recuperar automaticamente</label>
-      <div id="notify-options" aria-label="Avisar quando"></div>
-      <p>Recuperação: até 3 recargas (15, 30 e 60 segundos) para erros de carregamento, página sem responder, processo interrompido e rede indisponível no Windows. Os avisos de conta caída ou parada (sessão aberta em outro lugar, tela de login, sem conexão com o jogo, parada no Centro) vêm do resumo das contas e não recarregam nada sozinhos.</p>
-      <div id="health-status" role="status"></div></section>
-      <div class="settings-title"><strong>Links e navegador</strong><span id="save-status" role="status">Escolhas salvas automaticamente</span></div>
-      <p>Links de nova aba/janela e links diretos da Twitch usam a escolha abaixo. A navegação normal do jogo continua no app.</p>
-      <div id="browser-options"></div>
-      <div class="settings-actions"><button id="apply-all">Usar a escolha da Conta 1 em todas</button><span>O navegador usa seus próprios logins e perfil, separados das contas do app.</span></div>
-      <form id="address"><label for="url">Jogo</label><input id="url" type="url" required spellcheck="false" aria-label="Endereço do jogo"><button>Abrir nas contas ativas</button></form>
-      <span id="message" role="alert"></span>
-      <section id="performance" aria-label="Desempenho">
-        <strong>Desempenho</strong>
-        <label class="economy-label"><input id="economy" type="checkbox"> Modo econômico (experimental)</label>
-        <p>Reduz animações e temporizadores das páginas em segundo plano ou com o app minimizado. Pode afetar a caça e conexões; desative se notar atrasos.</p>
-        <p><strong>⚡ ULTRA</strong> (barra de cima ou Ctrl+Alt+U) liga o Modo ULTRA Economia do próprio jogo em todas as contas: a tela vira uma caixa com XP, Gold e drops, sem cena, chat nem animações, e a caça continua no servidor. É o que mais economiza CPU, GPU e memória. Clique de novo para desligar em todas; cada conta também pode sair pelo "Voltar ao jogo" dela.</p>
-        <label class="economy-label"><input id="keep-awake" type="checkbox"> Impedir que o PC suspenda com o app aberto</label>
-        <p>Mantém o Windows acordado para a caça continuar à noite. A tela ainda pode apagar normalmente; vale enquanto o app estiver aberto.</p>
-        <div class="memory-options"><label class="economy-label"><input id="memory-enabled" type="checkbox"> Liberar memória recarregando a conta</label>
-        <label>acima de <select id="memory-limit"><option value="400">400 MB</option><option value="500">500 MB</option><option value="600">600 MB</option><option value="800">800 MB</option><option value="1000">1 GB</option></select></label>
-        <label>e também a cada <select id="memory-hours"><option value="0">nunca</option><option value="6">6 h</option><option value="12">12 h</option><option value="24">24 h</option></select></label></div>
-        <p>A página do jogo acumula memória com as horas e não devolve. O app recarrega uma conta por vez (com pelo menos 3 min entre elas e 20 min de página aberta), só quando ela está caçando, no Centro ou em casa: nunca na arena do Boss, na Torre, no Místico ou no Safari. Uma conta que já abre grande (muitos pokémon) usa como limite 60% acima do próprio começo. Se ela não voltar para a hunt, o app avisa.</p>
-        <div id="account-power"></div>
-        <p>Desativar encerra o jogo daquela conta, mas mantém seus cookies. Reativar carrega a página novamente. A escolha vale também na próxima abertura.</p>
-        <button id="close-popups">Fechar todos os popups de votação</button>
-        <p>Para economizar também nas telas visíveis, ative manualmente o modo economia do próprio jogo. O app não altera essa opção.</p>
-        <div id="usage" role="status">Aguardando medição…</div>
-        <small>Leitura a cada 3 segundos com este painel aberto. Por conta: processo principal da página; GPU, popups e outros processos entram no total. Memória compartilhada pode ser contada mais de uma vez. CPU: 100% equivale a um núcleo.</small>
-      </section>
-      <div id="app-updates">
-        <div><strong>Atualizações do aplicativo</strong> <span id="app-version"></span></div>
-        <div class="update-actions"><span id="update-status" role="status"></span><button id="update-check">Verificar</button><button id="update-install" hidden>Reiniciar agora</button><button id="update-cancel" hidden>Cancelar espera</button></div>
-        <small>Versões novas são baixadas sozinhas (o app procura ao abrir e a cada 6 horas). Pronta, ela instala sem janela quando você fechar o app. "Reiniciar agora" fecha as contas por uns 30 segundos e reabre o app sozinho, do tamanho que estava; se alguma conta estiver na arena do Boss, na Torre, no Místico ou no Safari, o app pergunta antes e pode esperar.</small>
+      <div id="settings-backdrop" class="settings-backdrop" title="Fechar as Configurações"></div>
+      <div class="sheet" role="dialog" aria-modal="true" aria-label="Configurações">
+        <div class="settings-nav" role="navigation" aria-label="Seções das configurações">
+          <div class="settings-brand" aria-hidden="true">⚙ Configurações</div>
+          <div id="settings-tabs" role="tablist" aria-orientation="vertical" aria-label="Seções">
+            <span class="tab-group" role="presentation">Visão geral</span>
+            <button type="button" role="tab" id="tab-summary" data-panel="summary-panel" aria-controls="summary-panel"><span class="tab-icon" aria-hidden="true">📊</span><span class="tab-label">Resumo</span><span class="tab-badge" id="badge-summary"></span></button>
+            <button type="button" role="tab" id="tab-lives" data-panel="lives-panel" aria-controls="lives-panel"><span class="tab-icon" aria-hidden="true">🎥</span><span class="tab-label">Lives e links</span><span class="tab-badge" id="badge-lives"></span></button>
+            <span class="tab-group" role="presentation">Contas e extras</span>
+            <button type="button" role="tab" id="tab-identity" data-panel="identity-panel" aria-controls="identity-panel"><span class="tab-icon" aria-hidden="true">👥</span><span class="tab-label">Contas</span><span class="tab-badge" id="badge-identity"></span></button>
+            <button type="button" role="tab" id="tab-sniper" data-panel="sniper-panel" aria-controls="sniper-panel"><span class="tab-icon" aria-hidden="true">🎯</span><span class="tab-label">Rotom Sniper</span><span class="tab-badge" id="badge-sniper"></span></button>
+            <button type="button" role="tab" id="tab-hunt" data-panel="hunt-panel" aria-controls="hunt-panel"><span class="tab-icon" aria-hidden="true">🗡</span><span class="tab-label">/hunt</span><span class="tab-badge" id="badge-hunt"></span></button>
+            <button type="button" role="tab" id="tab-torre" data-panel="torre-panel" aria-controls="torre-panel"><span class="tab-icon" aria-hidden="true">🗼</span><span class="tab-label">Torre</span><span class="tab-badge" id="badge-torre"></span></button>
+            <span class="tab-group" role="presentation">Aplicativo</span>
+            <button type="button" role="tab" id="tab-health" data-panel="health-panel" aria-controls="health-panel"><span class="tab-icon" aria-hidden="true">🔔</span><span class="tab-label">Alertas</span><span class="tab-badge" id="badge-health"></span></button>
+            <button type="button" role="tab" id="tab-performance" data-panel="performance" aria-controls="performance"><span class="tab-icon" aria-hidden="true">⚡</span><span class="tab-label">Desempenho</span><span class="tab-badge" id="badge-performance"></span></button>
+            <button type="button" role="tab" id="tab-updates" data-panel="app-updates" aria-controls="app-updates"><span class="tab-icon" aria-hidden="true">⬆</span><span class="tab-label">Atualizações</span><span class="tab-badge" id="badge-updates"></span></button>
+          </div>
+          <div class="settings-hint" aria-hidden="true"><kbd>Esc</kbd> ou clique fora para fechar</div>
+        </div>
+        <div class="sheet-main">
+          <button type="button" id="settings-close" class="sheet-close" title="Fechar (Esc)" aria-label="Fechar as Configurações">✕</button>
+          <span id="message" role="alert"></span>
+          <div id="settings-scroll" class="sheet-scroll">
+
+            <section id="summary-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-summary" tabindex="-1">
+              <div class="section-head"><h2>📊 Resumo das contas</h2><span id="next-reset" class="pill"></span></div>
+              <p class="section-desc">Onde cada conta está e como vai a sessão de caça atual. Passe o mouse num valor para ver detalhes.</p>
+              <div id="summary" role="table" aria-label="Sessão de caça de cada conta"></div>
+              <div class="card recent-card"><h3>Últimos avisos</h3><div id="recent" aria-label="Últimos avisos"></div></div>
+              <small class="note">Dados da sessão de caça que o próprio jogo guarda (XP/h e Gold/h desde que a conta entrou na hunt atual) e das mensagens que o servidor manda para a página. O app só lê; a única ação no jogo é a troca automática da Torre, se você ligar.</small>
+            </section>
+
+            <section id="lives-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-lives" tabindex="-1" hidden>
+              <div class="section-head"><h2>🎥 Lives e links</h2><span id="lives-count" class="pill"></span></div>
+              <p class="section-desc">Lives oficiais no ar e o navegador onde os links de cada conta abrem.</p>
+              <div class="card">
+                <h3>Lives oficiais no ar</h3>
+                <div id="lives-list"></div>
+                <small>O jogo informa as lives (Twitch e Kick). O botão de cada conta abre a live no navegador escolhido para ela logo abaixo (com "No aplicativo", no navegador padrão), para os pontos e bônus caírem na conta certa.</small>
+              </div>
+              <div class="card">
+                <div class="card-head"><h3>Navegador de cada conta</h3><span id="save-status" role="status">Escolhas salvas automaticamente</span></div>
+                <p>Links de nova aba/janela e links diretos da Twitch abrem no navegador escolhido. A navegação normal do jogo continua no app.</p>
+                <div id="browser-options" class="account-grid"></div>
+                <div class="settings-actions"><button id="apply-all">Usar a escolha da Conta 1 em todas</button><span>O navegador usa seus próprios logins e perfil, separados das contas do app.</span></div>
+              </div>
+            </section>
+
+            <section id="identity-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-identity" tabindex="-1" hidden>
+              <div class="section-head"><h2>👥 Contas</h2></div>
+              <p class="section-desc">Quantas contas abrir, quais ficam ligadas e como cada uma aparece na barra.</p>
+              <div class="card">
+                <label class="setting" for="account-count"><span class="setting-text"><strong>Quantidade de contas</strong><small>No modo de 3 contas, as três telas ficam lado a lado, em colunas verticais, e a quarta conta é encerrada. Login e preferências são preservados; voltar para 4 carrega essa conta de novo.</small></span>
+                <select id="account-count"><option value="3">3 contas</option><option value="4">4 contas</option></select></label>
+              </div>
+              <div class="card">
+                <h3>Contas ligadas</h3>
+                <div id="account-power" class="account-grid"></div>
+                <small>Desligar encerra o jogo daquela conta (e a caça dela), mas mantém os cookies. Ligar carrega a página de novo. A escolha vale também na próxima abertura.</small>
+              </div>
+              <div class="card">
+                <h3>Nome e cor</h3>
+                <div id="identities"></div>
+                <small>Muda só a identificação na barra e nos avisos, sem trocar cookies nem login.</small>
+              </div>
+              <div class="card">
+                <h3>Endereço do jogo</h3>
+                <form id="address"><label for="url">Jogo</label><input id="url" type="url" required spellcheck="false" aria-label="Endereço do jogo"><button>Abrir nas contas ativas</button></form>
+              </div>
+              <div class="card">
+                <h3>Atalhos</h3>
+                <dl class="shortcuts">
+                  <div><dt><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd> a <kbd>4</kbd></dt><dd>Ampliar a conta</dd></div>
+                  <div><dt><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>5</kbd></dt><dd>Voltar ao grid</dd></div>
+                  <div><dt><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd></dt><dd>Cockpit do Rotom Sniper</dd></div>
+                  <div><dt><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>U</kbd></dt><dd>Ligar/desligar o ULTRA</dd></div>
+                  <div><dt><kbd>F5</kbd> · <kbd>Ctrl</kbd>+<kbd>F5</kbd></dt><dd>Recarregar a conta · sem cache</dd></div>
+                  <div><dt><kbd>Esc</kbd></dt><dd>Fechar as Configurações</dd></div>
+                </dl>
+                <small>Funcionam com o app em foco.</small>
+              </div>
+            </section>
+
+            <section id="sniper-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-sniper" tabindex="-1" hidden>
+              <div class="section-head"><h2>🎯 Rotom Sniper</h2><span id="sniper-version" class="pill"></span></div>
+              <p class="section-desc">Sniper do Mercado da Comunidade com radar de Shiny, P5 e Nota. Cada conta tem as próprias regras; o sniper trabalha na página do jogo, com o cockpit aberto ou fechado.</p>
+              <div class="card">
+                <h3>Extensão</h3>
+                <p>O app usa a extensão instalada no seu Chrome, Edge, Brave, Opera ou Vivaldi e a carrega nas contas marcadas.</p>
+                <div class="sniper-actions"><button id="sniper-import">Importar do navegador</button><button id="sniper-folder">Escolher pasta…</button><button id="sniper-remove">Remover</button></div>
+                <label class="setting"><span class="setting-text"><strong>Atualizar pelo navegador ao abrir o app</strong><small>Pega sozinho a versão nova que estiver no navegador.</small></span><input type="checkbox" id="sniper-auto" class="switch"></label>
+                <div id="sniper-status" class="status-box" role="status"></div>
+              </div>
+              <div class="card">
+                <h3>Contas</h3>
+                <div id="sniper-accounts" class="account-grid"></div>
+                <small>Importar, atualizar ou ligar/desligar recarrega as contas afetadas. 🎯 na barra de cada conta ou Ctrl+Alt+S abre o cockpit da conta ampliada (ou da última usada).</small>
+              </div>
+              <div class="card" id="sniper-copy-card">
+                <h3>Copiar regras e radar</h3>
+                <div class="sniper-actions"><label for="sniper-copy-from">De</label><select id="sniper-copy-from"></select><button id="sniper-copy">Copiar para as outras contas ativas</button></div>
+              </div>
+            </section>
+
+            <section id="hunt-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-hunt" tabindex="-1" hidden>
+              <div class="section-head"><h2>🗡 /hunt for PokeIdle</h2><span id="hunt-version" class="pill"></span></div>
+              <p class="section-desc">Mostra, acima do pokémon em campo, as melhores hunts por XP/h e ouro/h com os dados do jogo.</p>
+              <div class="card">
+                <h3>Extensão</h3>
+                <p>Como no Rotom Sniper, o app copia a extensão instalada no seu navegador e a carrega nas contas marcadas.</p>
+                <div class="sniper-actions"><button id="hunt-import">Importar do navegador</button><button id="hunt-folder">Escolher pasta…</button><button id="hunt-remove">Remover</button></div>
+                <label class="setting"><span class="setting-text"><strong>Atualizar pelo navegador ao abrir o app</strong><small>Pega sozinho a versão nova que estiver no navegador.</small></span><input type="checkbox" id="hunt-auto" class="switch"></label>
+                <div id="hunt-status" class="status-box" role="status"></div>
+                <small>Sem a extensão no navegador: instale "/hunt for PokeIdle" pela Chrome Web Store no Chrome, Edge, Brave, Opera ou Vivaldi e clique em Importar.</small>
+              </div>
+              <div class="card">
+                <h3>Contas</h3>
+                <div id="hunt-accounts" class="account-grid"></div>
+              </div>
+            </section>
+
+            <section id="torre-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-torre" tabindex="-1" hidden>
+              <div class="section-head"><h2>🗼 Torre: troca automática</h2></div>
+              <p class="section-desc">A cada andar da Torre Eterna, coloca em campo o pokémon da sua equipe com vantagem real e volta para o seu escolhido quando a vantagem acaba ou a Torre termina.</p>
+              <div class="card">
+                <h3>Contas</h3>
+                <div id="torre-accounts" class="account-grid torre-accounts"></div>
+              </div>
+              <details class="card help">
+                <summary>Como funciona</summary>
+                <p>Vale contra os pokémon daquele andar, inclusive o boss do dia. Usa a tabela de tipos, os golpes e o poder que o próprio jogo usa. Só troca com ganho de pelo menos 50%, no máximo uma vez por andar e com 45 s entre trocas, pelo mesmo clique que você daria na lista "Equipe" do jogo. No modo ULTRA a lista some e a troca fica parada.</p>
+              </details>
+            </section>
+
+            <section id="health-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-health" tabindex="-1" hidden>
+              <div class="section-head"><h2>🔔 Alertas e recuperação</h2></div>
+              <p class="section-desc">Avisos do Windows e o que o app faz quando uma página para de responder.</p>
+              <div class="card">
+                <label class="setting"><span class="setting-text"><strong>Notificações do Windows</strong><small>Escolha abaixo o que deve avisar.</small></span><input type="checkbox" id="health-alerts" class="switch"></label>
+                <div id="notify-options" aria-label="Avisar quando"></div>
+              </div>
+              <div class="card">
+                <label class="setting"><span class="setting-text"><strong>Tentar recuperar automaticamente</strong><small>Até 3 recargas (15, 30 e 60 segundos) quando a página falha.</small></span><input type="checkbox" id="health-recover" class="switch"></label>
+                <details class="help">
+                  <summary>Quando ele recarrega</summary>
+                  <p>Erros de carregamento, página sem responder, processo interrompido e rede indisponível no Windows. Os avisos de conta caída ou parada (sessão aberta em outro lugar, tela de login, sem conexão com o jogo, parada no Centro) vêm do resumo das contas e não recarregam nada sozinhos.</p>
+                </details>
+              </div>
+              <div class="card">
+                <h3>Estado das contas</h3>
+                <div id="health-status" role="status"></div>
+              </div>
+            </section>
+
+            <section id="performance" class="settings-section" role="tabpanel" aria-labelledby="tab-performance" tabindex="-1" hidden>
+              <div class="section-head"><h2>⚡ Desempenho</h2></div>
+              <p class="section-desc">Quanto o app está usando agora e opções para ele pesar menos.</p>
+              <div class="card">
+                <h3>Uso agora</h3>
+                <div id="usage" role="status">Aguardando medição…</div>
+                <small>Leitura a cada 3 segundos com este painel aberto. Por conta: processo principal da página; GPU, popups e outros processos entram no total. Memória compartilhada pode ser contada mais de uma vez. CPU: 100% equivale a um núcleo.</small>
+              </div>
+              <div class="card">
+                <h3>⚡ ULTRA</h3>
+                <p>O botão ⚡ ULTRA na barra de cima (ou Ctrl+Alt+U) liga o Modo ULTRA Economia do próprio jogo em todas as contas: a tela vira uma caixa com XP, Gold e drops, sem cena, chat nem animações, e a caça continua no servidor. É o que mais economiza CPU, GPU e memória. Clique de novo para desligar em todas; cada conta também pode sair pelo "Voltar ao jogo" dela.</p>
+              </div>
+              <div class="card">
+                <label class="setting"><span class="setting-text"><strong>Modo econômico (experimental)</strong><small>Reduz animações e temporizadores das páginas em segundo plano ou com o app minimizado. Pode afetar a caça e conexões; desative se notar atrasos.</small></span><input id="economy" type="checkbox" class="switch"></label>
+                <label class="setting"><span class="setting-text"><strong>Impedir que o PC suspenda com o app aberto</strong><small>Mantém o Windows acordado para a caça continuar à noite. A tela ainda pode apagar normalmente; vale enquanto o app estiver aberto.</small></span><input id="keep-awake" type="checkbox" class="switch"></label>
+              </div>
+              <div class="card">
+                <label class="setting"><span class="setting-text"><strong>Liberar memória recarregando a conta</strong><small>Uma conta por vez, só quando ela está caçando, no Centro ou em casa.</small></span><input id="memory-enabled" type="checkbox" class="switch"></label>
+                <div class="memory-options">
+                  <label>acima de <select id="memory-limit"><option value="400">400 MB</option><option value="500">500 MB</option><option value="600">600 MB</option><option value="800">800 MB</option><option value="1000">1 GB</option></select></label>
+                  <label>e também a cada <select id="memory-hours"><option value="0">nunca</option><option value="6">6 h</option><option value="12">12 h</option><option value="24">24 h</option></select></label>
+                </div>
+                <details class="help">
+                  <summary>Como funciona</summary>
+                  <p>A página do jogo acumula memória com as horas e não devolve. O app recarrega uma conta por vez (com pelo menos 3 min entre elas e 20 min de página aberta), só quando ela está caçando, no Centro ou em casa: nunca na arena do Boss, na Torre, no Místico ou no Safari. Uma conta que já abre grande (muitos pokémon) usa como limite 60% acima do próprio começo. Se ela não voltar para a hunt, o app avisa.</p>
+                </details>
+              </div>
+              <div class="card">
+                <h3>Popups de votação</h3>
+                <div class="settings-actions"><button id="close-popups">Fechar todos os popups de votação</button><span>Termine a votação antes de usar.</span></div>
+              </div>
+              <small class="note">Para economizar também nas telas visíveis, ative manualmente o modo economia do próprio jogo. O app não altera essa opção.</small>
+            </section>
+
+            <section id="app-updates" class="settings-section" role="tabpanel" aria-labelledby="tab-updates" tabindex="-1" hidden>
+              <div class="section-head"><h2>⬆ Atualizações do aplicativo</h2><span id="app-version" class="pill"></span></div>
+              <p class="section-desc">O app procura versão nova ao abrir e a cada 6 horas e baixa sozinho.</p>
+              <div class="card">
+                <div class="update-actions"><span id="update-status" role="status"></span><button id="update-check">Verificar</button><button id="update-install" hidden>Reiniciar agora</button><button id="update-cancel" hidden>Cancelar espera</button></div>
+                <small>Pronta, a versão nova instala sem janela quando você fechar o app. "Reiniciar agora" fecha as contas por uns 30 segundos e reabre o app sozinho, do tamanho que estava; se alguma conta estiver na arena do Boss, na Torre, no Místico ou no Safari, o app pergunta antes e pode esperar.</small>
+              </div>
+            </section>
+
+          </div>
+        </div>
       </div>
     </section>
   </header>

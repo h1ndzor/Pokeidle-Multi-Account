@@ -19,12 +19,13 @@ fs.writeFileSync(path.join(tmp,'main.cjs'),`const e=require('electron');e.app.se
   await app.evaluate(async ({session})=>session.fromPartition('persist:pokeidle-account-4').cookies.set({url:'https://pokeidle.io',name:'preserved',value:'yes',expirationDate:Date.now()/1000+3600}));
   await cmd('focus',{id:3});
   await cmd('address');
+  await page.locator('#tab-identity').click();
   await page.locator('#account-count').selectOption('3');
   await page.waitForFunction(() => !document.querySelector('#account-count').disabled);
   await page.waitForFunction(async ()=>(await window.poke.command('state')).accountCount===3);
   let state=await cmd('state');assert.equal(state.selected,null);assert.equal(state.accounts[3].enabled,false);
   assert.equal(await page.locator('#accounts .account:visible').count(),3);
-  assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].contentView.children.length),5);
+  assert.equal(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].contentView.children.length),6);
   assert.deepEqual(await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].contentView.children.slice(0,3).map(v=>v.webContents.id)),ids);
   await assert.rejects(cmd('enabled',{id:3,enabled:true}));
   await assert.rejects(cmd('account-count',2));

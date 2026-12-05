@@ -2,7 +2,7 @@
 
 ## Para quem usa
 
-O aplicativo instalado procura versões novas ao iniciar e a cada 6 horas (ou em **Configurações → Atualizações do aplicativo → Verificar**) e baixa em segundo plano. Pronta, a versão nova instala em silêncio quando o app é fechado; **⬆ Atualizar** na barra de cima reinicia na hora: fecha, instala sem assistente e reabre o app sozinho, como estava. Com conta na arena do Boss, na Torre, no Místico ou no Safari, o app pergunta antes e pode esperar.
+O aplicativo instalado procura versões novas ao iniciar e a cada 6 horas (ou em **Configurações → Atualizações → Verificar**) e baixa em segundo plano. Pronta, a versão nova instala em silêncio quando o app é fechado; **⬆ Atualizar** na barra de cima reinicia na hora: fecha, instala sem assistente e reabre o app sozinho, como estava. Com conta na arena do Boss, na Torre, no Místico ou no Safari, o app pergunta antes e pode esperar.
 
 A instalação fecha as quatro sessões por alguns segundos. Cookies pendentes são gravados antes; a pasta `%APPDATA%\PokeIdleMulti` e os nomes das partitions permanecem os mesmos. O site ainda pode expirar um login. Versões até a 0.4.0 instalam com o assistente uma última vez (quem instala é o código da versão antiga).
 
