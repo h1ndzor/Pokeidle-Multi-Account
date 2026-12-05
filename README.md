@@ -53,12 +53,27 @@ A extensão **/hunt for PokeIdle** (Chrome Web Store) mostra, acima do pokémon 
 O app acompanha o jogo de cada conta **só lendo**: as mensagens que o servidor manda para a página (pelo protocolo de depuração do Chromium, o mesmo das ferramentas de desenvolvedor) e, a cada 20 segundos, a sessão de caça que o próprio jogo guarda, a janela de "Conta aberta em outro lugar", a tela de login e o selo de voto. Nada é enviado ao jogo: as ações no jogo são as que você liga (troca e entrada automáticas da Torre, Passe sozinho) e o botão **🎟 Passe**, sempre pelos botões do próprio jogo. O app não lê a chave de login da conta.
 
 - **📊 Resumo das contas** (primeira seção das Configurações, **Resumo**): nick, onde a conta está (hunt, Centro, arena do Boss, Torre…), XP/h, Gold/h, abates, capturas, shinies, drops raros e tempo da sessão de caça atual, memória da página e voto disponível. Passar o mouse no nome da conta mostra o mesmo resumo. Logo abaixo ficam os últimos avisos.
-- **Conta caída ou parada:** "Conta aberta em outro lugar", aviso de conta do jogo (como muitas contas no mesmo IP), tela de login, sem conexão com o servidor há mais de 1 minuto, servidor sem responder há 2 minutos ou conta parada no Centro Pokémon há mais de 3 minutos (sem poção ou revive). A conta fica destacada e o Windows avisa uma vez por ocorrência. Login e conexão precisam aparecer em duas consultas seguidas, para uma recarga normal não virar alarme.
+- **Conta caída ou parada:** "Conta aberta em outro lugar", aviso de conta do jogo (como muitas contas no mesmo IP), tela de login, sem conexão com o servidor há mais de 1 minuto, servidor sem responder há 2 minutos, conta parada no Centro Pokémon há mais de 3 minutos (sem poção ou revive) ou **sem abater nada na hunt há mais de 8 minutos** (equipe sem força, sem poção). A conta fica destacada e o Windows avisa uma vez por ocorrência. Login e conexão precisam aparecer em duas consultas seguidas, para uma recarga normal não virar alarme.
 - **Notificações:** shiny e lendário capturados, P5, drops raros (Boss Token, fragmentos de Chave, Shiny Stone, Bicicleta e Mega Stone, peças de TM, tickets, ovo shiny, osso), casa ou bicicleta rara no drop e compras confirmadas pelo Rotom Sniper. Avisos da mesma conta em sequência viram uma notificação só. Clique na notificação para abrir a conta.
+- **Ritmo caiu:** se a conta continua caçando, mas abateu nos últimos 15 minutos menos de 40% do que abatia na hora anterior, chega um aviso (no máximo um por hora por conta). Precisa de 75 minutos na mesma hunt para comparar.
 - **Lembretes:** às 18h (Brasília) a Torre Eterna renova e o prêmio do Boss troca; voto disponível no IdleHub quando o selo aparece no jogo e 24 horas depois de cada voto registrado.
 - **🎥 Lives oficiais:** o botão aparece na barra de cima quando o jogo informa live oficial no ar (Twitch ou Kick) e abre as Configurações direto em **Lives e links**. Cada live tem um botão por conta, que abre no navegador escolhido para aquela conta em "Navegador de cada conta" (com "No aplicativo", no navegador padrão), para os pontos e bônus caírem na conta certa. Aviso de live nova começa desligado.
 
 Em **Configurações → Alertas**, marque o que deve gerar notificação. **Notificações do Windows** desligada silencia tudo; o resumo e os últimos avisos continuam no painel.
+
+### 📱 Avisos no celular
+
+Em **Configurações → Alertas → Avisos no celular**, escolha para onde mandar os mesmos avisos dos últimos avisos e marque os tipos (começa com quedas, ritmo, shiny, P5, drops, lembretes e Torre diária). Funciona mesmo com as notificações do Windows desligadas. **Testar** manda uma mensagem de teste e mostra se chegou.
+
+- **Discord:** no canal, Editar canal → Integrações → Webhooks → Novo webhook → Copiar URL do webhook, e cole no app.
+- **Telegram:** fale com @BotFather, mande `/newbot` e cole o token no app. Mande um "oi" para o seu bot e coloque o seu ID (o @userinfobot mostra) no campo do chat.
+- **ntfy:** instale o app ntfy no celular, assine um tópico com nome difícil de adivinhar (quem souber o nome lê os avisos) e cole `https://ntfy.sh/seu-topico`.
+
+O link ou token fica guardado cifrado pelo Windows e não aparece de novo na tela. Um envio por vez, com intervalo de 1,5 s.
+
+## ✅ Diárias
+
+**✅ Diárias** na barra de cima mostra quantas diárias faltam e abre a lista de cada conta: **voto** (a cada 24 h), **Passe** (vira à meia-noite) e **Torre** (renova às 18h). Cada item pendente tem um botão: **Abrir** amplia a conta para votar, **Pegar** pega o Passe naquela conta, **Conferir** abre a janela da Torre para ver se a entrada está livre e **Entrar** faz a entrada da Torre até o andar escolhido (gasta Boss Tokens).
 
 ## Torre: troca automática
 

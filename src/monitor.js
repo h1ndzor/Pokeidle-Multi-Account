@@ -8,6 +8,9 @@
 const { createGameState, PROBE, purchaseText } = require('./game-watch');
 
 const PROBE_MS = 20000;
+const PACE_MIN = 30; // abates em 15 min na hora anterior: abaixo disso, o ritmo é baixo demais para comparar
+const PACE_DROP = 0.4;
+const PACE_EVERY_MS = 60 * 60000;
 const MEMORY_MS = 60000;
 const BATCH_MS = 4000; // eventos de uma conta em sequência viram uma notificação só
 const RELOAD_GAP_MS = 3 * 60000; // entre duas recargas automáticas (uma conta por vez)
@@ -36,7 +39,7 @@ const memoryLimit = (limitMb, baseline) => Math.max(limitMb, baseline ? Math.rou
 const PLACE_NAMES = { hunt: 'Caçando', centro: 'Centro Pokémon', casa: 'Casa', arena: 'Arena do Boss', torre: 'Torre Eterna',
   mistico: 'Místico', safari: 'Safari', login: 'Tela de login', outro: 'No jogo' };
 
-function createMonitor({ accounts, label, options, saveVotes = () => {}, notify, reload, memory, changed, observe = () => {}, now = Date.now,
+function createMonitor({ accounts, label, options, saveVotes = () => {}, notify, reload, memory, changed, observe = () => {}, forward = () => {}, now = Date.now,
   every = (fn, ms) => { const t = setInterval(fn, ms); t.unref?.(); return t; }, stop = clearInterval,
   at = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, cancel = clearTimeout }) {
   const games = new Map(); // conta -> createGameState()
@@ -48,6 +51,7 @@ function createMonitor({ accounts, label, options, saveVotes = () => {}, notify,
   const loadedAt = new Map(), baseline = new Map(), lastMemory = new Map();
   const reloads = new Map(); // conta -> { at, mb, place, hunt, checked }
   const batches = new Map(); // conta -> { items, timer }
+  const paceAlerted = new Map(); // conta -> quando avisou do ritmo caindo
   let votesPending = null; // { accounts: Set, timer }: votos disponíveis de várias contas viram um aviso só
   const recent = [];
   let lives = [], livesKnown = null, lastReloadAt = -Infinity, timers = [], dailyTimer = null, probing = false;
@@ -59,6 +63,8 @@ function createMonitor({ accounts, label, options, saveVotes = () => {}, notify,
   function remember(account, type, text) {
     recent.unshift({ at: now(), account, type, text });
     if (recent.length > 12) recent.length = 12;
+    // Avisos no celular (cada tipo ligado ou não lá): os mesmos de "Últimos avisos".
+    try { forward({ account, type, text }); } catch { /* O envio nunca atrapalha o monitor. */ }
   }
   // Notificação já agrupada: até 4 linhas por conta a cada BATCH_MS.
   function push(i, type, text) {
@@ -137,6 +143,15 @@ function createMonitor({ accounts, label, options, saveVotes = () => {}, notify,
     }
   }
 
+  // Ritmo de abates caiu para menos de 40% da hora anterior (sem a conta ter parado de vez): um aviso por hora.
+  function checkPace(id, state) {
+    const pace = state.pace?.();
+    if (!pace || active.has(id) || pace.prev < PACE_MIN || pace.last >= pace.prev * PACE_DROP) return;
+    if (now() - (paceAlerted.get(id) ?? -Infinity) < PACE_EVERY_MS) return;
+    paceAlerted.set(id, now());
+    push(id, 'lenta', `📉 Ritmo caiu: ${pace.last} abates nos últimos 15 min (antes, uns ${pace.prev}).`);
+  }
+
   function checkVote(id, state) {
     const vote = state.vote();
     const votes = opt().votedAt;
@@ -182,6 +197,7 @@ function createMonitor({ accounts, label, options, saveVotes = () => {}, notify,
         state.setProbe(result);
         for (const p of Array.isArray(result?.purchases) ? result.purchases.slice(0, 20) : []) push(id, 'sniper', purchaseText(p));
         checkProblem(id, state);
+        checkPace(id, state);
         checkVote(id, state);
         checkReload(id, state);
       }));
@@ -271,6 +287,7 @@ function createMonitor({ accounts, label, options, saveVotes = () => {}, notify,
       if (wc && !debuggers.has(i)) attach(i, wc); // o depurador cai junto com um processo interrompido
     },
     forget(i) {
+      paceAlerted.delete(i);
       detach(i);
       for (const map of [games, pending, active, voteShown, lastVote, loadedAt, baseline, lastMemory, reloads]) map.delete(i);
       const batch = batches.get(i); if (batch) { cancel(batch.timer); batches.delete(i); }

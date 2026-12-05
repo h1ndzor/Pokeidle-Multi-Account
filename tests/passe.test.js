@@ -199,3 +199,18 @@ test('lembra às 21h das contas com o Passe de hoje parado, uma vez por dia', as
   await passe.refreshAll();
   assert.equal(reminders.length, 1);
 });
+
+test('pega o Passe de uma conta só (lista de diárias)', async () => {
+  const replies = { 0: 'pronto', 1: 'pronto' };
+  const { pages, claimed } = fakePages(replies);
+  const reports = [], history = [];
+  const passe = createPasse({ pages: () => pages, changed: () => {}, report: (id, text) => reports.push([id, text]), history: (id, text) => history.push([id, text]) });
+  await passe.refreshAll();
+  const result = await passe.claimOne(1);
+  assert.deepEqual(claimed, [1]);
+  assert.deepEqual(result, { id: 1, status: 'ok', text: '🎟 Dia 2: 200 coins' });
+  assert.equal(passe.stateOf(1), 'nada');
+  assert.equal(passe.stateOf(0), 'pronto');
+  assert.deepEqual(history, [[1, '🎟 Dia 2: 200 coins.']]);
+  await assert.rejects(passe.claimOne(7), /Conta fechada/);
+});

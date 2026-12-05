@@ -262,3 +262,26 @@ test('fecha os drops de cada chefe e o resumo do fim da Torre, anotando o que ca
   assert.deepEqual(result, { closed: 3, drops: ['Fragmento de Z-Move'] });
   assert.equal(page.reward, false);
 });
+
+test('lista de diárias: confere, entra na hora e mostra o estado do dia', async () => {
+  let reply = { status: 'livre', affordable: [10], tokens: 1 };
+  const games = { 0: fakeGame({ hunt: 'rota-1' }), 1: fakeGame() };
+  const { auto, log, doneDays } = setup({ games, settings: { 0: { enabled: false, alvo: 30 } }, zoomed: 0, check: () => reply });
+  assert.equal(auto.dayState(0), 'desconhecida');
+  assert.equal(await auto.checkNow(0), 'entrada de hoje livre');
+  assert.equal(auto.dayState(0), 'livre');
+  reply = { status: 'livre', affordable: [], tokens: 0 };
+  await auto.checkNow(1);
+  assert.equal(auto.dayState(1), 'sem-tokens');
+  // Entrar agora: mesmo desligada e ampliada (a pessoa pediu), no maior andar pago até o escolhido.
+  reply = { status: 'livre', affordable: [10], tokens: 1 };
+  await auto.enterNow(0);
+  assert.deepEqual(log.slice(-4), [[0, 'check'], [0, 'centro'], [0, 'curar'], [0, 'entrar 10']]);
+  assert.equal(auto.dayState(0), 'andamento');
+  assert.equal(doneDays[0], '2026-12-05');
+  await assert.rejects(auto.enterNow(9), /não está no jogo/);
+  games[0].g.torre = null; games[0].g.where = 'hunt';
+  await auto.tick();
+  assert.equal(auto.dayState(0), 'feita');
+  assert.equal(await auto.enterNow(0), 'Torre de hoje feita (andar 1)');
+});

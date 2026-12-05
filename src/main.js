@@ -1,5 +1,5 @@
 // Processo principal: cria as janelas e mantém as quatro sessões vivas.
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, shell, dialog, Notification, net, session, powerSaveBlocker, screen } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, shell, dialog, Notification, net, session, powerSaveBlocker, screen, safeStorage } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -10,6 +10,7 @@ const { createRotomSniper, isHunt } = require('./rotom-sniper');
 const { createMonitor } = require('./monitor');
 const { createTorreSwap } = require('./torre-swap');
 const { createUltra } = require('./ultra');
+const { createRemoteAlerts, validSecret, validChat, CHANNELS: REMOTE_CHANNELS, DEFAULT_TYPES: REMOTE_DEFAULT_TYPES } = require('./remote-alerts');
 const { createPasse } = require('./passe');
 const { createTorreAuto, TARGETS: TORRE_TARGETS } = require('./torre-auto');
 const { frame } = require('./ui-layout');
@@ -31,10 +32,11 @@ const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
 let config = { accountCount: 4, alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
-  notify: { quedas: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false },
+  notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null,
   torreSwap: { enabled: [false, false, false, false] }, passeAuto: [false, false, false, false],
-  torreAuto: { enabled: [false, false, false, false], alvo: [10, 10, 10, 10], done: ['', '', '', ''] } };
+  torreAuto: { enabled: [false, false, false, false], alvo: [10, 10, 10, 10], done: ['', '', '', ''] },
+  remote: { channel: 'off', secret: '', chat: '', types: { ...REMOTE_DEFAULT_TYPES } } };
 const NOTIFY_KEYS = Object.keys(config.notify);
 const MEMORY_LIMITS = [400, 500, 600, 800, 1000], MEMORY_HOURS = [0, 6, 12, 24];
 try {
@@ -66,6 +68,12 @@ try {
   }
   if (Array.isArray(saved.torreSwap?.enabled) && saved.torreSwap.enabled.length === 4) config.torreSwap.enabled = saved.torreSwap.enabled.map(v => v === true);
   if (Array.isArray(saved.passeAuto) && saved.passeAuto.length === 4) config.passeAuto = saved.passeAuto.map(v => v === true);
+  if (saved.remote && typeof saved.remote === 'object') {
+    if (REMOTE_CHANNELS.includes(saved.remote.channel)) config.remote.channel = saved.remote.channel;
+    if (typeof saved.remote.secret === 'string' && saved.remote.secret.length <= 4000) config.remote.secret = saved.remote.secret;
+    if (typeof saved.remote.chat === 'string' && saved.remote.chat.length <= 64) config.remote.chat = saved.remote.chat;
+    if (saved.remote.types && typeof saved.remote.types === 'object') for (const key of Object.keys(REMOTE_DEFAULT_TYPES)) if (typeof saved.remote.types[key] === 'boolean') config.remote.types[key] = saved.remote.types[key];
+  }
   if (Array.isArray(saved.torreAuto?.enabled) && saved.torreAuto.enabled.length === 4) config.torreAuto.enabled = saved.torreAuto.enabled.map(v => v === true);
   if (Array.isArray(saved.torreAuto?.alvo) && saved.torreAuto.alvo.length === 4) config.torreAuto.alvo = saved.torreAuto.alvo.map(v => (TORRE_TARGETS.includes(v) ? v : 10));
   if (Array.isArray(saved.torreAuto?.done) && saved.torreAuto.done.length === 4) config.torreAuto.done = saved.torreAuto.done.map(v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''));
@@ -78,10 +86,13 @@ try {
   if (Array.isArray(saved.zoomFull) && saved.zoomFull.length === 4) {
     config.zoomFull = saved.zoomFull.map(z => Number.isFinite(z) ? Math.min(2, Math.max(0.5, z)) : 1);
   }
-  if (new URL(saved.url).protocol === 'https:') config.url = saved.url;
+  try { if (new URL(saved.url).protocol === 'https:') config.url = saved.url; } catch { /* Endereço inválido: fica o padrão. */ }
   if (Array.isArray(saved.zoom) && saved.zoom.length === 4) {
     config.zoom = saved.zoom.map(z => Number.isFinite(z) ? Math.min(2, Math.max(0.5, z)) : 1);
   }
+  // Opções de versões mais novas do app: ficam guardadas como estão, para uma versão antiga não apagá-las ao salvar.
+  for (const [key, value] of Object.entries(saved)) if (!(key in config)) config[key] = value;
+  if (saved.notify && typeof saved.notify === 'object') for (const [key, value] of Object.entries(saved.notify)) if (!(key in config.notify) && typeof value === 'boolean') config.notify[key] = value;
 } catch { /* Primeira execução: usamos os valores padrão. */ }
 if (config.accountCount === 3) config.enabled[3] = false;
 let win;
@@ -165,6 +176,22 @@ const torreSwap = createTorreSwap({
   remember: (i, text) => monitor.note(i, 'torre', text),
   changed: () => publish()
 });
+// Segredo dos avisos no celular (link do webhook ou token do bot): guardado cifrado pelo Windows quando dá.
+function sealSecret(value) {
+  if (!value) return '';
+  try { if (safeStorage.isEncryptionAvailable()) return 'enc:' + safeStorage.encryptString(value).toString('base64'); } catch { /* Guarda como veio. */ }
+  return value;
+}
+function openSecret(value) {
+  if (typeof value !== 'string' || !value) return '';
+  if (!value.startsWith('enc:')) return value;
+  try { return safeStorage.decryptString(Buffer.from(value.slice(4), 'base64')); } catch { return ''; }
+}
+const remote = createRemoteAlerts({
+  settings: () => ({ channel: config.remote.channel, secret: openSecret(config.remote.secret), chat: config.remote.chat, types: config.remote.types }),
+  fetch: (url, init) => net.fetch(url, init),
+  changed: () => publish()
+});
 const monitor = createMonitor({
   accounts: () => closing ? [] : accounts.map((a, i) => ({ id: i, wc: a.view?.webContents })).filter(p => p.wc && !p.wc.isDestroyed()),
   label: i => config.names[i],
@@ -179,7 +206,8 @@ const monitor = createMonitor({
   },
   memory: accountMemory,
   changed: () => publish(),
-  observe: (i, game) => { torreSwap.observe(i, game); torreAuto.observe(i, game); }
+  observe: (i, game) => { torreSwap.observe(i, game); torreAuto.observe(i, game); },
+  forward: ({ account, type, text }) => remote.forward({ type, text, title: account === null || account === undefined ? 'PokeIdle Multi' : `PokeIdle · ${config.names[account]}` })
 });
 // Impede a suspensão do Windows (a tela ainda pode apagar) enquanto a opção estiver ligada.
 function applyKeepAwake() {
@@ -205,6 +233,14 @@ const passe = createPasse({
   skip: id => id === selected || torreAuto.busy(id),
   remind: ids => monitor.remind(`🎟 Passe de hoje ainda não pego (o dia vira à meia-noite e a trilha volta ao Dia 1): ${ids.map(i => config.names[i]).join(', ')}`, ids)
 });
+// Diárias de uma conta: voto (24 h desde o último), prêmio do Passe e entrada da Torre.
+function dailyOf(i) {
+  const game = monitor.accountState(i);
+  const votedAt = Number(config.votedAt?.[i]) || 0;
+  const vote = game?.vote ? 'pendente' : votedAt && Date.now() - votedAt < 24 * 3600000 ? 'feito' : 'desconhecido';
+  const pass = { pronto: 'pendente', nada: 'feito', fora: 'fora' }[passe.stateOf(i)] ?? 'desconhecido';
+  return { vote, votedAt, passe: pass, torre: torreAuto.dayState(i) };
+}
 // Mensagem curta na linha de status da conta, por um minuto.
 function showAccountNote(id, text) {
   const account = accounts[id];
@@ -236,7 +272,7 @@ const torreAuto = createTorreAuto({
     wc.loadURL(url.href).catch(() => { account.status = 'Falha ao carregar. Use ↻ para tentar novamente.'; publish(); });
   },
   report: (id, text) => showAccountNote(id, text),
-  history: (id, text) => monitor.note(id, 'torre', text),
+  history: (id, text) => monitor.note(id, 'torre-dia', text),
   remind: (ids, text) => monitor.remind(`${text}: ${ids.map(i => config.names[i]).join(', ')}`, ids),
   busyElsewhere: () => passe.summary().busy,
   changed: () => publish()
@@ -321,10 +357,11 @@ function updateMetrics() {
 }
 function state() {
   return { accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+    remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
     id: i, name: config.names[i], color: config.colors[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
     sniper: { enabled: config.sniper.enabled[i], loaded: sniper.loaded(i) }, hunt: { enabled: config.hunt.enabled[i], loaded: hunt.loaded(i) },
-    ultra: ultra.stateOf(i), passe: passe.stateOf(i), passeAuto: config.passeAuto[i], torreAuto: { enabled: config.torreAuto.enabled[i], alvo: config.torreAuto.alvo[i], status: torreAuto.status(i) }, game: a.view ? monitor.accountState(i) : null,
+    ultra: ultra.stateOf(i), passe: passe.stateOf(i), passeAuto: config.passeAuto[i], daily: dailyOf(i), torreAuto: { enabled: config.torreAuto.enabled[i], alvo: config.torreAuto.alvo[i], status: torreAuto.status(i) }, game: a.view ? monitor.accountState(i) : null,
     torre: { enabled: config.torreSwap.enabled[i], status: torreSwap.status(i) }
   })) };
 }
@@ -741,6 +778,33 @@ else {
       }
       else if (command === 'ultra') { await ultra.toggle(); }
       else if (command === 'passe') { await passe.claimAll(); }
+      else if (command === 'daily') {
+        if (!Number.isInteger(value?.id) || value.id < 0 || value.id >= config.accountCount || !['vote', 'passe', 'torre'].includes(value.item)) throw new Error('Opção inválida.');
+        if (value.item === 'vote') focusAccount(value.id);
+        else if (value.item === 'passe') await passe.claimOne(value.id);
+        else {
+          const text = torreAuto.dayState(value.id) === 'desconhecida' ? await torreAuto.checkNow(value.id) : await torreAuto.enterNow(value.id);
+          if (text) showAccountNote(value.id, `🗼 ${text}`);
+        }
+      }
+      else if (command === 'remote-options') {
+        if (!value || typeof value !== 'object') throw new Error('Opções inválidas.');
+        const next = { ...config.remote, types: { ...config.remote.types } };
+        if (value.channel !== undefined) { if (!REMOTE_CHANNELS.includes(value.channel)) throw new Error('Canal inválido.'); if (value.channel !== next.channel) { next.channel = value.channel; next.secret = ''; next.chat = ''; } }
+        if (value.secret !== undefined) {
+          const secret = String(value.secret).trim();
+          if (secret && !validSecret(next.channel, secret)) throw new Error({ discord: 'Cole o link do webhook do Discord (https://discord.com/api/webhooks/…).', telegram: 'Cole o token do bot do Telegram (números:letras).', ntfy: 'Cole o link do tópico do ntfy (https://ntfy.sh/seu-topico).' }[next.channel] ?? 'Escolha o canal primeiro.');
+          next.secret = sealSecret(secret);
+        }
+        if (value.chat !== undefined) { const chat = String(value.chat).trim(); if (chat && !validChat(chat)) throw new Error('ID do chat inválido (só números, ou @canal).'); next.chat = chat; }
+        if (value.types !== undefined) {
+          if (!value.types || typeof value.types !== 'object' || !Object.entries(value.types).every(([k, v]) => k in REMOTE_DEFAULT_TYPES && typeof v === 'boolean')) throw new Error('Opções inválidas.');
+          Object.assign(next.types, value.types);
+        }
+        const previous = config.remote; config.remote = next;
+        try { save(); } catch (error) { config.remote = previous; throw error; }
+      }
+      else if (command === 'remote-test') { await remote.test(); }
       else if (command === 'passe-auto') {
         if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3 || typeof value.enabled !== 'boolean') throw new Error('Opção inválida.');
         const previous = config.passeAuto[value.id]; config.passeAuto[value.id] = value.enabled;

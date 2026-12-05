@@ -149,11 +149,27 @@ function createPasse({ pages, changed, report = () => {}, history = () => {}, au
     await refreshAll();
     return results;
   }
+  // Uma conta só (botão da lista de diárias).
+  async function claimOne(id) {
+    const page = pages().find(p => p.id === id);
+    if (!page) throw new Error('Conta fechada.');
+    if (busy || autoBusy) throw new Error('Aguarde: o passe ainda está sendo pego nas contas.');
+    busy = true; changed();
+    let result;
+    try { result = await run(page.wc, `(${pageClaim})()`); } finally { busy = false; }
+    const text = describe(result);
+    report(id, text);
+    if (result?.status === 'ok') history(id, `${text}.`);
+    await refreshOne(page);
+    changed();
+    return { id, status: result?.status ?? 'erro', text };
+  }
   return {
     summary,
     stateOf: id => states.get(id) ?? 'unknown',
     refreshAll,
     claimAll,
+    claimOne,
     forget(id) { states.delete(id); lastAuto.delete(id); }
   };
 }

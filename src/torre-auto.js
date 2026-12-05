@@ -132,7 +132,7 @@ function createTorreAuto({ accounts, settings, done, zoomed = () => null, run, r
   const states = new Map();
   const centerTimeout = timeouts.center ?? 45000, startTimeout = timeouts.start ?? 20000, healWait = timeouts.heal ?? 3000;
   let running = false, remindedDay = null;
-  const st = id => { if (!states.has(id)) states.set(id, { phase: 'idle', status: '', lastTry: 0, retryMs: TICK_RETRY_MS, slug: '', alvo: 0, floor: 0, backSince: 0 }); return states.get(id); };
+  const st = id => { if (!states.has(id)) states.set(id, { phase: 'idle', status: '', lastTry: 0, retryMs: TICK_RETRY_MS, slug: '', alvo: 0, floor: 0, backSince: 0, check: null }); return states.get(id); };
   const call = async (id, code) => { try { return await run(id, code); } catch { return null; } };
   const waitUntil = async (test, ms) => { const end = now() + ms; while (now() < end) { if (test()) return true; await sleep(1000); } return Boolean(test()); };
   const set = (id, patch) => { Object.assign(st(id), patch); changed(); };
@@ -143,6 +143,7 @@ function createTorreAuto({ accounts, settings, done, zoomed = () => null, run, r
   async function check(id) {
     const result = await call(id, `(${pageTorreCheck})()`);
     if (result && (result.status === 'usada' || result.status === 'curso')) done.set(id, torreDayKey(now()));
+    if (result && ['livre', 'usada', 'curso', 'fechada'].includes(result.status)) st(id).check = { day: torreDayKey(now()), status: result.status, canPay: pickTarget(100, result.affordable) !== null };
     return result;
   }
 
@@ -178,7 +179,7 @@ function createTorreAuto({ accounts, settings, done, zoomed = () => null, run, r
       return fail(`não entrou na Torre (${result?.step ?? 'sem resposta'}): tenta de novo em 10 min`, { phase: place === 'hunt' && slug ? 'voltando' : 'idle', slug, backSince: now() });
     }
     done.set(id, day);
-    set(id, { phase: 'na-torre', status: `na Torre (alvo: andar ${alvo})`, slug, alvo });
+    set(id, { phase: 'na-torre', status: `na Torre (alvo: andar ${alvo})`, slug, alvo, floor: g.tower()?.andar || 0 });
     report(id, `🗼 Entrou na Torre sozinha (até o andar ${alvo})`);
     history(id, `🗼 Entrou na Torre sozinha (até o andar ${alvo}).`);
   }
@@ -263,6 +264,39 @@ function createTorreAuto({ accounts, settings, done, zoomed = () => null, run, r
     } finally { running = false; }
   }
 
+  // Pedido da pessoa (lista de diárias): entra agora, mesmo com a entrada automática desligada ou a conta ampliada.
+  async function enterNow(id) {
+    const g = games.get(id);
+    if (!g) throw new Error('A conta ainda não está no jogo.');
+    if (running) throw new Error('Aguarde: a Torre está ocupada com outra conta.');
+    const day = torreDayKey(now());
+    if (done.get(id) === day) return status(id) || 'Torre de hoje feita';
+    running = true;
+    try { await enter(id, day); } finally { running = false; }
+    return status(id);
+  }
+  // Abre a janela da Torre só para saber se a entrada de hoje está livre.
+  async function checkNow(id) {
+    if (!games.has(id)) throw new Error('A conta ainda não está no jogo.');
+    if (running) throw new Error('Aguarde: a Torre está ocupada com outra conta.');
+    running = true;
+    try {
+      const info = await check(id);
+      const text = !info || info.status === 'fora' ? 'a conta não está no jogo' : info.status === 'ocupada' ? 'janela do jogo aberta: feche e tente de novo'
+        : { livre: 'entrada de hoje livre', usada: 'entrada de hoje já usada', curso: 'na Torre agora', fechada: 'a Torre está fechada' }[info.status] ?? 'não deu para conferir';
+      set(id, { status: text });
+      return text;
+    } finally { running = false; }
+  }
+  // Para a lista de diárias: feita | andamento | livre | sem-tokens | fechada | desconhecida.
+  function dayState(id) {
+    const s = states.get(id), day = torreDayKey(now());
+    if (games.get(id)?.tower() || ['conferindo', 'indo-centro', 'curando', 'entrando', 'na-torre', 'na-torre-manual'].includes(s?.phase)) return 'andamento';
+    if (done.get(id) === day) return 'feita';
+    if (s?.check?.day === day) return s.check.status === 'livre' ? (s.check.canPay ? 'livre' : 'sem-tokens') : s.check.status === 'fechada' ? 'fechada' : 'feita';
+    return 'desconhecida';
+  }
+
   function status(id) {
     const s = states.get(id), day = torreDayKey(now());
     if (s?.status) return s.status;
@@ -274,6 +308,9 @@ function createTorreAuto({ accounts, settings, done, zoomed = () => null, run, r
     observe,
     tick,
     status,
+    enterNow,
+    checkNow,
+    dayState,
     busy: id => !['idle', undefined].includes(states.get(id)?.phase) && states.get(id)?.phase !== 'na-torre-manual',
     returning: id => states.get(id)?.phase === 'voltando',
     forget(id) { games.delete(id); states.delete(id); }
