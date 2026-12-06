@@ -5,6 +5,8 @@
 'use strict';
 
 const SILENT_MS = 3 * 60000; // aba sem notícia
+const FRESH_MS = 75000; // aba que mandou notícia agora há pouco (o script manda a cada 30 s)
+const LEGACY_TAB = 'aba'; // script 1.0.0, que não mandava o nome da aba
 const FORGET_MS = 15 * 60000; // aba sem notícia some da lista
 const STOPPED_MS = 2 * 60000; // player parado com a live no ar
 const NO_POINTS_MS = 12 * 60000; // a Kick dá 10 pontos a cada 5 min para quem está logado e assistindo
@@ -34,7 +36,7 @@ function cleanReport(raw) {
   let url = '';
   try { const u = new URL(String(raw.url ?? '')); if (u.protocol === 'https:' && (u.hostname === 'kick.com' || u.hostname.endsWith('.kick.com'))) url = u.href.slice(0, 200); } catch { /* Sem endereço. */ }
   // Versão 1.0.0 do script não mandava a aba nem "logada": vale como uma aba só e logada se o saldo aparece.
-  const tab = typeof raw.tab === 'string' && TAB.test(raw.tab) ? raw.tab : 'aba';
+  const tab = typeof raw.tab === 'string' && TAB.test(raw.tab) ? raw.tab : LEGACY_TAB;
   const loggedIn = typeof raw.loggedIn === 'boolean' ? raw.loggedIn : (login || points !== null ? true : null);
   return { tab, slug, login, loggedIn, points, url, live: bool(raw.live), playing: raw.playing === true, hasVideo: raw.hasVideo === true, muted: bool(raw.muted),
     hidden: raw.hidden === true, approx: raw.approx === true, pointsSource: str(raw.pointsSource, 80), version: str(raw.v, 12), mode: str(raw.mode, 10) };
@@ -58,6 +60,9 @@ function createKickWatch({ now = Date.now, settings, officialLives, linkedLogin 
 
   const onAir = () => { const lives = officialLives(); return Array.isArray(lives) ? lives.map(l => String(l.name).toLowerCase()) : null; };
   const active = t => [...tabs.entries()].filter(([, s]) => t - s.lastAt <= SILENT_MS);
+  // Para dizer que duas abas estão na mesma live, as duas precisam estar mandando notícia agora (uma aba fechada ou
+  // recarregada ainda fica na lista por uns minutos).
+  const fresh = t => [...tabs.entries()].filter(([, s]) => t - s.lastAt <= FRESH_MS);
   const ordered = () => [...tabs.entries()].sort((a, b) => a[1].firstAt - b[1].firstAt);
   const label = id => {
     if (tabs.size < 2) return '';
@@ -96,11 +101,15 @@ function createKickWatch({ now = Date.now, settings, officialLives, linkedLogin 
     const r = s.last, linked = linkedLogin();
     if (r.slug && r.live && r.loggedIn === false) return { kind: 'logout', text: 'A Kick está deslogada nessa aba: assim a conta não ganha pontos.' };
     if (r.login && linked && r.login !== linked) return { kind: 'other-login', text: `A aba está logada na Kick como ${r.login}, mas o treinador está vinculado a ${linked}: os resgates não valem.` };
-    if (s.stoppedSince !== null && t - s.stoppedSince >= STOPPED_MS) return { kind: 'stopped', text: `Player da Kick parado em ${r.slug} há ${minutes(t - s.stoppedSince)} min.` };
+    if (s.stoppedSince !== null && t - s.stoppedSince >= STOPPED_MS) {
+      // O Firefox não dá play numa aba de fundo que ainda não foi aberta desde que carregou.
+      const hint = r.hidden ? ' A aba está em segundo plano: o Firefox só dá play depois que você abre a aba uma vez.' : '';
+      return { kind: 'stopped', text: `Player da Kick parado em ${r.slug} há ${minutes(t - s.stoppedSince)} min.${hint}` };
+    }
     if (r.slug && r.live && r.playing && history.has(r.slug) && !r.approx && t - lastGain.get(r.slug) >= NO_POINTS_MS) {
       return { kind: 'no-points', text: `Os pontos da Kick não sobem há ${minutes(t - lastGain.get(r.slug))} min em ${r.slug} (a live está tocando).` };
     }
-    const twin = active(t).find(([other, o]) => other !== id && o.last.slug && o.last.slug === r.slug && o.firstAt < s.firstAt);
+    const twin = t - s.lastAt <= FRESH_MS && fresh(t).find(([other, o]) => other !== id && o.last.slug && o.last.slug === r.slug && o.firstAt < s.firstAt);
     if (twin) return { kind: 'same-live', text: `Duas abas na mesma live (${r.slug}): a Kick só conta uma.` };
     if (anyOn && !r.slug) return { kind: 'off-live', text: 'A aba da Kick não está numa live.' };
     if (anyOn && r.slug && !lives.includes(r.slug)) return { kind: 'off-live', text: `A aba está em ${r.slug}, que não é live oficial do PokeIdle agora (sem bônus).` };
@@ -140,6 +149,8 @@ function createKickWatch({ now = Date.now, settings, officialLives, linkedLogin 
     // Relatório de uma aba. A resposta diz para onde ir (outra live oficial) e se é para recarregar a aba.
     report(raw) {
       const r = cleanReport(raw), t = now(), s = settings();
+      // Chegou o script novo (com nome de aba): a entrada do script 1.0.0 era esta mesma aba antes de recarregar.
+      if (r.tab !== LEGACY_TAB && tabs.has(LEGACY_TAB)) tabs.delete(LEGACY_TAB);
       let tab = tabs.get(r.tab);
       if (!tab) { tab = { firstAt: t, stoppedSince: null, lastOfficial: null, lastSwitchAt: -Infinity, lastReloadAt: -Infinity, problem: null }; tabs.set(r.tab, tab); }
       tab.last = r; tab.lastAt = t;
@@ -158,7 +169,7 @@ function createKickWatch({ now = Date.now, settings, officialLives, linkedLogin 
         // oficial saiu do ar, ou esta aba está na mesma live que uma aba mais antiga.
         const ended = r.slug && r.live === false;
         const raided = r.slug && tab.lastOfficial && r.slug !== tab.lastOfficial && !names.includes(r.slug) && !names.includes(tab.lastOfficial);
-        const twin = r.slug && names.includes(r.slug) && active(t).some(([other, o]) => other !== r.tab && o.last.slug === r.slug && o.firstAt < tab.firstAt);
+        const twin = r.slug && names.includes(r.slug) && fresh(t).some(([other, o]) => other !== r.tab && o.last.slug === r.slug && o.firstAt < tab.firstAt);
         if (ended || raided || twin) {
           const target = pick(r.tab, lives, t);
           if (target) {
