@@ -107,9 +107,11 @@ Para a conta que usa os bônus da Kick (os pontos do canal das lives oficiais vi
 
 **Instalar (uma vez):** em **Configurações → 📺 Kick**, ligue o vigia e siga os 3 passos: instalar a extensão **Violentmonkey** no Firefox, clicar em **Instalar o script** (o Firefox abre o script e o Violentmonkey pede para confirmar) e abrir uma live oficial logado na Kick com a conta vinculada ao treinador.
 
-- **Agora:** se o script está conectado, canal (e se é live oficial), live no ar, player tocando, saldo de pontos (pontos por hora e último ponto), quem está logado na Kick (e se é a conta vinculada ao treinador), bônus da Kick valendo e lives oficiais no ar.
+- **Duas abas:** a Kick dá pontos em até 2 lives ao mesmo tempo. Cada aba aberta é vigiada separada (Aba 1, Aba 2); com 3 ou mais abas em lives oficiais, o app avisa do limite.
+- **Agora:** abas conectadas e, em cada uma, canal (e se é live oficial), live no ar, player tocando, saldo de pontos (pontos por hora e último ponto); quem está logado na Kick (e se é a conta vinculada ao treinador), bônus da Kick valendo e lives oficiais no ar.
 - **Avisos** (Windows e celular, tipo "Vigia da Kick"): aba sem notícia há 3 min com live oficial no ar (aba fechada, descarregada ou Firefox fechado), player parado há 2 min, pontos sem subir há 12 min com a live tocando (a Kick dá 10 a cada 5 min), Kick deslogada ou logada com outra conta.
-- **Trocar de live sozinho:** quando a live acaba (ou a Kick leva a aba para outro canal depois que a live oficial saiu do ar), a aba vai para a live oficial mais vista que estiver no ar.
+- **Trocar de live sozinho:** quando a live acaba (ou a Kick leva a aba para outro canal depois que a live oficial saiu do ar), a aba vai para a live oficial mais vista que estiver no ar e não estiver aberta na outra aba. Se as duas abas estiverem na mesma live, a mais nova muda de live.
+- **Script desatualizado:** o app avisa e basta clicar de novo em **Instalar o script**. Da versão 1.1.0 em diante, o Violentmonkey também procura atualização sozinho.
 - **Player travado:** o script tenta dar play de novo; com **Recarregar a aba** ligado, recarrega depois de 3 min parado.
 - O script só roda na kick.com e só fala com este PC (`127.0.0.1:38617`, com uma chave). O saldo de pontos vem do que a própria página da Kick recebe ou do número embaixo do chat.
 

@@ -476,23 +476,32 @@ function renderKick(state) {
   pa('#kick-bridge-note').textContent = !k.enabled ? 'O app escuta o script só neste PC (127.0.0.1).' : k.bridge.listening ? `Escutando o script em 127.0.0.1:${k.bridge.port}.` : (k.bridge.error || 'Abrindo a porta…');
   for (const id of ['#kick-install', '#kick-copy']) pa(id).disabled = !k.enabled || !k.bridge.listening;
   const problem = pa('#kick-problem');
-  problem.hidden = !(k.enabled && w.problem); problem.textContent = w.problem?.text ?? '';
+  const problems = k.enabled ? w.problems : [];
+  problem.hidden = !problems.length && !(k.enabled && w.outdated);
+  problem.textContent = [...(w.outdated ? [`Script da Kick desatualizado (v${w.version}): clique em "Instalar o script" e confirme no Violentmonkey.`] : []), ...problems.map(p => p.text)].join('\n');
   const bonus = k.bonus ? Object.entries(KICK_BONUS).filter(([key]) => k.bonus[key] > t).map(([key, label]) => `${label} +${k.bonus.pct}% (${ago(k.bonus[key] - t)})`) : null;
+  const connectedTabs = w.tabs.filter(tab => tab.connected).length;
+  const tabRow = tab => {
+    const where = tab.slug ? `${tab.slug}${tab.official ? ' ✓' : ' (não é oficial)'}` : 'fora de live';
+    const state = !tab.connected ? `sem notícia há ${ago(t - tab.lastAt)}`
+      : `${tab.live === false ? 'live acabou' : tab.playing ? 'tocando' : 'parado'}${tab.muted ? ' sem som' : ''}`;
+    const points = tab.points === null ? 'saldo não encontrado'
+      : `${tab.approx ? '~' : ''}${fmtNumber(tab.points)} pontos${tab.perHour !== null ? ` (+${fmtNumber(tab.perHour)}/h)` : ''}${tab.lastGainAt ? ` · último há ${ago(t - tab.lastGainAt)}` : ''}`;
+    return [`Aba ${tab.index} · ${where}`, `${state} · ${points}`, tab.pointsSource ? `Fonte dos pontos: ${tab.pointsSource}` : ''];
+  };
   const rows = [
-    ['Script', !k.enabled ? 'vigia desligado' : !w.lastAt ? 'ainda não conectou: instale o script e abra uma live' : w.connected ? `conectado (há ${ago(t - w.lastAt)})${w.version ? ` · v${w.version}` : ''}` : `sem notícia há ${ago(t - w.lastAt)}`],
-    ['Canal', w.slug ? `${w.slug} · ${w.official ? 'live oficial ✓' : 'não é live oficial'}` : '—'],
-    ['Live', w.live === null ? '—' : w.live ? 'no ar' : 'acabou'],
-    ['Player', w.slug ? `${w.playing ? 'tocando' : 'parado'}${w.muted ? ' (sem som)' : ''}${w.hidden ? ' · aba em segundo plano' : ''}` : '—'],
-    ['Pontos', w.points === null ? (w.connected ? 'ainda não achei o saldo na página' : '—')
-      : `${w.approx ? '~' : ''}${fmtNumber(w.points)}${w.perHour !== null ? ` · +${fmtNumber(w.perHour)}/h` : ''}${w.lastGainAt ? ` · último ponto há ${ago(t - w.lastGainAt)}` : ''}`],
-    ['Kick logada', w.login ? `${w.login}${w.linked ? (w.login === w.linked ? ' · vinculada ao treinador ✓' : ` · ⚠ o treinador está vinculado a ${w.linked}`) : ''}` : (w.connected ? 'deslogada' : '—')],
+    ['Script', !k.enabled ? 'vigia desligado' : !w.lastAt ? 'ainda não conectou: instale o script e abra uma live'
+      : connectedTabs ? `${connectedTabs} aba${connectedTabs === 1 ? '' : 's'} conectada${connectedTabs === 1 ? '' : 's'} (a Kick dá pontos em até ${w.maxLives} lives)${w.version ? ` · v${w.version}` : ''}` : `sem notícia há ${ago(t - w.lastAt)}`],
+    ...w.tabs.map(tabRow),
+    ['Kick logada', w.login ? `${w.login}${w.linked ? (w.login === w.linked ? ' · vinculada ao treinador ✓' : ` · ⚠ o treinador está vinculado a ${w.linked}`) : ''}`
+      : w.loggedIn === true ? `sim${w.linked ? ` (o treinador está vinculado a ${w.linked})` : ''}` : w.loggedIn === false ? 'não' : '—'],
     ['Bônus valendo', bonus === null ? '—' : bonus.length ? bonus.join(' · ') : 'nenhum'],
     ['Lives oficiais no ar', w.lives.length ? w.lives.join(', ') : 'nenhuma agora']
   ];
-  pa('#kick-status').replaceChildren(...rows.map(([label, value]) => {
+  pa('#kick-status').replaceChildren(...rows.map(([label, value, title]) => {
     const row = document.createElement('div'); const dt = document.createElement('dt'); const dd = document.createElement('dd');
     dt.textContent = label; dd.textContent = value;
-    if (label === 'Pontos' && w.pointsSource) dd.title = `Fonte: ${w.pointsSource}`;
+    if (title) dd.title = title;
     row.append(dt, dd); return row;
   }));
 }
@@ -676,7 +685,8 @@ function renderBadges(state) {
   badge('dailies', dailiesPending ? String(dailiesPending) : '', 'warn', `${dailiesPending} diária${dailiesPending === 1 ? '' : 's'} para fazer`);
   const passeReady = active.filter(a => a.passe === 'pronto').length;
   const kw = state.kick.watch;
-  badge('kick', !state.kick.enabled ? '' : kw.problem ? '!' : kw.connected ? 'ok' : '', kw.problem ? 'alert' : 'ok', kw.problem ? kw.problem.text : 'Script da Kick conectado');
+  const kickConnected = kw.tabs.filter(tab => tab.connected).length;
+  badge('kick', !state.kick.enabled ? '' : kw.problem ? '!' : kickConnected ? String(kickConnected) : '', kw.problem ? 'alert' : 'ok', kw.problem ? kw.problem.text : `${kickConnected} aba${kickConnected === 1 ? '' : 's'} da Kick conectada${kickConnected === 1 ? '' : 's'}`);
   badge('passe', passeReady ? String(passeReady) : '', 'warn', `Prêmio do Passe para pegar em ${passeReady} conta${passeReady === 1 ? '' : 's'}`);
   const phase = state.update?.phase;
   badge('updates', ['available', 'downloading', 'ready', 'installing'].includes(phase) ? 'nova' : '', 'ok', state.update?.nextVersion ? `Versão ${state.update.nextVersion}` : 'Versão nova');

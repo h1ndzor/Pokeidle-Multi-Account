@@ -4,7 +4,7 @@
 // As funções abaixo vão para dentro do script como texto (toString) e também são testadas aqui no app.
 'use strict';
 
-const KICK_SCRIPT_VERSION = '1.0.0';
+const KICK_SCRIPT_VERSION = '1.1.0';
 
 // Páginas da Kick que não são canal.
 const NOT_CHANNEL = ['', 'browse', 'categories', 'category', 'following', 'search', 'video', 'videos', 'clips', 'clip', 'settings', 'dashboard',
@@ -51,6 +51,7 @@ function findPoints(obj, context, path, depth) {
 
 function buildUserscript({ port, token }) {
   if (!Number.isInteger(port) || !/^[a-f0-9]{16,64}$/.test(String(token))) throw new Error('Porta ou chave inválida.');
+  const scriptUrl = `http://127.0.0.1:${port}/s/${token}/pokeidle-kick.user.js`;
   return `// ==UserScript==
 // @name         PokeIdle Multi · vigia da Kick
 // @namespace    pokeidle-multi
@@ -62,6 +63,8 @@ function buildUserscript({ port, token }) {
 // @inject-into  auto
 // @run-at       document-start
 // @noframes
+// @updateURL    ${scriptUrl}
+// @downloadURL  ${scriptUrl}
 // ==/UserScript==
 (function () {
   'use strict';
@@ -73,6 +76,23 @@ function buildUserscript({ port, token }) {
   ${channelSlug.toString()}
   ${parsePoints.toString()}
   ${findPoints.toString()}
+
+  // Cada aba tem um nome próprio (fica na aba mesmo quando a página recarrega ou troca de canal).
+  var TAB = '';
+  try { TAB = sessionStorage.getItem('pokeidle-kick-tab') || ''; } catch (e) { /* sem armazenamento */ }
+  if (!/^[a-z0-9]{6,24}$/.test(TAB)) {
+    TAB = Math.random().toString(36).slice(2, 12) + Date.now().toString(36).slice(-4);
+    try { sessionStorage.setItem('pokeidle-kick-tab', TAB); } catch (e) { /* vale até recarregar */ }
+  }
+  var MODE = typeof GM_info === 'object' && GM_info && GM_info.injectInto ? String(GM_info.injectInto) : '';
+
+  // Quem está logado: lê a resposta que a própria página recebe ao pedir o usuário atual.
+  var USER_URL = /\\/api\\/v\\d+\\/user(\\?|$)|\\/api\\/v\\d+\\/user\\/me\\b|\\/current-user\\b/;
+  var sniffedUser = null; // { login, loggedIn }
+  function sniffUser(status, text) {
+    if (status === 401 || status === 403) { sniffedUser = { login: null, loggedIn: false }; return; }
+    try { var d = JSON.parse(text); var name = d && (d.username || (d.data && d.data.username) || (d.user && d.user.username)); if (name) sniffedUser = { login: String(name).toLowerCase(), loggedIn: true }; } catch (e) { /* idem */ }
+  }
 
   // Pontos: lê o que a própria página da Kick recebe (respostas e mensagens do servidor), sem pedir nada a mais.
   var sniffed = null; // { slug, value, src, at }
@@ -92,7 +112,10 @@ function buildUserscript({ port, token }) {
       var args = arguments, url = '';
       try { url = String(args[0] && args[0].url ? args[0].url : args[0]); } catch (e) { /* sem endereço */ }
       return nativeFetch.apply(null, args).then(function (res) {
-        try { if (/point|reward/i.test(url)) res.clone().text().then(function (t) { sniff(t, url); }, function () {}); } catch (e) { /* nunca atrapalha a página */ }
+        try {
+          if (/point|reward/i.test(url)) res.clone().text().then(function (t) { sniff(t, url); }, function () {});
+          if (USER_URL.test(url)) { var status = res.status; res.clone().text().then(function (t) { sniffUser(status, t); }, function () {}); }
+        } catch (e) { /* nunca atrapalha a página */ }
         return res;
       });
     };
@@ -100,7 +123,13 @@ function buildUserscript({ port, token }) {
     page.XMLHttpRequest.prototype.open = function (method, url) { this.__pokeidleUrl = String(url); return open.apply(this, arguments); };
     page.XMLHttpRequest.prototype.send = function () {
       var xhr = this;
-      xhr.addEventListener('load', function () { try { if (/point|reward/i.test(xhr.__pokeidleUrl) && (xhr.responseType === '' || xhr.responseType === 'text')) sniff(xhr.responseText, xhr.__pokeidleUrl); } catch (e) { /* idem */ } });
+      xhr.addEventListener('load', function () {
+        try {
+          var text = xhr.responseType === '' || xhr.responseType === 'text' ? xhr.responseText : '';
+          if (/point|reward/i.test(xhr.__pokeidleUrl)) sniff(text, xhr.__pokeidleUrl);
+          if (USER_URL.test(xhr.__pokeidleUrl)) sniffUser(xhr.status, text);
+        } catch (e) { /* idem */ }
+      });
       return sendXhr.apply(this, arguments);
     };
     var NativeSocket = page.WebSocket;
@@ -131,13 +160,13 @@ function buildUserscript({ port, token }) {
       .then(function (d) { liveCache = { slug: slug, at: Date.now(), live: Boolean(d && d.livestream && d.livestream.is_live !== false) }; return liveCache.live; },
         function () { liveCache = { slug: slug, at: Date.now(), live: null }; return null; });
   }
-  var user = { at: 0, login: null, known: false };
-  function currentLogin() {
-    if (user.known && Date.now() - user.at < 5 * 60000) return Promise.resolve(user.login);
+  // Pede o usuário atual uma vez a cada 5 min; só confia numa resposta com nome (sem nome, vale o que a página recebeu).
+  var askedAt = 0;
+  function askUser() {
+    if (Date.now() - askedAt < 5 * 60000 || (sniffedUser && sniffedUser.login)) return Promise.resolve();
+    askedAt = Date.now();
     return nativeFetch(location.origin + '/api/v1/user', { credentials: 'include', headers: { Accept: 'application/json' } })
-      .then(function (r) { if (r.status === 401 || r.status === 403) return null; if (!r.ok) throw new Error(r.status); return r.json(); })
-      .then(function (d) { user = { at: Date.now(), login: d && d.username ? String(d.username).toLowerCase() : null, known: true }; return user.login; },
-        function () { user.at = Date.now(); return user.login; });
+      .then(function (r) { return r.ok ? r.text().then(function (t) { sniffUser(200, t); }) : null; }, function () { return null; });
   }
 
   var lastTime = null, stopped = 0;
@@ -165,12 +194,15 @@ function buildUserscript({ port, token }) {
     if (running) return;
     running = true;
     var slug = channelSlug(location.pathname, NOT_CHANNEL), p = player();
-    Promise.all([slug ? channelLive(slug) : Promise.resolve(null), currentLogin()]).then(function (got) {
-      var live = got[0], login = got[1];
+    Promise.all([slug ? channelLive(slug) : Promise.resolve(null), askUser()]).then(function (got) {
+      var live = got[0];
       // Player parado com a live no ar: tenta dar play de novo (sem som, como a Kick permite).
       if (live && p.hasVideo && !p.playing) { stopped++; if (stopped >= 2) { try { var r = p.video.play(); if (r && r.catch) r.catch(function () {}); } catch (e) { /* idem */ } } } else stopped = 0;
       var pts = sniffed && sniffed.slug === slug ? sniffed : screenPoints();
-      return send({ v: VERSION, slug: slug, live: live, playing: p.playing, hasVideo: p.hasVideo, muted: p.muted, hidden: document.hidden, login: login,
+      // O saldo de pontos só aparece para quem está logado.
+      var loggedIn = sniffedUser ? sniffedUser.loggedIn : (pts ? true : null);
+      return send({ v: VERSION, tab: TAB, mode: MODE, slug: slug, live: live, playing: p.playing, hasVideo: p.hasVideo, muted: p.muted, hidden: document.hidden,
+        login: sniffedUser ? sniffedUser.login : null, loggedIn: loggedIn,
         points: pts ? pts.value : null, approx: Boolean(pts && pts.approx), pointsSource: pts ? pts.src : '', url: location.href.slice(0, 200) });
     }).then(function (reply) {
       if (reply && typeof reply.go === 'string' && /^[\\w-]{1,40}$/.test(reply.go) && reply.go.toLowerCase() !== slug) { location.assign('https://kick.com/' + reply.go); return; }

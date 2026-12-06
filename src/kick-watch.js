@@ -1,20 +1,25 @@
-// Vigia da live da Kick. Um script na página da Kick (no Firefox, pelo Violentmonkey) manda o estado da aba a cada
-// 30 s para o app (ver kick-bridge.js e kick-userscript.js). Aqui o app decide se está tudo certo, avisa quando para
-// e, quando a live acaba, escolhe outra live oficial do PokeIdle que esteja no ar para a aba trocar.
+// Vigia das lives da Kick. Um script na página da Kick (no Firefox, pelo Violentmonkey) manda o estado de cada aba a
+// cada 30 s para o app (ver kick-bridge.js e kick-userscript.js). A Kick dá pontos em até 2 lives ao mesmo tempo, então
+// cada aba é vigiada separada. Aqui o app decide se está tudo certo, avisa quando para e, quando uma live acaba,
+// escolhe outra live oficial do PokeIdle que esteja no ar e que não esteja aberta na outra aba.
 'use strict';
 
-const SILENT_MS = 3 * 60000; // sem notícia da aba
+const SILENT_MS = 3 * 60000; // aba sem notícia
+const FORGET_MS = 15 * 60000; // aba sem notícia some da lista
 const STOPPED_MS = 2 * 60000; // player parado com a live no ar
 const NO_POINTS_MS = 12 * 60000; // a Kick dá 10 pontos a cada 5 min para quem está logado e assistindo
-const SWITCH_GAP_MS = 60000; // no máximo uma troca de live por minuto
+const SWITCH_GAP_MS = 60000; // no máximo uma troca de live por minuto em cada aba
 const RELOAD_AFTER_MS = 3 * 60000; // player parado há 3 min: recarrega a aba (se a opção estiver ligada)
 const RELOAD_GAP_MS = 5 * 60000;
 const KEEP_MS = 70 * 60000; // histórico de pontos para a conta de pontos por hora
+const MAX_LIVES = 2; // a Kick só dá pontos em 2 lives ao mesmo tempo
 
 const SLUG = /^[\w-]{1,40}$/;
 const LOGIN = /^[\w.-]{1,40}$/;
+const TAB = /^[a-z0-9]{6,24}$/;
 // Problemas que viram notificação (os outros só aparecem na tela).
 const NOTIFY_KINDS = new Set(['silent', 'logout', 'other-login', 'stopped', 'no-points']);
+const ORDER = ['silent', 'logout', 'other-login', 'stopped', 'no-points', 'same-live', 'off-live', 'too-many'];
 
 const str = (value, max) => String(value ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
 const bool = value => (typeof value === 'boolean' ? value : null);
@@ -28,20 +33,39 @@ function cleanReport(raw) {
   const points = Number.isSafeInteger(raw.points) && raw.points >= 0 ? raw.points : null;
   let url = '';
   try { const u = new URL(String(raw.url ?? '')); if (u.protocol === 'https:' && (u.hostname === 'kick.com' || u.hostname.endsWith('.kick.com'))) url = u.href.slice(0, 200); } catch { /* Sem endereço. */ }
-  return { slug, login, points, url, live: bool(raw.live), playing: raw.playing === true, hasVideo: raw.hasVideo === true, muted: bool(raw.muted),
-    hidden: raw.hidden === true, approx: raw.approx === true, pointsSource: str(raw.pointsSource, 80), version: str(raw.v, 12) };
+  // Versão 1.0.0 do script não mandava a aba nem "logada": vale como uma aba só e logada se o saldo aparece.
+  const tab = typeof raw.tab === 'string' && TAB.test(raw.tab) ? raw.tab : 'aba';
+  const loggedIn = typeof raw.loggedIn === 'boolean' ? raw.loggedIn : (login || points !== null ? true : null);
+  return { tab, slug, login, loggedIn, points, url, live: bool(raw.live), playing: raw.playing === true, hasVideo: raw.hasVideo === true, muted: bool(raw.muted),
+    hidden: raw.hidden === true, approx: raw.approx === true, pointsSource: str(raw.pointsSource, 80), version: str(raw.v, 12), mode: str(raw.mode, 10) };
 }
+
+const newer = (a, b) => {
+  const pa = String(a).split('.').map(Number), pb = String(b).split('.').map(Number);
+  for (let k = 0; k < 3; k++) if ((pa[k] || 0) !== (pb[k] || 0)) return (pa[k] || 0) > (pb[k] || 0);
+  return false;
+};
 
 // settings(): { enabled, autoSwitch, autoReload }. officialLives(): lives oficiais da Kick no ar ([{ name, viewers }],
 // mais vistas primeiro) ou null se o jogo ainda não contou. linkedLogin(): login da Kick vinculado ao treinador da conta.
 // alert(text, notify): registra nos últimos avisos e, com notify, manda notificação (Windows e celular).
-function createKickWatch({ now = Date.now, settings, officialLives, linkedLogin = () => null, alert = () => {}, changed = () => {} }) {
-  let last = null, lastAt = 0, stoppedSince = null, lastSwitchAt = -Infinity, lastReloadAt = -Infinity, lastOfficial = null;
-  let problem = null;
+// scriptVersion: versão do script que o app instala hoje (para avisar quando a instalada estiver velha).
+function createKickWatch({ now = Date.now, settings, officialLives, linkedLogin = () => null, alert = () => {}, changed = () => {}, scriptVersion = '' }) {
+  const tabs = new Map(); // aba -> { last, lastAt, firstAt, stoppedSince, lastOfficial, lastSwitchAt, lastReloadAt, problem }
   const history = new Map(); // canal -> [{ at, value }]
   const lastGain = new Map(); // canal -> quando os pontos subiram (ou quando o saldo apareceu)
+  let login = null, loggedIn = null, version = '', mode = '', globalProblem = null;
 
   const onAir = () => { const lives = officialLives(); return Array.isArray(lives) ? lives.map(l => String(l.name).toLowerCase()) : null; };
+  const active = t => [...tabs.entries()].filter(([, s]) => t - s.lastAt <= SILENT_MS);
+  const ordered = () => [...tabs.entries()].sort((a, b) => a[1].firstAt - b[1].firstAt);
+  const label = id => {
+    if (tabs.size < 2) return '';
+    const index = ordered().findIndex(([key]) => key === id);
+    return `Aba ${index + 1}: `;
+  };
+  // "Aba 2: a live…" com mais de uma aba; "A live…" com uma só.
+  const lead = (id, text) => { const prefix = label(id); return prefix ? prefix + text : text.charAt(0).toUpperCase() + text.slice(1); };
 
   function recordPoints(slug, value, t) {
     const list = history.get(slug) ?? [];
@@ -64,87 +88,125 @@ function createKickWatch({ now = Date.now, settings, officialLives, linkedLogin 
     return Math.round(gained / (span / 3600000));
   }
 
-  function diagnose(t) {
-    const s = settings();
-    if (!s.enabled || !last) return null;
-    const lives = onAir();
+  function diagnoseTab(id, s, t, lives) {
     const anyOn = Boolean(lives?.length);
-    if (t - lastAt > SILENT_MS) {
-      return anyOn ? { kind: 'silent', text: `A aba da Kick parou de mandar notícia há ${minutes(t - lastAt)} min (aba fechada, descarregada ou Firefox fechado).` } : null;
+    if (t - s.lastAt > SILENT_MS) {
+      return anyOn ? { kind: 'silent', text: `A aba da Kick parou de mandar notícia há ${minutes(t - s.lastAt)} min (aba fechada, descarregada ou Firefox fechado).` } : null;
     }
-    const r = last, linked = linkedLogin();
-    if (r.slug && r.live && !r.login) return { kind: 'logout', text: 'A Kick está deslogada nessa aba: assim a conta não ganha pontos.' };
+    const r = s.last, linked = linkedLogin();
+    if (r.slug && r.live && r.loggedIn === false) return { kind: 'logout', text: 'A Kick está deslogada nessa aba: assim a conta não ganha pontos.' };
     if (r.login && linked && r.login !== linked) return { kind: 'other-login', text: `A aba está logada na Kick como ${r.login}, mas o treinador está vinculado a ${linked}: os resgates não valem.` };
-    if (stoppedSince !== null && t - stoppedSince >= STOPPED_MS) return { kind: 'stopped', text: `Player da Kick parado em ${r.slug} há ${minutes(t - stoppedSince)} min.` };
+    if (s.stoppedSince !== null && t - s.stoppedSince >= STOPPED_MS) return { kind: 'stopped', text: `Player da Kick parado em ${r.slug} há ${minutes(t - s.stoppedSince)} min.` };
     if (r.slug && r.live && r.playing && history.has(r.slug) && !r.approx && t - lastGain.get(r.slug) >= NO_POINTS_MS) {
       return { kind: 'no-points', text: `Os pontos da Kick não sobem há ${minutes(t - lastGain.get(r.slug))} min em ${r.slug} (a live está tocando).` };
     }
+    const twin = active(t).find(([other, o]) => other !== id && o.last.slug && o.last.slug === r.slug && o.firstAt < s.firstAt);
+    if (twin) return { kind: 'same-live', text: `Duas abas na mesma live (${r.slug}): a Kick só conta uma.` };
     if (anyOn && !r.slug) return { kind: 'off-live', text: 'A aba da Kick não está numa live.' };
     if (anyOn && r.slug && !lives.includes(r.slug)) return { kind: 'off-live', text: `A aba está em ${r.slug}, que não é live oficial do PokeIdle agora (sem bônus).` };
     return null;
   }
 
   function evaluate(t = now()) {
-    const next = diagnose(t);
-    const before = problem;
-    problem = next;
-    if (next?.kind !== before?.kind) {
-      if (next && NOTIFY_KINDS.has(next.kind)) alert(`📺 ${next.text}`, true);
-      else if (!next && before && NOTIFY_KINDS.has(before.kind)) alert('📺 Kick: voltou ao normal.', false);
-      return true;
+    const s = settings();
+    let moved = false;
+    for (const [id, tab] of [...tabs]) if (t - tab.lastAt > FORGET_MS) { tabs.delete(id); moved = true; }
+    const lives = s.enabled ? onAir() : null;
+    for (const [id, tab] of tabs) {
+      const next = s.enabled ? diagnoseTab(id, tab, t, lives) : null;
+      const before = tab.problem;
+      tab.problem = next;
+      if (next?.kind !== before?.kind) {
+        moved = true;
+        if (next && NOTIFY_KINDS.has(next.kind)) alert(`📺 ${label(id)}${next.text}`, true);
+        else if (!next && before && NOTIFY_KINDS.has(before.kind)) alert(`📺 ${label(id)}Kick: voltou ao normal.`, false);
+      } else if (next && before && next.text !== before.text) moved = true;
     }
-    return Boolean(next && before && next.text !== before.text);
+    const official = active(t).filter(([, tab]) => tab.last.slug && lives?.includes(tab.last.slug)).length;
+    const next = s.enabled && official > MAX_LIVES ? { kind: 'too-many', text: `${official} abas em lives oficiais: a Kick só dá pontos em ${MAX_LIVES} ao mesmo tempo.` } : null;
+    if (next?.text !== globalProblem?.text) moved = true;
+    globalProblem = next;
+    return moved;
+  }
+
+  // Live oficial no ar mais vista que não esteja aberta em outra aba.
+  function pick(id, lives, t) {
+    const open = new Set(active(t).filter(([other]) => other !== id).map(([, o]) => o.last.slug).filter(Boolean));
+    const current = tabs.get(id)?.last.slug;
+    return lives.find(l => { const name = String(l.name).toLowerCase(); return SLUG.test(name) && name !== current && !open.has(name); });
   }
 
   return {
-    // Relatório da aba. A resposta diz para onde ir (outra live oficial) e se é para recarregar a aba.
+    // Relatório de uma aba. A resposta diz para onde ir (outra live oficial) e se é para recarregar a aba.
     report(raw) {
       const r = cleanReport(raw), t = now(), s = settings();
-      last = r; lastAt = t;
+      let tab = tabs.get(r.tab);
+      if (!tab) { tab = { firstAt: t, stoppedSince: null, lastOfficial: null, lastSwitchAt: -Infinity, lastReloadAt: -Infinity, problem: null }; tabs.set(r.tab, tab); }
+      tab.last = r; tab.lastAt = t;
+      if (r.version) version = r.version;
+      if (r.mode) mode = r.mode;
+      if (r.login) login = r.login;
+      if (r.loggedIn !== null) loggedIn = r.loggedIn;
       if (!s.enabled) { changed(); return { ok: true, go: null, reload: false, enabled: false }; }
       if (r.slug && r.points !== null) recordPoints(r.slug, r.points, t);
-      stoppedSince = r.live && !r.playing ? stoppedSince ?? t : null;
+      tab.stoppedSince = r.live && !r.playing ? tab.stoppedSince ?? t : null;
       const lives = officialLives() ?? [];
       const names = lives.map(l => String(l.name).toLowerCase());
       let go = null;
-      if (s.autoSwitch && names.length && t - lastSwitchAt >= SWITCH_GAP_MS) {
-        // A live acabou (a página continua no canal) ou a Kick levou a aba para outro canal (raid) depois que a live
-        // oficial saiu do ar. Troca para a oficial mais vista que esteja no ar.
+      if (s.autoSwitch && names.length && t - tab.lastSwitchAt >= SWITCH_GAP_MS) {
+        // A live acabou (a página continua no canal), a Kick levou a aba para outro canal (raid) depois que a live
+        // oficial saiu do ar, ou esta aba está na mesma live que uma aba mais antiga.
         const ended = r.slug && r.live === false;
-        const raided = r.slug && lastOfficial && r.slug !== lastOfficial && !names.includes(r.slug) && !names.includes(lastOfficial);
-        if (ended || raided) {
-          const target = lives.find(l => String(l.name).toLowerCase() !== r.slug && SLUG.test(String(l.name)));
+        const raided = r.slug && tab.lastOfficial && r.slug !== tab.lastOfficial && !names.includes(r.slug) && !names.includes(tab.lastOfficial);
+        const twin = r.slug && names.includes(r.slug) && active(t).some(([other, o]) => other !== r.tab && o.last.slug === r.slug && o.firstAt < tab.firstAt);
+        if (ended || raided || twin) {
+          const target = pick(r.tab, lives, t);
           if (target) {
             go = String(target.name);
-            lastSwitchAt = t;
-            alert(`📺 A live de ${r.slug} acabou: troquei a aba da Kick para ${go}.`, false);
+            tab.lastSwitchAt = t;
+            alert(twin ? `📺 Duas abas estavam em ${r.slug}: troquei uma para ${go}.` : `📺 ${lead(r.tab, `a live de ${r.slug} acabou: troquei a aba da Kick para ${go}.`)}`, false);
           }
         }
       }
-      if (r.slug && names.includes(r.slug)) lastOfficial = r.slug;
+      if (r.slug && names.includes(r.slug)) tab.lastOfficial = r.slug;
       let reload = false;
-      if (!go && s.autoReload && stoppedSince !== null && t - stoppedSince >= RELOAD_AFTER_MS && t - lastReloadAt >= RELOAD_GAP_MS) {
-        reload = true; lastReloadAt = t;
-        alert(`📺 Player da Kick travado em ${r.slug}: recarreguei a aba.`, false);
+      if (!go && s.autoReload && tab.stoppedSince !== null && t - tab.stoppedSince >= RELOAD_AFTER_MS && t - tab.lastReloadAt >= RELOAD_GAP_MS) {
+        reload = true; tab.lastReloadAt = t;
+        alert(`📺 ${lead(r.tab, `player da Kick travado em ${r.slug}: recarreguei a aba.`)}`, false);
       }
       evaluate(t);
       changed();
       return { ok: true, go, reload, enabled: true };
     },
     tick() { if (evaluate()) changed(); },
-    problem: () => problem,
+    // Problema mais importante (para o selo e o resumo).
+    problem() {
+      const all = [...[...tabs.values()].map(tab => tab.problem), globalProblem].filter(Boolean);
+      all.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
+      return all[0] ?? null;
+    },
     state() {
-      const t = now(), r = last, names = onAir();
+      const t = now(), names = onAir();
+      const list = ordered().map(([id, tab], index) => {
+        const r = tab.last;
+        return {
+          id, index: index + 1, connected: t - tab.lastAt <= SILENT_MS, lastAt: tab.lastAt,
+          slug: r.slug, official: Boolean(r.slug && names?.includes(r.slug)), live: r.live, playing: r.playing, muted: r.muted, hidden: r.hidden,
+          points: r.points, approx: r.approx, pointsSource: r.pointsSource,
+          perHour: r.slug ? perHour(r.slug, t) : null, lastGainAt: r.slug ? lastGain.get(r.slug) ?? 0 : 0,
+          problem: tab.problem ? { ...tab.problem } : null
+        };
+      });
+      const problems = [...list.filter(tab => tab.problem).map(tab => ({ ...tab.problem, text: `${list.length > 1 ? `Aba ${tab.index}: ` : ''}${tab.problem.text}` })), ...(globalProblem ? [{ ...globalProblem }] : [])];
+      problems.sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
       return {
-        connected: Boolean(r) && t - lastAt <= SILENT_MS, lastAt: r ? lastAt : 0, version: r?.version ?? '',
-        slug: r?.slug ?? null, official: Boolean(r?.slug && names?.includes(r.slug)), live: r?.live ?? null, playing: Boolean(r?.playing),
-        muted: r?.muted ?? null, hidden: Boolean(r?.hidden), login: r?.login ?? null, linked: linkedLogin(),
-        points: r?.points ?? null, approx: Boolean(r?.approx), pointsSource: r?.pointsSource ?? '',
-        perHour: r?.slug ? perHour(r.slug, t) : null, lastGainAt: r?.slug ? lastGain.get(r.slug) ?? 0 : 0,
-        problem: problem ? { ...problem } : null, lives: names ?? []
+        connected: list.some(tab => tab.connected), lastAt: Math.max(0, ...list.map(tab => tab.lastAt)), version, mode,
+        outdated: Boolean(version && scriptVersion && newer(scriptVersion, version)),
+        tabs: list, login, loggedIn, linked: linkedLogin(), maxLives: MAX_LIVES,
+        problem: problems[0] ?? null, problems, lives: names ?? []
       };
     }
   };
 }
 
-module.exports = { createKickWatch, cleanReport, NOTIFY_KINDS, SILENT_MS, STOPPED_MS, NO_POINTS_MS };
+module.exports = { createKickWatch, cleanReport, NOTIFY_KINDS, SILENT_MS, STOPPED_MS, NO_POINTS_MS, MAX_LIVES };
