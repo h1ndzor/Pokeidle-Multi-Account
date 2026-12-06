@@ -101,6 +101,18 @@ A Torre tem uma entrada por dia, renova às **18h** de Brasília, custa Boss Tok
 
 **Lembrete:** no horário de cada conta (padrão **16h**; liga, desliga e muda em **🗼 Torre → Lembrete** ou em **🧩 Por conta**), se ela ainda não fez a Torre de hoje e tem tokens para entrar, chega um lembrete. Com a entrada automática ligada, o lembrete espera 15 minutos depois do horário da entrada: vira o aviso de que ela não deu certo. Para conferir, o app abre e fecha a janela da Torre nas contas (menos na ampliada). O lembrete segue a opção **Lembretes** dos alertas.
 
+## 📺 Vigia da Kick
+
+Para a conta que usa os bônus da Kick (os pontos do canal das lives oficiais viram horas de bônus no jogo). O jogo só sabe dos resgates; quem sabe se a live está tocando e se os pontos sobem é a aba da Kick. Por isso, um script no Firefox conta isso para o app.
+
+**Instalar (uma vez):** em **Configurações → 📺 Kick**, ligue o vigia e siga os 3 passos: instalar a extensão **Violentmonkey** no Firefox, clicar em **Instalar o script** (o Firefox abre o script e o Violentmonkey pede para confirmar) e abrir uma live oficial logado na Kick com a conta vinculada ao treinador.
+
+- **Agora:** se o script está conectado, canal (e se é live oficial), live no ar, player tocando, saldo de pontos (pontos por hora e último ponto), quem está logado na Kick (e se é a conta vinculada ao treinador), bônus da Kick valendo e lives oficiais no ar.
+- **Avisos** (Windows e celular, tipo "Vigia da Kick"): aba sem notícia há 3 min com live oficial no ar (aba fechada, descarregada ou Firefox fechado), player parado há 2 min, pontos sem subir há 12 min com a live tocando (a Kick dá 10 a cada 5 min), Kick deslogada ou logada com outra conta.
+- **Trocar de live sozinho:** quando a live acaba (ou a Kick leva a aba para outro canal depois que a live oficial saiu do ar), a aba vai para a live oficial mais vista que estiver no ar.
+- **Player travado:** o script tenta dar play de novo; com **Recarregar a aba** ligado, recarrega depois de 3 min parado.
+- O script só roda na kick.com e só fala com este PC (`127.0.0.1:38617`, com uma chave). O saldo de pontos vem do que a própria página da Kick recebe ou do número embaixo do chat.
+
 ## Passe de Batalha
 
 **🎟 Passe** na barra de cima (ou **Ctrl+Alt+P**) pega o prêmio do dia do Passe de Batalha em todas as contas de uma vez, inclusive o prêmio VIP do dia, se o VIP estiver ativo. O número ao lado do botão mostra quantas contas têm prêmio para pegar agora (o app confere a cada 20 segundos, pelo mesmo selo que o jogo põe no botão do Passe).

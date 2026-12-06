@@ -296,6 +296,8 @@ function createMonitor({ accounts, label, options, saveVotes = () => {}, notify,
     probeAll,
     checkMemory,
     note: (i, type, text) => { remember(i, type, text); changed(); },
+    // Aviso com notificação (respeita a opção do tipo nos alertas).
+    alert: (i, type, text) => { push(i, type, text); changed(); },
     // Lembrete com notificação (respeita "Lembretes" nos alertas). Uma conta só: o clique abre a conta.
     remind: (text, ids = []) => { push(ids.length === 1 ? ids[0] : null, 'reminders', text); changed(); },
     problemOf: i => active.get(i) ?? null,
@@ -308,7 +310,7 @@ function createMonitor({ accounts, label, options, saveVotes = () => {}, notify,
         memoryLimit: settings ? memoryLimit(settings.limitMb, baseline.get(i)) : null,
         reload: reloads.get(i) ? { at: reloads.get(i).at, mb: reloads.get(i).mb } : null, watching: debuggers.has(i), stats: g.stats() };
     },
-    state: () => ({ lives: lives.map(l => ({ ...l })), recent: recent.slice(0, 8).map(r => ({ ...r })), nextDaily: nextDaily(18, now()) })
+    state: () => ({ lives: lives.map(l => ({ ...l })), livesKnown: Boolean(livesKnown), recent: recent.slice(0, 8).map(r => ({ ...r })), nextDaily: nextDaily(18, now()) })
   };
 }
 

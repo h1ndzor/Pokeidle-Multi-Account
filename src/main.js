@@ -1,5 +1,6 @@
 // Processo principal: cria as janelas e mantém as quatro sessões vivas.
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, shell, dialog, Notification, net, session, powerSaveBlocker, screen, safeStorage } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, shell, dialog, Notification, net, session, powerSaveBlocker, screen, safeStorage, clipboard } = require('electron');
+const crypto = require('node:crypto');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -14,6 +15,11 @@ const { createRemoteAlerts, validSecret, validChat, CHANNELS: REMOTE_CHANNELS, D
 const { createPasse } = require('./passe');
 const { createTorreAuto, TARGETS: TORRE_TARGETS, validHour, ENTRY_HOUR, REMIND_HOUR: TORRE_REMIND_HOUR } = require('./torre-auto');
 const { frame } = require('./ui-layout');
+const { createKickWatch } = require('./kick-watch');
+const { createKickBridge } = require('./kick-bridge');
+const { buildUserscript } = require('./kick-userscript');
+const KICK_PORT = 38617;
+const VIOLENTMONKEY_URL = 'https://addons.mozilla.org/firefox/addon/violentmonkey/';
 const browsers = detectBrowsers();
 app.setName('PokeIdle Multi');
 if (process.platform === 'win32') app.setAppUserModelId('local.pokeidle.multi');
@@ -32,7 +38,7 @@ const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
 let config = { accountCount: 4, alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
-  notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false },
+  notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null,
   torreSwap: { enabled: [false, false, false, false] }, passeAuto: [false, false, false, false],
   torreAuto: { enabled: [false, false, false, false], alvo: [10, 10, 10, 10], done: ['', '', '', ''], hour: Array(4).fill(ENTRY_HOUR), remind: [true, true, true, true], remindHour: Array(4).fill(TORRE_REMIND_HOUR) },
@@ -41,6 +47,8 @@ let config = { accountCount: 4, alerts: true, autoRecover: false, names: ['Conta
   accountAlerts: { windows: [true, true, true, true], remote: [true, true, true, true] },
   // Posição de cada conta na grade e na barra: order[posição] = conta. Login e dados continuam presos à conta.
   order: [0, 1, 2, 3],
+  // Vigia da live da Kick (script no Firefox): só para a conta que usa os bônus da Kick.
+  kick: { enabled: false, account: 3, autoSwitch: true, autoReload: true, token: '' },
   remote: { channel: 'off', secret: '', chat: '', types: { ...REMOTE_DEFAULT_TYPES } } };
 const bools = (value, fallback) => (Array.isArray(value) && value.length === 4 ? value.map(v => (typeof v === 'boolean' ? v : fallback)) : null);
 const isOrder = value => Array.isArray(value) && value.length === 4 && [0, 1, 2, 3].every(id => value.includes(id));
@@ -91,6 +99,11 @@ try {
   config.accountAlerts.windows = bools(saved.accountAlerts?.windows, true) ?? config.accountAlerts.windows;
   config.accountAlerts.remote = bools(saved.accountAlerts?.remote, true) ?? config.accountAlerts.remote;
   if (isOrder(saved.order)) config.order = [...saved.order];
+  if (saved.kick && typeof saved.kick === 'object') {
+    for (const key of ['enabled', 'autoSwitch', 'autoReload']) if (typeof saved.kick[key] === 'boolean') config.kick[key] = saved.kick[key];
+    if (Number.isInteger(saved.kick.account) && saved.kick.account >= 0 && saved.kick.account <= 3) config.kick.account = saved.kick.account;
+    if (typeof saved.kick.token === 'string' && /^[a-f0-9]{32}$/.test(saved.kick.token)) config.kick.token = saved.kick.token;
+  }
   if (Array.isArray(saved.votedAt) && saved.votedAt.length === 4) config.votedAt = saved.votedAt.map(v => Number.isFinite(v) && v > 0 ? v : 0);
   if (Array.isArray(saved.enabled) && saved.enabled.length === 4) config.enabled = saved.enabled.map(v => v !== false);
   if (Array.isArray(saved.muted) && saved.muted.length === 4) config.muted = saved.muted.map(value => value === true);
@@ -207,6 +220,7 @@ const remote = createRemoteAlerts({
   fetch: (url, init) => net.fetch(url, init),
   changed: () => publish()
 });
+const gameStates = new Map(); // conta -> estado do jogo (game-watch.js)
 const monitor = createMonitor({
   accounts: () => closing ? [] : accounts.map((a, i) => ({ id: i, wc: a.view?.webContents })).filter(p => p.wc && !p.wc.isDestroyed()),
   label: i => config.names[i],
@@ -221,12 +235,30 @@ const monitor = createMonitor({
   },
   memory: accountMemory,
   changed: () => publish(),
-  observe: (i, game) => { torreSwap.observe(i, game); torreAuto.observe(i, game); },
+  observe: (i, game) => { gameStates.set(i, game); torreSwap.observe(i, game); torreAuto.observe(i, game); },
   forward: ({ account, type, text }) => {
     if (Number.isInteger(account) && config.accountAlerts.remote[account] === false) return;
     remote.forward({ type, text, title: account === null || account === undefined ? 'PokeIdle Multi' : `PokeIdle · ${config.names[account]}` });
   }
 });
+// Vigia da Kick: o script no Firefox manda o estado da aba (kick-bridge.js) e o app decide (kick-watch.js).
+const kickInfo = id => gameStates.get(id)?.kick?.() ?? null;
+const kickWatch = createKickWatch({
+  settings: () => config.kick,
+  officialLives: () => { const g = monitor.state(); return g.livesKnown ? g.lives.filter(l => l.platform === 'kick') : null; },
+  linkedLogin: () => kickInfo(config.kick.account)?.login ?? null,
+  alert: (text, notify) => (notify ? monitor.alert(config.kick.account, 'kick', text) : monitor.note(config.kick.account, 'kick', text)),
+  changed: () => publish()
+});
+const kickBridge = createKickBridge({
+  port: KICK_PORT, token: () => config.kick.token,
+  script: port => buildUserscript({ port, token: config.kick.token }),
+  onReport: body => kickWatch.report(body)
+});
+async function applyKick() {
+  if (config.kick.enabled && !closing) await kickBridge.start(); else await kickBridge.stop();
+  publish();
+}
 // Impede a suspensão do Windows (a tela ainda pode apagar) enquanto a opção estiver ligada.
 function applyKeepAwake() {
   const on = config.keepAwake && !closing;
@@ -381,7 +413,11 @@ function updateMetrics() {
   metricsTimer.unref();
 }
 function state() {
-  return { order: visibleOrder(), accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+  const kickAccount = config.kick.account, kickGame = kickInfo(kickAccount);
+  const kick = { enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload,
+    bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
+    firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
+  return { kick, order: visibleOrder(), accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
     remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
     id: i, name: config.names[i], color: config.colors[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
@@ -636,7 +672,7 @@ function createWindow() {
   // Estado do ULTRA de cada conta (a pessoa também pode ligar ou sair pelo próprio jogo) e prêmio do Passe disponível.
   ultraTimer = setInterval(() => { if (!closing && win && !win.isMinimized()) void ultra.refreshAll(); }, 20000);
   // Passe e Torre diária continuam com o app minimizado (pegar sozinho e lembretes).
-  dailyTimer = setInterval(() => { if (!closing) { void passe.refreshAll(); void torreAuto.tick(); } }, 20000);
+  dailyTimer = setInterval(() => { if (!closing) { void passe.refreshAll(); void torreAuto.tick(); kickWatch.tick(); } }, 20000);
   ultraTimer.unref();
   win.on('resize', layout);
   for (const name of ['minimize', 'restore', 'show']) win.on(name, () => { layout(); updateMetrics(); publish(); });
@@ -646,7 +682,7 @@ function createWindow() {
     saveWindowState();
     closing = true;
     clearInterval(networkTimer); clearInterval(ultraTimer); clearInterval(dailyTimer); accounts.forEach(a => a.health?.stop());
-    monitor.stopAll(); sniper.closeAll(); applyKeepAwake();
+    monitor.stopAll(); sniper.closeAll(); applyKeepAwake(); void kickBridge.stop();
     // Garante que as gravações pendentes de cookies sejam enviadas ao disco.
     Promise.allSettled(accounts.filter(a => a.view).map(a => a.view.webContents.session.cookies.flushStore()))
       .finally(() => win.destroy());
@@ -855,6 +891,26 @@ else {
         try { save(); } catch (error) { for (const key of keys) config.torreAuto[key][value.id] = previous[key]; throw error; }
         if (keys.some(key => ['enabled', 'hour'].includes(key))) void torreAuto.tick();
       }
+      else if (command === 'kick-options') {
+        if (!value || typeof value !== 'object') throw new Error('Opção inválida.');
+        for (const key of ['enabled', 'autoSwitch', 'autoReload']) if (value[key] !== undefined && typeof value[key] !== 'boolean') throw new Error('Opção inválida.');
+        if (value.account !== undefined && (!Number.isInteger(value.account) || value.account < 0 || value.account > 3)) throw new Error('Conta inválida.');
+        const previous = { ...config.kick };
+        for (const key of ['enabled', 'autoSwitch', 'autoReload', 'account']) if (value[key] !== undefined) config.kick[key] = value[key];
+        try { save(); } catch (error) { config.kick = previous; throw error; }
+        await applyKick();
+      }
+      else if (command === 'kick-install' || command === 'kick-violentmonkey') {
+        // Abre no Firefox (se estiver instalado) o script ou a página do Violentmonkey.
+        if (command === 'kick-install' && !kickBridge.status().listening) throw new Error('Ligue o vigia da Kick primeiro.');
+        const url = command === 'kick-install' ? kickBridge.scriptUrl() : VIOLENTMONKEY_URL;
+        const firefox = browsers.find(b => b.id === 'firefox' && b.executable);
+        await openBrowserLink(url, firefox ? 'firefox' : 'default', { openExternal: target => shell.openExternal(target), browsers });
+      }
+      else if (command === 'kick-copy') {
+        if (!kickBridge.status().listening) throw new Error('Ligue o vigia da Kick primeiro.');
+        clipboard.writeText(kickBridge.scriptUrl());
+      }
       else if (command === 'account-alerts') {
         if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3) throw new Error('Opção inválida.');
         const keys = ['windows', 'remote'].filter(key => value[key] !== undefined);
@@ -969,6 +1025,9 @@ else {
     void sniper.start(); void hunt.start();
     createWindow();
     monitor.start();
+    // Chave do vigia da Kick: criada uma vez e guardada (o script instalado no Firefox usa a mesma).
+    if (!config.kick.token) { config.kick.token = crypto.randomBytes(16).toString('hex'); try { save(); } catch { /* Tenta de novo na próxima abertura. */ } }
+    void applyKick();
     if (app.isPackaged && configured) {
       const timer = setTimeout(() => { if (!closing) void updates.action('check'); }, 10000);
       timer.unref();

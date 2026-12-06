@@ -5,9 +5,10 @@ const CHANNELS = ['off', 'discord', 'telegram', 'ntfy'];
 const CHANNEL_NAMES = { discord: 'Discord', telegram: 'Telegram', ntfy: 'ntfy' };
 const REMOTE_TYPES = {
   quedas: 'Conta caída ou parada', lenta: 'Ritmo de abates caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros',
-  reminders: 'Lembretes (voto, Passe, Torre)', 'torre-dia': 'Torre diária (entrou e terminou)', sniper: 'Compras do Rotom Sniper', lives: 'Live oficial começou'
+  reminders: 'Lembretes (voto, Passe, Torre)', 'torre-dia': 'Torre diária (entrou e terminou)', sniper: 'Compras do Rotom Sniper', lives: 'Live oficial começou',
+  kick: 'Vigia da Kick (live parada, pontos parados)'
 };
-const DEFAULT_TYPES = { quedas: true, lenta: true, shiny: true, p5: true, drop: true, reminders: true, 'torre-dia': true, sniper: false, lives: false };
+const DEFAULT_TYPES = { quedas: true, lenta: true, shiny: true, p5: true, drop: true, reminders: true, 'torre-dia': true, sniper: false, lives: false, kick: true };
 const MAX_QUEUE = 20;
 const GAP_MS = 1500;
 const TIMEOUT_MS = 10000;

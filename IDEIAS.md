@@ -21,3 +21,4 @@
 - **Lugar de cada conta na grade:** escolhido pelo app (a ordem vale para a grade, a barra e as listas); nome e cor já existiam.
 - **Telegram:** botão "Descobrir meu chat".
 - **Alerta falso do GitHub:** token de mentira trocado nos testes.
+- **Vigia da Kick:** script no Firefox (Violentmonkey) manda live, player, login e pontos para o app (127.0.0.1); avisos quando para e troca sozinha para outra live oficial quando a atual acaba (`src/kick-*.js`). A conferir ao vivo: de onde sai o saldo de pontos na página da Kick.

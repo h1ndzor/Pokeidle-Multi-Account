@@ -257,3 +257,12 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 
 /* Respeita a ocultação da quarta conta em elementos flex/grid. */
 [hidden] { display: none !important; }
+
+/* Vigia da Kick */
+.kick-status { display: grid; gap: 4px; margin: 0; }
+.kick-status > div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 10px; padding: 3px 0; border-bottom: 1px solid #1c2738; }
+.kick-status dt { color: #8fa3bf; }
+.kick-status dd { margin: 0; overflow-wrap: anywhere; }
+.kick-problem { margin: 0 0 10px; padding: 8px 10px; border-radius: 6px; background: #3b1d27; color: #fecdd3; }
+.kick-steps { margin: 0 0 10px; padding-left: 20px; display: grid; gap: 8px; }
+.kick-steps button, #kick-copy { margin-left: 4px; }
