@@ -187,3 +187,27 @@ test('aviso de uma aba diz qual é quando há duas', () => {
   t.now += 2 * min; report(tab('abadois2', { slug: 'canal2', playing: false })); report(tab('abaum1', { slug: 'canal1', points: 110 }));
   assert.ok(alerts.some(([text, notify]) => notify && text === '📺 Aba 2: Player da Kick parado em canal2 há 2 min.'));
 });
+
+test('script novo substitui a entrada do 1.0.0 e não troca a live por engano', () => {
+  const { watch, report, alerts, t } = setup();
+  report({ slug: 'canal1' }); // 1.0.0: sem nome de aba
+  t.now += 20000;
+  const r = report(tab('abanova1', { slug: 'canal1', v: '1.1.0' })); // a mesma aba depois do F5
+  assert.equal(r.go, null);
+  assert.deepEqual(watch.state().tabs.map(x => x.id), ['abanova1']);
+  assert.deepEqual(alerts, []);
+});
+
+test('aba fechada há pouco na mesma live não faz a aba nova trocar de live', () => {
+  const { report, t } = setup();
+  report(tab('abaum1', { slug: 'canal1' }));
+  t.now += 2 * min; // a aba 1 foi fechada (não manda mais nada)
+  assert.equal(report(tab('abadois2', { slug: 'canal1' })).go, null);
+});
+
+test('player parado em aba de fundo explica o bloqueio do Firefox', () => {
+  const { watch, report, t } = setup();
+  report({ playing: false, hidden: true });
+  t.now += 2 * min; report({ playing: false, hidden: true });
+  assert.match(watch.problem().text, /segundo plano: o Firefox só dá play depois que você abre a aba uma vez/);
+});
