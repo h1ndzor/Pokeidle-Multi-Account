@@ -139,7 +139,7 @@
 
             <section id="kick-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-kick" tabindex="-1" hidden>
               <div class="section-head"><h2>📺 Vigia da Kick</h2></div>
-              <p class="section-desc">Para a conta que usa os bônus da Kick. Um script no Firefox conta para o app se a live está tocando e se os pontos do canal sobem. Quando a live acaba, a aba troca sozinha para outra live oficial do PokeIdle que esteja no ar.</p>
+              <p class="section-desc">Para a conta que usa os bônus da Kick. Um script no Firefox conta para o app se as lives estão tocando e se os pontos do canal sobem. A Kick dá pontos em até 2 lives ao mesmo tempo: pode deixar 2 abas abertas, cada uma é vigiada. Quando uma live acaba, a aba troca sozinha para outra live oficial no ar que não esteja na outra aba.</p>
               <div class="card">
                 <h3>Agora</h3>
                 <p id="kick-problem" class="kick-problem" role="status" hidden></p>
@@ -149,7 +149,7 @@
                 <h3>Opções</h3>
                 <label class="setting" for="kick-enabled"><span class="setting-text"><strong>Vigia ligado</strong><small id="kick-bridge-note">O app escuta o script só neste PC (127.0.0.1).</small></span><input type="checkbox" id="kick-enabled" class="switch"></label>
                 <label class="setting" for="kick-account"><span class="setting-text"><strong>Conta</strong><small>A que recebe os avisos e cujo vínculo com a Kick é conferido.</small></span><select id="kick-account"></select></label>
-                <label class="setting" for="kick-switch"><span class="setting-text"><strong>Trocar de live sozinho</strong><small>Quando a live acaba (ou a Kick leva a aba para outro canal), vai para a live oficial mais vista no ar.</small></span><input type="checkbox" id="kick-switch" class="switch"></label>
+                <label class="setting" for="kick-switch"><span class="setting-text"><strong>Trocar de live sozinho</strong><small>Quando a live acaba (ou a Kick leva a aba para outro canal), vai para a live oficial mais vista no ar que não esteja aberta na outra aba. Duas abas na mesma live: uma muda de live.</small></span><input type="checkbox" id="kick-switch" class="switch"></label>
                 <label class="setting" for="kick-reload"><span class="setting-text"><strong>Recarregar a aba se o player travar</strong><small>Antes, o script tenta dar play de novo. Recarrega depois de 3 min parado.</small></span><input type="checkbox" id="kick-reload" class="switch"></label>
               </div>
               <div class="card">
@@ -157,7 +157,7 @@
                 <ol class="kick-steps">
                   <li>Instale a extensão <strong>Violentmonkey</strong> no Firefox. <button type="button" id="kick-vm">Abrir a página dela</button></li>
                   <li>Com o vigia ligado, clique em <button type="button" id="kick-install">Instalar o script</button> e confirme no Violentmonkey.</li>
-                  <li>Abra uma live oficial na Kick, logado com a conta da Kick vinculada ao treinador. Em até 1 min, "Agora" mostra "conectado".</li>
+                  <li>Abra (ou recarregue com F5) até 2 lives oficiais na Kick, logado com a conta da Kick vinculada ao treinador. Em até 1 min, "Agora" mostra as abas conectadas.</li>
                 </ol>
                 <small>O script só roda na kick.com e só fala com este PC. Se o Firefox não abrir sozinho: <button type="button" id="kick-copy">Copiar o link do script</button> e cole no Firefox.</small>
               </div>

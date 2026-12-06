@@ -2,21 +2,24 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createKickWatch, cleanReport } = require('../src/kick-watch');
 
-function setup({ settings = {}, lives = [{ name: 'canal1', viewers: 50 }, { name: 'canal2', viewers: 20 }], linked = 'yuri' } = {}) {
+function setup({ settings = {}, lives = [{ name: 'canal1', viewers: 50 }, { name: 'canal2', viewers: 20 }, { name: 'canal3', viewers: 10 }], linked = 'yuri', scriptVersion = '1.1.0' } = {}) {
   const t = { now: Date.parse('2026-12-05T23:00:00Z') };
   const alerts = [];
   const opts = { enabled: true, autoSwitch: true, autoReload: true, ...settings };
   const env = { lives };
   const watch = createKickWatch({ now: () => t.now, settings: () => opts, officialLives: () => env.lives, linkedLogin: () => linked,
-    alert: (text, notify) => alerts.push([text, notify]) });
+    alert: (text, notify) => alerts.push([text, notify]), scriptVersion });
   const report = (patch = {}) => watch.report({ v: '1.0.0', slug: 'canal1', live: true, playing: true, hasVideo: true, login: 'Yuri', points: 100, url: 'https://kick.com/canal1', ...patch });
   return { watch, report, alerts, t, opts, env };
 }
 const min = 60000;
 
 test('relatório limpo: só passa o que tem formato conhecido', () => {
-  const r = cleanReport({ slug: 'Canal_1', login: 'Yuri.X', points: 12.5, url: 'https://evil.example/x', live: 'sim', playing: 1, pointsSource: 'a'.repeat(200) });
-  assert.equal(r.slug, 'canal_1'); assert.equal(r.login, 'yuri.x'); assert.equal(r.points, null); assert.equal(r.url, '');
+  const r = cleanReport({ slug: 'Canal_1', login: 'Yuri.X', points: 12.5, url: 'https://evil.example/x', live: 'sim', playing: 1, pointsSource: 'a'.repeat(200), tab: '../x' });
+  assert.equal(r.slug, 'canal_1'); assert.equal(r.login, 'yuri.x'); assert.equal(r.points, null); assert.equal(r.url, ''); assert.equal(r.tab, 'aba');
+  assert.equal(cleanReport({ points: 10 }).loggedIn, true, 'saldo na tela = logada (script 1.0.0)');
+  assert.equal(cleanReport({}).loggedIn, null);
+  assert.equal(cleanReport({ loggedIn: false, points: 10 }).loggedIn, false);
   assert.equal(r.live, null); assert.equal(r.playing, false); assert.equal(r.pointsSource.length, 80);
   assert.equal(cleanReport({ slug: '../x', url: 'https://kick.com/canal' }).slug, null);
   assert.equal(cleanReport({ url: 'https://kick.com/canal' }).url, 'https://kick.com/canal');
@@ -27,10 +30,10 @@ test('tudo certo: conectado, pontos por hora e sem problema', () => {
   const { watch, report, t } = setup();
   for (let k = 0; k <= 6; k++) { report({ points: 100 + k * 10 }); t.now += 5 * min; }
   t.now -= 5 * min;
-  const s = watch.state();
-  assert.equal(s.connected, true); assert.equal(s.official, true); assert.equal(s.points, 160);
-  assert.equal(s.perHour, 120); // 10 pontos a cada 5 min
-  assert.equal(s.problem, null);
+  const s = watch.state(), tab = s.tabs[0];
+  assert.equal(s.connected, true); assert.equal(tab.official, true); assert.equal(tab.points, 160);
+  assert.equal(tab.perHour, 120); // 10 pontos a cada 5 min
+  assert.equal(s.problem, null); assert.equal(s.outdated, true, 'relatório veio da 1.0.0');
 });
 
 test('pontos que não sobem com a live tocando: avisa uma vez e "voltou" quando sobe', () => {
@@ -52,7 +55,7 @@ test('resgate (saldo cai) não conta como pontos parados nem estraga a conta por
   t.now += 4 * min; report({ points: 120 });
   t.now += 5 * min; report({ points: 130 });
   assert.equal(watch.problem(), null);
-  assert.equal(watch.state().perHour, 120);
+  assert.equal(watch.state().tabs[0].perHour, 120);
 });
 
 test('player parado: avisa em 2 min e manda recarregar em 3 min (se ligado)', () => {
@@ -76,6 +79,7 @@ test('live acabou: troca para a oficial mais vista no ar, no máximo uma vez por
   t.now += 30000;
   const r = report({ live: false, playing: false, hasVideo: false });
   assert.equal(r.go, 'canal2');
+  assert.equal(alerts.at(-1)[0].startsWith('📺 A live de canal1'), true, 'uma aba só: sem "Aba 1"');
   assert.match(alerts.at(-1)[0], /A live de canal1 acabou: troquei a aba da Kick para canal2/);
   t.now += 30000; assert.equal(report({ live: false }).go, null, 'espera 1 min entre trocas');
   t.now += 31000; assert.equal(report({ live: false }).go, 'canal2');
@@ -108,14 +112,19 @@ test('aba sem notícia há 3 min com live oficial no ar avisa; sem live no ar, n
   assert.equal(watch.problem().kind, 'silent');
   assert.equal(alerts.at(-1)[1], true);
   assert.equal(watch.state().connected, false);
+  t.now += 15 * min; watch.tick();
+  assert.deepEqual(watch.state().tabs, [], 'aba sem notícia há 15 min some da lista');
   env.lives = []; watch.tick();
   assert.equal(watch.problem(), null);
 });
 
 test('deslogada, ou logada com outra conta da Kick que não a do treinador', () => {
   const a = setup();
-  a.report({ login: null });
+  a.report({ login: null, loggedIn: false });
   assert.equal(a.watch.problem().kind, 'logout');
+  const unknown = setup();
+  unknown.report({ login: null, points: null, loggedIn: null });
+  assert.equal(unknown.watch.problem(), null, 'sem saber se está logada, não avisa');
   const b = setup({ linked: 'yuri' });
   b.report({ login: 'outra' });
   assert.match(b.watch.problem().text, /logada na Kick como outra, mas o treinador está vinculado a yuri/);
@@ -133,4 +142,48 @@ test('vigia desligado: aceita o relatório mas não decide nada', () => {
   opts.enabled = false;
   assert.deepEqual(report({ live: false }), { ok: true, go: null, reload: false, enabled: false });
   assert.equal(watch.problem(), null); assert.deepEqual(alerts, []);
+});
+
+const tab = (id, patch = {}) => ({ tab: id, ...patch });
+
+test('duas abas (a Kick dá pontos em 2 lives): cada uma vigiada, e a troca não repete a live da outra aba', () => {
+  const { watch, report, alerts, t } = setup();
+  report(tab('abaum1', { slug: 'canal1' }));
+  report(tab('abadois2', { slug: 'canal2', url: 'https://kick.com/canal2', points: 50 }));
+  assert.equal(watch.state().tabs.length, 2);
+  t.now += min;
+  const r = report(tab('abaum1', { slug: 'canal1', live: false }));
+  assert.equal(r.go, 'canal3', 'canal2 já está na outra aba');
+  assert.match(alerts.at(-1)[0], /^📺 Aba 1: a live de canal1 acabou: troquei a aba da Kick para canal3/);
+});
+
+test('duas abas na mesma live: a mais nova vai para outra live oficial', () => {
+  const { watch, report, alerts, t } = setup();
+  report(tab('abaum1', { slug: 'canal1' }));
+  t.now += 1000;
+  const r = report(tab('abadois2', { slug: 'canal1' }));
+  assert.equal(r.go, 'canal2');
+  assert.match(alerts.at(-1)[0], /Duas abas estavam em canal1: troquei uma para canal2/);
+  const off = setup({ settings: { autoSwitch: false } });
+  off.report(tab('abaum1', { slug: 'canal1' })); off.t.now += 1000; off.report(tab('abadois2', { slug: 'canal1' }));
+  assert.match(off.watch.state().problems[0].text, /^Aba 2: Duas abas na mesma live \(canal1\)/);
+  void watch;
+});
+
+test('três abas em lives oficiais: avisa do limite de 2 da Kick (só na tela)', () => {
+  const { watch, report, alerts } = setup({ settings: { autoSwitch: false } });
+  report(tab('abaum1', { slug: 'canal1' }));
+  report(tab('abadois2', { slug: 'canal2' }));
+  report(tab('abatres3', { slug: 'canal3' }));
+  assert.equal(watch.state().problems.at(-1).kind, 'too-many');
+  assert.deepEqual(alerts, []);
+});
+
+test('aviso de uma aba diz qual é quando há duas', () => {
+  const { report, alerts, t } = setup();
+  report(tab('abaum1', { slug: 'canal1' }));
+  report(tab('abadois2', { slug: 'canal2' }));
+  t.now += min; report(tab('abadois2', { slug: 'canal2', playing: false }));
+  t.now += 2 * min; report(tab('abadois2', { slug: 'canal2', playing: false })); report(tab('abaum1', { slug: 'canal1', points: 110 }));
+  assert.ok(alerts.some(([text, notify]) => notify && text === '📺 Aba 2: Player da Kick parado em canal2 há 2 min.'));
 });

@@ -17,7 +17,7 @@ const { createTorreAuto, TARGETS: TORRE_TARGETS, validHour, ENTRY_HOUR, REMIND_H
 const { frame } = require('./ui-layout');
 const { createKickWatch } = require('./kick-watch');
 const { createKickBridge } = require('./kick-bridge');
-const { buildUserscript } = require('./kick-userscript');
+const { buildUserscript, KICK_SCRIPT_VERSION } = require('./kick-userscript');
 const KICK_PORT = 38617;
 const VIOLENTMONKEY_URL = 'https://addons.mozilla.org/firefox/addon/violentmonkey/';
 const browsers = detectBrowsers();
@@ -248,7 +248,7 @@ const kickWatch = createKickWatch({
   officialLives: () => { const g = monitor.state(); return g.livesKnown ? g.lives.filter(l => l.platform === 'kick') : null; },
   linkedLogin: () => kickInfo(config.kick.account)?.login ?? null,
   alert: (text, notify) => (notify ? monitor.alert(config.kick.account, 'kick', text) : monitor.note(config.kick.account, 'kick', text)),
-  changed: () => publish()
+  changed: () => publish(), scriptVersion: KICK_SCRIPT_VERSION
 });
 const kickBridge = createKickBridge({
   port: KICK_PORT, token: () => config.kick.token,

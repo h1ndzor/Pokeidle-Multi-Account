@@ -38,15 +38,17 @@ test('o script gerado é JavaScript válido, com cabeçalho do Violentmonkey, po
 });
 
 // Roda o script numa imitação mínima da página da Kick.
-function fakeKick({ path = '/canal1', live = true, login = 'Yuri', paused = false, reply = { ok: true } } = {}) {
+function fakeKick({ path = '/canal1', live = true, login = 'Yuri', paused = false, reply = { ok: true }, storage = {} } = {}) {
   const sent = [], navigated = [];
   let reloads = 0, time = 10, intervals = [];
   const video = { paused, ended: false, readyState: 4, muted: true, volume: 0, clientWidth: 640, clientHeight: 360, get currentTime() { return time; }, play: () => { video.paused = false; return Promise.resolve(); } };
   const location = { pathname: path, href: `https://kick.com${path}`, origin: 'https://kick.com', assign: url => navigated.push(url), reload: () => { reloads++; } };
+  const response = (status, body) => { const r = { ok: status === 200, status, json: async () => body, text: async () => JSON.stringify(body), clone: () => response(status, body) }; return r; };
   const fetch = async url => {
-    if (url.endsWith(`/api/v2/channels/${path.slice(1)}`)) return { ok: true, status: 200, json: async () => ({ livestream: live ? { is_live: true } : null }) };
-    if (url.endsWith('/api/v1/user')) return login ? { ok: true, status: 200, json: async () => ({ username: login }) } : { ok: false, status: 401 };
-    return { ok: false, status: 404 };
+    url = String(url);
+    if (url.endsWith(`/api/v2/channels/${path.slice(1)}`)) return response(200, { livestream: live ? { is_live: true } : null });
+    if (url.endsWith('/api/v1/user')) return login ? response(200, { username: login }) : response(401, {});
+    return response(404, {});
   };
   function XMLHttpRequest() {}
   XMLHttpRequest.prototype.open = function () {}; XMLHttpRequest.prototype.send = function () {}; XMLHttpRequest.prototype.addEventListener = function () {};
@@ -55,11 +57,13 @@ function fakeKick({ path = '/canal1', live = true, login = 'Yuri', paused = fals
   const context = {
     window, location, Promise, JSON, Date, Math, Proxy, Reflect, Function, Boolean, String, Number, Error, isFinite, parseFloat, parseInt, decodeURIComponent,
     document: { hidden: true, querySelectorAll: sel => (sel === 'video' ? [video] : []) },
+    sessionStorage: { getItem: key => storage[key] ?? null, setItem: (key, value) => { storage[key] = String(value); } },
+    GM_info: { injectInto: 'page' },
     setTimeout: fn => { fn(); return 0; }, setInterval: fn => { intervals.push(fn); return 0; },
     GM_xmlhttpRequest: opts => { sent.push({ url: opts.url, headers: opts.headers, body: JSON.parse(opts.data) }); setImmediate(() => opts.onload({ status: 200, response: reply, responseText: JSON.stringify(reply) })); }
   };
   vm.runInNewContext(buildUserscript({ port: 38617, token: TOKEN }), context);
-  return { sent, navigated, get reloads() { return reloads; }, advance: () => { time += 30; }, tick: () => intervals[0](), video, window };
+  return { sent, navigated, get reloads() { return reloads; }, advance: () => { time += 30; }, tick: () => intervals[0](), video, window, storage };
 }
 const settle = () => new Promise(r => setTimeout(r, 20));
 
@@ -71,7 +75,21 @@ test('script: manda canal, live, player, login e saldo para o app com a chave', 
   const { url, headers, body } = page.sent[1];
   assert.equal(url, 'http://127.0.0.1:38617/kick/status');
   assert.equal(headers['X-PokeIdle-Token'], TOKEN);
-  assert.deepEqual({ slug: body.slug, live: body.live, playing: body.playing, login: body.login, hidden: body.hidden }, { slug: 'canal1', live: true, playing: true, login: 'yuri', hidden: true });
+  assert.deepEqual({ slug: body.slug, live: body.live, playing: body.playing, login: body.login, loggedIn: body.loggedIn, hidden: body.hidden, mode: body.mode },
+    { slug: 'canal1', live: true, playing: true, login: 'yuri', loggedIn: true, hidden: true, mode: 'page' });
+  assert.match(body.tab, /^[a-z0-9]{6,24}$/);
+  assert.equal(page.storage['pokeidle-kick-tab'], body.tab, 'o nome da aba fica guardado na aba');
+});
+
+test('script: nome da aba sobrevive à recarga; deslogada só quando a própria página recebe 401', async () => {
+  const again = fakeKick({ storage: { 'pokeidle-kick-tab': 'abcdef123' }, login: null });
+  await settle();
+  assert.equal(again.sent[0].body.tab, 'abcdef123');
+  assert.equal(again.sent[0].body.loggedIn, null, 'a própria chamada sem nome não diz nada');
+  await again.window.fetch('https://kick.com/api/v1/user'); // a página pede o usuário e recebe 401
+  await settle();
+  again.tick(); await settle();
+  assert.equal(again.sent.at(-1).body.loggedIn, false);
 });
 
 test('script: obedece ao app (trocar de live ou recarregar) e ignora ordem com canal estranho', async () => {
