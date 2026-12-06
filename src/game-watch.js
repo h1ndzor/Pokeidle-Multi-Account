@@ -168,6 +168,14 @@ function createGameState({ now = Date.now } = {}) {
     hunt: () => (typeof fields?.huntSlug === 'string' ? text(fields.huntSlug, 40) : ''),
     nick: () => text(probe?.nick || fields?.nick || '', 24),
     lives: () => ({ twitch: liveList(fields?.twitch, 'login'), kick: liveList(fields?.kick, 'slug') }),
+    // Vínculo e bônus da Kick do treinador: login vinculado e até quando vale cada bônus (resgatado com pontos do canal).
+    kick() {
+      const k = fields?.kick;
+      if (!k || typeof k !== 'object') return null;
+      const login = typeof k.login === 'string' && /^[\w.-]{1,40}$/.test(k.login) ? k.login.toLowerCase() : null;
+      const until = key => (Number.isFinite(Number(k.bonus?.[key])) ? Number(k.bonus[key]) : 0);
+      return { linked: Boolean(k.vinculado ?? login), login, pct: count(k.pct), bonus: { xp: until('xp'), captura: until('captura'), shiny: until('shiny') } };
+    },
     // Recarregar agora não atrapalha nada que tenha entrada paga, tentativa única ou tempo contado.
     safeToReload() {
       const where = place();

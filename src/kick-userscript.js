@@ -1,0 +1,185 @@
+// Script do Violentmonkey (Firefox) para a página da Kick. A cada 30 s ele conta para o app (em 127.0.0.1) em que canal
+// a aba está, se a live está no ar, se o player está tocando, quem está logado e o saldo de pontos do canal. A resposta
+// do app pode mandar trocar para outra live oficial (quando a atual acaba) ou recarregar a aba (player travado).
+// As funções abaixo vão para dentro do script como texto (toString) e também são testadas aqui no app.
+'use strict';
+
+const KICK_SCRIPT_VERSION = '1.0.0';
+
+// Páginas da Kick que não são canal.
+const NOT_CHANNEL = ['', 'browse', 'categories', 'category', 'following', 'search', 'video', 'videos', 'clips', 'clip', 'settings', 'dashboard',
+  'login', 'signup', 'auth', 'terms-of-service', 'privacy-policy', 'community-guidelines', 'dmca-policy', 'contact', 'help', 'about',
+  'subscriptions', 'messages', 'notifications', 'creator', 'stream', 'drops', 'api', 'popout', 'kick-cash', 'wallet'];
+
+function channelSlug(pathname, notChannel) {
+  let first = String(pathname || '').split('/')[1] || '';
+  try { first = decodeURIComponent(first); } catch (e) { return null; }
+  const slug = first.toLowerCase();
+  return /^[\w-]{1,40}$/.test(slug) && notChannel.indexOf(slug) < 0 ? slug : null;
+}
+
+// "1.234", "1,234", "12 345" -> número exato; "1.2K", "3M" -> aproximado.
+function parsePoints(text) {
+  const m = String(text || '').replace(/\s+/g, '').match(/(\d[\d.,]*)([kKmM])?/);
+  if (!m) return null;
+  if (m[2]) {
+    const n = parseFloat(m[1].replace(',', '.'));
+    if (!isFinite(n)) return null;
+    return { value: Math.round(n * (/k/i.test(m[2]) ? 1e3 : 1e6)), approx: true };
+  }
+  const digits = m[1].replace(/[.,]/g, '');
+  if (!/^\d{1,12}$/.test(digits)) return null;
+  return { value: parseInt(digits, 10), approx: false };
+}
+
+// Acha um saldo de pontos dentro de uma resposta ou mensagem da Kick. "context" é o endereço ou o evento.
+function findPoints(obj, context, path, depth) {
+  if (!obj || typeof obj !== 'object' || depth > 6) return null;
+  const keys = /^(points?|balance|channel_points|points_balance|current_points|total_points|user_points|available_points)$/i;
+  for (const k of Object.keys(obj)) {
+    const v = obj[k];
+    if (typeof v === 'number' && isFinite(v) && v >= 0 && v < 1e12 && keys.test(k) && /point/i.test(context + ' ' + path + k)) {
+      return { value: Math.floor(v), key: path + k };
+    }
+    if (v && typeof v === 'object') {
+      const found = findPoints(v, context, path + k + '.', depth + 1);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function buildUserscript({ port, token }) {
+  if (!Number.isInteger(port) || !/^[a-f0-9]{16,64}$/.test(String(token))) throw new Error('Porta ou chave inválida.');
+  return `// ==UserScript==
+// @name         PokeIdle Multi · vigia da Kick
+// @namespace    pokeidle-multi
+// @version      ${KICK_SCRIPT_VERSION}
+// @description  Conta para o PokeIdle Multi se a live da Kick está tocando e se os pontos sobem; troca para outra live oficial quando a atual acaba.
+// @match        https://kick.com/*
+// @grant        GM_xmlhttpRequest
+// @connect      127.0.0.1
+// @inject-into  auto
+// @run-at       document-start
+// @noframes
+// ==/UserScript==
+(function () {
+  'use strict';
+  var APP = 'http://127.0.0.1:${port}/kick/status';
+  var TOKEN = '${token}';
+  var VERSION = '${KICK_SCRIPT_VERSION}';
+  var EVERY = 30000;
+  var NOT_CHANNEL = ${JSON.stringify(NOT_CHANNEL)};
+  ${channelSlug.toString()}
+  ${parsePoints.toString()}
+  ${findPoints.toString()}
+
+  // Pontos: lê o que a própria página da Kick recebe (respostas e mensagens do servidor), sem pedir nada a mais.
+  var sniffed = null; // { slug, value, src, at }
+  function sniff(text, context) {
+    if (typeof text !== 'string' || text.length > 200000 || !/point/i.test(context + text.slice(0, 20000))) return;
+    var data;
+    try { data = JSON.parse(text); } catch (e) { return; }
+    if (data && typeof data.data === 'string') { try { data = { event: data.event, data: JSON.parse(data.data) }; } catch (e) { /* fica como veio */ } context += ' ' + (data.event || ''); }
+    var found = findPoints(data, context, '', 0);
+    if (found) sniffed = { slug: channelSlug(location.pathname, NOT_CHANNEL), value: found.value, at: Date.now(),
+      src: (String(context).replace(/^https?:\\/\\/[^/]+/, '').split('?')[0] + ' > ' + found.key).slice(0, 80) };
+  }
+  var page = window;
+  var nativeFetch = page.fetch.bind(page);
+  try {
+    page.fetch = function () {
+      var args = arguments, url = '';
+      try { url = String(args[0] && args[0].url ? args[0].url : args[0]); } catch (e) { /* sem endereço */ }
+      return nativeFetch.apply(null, args).then(function (res) {
+        try { if (/point|reward/i.test(url)) res.clone().text().then(function (t) { sniff(t, url); }, function () {}); } catch (e) { /* nunca atrapalha a página */ }
+        return res;
+      });
+    };
+    var open = page.XMLHttpRequest.prototype.open, sendXhr = page.XMLHttpRequest.prototype.send;
+    page.XMLHttpRequest.prototype.open = function (method, url) { this.__pokeidleUrl = String(url); return open.apply(this, arguments); };
+    page.XMLHttpRequest.prototype.send = function () {
+      var xhr = this;
+      xhr.addEventListener('load', function () { try { if (/point|reward/i.test(xhr.__pokeidleUrl) && (xhr.responseType === '' || xhr.responseType === 'text')) sniff(xhr.responseText, xhr.__pokeidleUrl); } catch (e) { /* idem */ } });
+      return sendXhr.apply(this, arguments);
+    };
+    var NativeSocket = page.WebSocket;
+    page.WebSocket = new Proxy(NativeSocket, { construct: function (target, args) {
+      var socket = Reflect.construct(target, args);
+      socket.addEventListener('message', function (e) { if (typeof e.data === 'string' && /point/i.test(e.data)) sniff(e.data, 'ws'); });
+      return socket;
+    } });
+  } catch (e) { /* sem acesso à página: segue só com a tela */ }
+
+  // Plano B: o saldo que aparece embaixo do campo do chat.
+  function screenPoints() {
+    var nodes = document.querySelectorAll('[data-testid*="point" i], [aria-label*="point" i], [title*="point" i], [aria-label*="ponto" i], [class*="channel-point" i], [class*="ChannelPoint"]');
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i], text = (el.textContent || '').trim() || el.getAttribute('aria-label') || el.getAttribute('title') || '';
+      if (text.length > 40) continue;
+      var p = parsePoints(text);
+      if (p) return { value: p.value, approx: p.approx, src: 'tela' };
+    }
+    return null;
+  }
+
+  var liveCache = { slug: null, at: 0, live: null };
+  function channelLive(slug) {
+    if (liveCache.slug === slug && Date.now() - liveCache.at < 60000) return Promise.resolve(liveCache.live);
+    return nativeFetch(location.origin + '/api/v2/channels/' + slug, { credentials: 'include', headers: { Accept: 'application/json' } })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (d) { liveCache = { slug: slug, at: Date.now(), live: Boolean(d && d.livestream && d.livestream.is_live !== false) }; return liveCache.live; },
+        function () { liveCache = { slug: slug, at: Date.now(), live: null }; return null; });
+  }
+  var user = { at: 0, login: null, known: false };
+  function currentLogin() {
+    if (user.known && Date.now() - user.at < 5 * 60000) return Promise.resolve(user.login);
+    return nativeFetch(location.origin + '/api/v1/user', { credentials: 'include', headers: { Accept: 'application/json' } })
+      .then(function (r) { if (r.status === 401 || r.status === 403) return null; if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (d) { user = { at: Date.now(), login: d && d.username ? String(d.username).toLowerCase() : null, known: true }; return user.login; },
+        function () { user.at = Date.now(); return user.login; });
+  }
+
+  var lastTime = null, stopped = 0;
+  function player() {
+    var videos = [].slice.call(document.querySelectorAll('video'));
+    videos.sort(function (a, b) { return b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight; });
+    var v = videos[0];
+    if (!v) { lastTime = null; return { hasVideo: false, playing: false, muted: null, video: null }; }
+    var t = v.currentTime, advancing = lastTime !== null && t !== lastTime;
+    lastTime = t;
+    return { hasVideo: true, playing: !v.paused && !v.ended && v.readyState >= 2 && advancing, muted: v.muted || v.volume === 0, video: v };
+  }
+
+  function send(report) {
+    return new Promise(function (resolve) {
+      GM_xmlhttpRequest({ method: 'POST', url: APP, data: JSON.stringify(report), timeout: 10000,
+        headers: { 'Content-Type': 'application/json', 'X-PokeIdle-Token': TOKEN },
+        onload: function (r) { var body = null; try { body = typeof r.response === 'object' && r.response ? r.response : JSON.parse(r.responseText); } catch (e) { /* sem resposta */ } resolve(r.status === 200 ? body : null); },
+        onerror: function () { resolve(null); }, ontimeout: function () { resolve(null); } });
+    });
+  }
+
+  var running = false;
+  function tick() {
+    if (running) return;
+    running = true;
+    var slug = channelSlug(location.pathname, NOT_CHANNEL), p = player();
+    Promise.all([slug ? channelLive(slug) : Promise.resolve(null), currentLogin()]).then(function (got) {
+      var live = got[0], login = got[1];
+      // Player parado com a live no ar: tenta dar play de novo (sem som, como a Kick permite).
+      if (live && p.hasVideo && !p.playing) { stopped++; if (stopped >= 2) { try { var r = p.video.play(); if (r && r.catch) r.catch(function () {}); } catch (e) { /* idem */ } } } else stopped = 0;
+      var pts = sniffed && sniffed.slug === slug ? sniffed : screenPoints();
+      return send({ v: VERSION, slug: slug, live: live, playing: p.playing, hasVideo: p.hasVideo, muted: p.muted, hidden: document.hidden, login: login,
+        points: pts ? pts.value : null, approx: Boolean(pts && pts.approx), pointsSource: pts ? pts.src : '', url: location.href.slice(0, 200) });
+    }).then(function (reply) {
+      if (reply && typeof reply.go === 'string' && /^[\\w-]{1,40}$/.test(reply.go) && reply.go.toLowerCase() !== slug) { location.assign('https://kick.com/' + reply.go); return; }
+      if (reply && reply.reload === true) location.reload();
+    }).then(function () { running = false; }, function () { running = false; });
+  }
+  setTimeout(function () { tick(); setInterval(tick, EVERY); }, 5000);
+})();
+`;
+}
+
+module.exports = { buildUserscript, channelSlug, parsePoints, findPoints, NOT_CHANNEL, KICK_SCRIPT_VERSION };

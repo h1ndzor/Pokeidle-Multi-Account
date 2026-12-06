@@ -34,6 +34,7 @@
             <button type="button" role="tab" id="tab-lives" data-panel="lives-panel" aria-controls="lives-panel"><span class="tab-icon" aria-hidden="true">🎥</span><span class="tab-label">Lives e links</span><span class="tab-badge" id="badge-lives"></span></button>
             <span class="tab-group" role="presentation">Contas e extras</span>
             <button type="button" role="tab" id="tab-account" data-panel="account-panel" aria-controls="account-panel"><span class="tab-icon" aria-hidden="true">🧩</span><span class="tab-label">Por conta</span><span class="tab-badge" id="badge-account"></span></button>
+            <button type="button" role="tab" id="tab-kick" data-panel="kick-panel" aria-controls="kick-panel"><span class="tab-icon" aria-hidden="true">📺</span><span class="tab-label">Kick</span><span class="tab-badge" id="badge-kick"></span></button>
             <button type="button" role="tab" id="tab-identity" data-panel="identity-panel" aria-controls="identity-panel"><span class="tab-icon" aria-hidden="true">👥</span><span class="tab-label">Contas</span><span class="tab-badge" id="badge-identity"></span></button>
             <button type="button" role="tab" id="tab-sniper" data-panel="sniper-panel" aria-controls="sniper-panel"><span class="tab-icon" aria-hidden="true">🎯</span><span class="tab-label">Rotom Sniper</span><span class="tab-badge" id="badge-sniper"></span></button>
             <button type="button" role="tab" id="tab-hunt" data-panel="hunt-panel" aria-controls="hunt-panel"><span class="tab-icon" aria-hidden="true">🗡</span><span class="tab-label">/hunt</span><span class="tab-badge" id="badge-hunt"></span></button>
@@ -133,6 +134,32 @@
                 <label class="setting" for="pa-sniper"><span class="setting-text"><strong>Rotom Sniper</strong><small id="pa-sniper-note"></small></span><input type="checkbox" id="pa-sniper" class="switch"></label>
                 <label class="setting" for="pa-hunt"><span class="setting-text"><strong>/hunt for PokeIdle</strong><small id="pa-hunt-note"></small></span><input type="checkbox" id="pa-hunt" class="switch"></label>
                 <label class="setting" for="pa-browser"><span class="setting-text"><strong>Navegador dos links</strong><small>Links de nova aba e lives desta conta.</small></span><select id="pa-browser"></select></label>
+              </div>
+            </section>
+
+            <section id="kick-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-kick" tabindex="-1" hidden>
+              <div class="section-head"><h2>📺 Vigia da Kick</h2></div>
+              <p class="section-desc">Para a conta que usa os bônus da Kick. Um script no Firefox conta para o app se a live está tocando e se os pontos do canal sobem. Quando a live acaba, a aba troca sozinha para outra live oficial do PokeIdle que esteja no ar.</p>
+              <div class="card">
+                <h3>Agora</h3>
+                <p id="kick-problem" class="kick-problem" role="status" hidden></p>
+                <dl id="kick-status" class="kick-status"></dl>
+              </div>
+              <div class="card">
+                <h3>Opções</h3>
+                <label class="setting" for="kick-enabled"><span class="setting-text"><strong>Vigia ligado</strong><small id="kick-bridge-note">O app escuta o script só neste PC (127.0.0.1).</small></span><input type="checkbox" id="kick-enabled" class="switch"></label>
+                <label class="setting" for="kick-account"><span class="setting-text"><strong>Conta</strong><small>A que recebe os avisos e cujo vínculo com a Kick é conferido.</small></span><select id="kick-account"></select></label>
+                <label class="setting" for="kick-switch"><span class="setting-text"><strong>Trocar de live sozinho</strong><small>Quando a live acaba (ou a Kick leva a aba para outro canal), vai para a live oficial mais vista no ar.</small></span><input type="checkbox" id="kick-switch" class="switch"></label>
+                <label class="setting" for="kick-reload"><span class="setting-text"><strong>Recarregar a aba se o player travar</strong><small>Antes, o script tenta dar play de novo. Recarrega depois de 3 min parado.</small></span><input type="checkbox" id="kick-reload" class="switch"></label>
+              </div>
+              <div class="card">
+                <h3>Instalar no Firefox (uma vez)</h3>
+                <ol class="kick-steps">
+                  <li>Instale a extensão <strong>Violentmonkey</strong> no Firefox. <button type="button" id="kick-vm">Abrir a página dela</button></li>
+                  <li>Com o vigia ligado, clique em <button type="button" id="kick-install">Instalar o script</button> e confirme no Violentmonkey.</li>
+                  <li>Abra uma live oficial na Kick, logado com a conta da Kick vinculada ao treinador. Em até 1 min, "Agora" mostra "conectado".</li>
+                </ol>
+                <small>O script só roda na kick.com e só fala com este PC. Se o Firefox não abrir sozinho: <button type="button" id="kick-copy">Copiar o link do script</button> e cole no Firefox.</small>
               </div>
             </section>
 

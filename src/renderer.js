@@ -176,7 +176,7 @@ for (let id = 0; id < 4; id++) {
   row.append(label, document.createElement('small'));
   document.querySelector('#passe-accounts').append(row);
 }
-const NOTIFY_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo de abates caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', sniper: 'Compras do Rotom Sniper', reminders: 'Lembretes (18h, voto, Passe e Torre)', lives: 'Live oficial começou' };
+const NOTIFY_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo de abates caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', sniper: 'Compras do Rotom Sniper', reminders: 'Lembretes (18h, voto, Passe e Torre)', lives: 'Live oficial começou', kick: 'Vigia da Kick' };
 for (const [key, text] of Object.entries(NOTIFY_LABELS)) {
   const label = document.createElement('label');
   const input = document.createElement('input'); input.type = 'checkbox'; input.dataset.key = key;
@@ -185,7 +185,7 @@ for (const [key, text] of Object.entries(NOTIFY_LABELS)) {
   document.querySelector('#notify-options').append(label);
 }
 // Avisos no celular.
-const REMOTE_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', reminders: 'Lembretes', 'torre-dia': 'Torre diária', sniper: 'Rotom Sniper', lives: 'Live oficial' };
+const REMOTE_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', reminders: 'Lembretes', 'torre-dia': 'Torre diária', sniper: 'Rotom Sniper', lives: 'Live oficial', kick: 'Vigia da Kick' };
 const REMOTE_HELP = {
   off: '',
   discord: 'No Discord: Editar canal → Integrações → Webhooks → Novo webhook → Copiar URL do webhook. Cole aqui e clique em Salvar.',
@@ -441,7 +441,63 @@ function renderAccountPage(state) {
   }
   choose('#pa-browser', a.browser);
 }
+// Vigia da Kick.
+const fmtNumber = n => Number(n).toLocaleString('pt-BR');
+function ago(ms) {
+  const sec = Math.max(0, Math.round(ms / 1000));
+  if (sec < 60) return `${sec} s`;
+  if (sec < 3600) return `${Math.round(sec / 60)} min`;
+  return `${Math.floor(sec / 3600)}h${String(Math.round((sec % 3600) / 60)).padStart(2, '0')}`;
+}
+bind(pa('#kick-enabled'), () => command('kick-options', { enabled: pa('#kick-enabled').checked }));
+bind(pa('#kick-account'), () => command('kick-options', { account: Number(pa('#kick-account').value) }));
+bind(pa('#kick-switch'), () => command('kick-options', { autoSwitch: pa('#kick-switch').checked }));
+bind(pa('#kick-reload'), () => command('kick-options', { autoReload: pa('#kick-reload').checked }));
+for (const [selector, name, done] of [['#kick-vm', 'kick-violentmonkey', 'Abri a página do Violentmonkey no Firefox.'], ['#kick-install', 'kick-install', 'Abri o script no Firefox: confirme a instalação no Violentmonkey.'], ['#kick-copy', 'kick-copy', 'Link do script copiado: cole na barra de endereço do Firefox.']]) {
+  pa(selector).onclick = async event => {
+    const button = event.currentTarget; button.disabled = true;
+    try { if (await command(name)) message.textContent = done; } finally { button.disabled = false; }
+  };
+}
+const KICK_BONUS = { xp: 'XP', captura: 'Captura', shiny: 'Shiny' };
+function renderKick(state) {
+  const k = state.kick, w = k.watch, t = Date.now();
+  const check = (selector, value, disabled = false) => { const el = pa(selector); if (document.activeElement !== el) el.checked = value; el.disabled = disabled; };
+  check('#kick-enabled', k.enabled);
+  check('#kick-switch', k.autoSwitch, !k.enabled);
+  check('#kick-reload', k.autoReload, !k.enabled);
+  const select = pa('#kick-account');
+  const options = state.order.map(id => [String(id), state.accounts[id].name]);
+  if ([...select.options].map(o => [o.value, o.textContent]).join('|') !== options.join('|')) {
+    select.replaceChildren(...options.map(([value, text]) => { const option = document.createElement('option'); option.value = value; option.textContent = text; return option; }));
+  }
+  if (document.activeElement !== select) select.value = String(k.account);
+  select.disabled = !k.enabled;
+  pa('#kick-bridge-note').textContent = !k.enabled ? 'O app escuta o script só neste PC (127.0.0.1).' : k.bridge.listening ? `Escutando o script em 127.0.0.1:${k.bridge.port}.` : (k.bridge.error || 'Abrindo a porta…');
+  for (const id of ['#kick-install', '#kick-copy']) pa(id).disabled = !k.enabled || !k.bridge.listening;
+  const problem = pa('#kick-problem');
+  problem.hidden = !(k.enabled && w.problem); problem.textContent = w.problem?.text ?? '';
+  const bonus = k.bonus ? Object.entries(KICK_BONUS).filter(([key]) => k.bonus[key] > t).map(([key, label]) => `${label} +${k.bonus.pct}% (${ago(k.bonus[key] - t)})`) : null;
+  const rows = [
+    ['Script', !k.enabled ? 'vigia desligado' : !w.lastAt ? 'ainda não conectou: instale o script e abra uma live' : w.connected ? `conectado (há ${ago(t - w.lastAt)})${w.version ? ` · v${w.version}` : ''}` : `sem notícia há ${ago(t - w.lastAt)}`],
+    ['Canal', w.slug ? `${w.slug} · ${w.official ? 'live oficial ✓' : 'não é live oficial'}` : '—'],
+    ['Live', w.live === null ? '—' : w.live ? 'no ar' : 'acabou'],
+    ['Player', w.slug ? `${w.playing ? 'tocando' : 'parado'}${w.muted ? ' (sem som)' : ''}${w.hidden ? ' · aba em segundo plano' : ''}` : '—'],
+    ['Pontos', w.points === null ? (w.connected ? 'ainda não achei o saldo na página' : '—')
+      : `${w.approx ? '~' : ''}${fmtNumber(w.points)}${w.perHour !== null ? ` · +${fmtNumber(w.perHour)}/h` : ''}${w.lastGainAt ? ` · último ponto há ${ago(t - w.lastGainAt)}` : ''}`],
+    ['Kick logada', w.login ? `${w.login}${w.linked ? (w.login === w.linked ? ' · vinculada ao treinador ✓' : ` · ⚠ o treinador está vinculado a ${w.linked}`) : ''}` : (w.connected ? 'deslogada' : '—')],
+    ['Bônus valendo', bonus === null ? '—' : bonus.length ? bonus.join(' · ') : 'nenhum'],
+    ['Lives oficiais no ar', w.lives.length ? w.lives.join(', ') : 'nenhuma agora']
+  ];
+  pa('#kick-status').replaceChildren(...rows.map(([label, value]) => {
+    const row = document.createElement('div'); const dt = document.createElement('dt'); const dd = document.createElement('dd');
+    dt.textContent = label; dd.textContent = value;
+    if (label === 'Pontos' && w.pointsSource) dd.title = `Fonte: ${w.pointsSource}`;
+    row.append(dt, dd); return row;
+  }));
+}
 function render(state) {
+  renderKick(state);
   document.querySelector('#account-count').value = String(state.accountCount);
   document.documentElement.style.setProperty('--account-count', state.accountCount);
   document.querySelector('#health-alerts').checked = state.alerts;
@@ -619,6 +675,8 @@ function renderBadges(state) {
   const dailiesPending = active.reduce((sum, a) => sum + pendingDaily(a.daily), 0);
   badge('dailies', dailiesPending ? String(dailiesPending) : '', 'warn', `${dailiesPending} diária${dailiesPending === 1 ? '' : 's'} para fazer`);
   const passeReady = active.filter(a => a.passe === 'pronto').length;
+  const kw = state.kick.watch;
+  badge('kick', !state.kick.enabled ? '' : kw.problem ? '!' : kw.connected ? 'ok' : '', kw.problem ? 'alert' : 'ok', kw.problem ? kw.problem.text : 'Script da Kick conectado');
   badge('passe', passeReady ? String(passeReady) : '', 'warn', `Prêmio do Passe para pegar em ${passeReady} conta${passeReady === 1 ? '' : 's'}`);
   const phase = state.update?.phase;
   badge('updates', ['available', 'downloading', 'ready', 'installing'].includes(phase) ? 'nova' : '', 'ok', state.update?.nextVersion ? `Versão ${state.update.nextVersion}` : 'Versão nova');
