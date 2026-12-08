@@ -54,16 +54,18 @@ function fakeKick({ path = '/canal1', live = true, login = 'Yuri', paused = fals
   XMLHttpRequest.prototype.open = function () {}; XMLHttpRequest.prototype.send = function () {}; XMLHttpRequest.prototype.addEventListener = function () {};
   class WebSocket { addEventListener() {} }
   const window = { fetch, XMLHttpRequest, WebSocket };
+  const document = { hidden: true, querySelectorAll: sel => (sel === 'video' ? [video] : []) };
   const context = {
     window, location, Promise, JSON, Date, Math, Proxy, Reflect, Function, Boolean, String, Number, Error, isFinite, parseFloat, parseInt, decodeURIComponent,
-    document: { hidden: true, querySelectorAll: sel => (sel === 'video' ? [video] : []) },
+    document,
     sessionStorage: { getItem: key => storage[key] ?? null, setItem: (key, value) => { storage[key] = String(value); } },
+    localStorage: { getItem: key => storage[key] ?? null, setItem: (key, value) => { storage[key] = String(value); } },
     GM_info: { injectInto: 'page' },
     setTimeout: fn => { fn(); return 0; }, setInterval: fn => { intervals.push(fn); return 0; },
     GM_xmlhttpRequest: opts => { sent.push({ url: opts.url, headers: opts.headers, body: JSON.parse(opts.data) }); setImmediate(() => opts.onload({ status: 200, response: reply, responseText: JSON.stringify(reply) })); }
   };
   vm.runInNewContext(buildUserscript({ port: 38617, token: TOKEN }), context);
-  return { sent, navigated, get reloads() { return reloads; }, advance: () => { time += 30; }, tick: () => intervals[0](), video, window, storage };
+  return { sent, navigated, get reloads() { return reloads; }, advance: () => { time += 30; }, tick: () => intervals[0](), video, window, storage, document };
 }
 const settle = () => new Promise(r => setTimeout(r, 20));
 
@@ -110,4 +112,34 @@ test('script: player pausado com a live no ar ganha play de novo na segunda vez'
   assert.equal(page.video.paused, true);
   page.tick(); await settle();
   assert.equal(page.video.paused, false);
+});
+
+test('Daily Reward: acha o botão de pegar só perto de "daily" e o rastreador que abre o painel', () => {
+  const { dailyPick } = require('../src/kick-userscript');
+  assert.deepEqual(dailyPick([
+    { text: 'Claim', context: 'Drops inventory' },
+    { text: 'Seguir' },
+    { text: '', label: 'Daily Rewards 45m left' },
+    { text: ' Claim  Reward ', context: 'Daily Rewards · Claim Reward' }
+  ]), { claim: 3, tracker: 2 });
+  assert.equal(dailyPick([{ text: 'Claim Reward', disabled: true, context: 'Daily Rewards' }]).claim, -1, 'cinza (ainda não liberou) não conta');
+  assert.equal(dailyPick([{ text: 'Recompensa diária' }]).tracker, 0);
+  assert.deepEqual(dailyPick([]), { claim: -1, tracker: -1 });
+});
+
+test('script: com o app mandando, clica em "Claim Reward" do Daily Reward e conta que pegou', async () => {
+  const storage = {};
+  const page = fakeKick({ reply: { ok: true, daily: true }, storage });
+  let clicked = 0;
+  const panel = { getAttribute: () => '', textContent: 'Daily Rewards  Claim Reward', parentElement: null };
+  const claim = { textContent: 'Claim Reward', disabled: false, getAttribute: () => null, parentElement: panel, click: () => { clicked++; } };
+  const qsa = page.document.querySelectorAll;
+  page.document.querySelectorAll = sel => (/button/.test(sel) && !/dialog|modal/.test(sel) ? [claim] : qsa(sel));
+  await settle(); // primeira resposta liga o Daily Reward e já confere
+  assert.equal(clicked, 1);
+  page.advance(); page.tick(); await settle();
+  assert.equal(page.sent.at(-1).body.daily, 'claimed');
+  page.advance(); page.tick(); await settle();
+  assert.equal(clicked, 1, 'não clica de novo logo depois');
+  assert.equal(page.sent.at(-1).body.daily, null);
 });

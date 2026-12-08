@@ -152,3 +152,8 @@ test('ritmo de abates: avisa da conta sem abates na hunt e compara os últimos 1
   assert.equal(g.pace(), null);
   assert.equal(g.idleFor(), 0);
 });
+
+test('compra do Sniper com a quantidade no nome e sem preço não repete "1× 1×" nem mostra "por 0"', () => {
+  assert.equal(purchaseText({ item: '1× Boss Token', qty: 1, price: 0, currency: '' }), '🎯 Sniper comprou 1× Boss Token');
+  assert.equal(purchaseText({ item: '3x Boss Token', qty: 3, price: 18, currency: 'gemas' }), '🎯 Sniper comprou 3× Boss Token por 18 Gemas');
+});

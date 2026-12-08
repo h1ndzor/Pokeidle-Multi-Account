@@ -48,7 +48,7 @@ let config = { accountCount: 4, alerts: true, autoRecover: false, names: ['Conta
   // Posição de cada conta na grade e na barra: order[posição] = conta. Login e dados continuam presos à conta.
   order: [0, 1, 2, 3],
   // Vigia da live da Kick (script no Firefox): só para a conta que usa os bônus da Kick.
-  kick: { enabled: false, account: 3, autoSwitch: true, autoReload: true, token: '' },
+  kick: { enabled: false, account: 3, autoSwitch: true, autoReload: true, dailyReward: true, token: '' },
   remote: { channel: 'off', secret: '', chat: '', types: { ...REMOTE_DEFAULT_TYPES } } };
 const bools = (value, fallback) => (Array.isArray(value) && value.length === 4 ? value.map(v => (typeof v === 'boolean' ? v : fallback)) : null);
 const isOrder = value => Array.isArray(value) && value.length === 4 && [0, 1, 2, 3].every(id => value.includes(id));
@@ -100,7 +100,7 @@ try {
   config.accountAlerts.remote = bools(saved.accountAlerts?.remote, true) ?? config.accountAlerts.remote;
   if (isOrder(saved.order)) config.order = [...saved.order];
   if (saved.kick && typeof saved.kick === 'object') {
-    for (const key of ['enabled', 'autoSwitch', 'autoReload']) if (typeof saved.kick[key] === 'boolean') config.kick[key] = saved.kick[key];
+    for (const key of ['enabled', 'autoSwitch', 'autoReload', 'dailyReward']) if (typeof saved.kick[key] === 'boolean') config.kick[key] = saved.kick[key];
     if (Number.isInteger(saved.kick.account) && saved.kick.account >= 0 && saved.kick.account <= 3) config.kick.account = saved.kick.account;
     if (typeof saved.kick.token === 'string' && /^[a-f0-9]{32}$/.test(saved.kick.token)) config.kick.token = saved.kick.token;
   }
@@ -414,7 +414,7 @@ function updateMetrics() {
 }
 function state() {
   const kickAccount = config.kick.account, kickGame = kickInfo(kickAccount);
-  const kick = { enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload,
+  const kick = { enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
   return { kick, order: visibleOrder(), accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
@@ -893,10 +893,10 @@ else {
       }
       else if (command === 'kick-options') {
         if (!value || typeof value !== 'object') throw new Error('Opção inválida.');
-        for (const key of ['enabled', 'autoSwitch', 'autoReload']) if (value[key] !== undefined && typeof value[key] !== 'boolean') throw new Error('Opção inválida.');
+        for (const key of ['enabled', 'autoSwitch', 'autoReload', 'dailyReward']) if (value[key] !== undefined && typeof value[key] !== 'boolean') throw new Error('Opção inválida.');
         if (value.account !== undefined && (!Number.isInteger(value.account) || value.account < 0 || value.account > 3)) throw new Error('Conta inválida.');
         const previous = { ...config.kick };
-        for (const key of ['enabled', 'autoSwitch', 'autoReload', 'account']) if (value[key] !== undefined) config.kick[key] = value[key];
+        for (const key of ['enabled', 'autoSwitch', 'autoReload', 'dailyReward', 'account']) if (value[key] !== undefined) config.kick[key] = value[key];
         try { save(); } catch (error) { config.kick = previous; throw error; }
         await applyKick();
       }

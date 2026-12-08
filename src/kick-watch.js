@@ -14,7 +14,10 @@ const SWITCH_GAP_MS = 60000; // no máximo uma troca de live por minuto em cada 
 const RELOAD_AFTER_MS = 3 * 60000; // player parado há 3 min: recarrega a aba (se a opção estiver ligada)
 const RELOAD_GAP_MS = 5 * 60000;
 const KEEP_MS = 70 * 60000; // histórico de pontos para a conta de pontos por hora
+const GAP_MS = 15 * 60000; // saldo de um canal sem leitura há mais que isso: recomeça a conta (a aba saiu e voltou)
 const MAX_LIVES = 2; // a Kick só dá pontos em 2 lives ao mesmo tempo
+const DAILY = new Set(['claimed', 'waiting', 'missing']); // Daily Reward: pegou agora, ainda não liberou, não achou na página
+const DAILY_MISSING_MS = 30 * 60000; // sem achar o Daily Reward por 30 min: avisa uma vez
 
 const SLUG = /^[\w-]{1,40}$/;
 const LOGIN = /^[\w.-]{1,40}$/;
@@ -39,7 +42,8 @@ function cleanReport(raw) {
   const tab = typeof raw.tab === 'string' && TAB.test(raw.tab) ? raw.tab : LEGACY_TAB;
   const loggedIn = typeof raw.loggedIn === 'boolean' ? raw.loggedIn : (login || points !== null ? true : null);
   return { tab, slug, login, loggedIn, points, url, live: bool(raw.live), playing: raw.playing === true, hasVideo: raw.hasVideo === true, muted: bool(raw.muted),
-    hidden: raw.hidden === true, approx: raw.approx === true, pointsSource: str(raw.pointsSource, 80), version: str(raw.v, 12), mode: str(raw.mode, 10) };
+    hidden: raw.hidden === true, approx: raw.approx === true, pointsSource: str(raw.pointsSource, 80), version: str(raw.v, 12), mode: str(raw.mode, 10),
+    daily: DAILY.has(raw.daily) ? raw.daily : null };
 }
 
 const newer = (a, b) => {
@@ -57,6 +61,8 @@ function createKickWatch({ now = Date.now, settings, officialLives, linkedLogin 
   const history = new Map(); // canal -> [{ at, value }]
   const lastGain = new Map(); // canal -> quando os pontos subiram (ou quando o saldo apareceu)
   let login = null, loggedIn = null, version = '', mode = '', globalProblem = null;
+  // Daily Reward da Kick (um por conta da Kick, então só a primeira aba tenta pegar).
+  const daily = { status: null, checkedAt: 0, claimedAt: 0, missingSince: null, missingWarned: false };
 
   const onAir = () => { const lives = officialLives(); return Array.isArray(lives) ? lives.map(l => String(l.name).toLowerCase()) : null; };
   const active = t => [...tabs.entries()].filter(([, s]) => t - s.lastAt <= SILENT_MS);
@@ -73,7 +79,10 @@ function createKickWatch({ now = Date.now, settings, officialLives, linkedLogin 
   const lead = (id, text) => { const prefix = label(id); return prefix ? prefix + text : text.charAt(0).toUpperCase() + text.slice(1); };
 
   function recordPoints(slug, value, t) {
-    const list = history.get(slug) ?? [];
+    let list = history.get(slug) ?? [];
+    // A aba voltou para um canal que tinha visitado horas antes: o saldo antigo não serve de base (senão "não sobem
+    // há 774 min" aparece no minuto em que a aba chega, e um resgate no meio do caminho parece perda).
+    if (list.length && t - list.at(-1).at > GAP_MS) list = [];
     const previous = list.at(-1);
     if (!previous) lastGain.set(slug, t); // primeiro saldo: começa a contar daqui
     else if (value > previous.value) lastGain.set(slug, t);
@@ -103,7 +112,7 @@ function createKickWatch({ now = Date.now, settings, officialLives, linkedLogin 
     if (r.login && linked && r.login !== linked) return { kind: 'other-login', text: `A aba está logada na Kick como ${r.login}, mas o treinador está vinculado a ${linked}: os resgates não valem.` };
     if (s.stoppedSince !== null && t - s.stoppedSince >= STOPPED_MS) {
       // O Firefox não dá play numa aba de fundo que ainda não foi aberta desde que carregou.
-      const hint = r.hidden ? ' A aba está em segundo plano: o Firefox só dá play depois que você abre a aba uma vez.' : '';
+      const hint = r.hidden ? ' A aba está em segundo plano: o Firefox só dá play depois que você abre a aba uma vez (recarregar não resolve). Para não travar mais: no Firefox, about:config → media.block-autoplay-until-in-foreground = false.' : '';
       return { kind: 'stopped', text: `Player da Kick parado em ${r.slug} há ${minutes(t - s.stoppedSince)} min.${hint}` };
     }
     if (r.slug && r.live && r.playing && history.has(r.slug) && !r.approx && t - lastGain.get(r.slug) >= NO_POINTS_MS) {
@@ -159,6 +168,14 @@ function createKickWatch({ now = Date.now, settings, officialLives, linkedLogin 
       if (r.login) login = r.login;
       if (r.loggedIn !== null) loggedIn = r.loggedIn;
       if (!s.enabled) { changed(); return { ok: true, go: null, reload: false, enabled: false }; }
+      if (r.daily) {
+        daily.status = r.daily; daily.checkedAt = t;
+        if (r.daily === 'claimed') { daily.claimedAt = t; alert('📺 🎁 Daily Reward da Kick pego.', false); }
+        if (r.daily === 'missing') {
+          daily.missingSince ??= t;
+          if (!daily.missingWarned && t - daily.missingSince >= DAILY_MISSING_MS) { daily.missingWarned = true; alert('📺 Não achei o Daily Reward na página da Kick (a Kick pode ter mudado a tela). Confira se ele aparece na live.', false); }
+        } else { daily.missingSince = null; daily.missingWarned = false; }
+      }
       if (r.slug && r.points !== null) recordPoints(r.slug, r.points, t);
       tab.stoppedSince = r.live && !r.playing ? tab.stoppedSince ?? t : null;
       const lives = officialLives() ?? [];
@@ -181,13 +198,16 @@ function createKickWatch({ now = Date.now, settings, officialLives, linkedLogin 
       }
       if (r.slug && names.includes(r.slug)) tab.lastOfficial = r.slug;
       let reload = false;
-      if (!go && s.autoReload && tab.stoppedSince !== null && t - tab.stoppedSince >= RELOAD_AFTER_MS && t - tab.lastReloadAt >= RELOAD_GAP_MS) {
+      // Aba de fundo não ganha recarga: o Firefox bloqueia o play de novo até a aba ser aberta, e a recarga só repetia.
+      if (!go && s.autoReload && !r.hidden && tab.stoppedSince !== null && t - tab.stoppedSince >= RELOAD_AFTER_MS && t - tab.lastReloadAt >= RELOAD_GAP_MS) {
         reload = true; tab.lastReloadAt = t;
         alert(`📺 ${lead(r.tab, `player da Kick travado em ${r.slug}: recarreguei a aba.`)}`, false);
       }
       evaluate(t);
       changed();
-      return { ok: true, go, reload, enabled: true };
+      // Só a aba mais antiga que está mandando notícia cuida do Daily Reward.
+      const first = active(t).sort((a, b) => a[1].firstAt - b[1].firstAt)[0]?.[0];
+      return { ok: true, go, reload, enabled: true, daily: s.dailyReward !== false && first === r.tab };
     },
     tick() { if (evaluate()) changed(); },
     // Problema mais importante (para o selo e o resumo).
@@ -214,6 +234,7 @@ function createKickWatch({ now = Date.now, settings, officialLives, linkedLogin 
         connected: list.some(tab => tab.connected), lastAt: Math.max(0, ...list.map(tab => tab.lastAt)), version, mode,
         outdated: Boolean(version && scriptVersion && newer(scriptVersion, version)),
         tabs: list, login, loggedIn, linked: linkedLogin(), maxLives: MAX_LIVES,
+        daily: { status: daily.status, checkedAt: daily.checkedAt, claimedAt: daily.claimedAt },
         problem: problems[0] ?? null, problems, lives: names ?? []
       };
     }

@@ -73,7 +73,10 @@
               <div class="section-head"><h2>📊 Resumo das contas</h2><span id="next-reset" class="pill"></span></div>
               <p class="section-desc">Onde cada conta está e como vai a sessão de caça atual. Passe o mouse num valor para ver detalhes.</p>
               <div id="summary" role="table" aria-label="Sessão de caça de cada conta"></div>
-              <div class="card recent-card"><h3>Últimos avisos</h3><div id="recent" aria-label="Últimos avisos"></div></div>
+              <div class="recent-cards">
+                <div class="card recent-card"><h3>Últimos avisos das contas</h3><div id="recent" class="recent-list" tabindex="0" aria-label="Últimos avisos das contas"></div></div>
+                <div class="card recent-card"><h3>📺 Avisos da Kick</h3><div id="recent-kick" class="recent-list" tabindex="0" aria-label="Avisos da Kick"></div></div>
+              </div>
               <small class="note">Dados da sessão de caça que o próprio jogo guarda (XP/h e Gold/h desde que a conta entrou na hunt atual) e das mensagens que o servidor manda para a página. O app só lê; as ações no jogo são as que você liga (Torre e Passe automáticos) e o botão 🎟 Passe, sempre pelos botões do jogo.</small>
             </section>
 
@@ -151,6 +154,7 @@
                 <label class="setting" for="kick-account"><span class="setting-text"><strong>Conta</strong><small>A que recebe os avisos e cujo vínculo com a Kick é conferido.</small></span><select id="kick-account"></select></label>
                 <label class="setting" for="kick-switch"><span class="setting-text"><strong>Trocar de live sozinho</strong><small>Quando a live acaba (ou a Kick leva a aba para outro canal), vai para a live oficial mais vista no ar que não esteja aberta na outra aba. Duas abas na mesma live: uma muda de live.</small></span><input type="checkbox" id="kick-switch" class="switch"></label>
                 <label class="setting" for="kick-reload"><span class="setting-text"><strong>Recarregar a aba se o player travar</strong><small>Antes, o script tenta dar play de novo. Recarrega depois de 3 min parado.</small></span><input type="checkbox" id="kick-reload" class="switch"></label>
+                <label class="setting" for="kick-daily"><span class="setting-text"><strong>Pegar o Daily Reward sozinho</strong><small>A Kick libera um prêmio por dia (emotes e selos) depois de 1 h assistindo. A primeira aba confere a cada 10 min e clica em "Claim Reward" assim que ele libera; depois de pegar, só volta a conferir 20 h depois.</small></span><input type="checkbox" id="kick-daily" class="switch"></label>
               </div>
               <div class="card">
                 <h3>Instalar no Firefox (uma vez)</h3>

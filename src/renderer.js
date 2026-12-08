@@ -453,6 +453,7 @@ bind(pa('#kick-enabled'), () => command('kick-options', { enabled: pa('#kick-ena
 bind(pa('#kick-account'), () => command('kick-options', { account: Number(pa('#kick-account').value) }));
 bind(pa('#kick-switch'), () => command('kick-options', { autoSwitch: pa('#kick-switch').checked }));
 bind(pa('#kick-reload'), () => command('kick-options', { autoReload: pa('#kick-reload').checked }));
+bind(pa('#kick-daily'), () => command('kick-options', { dailyReward: pa('#kick-daily').checked }));
 for (const [selector, name, done] of [['#kick-vm', 'kick-violentmonkey', 'Abri a página do Violentmonkey no Firefox.'], ['#kick-install', 'kick-install', 'Abri o script no Firefox: confirme a instalação no Violentmonkey.'], ['#kick-copy', 'kick-copy', 'Link do script copiado: cole na barra de endereço do Firefox.']]) {
   pa(selector).onclick = async event => {
     const button = event.currentTarget; button.disabled = true;
@@ -466,6 +467,7 @@ function renderKick(state) {
   check('#kick-enabled', k.enabled);
   check('#kick-switch', k.autoSwitch, !k.enabled);
   check('#kick-reload', k.autoReload, !k.enabled);
+  check('#kick-daily', k.dailyReward, !k.enabled);
   const select = pa('#kick-account');
   const options = state.order.map(id => [String(id), state.accounts[id].name]);
   if ([...select.options].map(o => [o.value, o.textContent]).join('|') !== options.join('|')) {
@@ -496,6 +498,8 @@ function renderKick(state) {
     ['Kick logada', w.login ? `${w.login}${w.linked ? (w.login === w.linked ? ' · vinculada ao treinador ✓' : ` · ⚠ o treinador está vinculado a ${w.linked}`) : ''}`
       : w.loggedIn === true ? `sim${w.linked ? ` (o treinador está vinculado a ${w.linked})` : ''}` : w.loggedIn === false ? 'não' : '—'],
     ['Bônus valendo', bonus === null ? '—' : bonus.length ? bonus.join(' · ') : 'nenhum'],
+    ['Daily Reward', !k.dailyReward ? 'desligado' : w.daily?.claimedAt ? `pego há ${ago(t - w.daily.claimedAt)}${w.daily.status === 'waiting' ? ' · o próximo ainda não liberou' : ''}`
+      : w.daily?.status === 'waiting' ? 'ainda não liberou (precisa de 1 h assistindo no dia)' : w.daily?.status === 'missing' ? 'não achei na página da Kick' : w.daily?.checkedAt ? 'conferindo' : 'a primeira aba confere a cada 10 min'],
     ['Lives oficiais no ar', w.lives.length ? w.lives.join(', ') : 'nenhuma agora']
   ];
   pa('#kick-status').replaceChildren(...rows.map(([label, value, title]) => {
@@ -768,11 +772,10 @@ function renderGame(state) {
   const today = new Date().toDateString() === new Date(reset).toDateString();
   document.querySelector('#next-reset').textContent = `Torre e prêmio do Boss renovam às 18h (${today ? 'hoje' : 'amanhã'})`;
   const names = state.accounts.map(a => a.name);
-  if (changedPart('recent', [names, state.game.recent])) {
-    const recent = state.game.recent.map(item => { const line = document.createElement('div'); line.textContent = `${clock(item.at)} · ${item.account == null ? 'Todas' : names[item.account]} · ${item.text}`; return line; });
-    document.querySelector('#recent').replaceChildren(...recent);
-    document.querySelector('#recent').hidden = !recent.length;
-  }
+  // Avisos das contas e avisos da Kick em listas separadas, cada uma com rolagem (mais novos em cima).
+  const recentLines = list => list.map(item => { const line = document.createElement('div'); line.textContent = `${clock(item.at)} · ${item.account == null ? 'Todas' : names[item.account]} · ${item.text}`; return line; });
+  if (changedPart('recent', [names, state.game.recent])) document.querySelector('#recent').replaceChildren(...recentLines(state.game.recent));
+  if (changedPart('recentKick', [names, state.game.recentKick])) document.querySelector('#recent-kick').replaceChildren(...recentLines(state.game.recentKick ?? []));
   renderLives(state);
 }
 function renderSummary(state) {

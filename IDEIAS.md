@@ -1,11 +1,37 @@
 # Ideias (a fazer)
 
+## A fazer
+
+- **Auto hunt (XP):** por conta, olha na extensão /hunt qual é a melhor hunt de XP/h para o pokémon em campo e leva a conta sozinha para lá (o app já volta para uma hunt pelo atalho `?hunt=` do jogo).
+- **Auto farm (Outland):** por conta, leva a conta para o Outland mais alto que ela aguenta, para farmar drops (os degraus de cima multiplicam a chance dos fragmentos). "Aguenta" = continua abatendo sem ficar parada no Centro; se travar (sem abates, desmaios), desce um degrau.
+- **Kick: priorizar os canais seguidos.** Na troca automática de live, ir primeiro para as lives oficiais de canais que a conta da Kick segue (ou de uma lista de prioridade escolhida no app), em vez da mais vista, para os pontos não se espalharem: os pontos da Kick são de cada canal. Só cair para outra live oficial quando nenhum canal seguido estiver no ar.
+- **Estoque de pokébola, poção e revive:** por conta, avisar antes de acabar. Sem poção e revive a conta fica parada no Centro, porque o "Voltar à hunt" do jogo só volta enquanto houver um dos dois na mochila.
+  - **De onde vem (estudado no código do jogo):** o app já recebe tudo pelo WebSocket, sem clicar em nada. O estado da conta traz `balls` (quantidade por bola), `items` (quantidade por item) e `automation` (o que cada automação usa: `ballIds`, `reviveIds`, `potionIds`, e se "Lançar", "Usar Revive" e "Usar Poções" estão ligados). Os nomes vêm no `welcome` (`catalogoBolas` e `itensNossos`, com categoria `revive` ou `heal`).
+  - **Conta certa:** somar só o que a automação da conta usa e medir o gasto por hora, para mostrar quanto tempo dura (ex.: "bolas: 9 dias"). Número solto engana: a Rezix gasta umas 2.000 Ultra Balls por hora com "Lançar sem Parar" (medido em 08/12; 469 mil dão uns 9 a 10 dias), e poção e revive quase não mexem.
+  - **Avisos:** na hora, quando um grupo for durar menos de 24 h, zerar, ou a automação desligar; e um resumo a cada 6 h com a duração de bolas, poções e revives de cada conta (no celular também).
+  - **No painel:** duração do estoque por conta no Resumo e na página Por conta.
+  - **Depois, se quiser:** repor sozinho na loja do NPC (o jogo compra com `shop.buy`), com teto de gold por dia. Só com o seu ok.
+
 ## Para decidir depois
 
 - **Histórico de drops e sessões:** registro por conta que não some ao fechar o app, resumo do dia e exportar CSV.
 - **Miniaturas ao vivo:** com uma conta ampliada, mostrar as outras três pequenas, com clique para trocar.
 - **Alerta de preço no mercado:** avisar quando um item ficar abaixo do preço escolhido (depende dos dados do mercado que o jogo manda).
 - **Perfis:** "Noite" (ULTRA e automações ligadas) e "Jogando" (tudo desligado) com um clique.
+- **Painel no celular em tempo real:** ver pelo celular, ao vivo, tudo das 4 contas que hoje só aparece no PC: Resumo (onde está, XP/h, Gold/h, abates, capturas, shinies, drops), últimos avisos, Diárias, Torre, pokémon em campo e equipe (nível, XP/h, inclusive quem sobe com Exp. Share) e anúncios do mercado.
+
+## Do Hubzy (hubzy.io) — ideias para copiar
+
+Só as ideias; código, textos e visual deles não.
+
+- **Modo leve de verdade:** no grid, as contas fora de foco viram um cartão leve com os números do Resumo (XP/h, Gold/h, drops, shinies) e só a conta em foco desenha o jogo. Hoje a conta ampliada já esconde as outras, mas no grid as 4 desenham.
+- **Limite de FPS por conta:** 15, 30, 60 ou sem limite, para aliviar a GPU sem mudar a caça.
+- **Fechar = esconder na bandeja:** fechar a janela só esconde, a caça continua. Opção de iniciar com o Windows, minimizado.
+- **Recarga automática nunca na conta em foco:** conferir se a recarga de memória/agendada já pula a conta ampliada.
+- **Relatório flutuante:** janelinha sempre por cima (ou faixa fina) com shinies vistos/capturados, drops raros, mochila por conta, pontos Twitch/Kick do dia e RAM; clique abre a tela certa do app.
+- **Farm de Twitch e Kick dentro do app, 24 h:** pontos, baús, qualidade mínima (160p), várias lives ao mesmo tempo e resgate dos bônus do jogo. Hoje só existe o vigia da Kick pelo Firefox.
+- **Avisos novos:** venda concluída no mercado, mensagem privada (DM), objetivo acabando em 1 h, live parou; shiny com espécie e IV.
+- **Tela Início e objetivos:** resumo com lives e monitor numa tela só; visão em colunas com objetivos diários e semanais de cada conta.
 
 ## Feito
 
@@ -22,3 +48,7 @@
 - **Telegram:** botão "Descobrir meu chat".
 - **Alerta falso do GitHub:** token de mentira trocado nos testes.
 - **Vigia da Kick:** script no Firefox (Violentmonkey) manda live, player, login e pontos para o app (127.0.0.1); avisos quando para e troca sozinha para outra live oficial quando a atual acaba (`src/kick-*.js`). A conferir ao vivo: de onde sai o saldo de pontos na página da Kick.
+- **Avisos separados:** "Últimos avisos das contas" e "📺 Avisos da Kick" em quadros separados, com rolagem (até 150 de cada).
+- **Kick: Daily Reward sozinho:** a aba mais antiga abre o Daily Reward e resgata quando liberar (script 1.2.0).
+- **Kick: pontos parados e recarga:** o aviso de pontos só conta desde que a aba chegou no canal; aba em segundo plano não é mais recarregada em ciclo.
+- **Sniper:** aviso de compra sem "N×" repetido no nome e sem "por 0".

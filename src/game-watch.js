@@ -255,7 +255,10 @@ const PROBE = `(() => {
 
 function purchaseText(p) {
   const currency = /^(orb|orbs|gema|gemas|gems)$/i.test(p.currency) ? 'Gemas' : /diamante/i.test(p.currency) ? 'Diamantes' : 'Coins';
-  return `🎯 Sniper comprou ${count(p.qty)}× ${text(p.item, 40)} por ${count(p.price).toLocaleString('pt-BR')} ${currency}`;
+  // O Sniper às vezes já põe a quantidade no nome ("1× Boss Token") e manda o preço zerado: não repete nem mostra "por 0".
+  const item = text(p.item, 40).replace(/^\d+\s*[x×]\s*/i, '');
+  const price = count(p.price);
+  return `🎯 Sniper comprou ${count(p.qty)}× ${item}${price > 0 ? ` por ${price.toLocaleString('pt-BR')} ${currency}` : ''}`;
 }
 
 module.exports = { createGameState, PROBE, purchaseText, RARE_DROPS };

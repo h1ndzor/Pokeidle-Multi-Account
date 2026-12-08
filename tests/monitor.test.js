@@ -226,3 +226,17 @@ test('ritmo caindo vira aviso "lenta" (um por hora) e tudo que vai para os últi
   assert.ok(forwarded.some(f => f.account === 0 && f.type === 'lenta' && f.text.startsWith('📉 Ritmo caiu')));
   monitor.stop?.();
 });
+
+test('avisos da Kick ficam numa lista própria e as duas listas guardam bem mais que 12', () => {
+  const { monitor } = setup({ pages: [fakePage(inGame())] });
+  for (let k = 0; k < 30; k++) monitor.note(0, 'memoria', `jogo ${k}`);
+  for (let k = 0; k < 20; k++) monitor.note(3, 'kick', `kick ${k}`);
+  const s = monitor.state();
+  assert.equal(s.recent.length, 30, 'os do jogo não somem por causa da Kick');
+  assert.equal(s.recentKick.length, 20);
+  assert.ok(s.recent.every(r => r.type !== 'kick'));
+  assert.ok(s.recentKick.every(r => r.type === 'kick'));
+  assert.equal(s.recent[0].text, 'jogo 29', 'mais novo em cima');
+  for (let k = 0; k < 200; k++) monitor.note(0, 'memoria', `mais ${k}`);
+  assert.equal(monitor.state().recent.length, 150, 'tem limite');
+});

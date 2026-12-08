@@ -217,8 +217,12 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 .summary-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .summary-row .name { font-weight: 600; }
 .summary-row.attention { background: #523119; }
-#recent { max-height: 170px; overflow-y: auto; color: #c7d5e6; line-height: 1.7; }
-.recent-card:has(#recent[hidden]) { display: none; }
+/* Últimos avisos: contas e Kick lado a lado (um embaixo do outro em janela estreita), cada lista com rolagem. */
+.recent-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 10px; }
+.recent-list { height: 230px; overflow-y: auto; padding-right: 6px; color: #c7d5e6; line-height: 1.7; scrollbar-width: thin; scrollbar-color: #3a4d68 transparent; }
+.recent-list::-webkit-scrollbar { width: 8px; }
+.recent-list::-webkit-scrollbar-thumb { background: #3a4d68; border-radius: 4px; }
+.recent-list:empty::before { content: 'Nada por enquanto.'; color: #8193ab; }
 
 /* Lives */
 #lives-list { display: grid; }

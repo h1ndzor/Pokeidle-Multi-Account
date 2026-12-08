@@ -19,6 +19,7 @@ const BASELINE_MS = 5 * 60000; // memória "de base" da conta, medida 5 min depo
 const AFTER_RELOAD_MS = 3 * 60000; // conferência de que a conta voltou para a hunt
 const VOTE_MS = 24 * 3600000;
 const TIME_ZONE = 'America/Sao_Paulo';
+const RECENT_MAX = 150; // avisos guardados em cada lista (jogo e Kick); a tela rola
 const IMMEDIATE = new Set(['taken', 'alert']); // os outros problemas precisam aparecer em duas consultas seguidas
 
 // Próximo horário "hora:00" no fuso do jogo (Brasília), em ms.
@@ -53,7 +54,8 @@ function createMonitor({ accounts, label, options, saveVotes = () => {}, notify,
   const batches = new Map(); // conta -> { items, timer }
   const paceAlerted = new Map(); // conta -> quando avisou do ritmo caindo
   let votesPending = null; // { accounts: Set, timer }: votos disponíveis de várias contas viram um aviso só
-  const recent = [];
+  // Últimos avisos: os do jogo e os da Kick em listas separadas, para um não empurrar o outro para fora.
+  const recent = [], recentKick = [];
   let lives = [], livesKnown = null, lastReloadAt = -Infinity, timers = [], dailyTimer = null, probing = false;
 
   const opt = () => options();
@@ -61,8 +63,9 @@ function createMonitor({ accounts, label, options, saveVotes = () => {}, notify,
   const allowed = type => opt().alerts !== false && opt().notify?.[type] !== false;
 
   function remember(account, type, text) {
-    recent.unshift({ at: now(), account, type, text });
-    if (recent.length > 12) recent.length = 12;
+    const list = type === 'kick' ? recentKick : recent;
+    list.unshift({ at: now(), account, type, text });
+    if (list.length > RECENT_MAX) list.length = RECENT_MAX;
     // Avisos no celular (cada tipo ligado ou não lá): os mesmos de "Últimos avisos".
     try { forward({ account, type, text }); } catch { /* O envio nunca atrapalha o monitor. */ }
   }
@@ -310,7 +313,7 @@ function createMonitor({ accounts, label, options, saveVotes = () => {}, notify,
         memoryLimit: settings ? memoryLimit(settings.limitMb, baseline.get(i)) : null,
         reload: reloads.get(i) ? { at: reloads.get(i).at, mb: reloads.get(i).mb } : null, watching: debuggers.has(i), stats: g.stats() };
     },
-    state: () => ({ lives: lives.map(l => ({ ...l })), livesKnown: Boolean(livesKnown), recent: recent.slice(0, 8).map(r => ({ ...r })), nextDaily: nextDaily(18, now()) })
+    state: () => ({ lives: lives.map(l => ({ ...l })), livesKnown: Boolean(livesKnown), recent: recent.map(r => ({ ...r })), recentKick: recentKick.map(r => ({ ...r })), nextDaily: nextDaily(18, now()) })
   };
 }
 

@@ -211,3 +211,50 @@ test('player parado em aba de fundo explica o bloqueio do Firefox', () => {
   t.now += 2 * min; report({ playing: false, hidden: true });
   assert.match(watch.problem().text, /segundo plano: o Firefox só dá play depois que você abre a aba uma vez/);
 });
+
+test('Daily Reward: só a aba mais antiga cuida, e só com a opção ligada', () => {
+  const { report, t, opts } = setup({ settings: { dailyReward: true } });
+  assert.equal(report({ tab: 'abaum1' }).daily, true);
+  t.now += 1000;
+  assert.equal(report({ tab: 'abadois2', slug: 'canal2' }).daily, false, 'a segunda aba não');
+  assert.equal(report({ tab: 'abaum1' }).daily, true);
+  opts.dailyReward = false;
+  assert.equal(report({ tab: 'abaum1' }).daily, false);
+});
+
+test('Daily Reward: pego vira aviso (sem notificação); não achar avisa uma vez depois de 30 min', () => {
+  const { watch, report, alerts, t } = setup({ settings: { dailyReward: true } });
+  report({ tab: 'abaum1', daily: 'waiting' });
+  assert.equal(watch.state().daily.status, 'waiting');
+  report({ tab: 'abaum1', daily: 'claimed' });
+  assert.deepEqual(alerts.at(-1), ['📺 🎁 Daily Reward da Kick pego.', false]);
+  assert.equal(watch.state().daily.claimedAt, t.now);
+  const missing = () => alerts.filter(([text]) => /Não achei o Daily Reward/.test(text)).length;
+  report({ tab: 'abaum1', daily: 'missing' });
+  t.now += 20 * min; report({ tab: 'abaum1', daily: 'missing' });
+  assert.equal(missing(), 0, 'ainda não');
+  t.now += 11 * min; report({ tab: 'abaum1', daily: 'missing' });
+  t.now += 10 * min; report({ tab: 'abaum1', daily: 'missing' });
+  assert.equal(missing(), 1, 'avisa uma vez só');
+  assert.equal(cleanReport({ daily: 'hack' }).daily, null);
+});
+
+test('aba que volta a um canal depois de horas não acusa "pontos parados" na chegada', () => {
+  const { watch, report, alerts, t } = setup();
+  report({ points: 200 });
+  t.now += 30 * min; report({ points: 260 });
+  t.now += min; report({ slug: 'canal2', points: 50, url: 'https://kick.com/canal2' }); // a aba foi para outro canal
+  t.now += 12 * 60 * min; report({ points: 180 }); // 12 h depois volta (com um resgate no meio: saldo menor)
+  assert.equal(watch.problem(), null);
+  assert.ok(!alerts.some(([text]) => /não sobem/.test(text)));
+  t.now += 13 * min; report({ points: 180 });
+  assert.equal(watch.problem().kind, 'no-points', 'parado de verdade depois que chegou ainda avisa');
+});
+
+test('aba de fundo travada não entra em ciclo de recarga', () => {
+  const { report, t } = setup();
+  report({ hidden: true });
+  t.now += min; report({ playing: false, hidden: true });
+  t.now += 4 * min; assert.equal(report({ playing: false, hidden: true }).reload, false);
+  t.now += 10 * min; assert.equal(report({ playing: false, hidden: true }).reload, false);
+});

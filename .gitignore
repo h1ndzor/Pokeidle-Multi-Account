@@ -6,3 +6,4 @@ dist/
 .env.*
 *.pfx
 *.p12
+*.crx
