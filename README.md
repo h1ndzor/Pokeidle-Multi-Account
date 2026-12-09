@@ -64,7 +64,11 @@ Em **Configurações → Alertas**, marque o que deve gerar notificação. **Not
 
 ### 📱 Avisos no celular
 
-Em **Configurações → Alertas → Avisos no celular**, escolha para onde mandar os mesmos avisos dos últimos avisos e marque os tipos (começa com quedas, ritmo, shiny, P5, drops, lembretes e Torre diária). Funciona mesmo com as notificações do Windows desligadas. **Testar** manda uma mensagem de teste e mostra se chegou.
+**Objetivos vencendo:** na última hora antes da meia-noite de Brasília, o app avisa se houver objetivos próprios diários pendentes. No domingo, também avisa sobre os semanais.
+
+**Testar notificação** mostra um aviso de exemplo no Windows, mesmo com os alertas do app desligados.
+
+Em **Configurações → Alertas → Avisos no celular**, escolha para onde mandar os mesmos avisos dos últimos avisos e marque os tipos (começa com quedas, ritmo, shiny, P5, drops, lembretes, objetivos vencendo e Torre diária). Funciona mesmo com as notificações do Windows desligadas. **Testar** manda uma mensagem de teste e mostra se chegou.
 
 - **Discord:** no canal, Editar canal → Integrações → Webhooks → Novo webhook → Copiar URL do webhook, e cole no app.
 - **Telegram:** fale com @BotFather, mande `/newbot` e cole o token no app. Mande um "oi" para o seu bot e clique em **Descobrir meu chat**: o app acha o Id do chat nas mensagens que o bot recebeu, salva e manda um teste.

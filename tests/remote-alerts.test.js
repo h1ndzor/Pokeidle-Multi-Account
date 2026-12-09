@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createRemoteAlerts, validSecret, validChat, buildRequest, DEFAULT_TYPES } = require('../src/remote-alerts');
+const { createRemoteAlerts, validSecret, validChat, buildRequest, REMOTE_TYPES, DEFAULT_TYPES } = require('../src/remote-alerts');
 
 const DISCORD = 'https://discord.com/api/webhooks/123456789012345678/AbC-dEf_123';
 // Token de mentira, curto demais para ser de um bot de verdade (e para os detectores de segredo do GitHub).
@@ -87,4 +87,9 @@ test('Telegram: acha o Id do chat na última mensagem que o bot recebeu', async 
   await assert.rejects(refused.discoverChat(), /recusou o token/);
   const noToken = make({ channel: 'telegram', secret: '', chat: '' }, () => { throw new Error('não deveria chamar'); });
   await assert.rejects(noToken.discoverChat(), /token do bot/);
+});
+
+test('objetivos vencendo começam ligados no celular', () => {
+  assert.equal(REMOTE_TYPES.objetivos, 'Objetivos vencendo');
+  assert.equal(DEFAULT_TYPES.objetivos, true);
 });

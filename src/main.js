@@ -3,6 +3,7 @@ const { app, BrowserWindow, WebContentsView, ipcMain, Menu, Tray, nativeImage, s
 const { createTrayControl } = require('./tray');
 const { reportOf, normalizeBounds } = require('./report');
 const { normalizeLight, planGrid, cardOf } = require('./light-mode');
+const { createObjectiveAlerts } = require('./objective-alerts');
 const { sanitizeTasks, addTask, toggleTask, removeTask, viewOf, autosOf } = require('./objectives');
 const crypto = require('node:crypto');
 const path = require('node:path');
@@ -42,7 +43,7 @@ const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
 let config = { objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, lightMode: false, enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
-  notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true },
+  notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true, objetivos: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null, reportBounds: null,
   torreSwap: { enabled: [false, false, false, false] }, passeAuto: [false, false, false, false],
   torreAuto: { enabled: [false, false, false, false], alvo: [10, 10, 10, 10], done: ['', '', '', ''], hour: Array(4).fill(ENTRY_HOUR), remind: [true, true, true, true], remindHour: Array(4).fill(TORRE_REMIND_HOUR) },
@@ -267,6 +268,7 @@ const monitor = createMonitor({
     remote.forward({ type, text, title: account === null || account === undefined ? 'PokeIdle Multi' : `PokeIdle · ${config.names[account]}` });
   }
 });
+const objectiveAlerts = createObjectiveAlerts({ tasks: () => config.objectives.tasks, now: Date.now, notify: text => monitor.alert(null, 'objetivos', text) });
 // Vigia da Kick: o script no Firefox manda o estado da aba (kick-bridge.js) e o app decide (kick-watch.js).
 const kickInfo = id => gameStates.get(id)?.kick?.() ?? null;
 const kickWatch = createKickWatch({
@@ -784,7 +786,7 @@ function createWindow() {
   // Estado do ULTRA de cada conta (a pessoa também pode ligar ou sair pelo próprio jogo) e prêmio do Passe disponível.
   ultraTimer = setInterval(() => { if (!closing && win && !win.isMinimized()) void ultra.refreshAll(); }, 20000);
   // Passe e Torre diária continuam com o app minimizado (pegar sozinho e lembretes).
-  dailyTimer = setInterval(() => { if (!closing) { void passe.refreshAll(); void torreAuto.tick(); kickWatch.tick(); } }, 20000);
+  dailyTimer = setInterval(() => { if (!closing) { void passe.refreshAll(); void torreAuto.tick(); kickWatch.tick(); objectiveAlerts.tick(); } }, 20000);
   ultraTimer.unref();
   win.on('resize', layout);
   for (const name of ['minimize', 'restore', 'show']) win.on(name, () => { layout(); updateMetrics(); publish(); });
@@ -1035,6 +1037,8 @@ else {
         const previous = config.remote; config.remote = next;
         try { save(); } catch (error) { config.remote = previous; throw error; }
       }
+      // Teste pedido pela pessoa: funciona mesmo com os alertas desligados.
+      else if (command === 'notify-test' && value === undefined) showNotification('PokeIdle Multi', 'Teste: as notificações do Windows estão funcionando.');
       else if (command === 'remote-test') { await remote.test(); }
       else if (['objective-add', 'objective-toggle', 'objective-remove'].includes(command)) {
         if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Opção inválida.');
