@@ -29,12 +29,13 @@
 
 Pode se inspirar na organização das telas; nunca copiar código, textos, imagens ou o visual idêntico deles.
 
-- **Relatório flutuante:** janelinha sempre por cima (ou faixa fina) com shinies vistos/capturados, drops raros, mochila por conta, pontos Twitch/Kick do dia e RAM; clique abre a tela certa do app.
 - **Farm de Twitch e Kick dentro do app, 24 h:** pontos, baús, qualidade mínima (160p), várias lives ao mesmo tempo e resgate dos bônus do jogo. Hoje só existe o vigia da Kick pelo Firefox.
 - **Avisos novos:** venda concluída no mercado, mensagem privada (DM), objetivo acabando em 1 h, live parou; shiny com espécie e IV.
 - **Tela Início e objetivos:** resumo com lives e monitor numa tela só; visão em colunas com objetivos diários e semanais de cada conta.
 
 ## Feito
+
+- **Relatório flutuante:** pulso e números por conta, RAM total e clique para ampliar. Para depois: shinies vistos/capturados por mapa, mochila e pontos de Twitch/Kick.
 
 - **Fechar = esconder na bandeja:** opção para manter as contas caçando ao fechar a janela, com Abrir e Sair no ícone perto do relógio.
 

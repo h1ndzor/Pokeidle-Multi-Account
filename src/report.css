@@ -1,0 +1,14 @@
+/* Linhas compactas do relatório: o indicador muda de forma além de usar a cor da conta. */
+body { margin: 6px; background: #0f1626; color: #edf2fa; font: 12px system-ui, sans-serif; }
+button { width: 100%; margin-bottom: 3px; border: 1px solid #364258; border-radius: 5px; padding: 4px 6px;
+  display: grid; grid-template-columns: 10px repeat(3, minmax(0, 1fr)); gap: 2px 4px;
+  align-items: center; text-align: left; background: #192336; color: inherit; font: inherit; cursor: pointer; }
+button span, button strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+button span:nth-child(5) { grid-column: 2; }
+button:hover, button:focus-visible { border-color: var(--account-color); }
+.pulse { width: 7px; height: 7px; border: 1px solid var(--account-color); border-radius: 50%; }
+.ok { background: var(--account-color); }
+.problem { border-radius: 0; background: var(--account-color); transform: rotate(45deg); }
+.slow { border-style: dashed; }
+.waiting { opacity: .5; }
+footer { position: sticky; bottom: 0; background: #0f1626; padding: 4px; font-weight: bold; }

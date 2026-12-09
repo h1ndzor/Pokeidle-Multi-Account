@@ -1,5 +1,7 @@
 // Processo de interface: desenha os botões e envia comandos ao main.js.
 window.PokeIcons.fillIcons({ document, root: document });
+const reportToggle = document.querySelector('#report-toggle');
+reportToggle.onclick = () => command('report-toggle');
 const container = document.querySelector('#accounts');
 const message = document.querySelector('#message');
 const browserOptions = document.querySelector('#browser-options');
@@ -878,6 +880,7 @@ function renderGame(state) {
   // O contador de mensagens muda o tempo todo: fica fora da comparação (refazer a tabela fecharia a dica do mouse).
   const summaryKey = state.accounts.map(a => [a.name, a.color, a.enabled, a.game && { ...a.game, stats: a.game.stats && [a.game.stats.kills > 0, a.game.stats.captures] }]);
   if (changedPart('summary', [state.accountCount, state.order, summaryKey])) renderSummary(state);
+  reportToggle.setAttribute('aria-pressed', String(state.reportOpen));
   const reset = state.game.nextDaily;
   const today = new Date().toDateString() === new Date(reset).toDateString();
   document.querySelector('#next-reset').textContent = `Torre e prêmio do Boss renovam às 18h (${today ? 'hoje' : 'amanhã'})`;

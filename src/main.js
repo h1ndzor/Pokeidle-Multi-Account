@@ -1,6 +1,7 @@
 // Processo principal: cria as janelas e mantém as quatro sessões vivas.
 const { app, BrowserWindow, WebContentsView, ipcMain, Menu, Tray, nativeImage, shell, dialog, Notification, net, session, powerSaveBlocker, screen, safeStorage, clipboard } = require('electron');
 const { createTrayControl } = require('./tray');
+const { reportOf, normalizeBounds } = require('./report');
 const { normalizeLight, planGrid, cardOf } = require('./light-mode');
 const { sanitizeTasks, addTask, toggleTask, removeTask, viewOf, autosOf } = require('./objectives');
 const crypto = require('node:crypto');
@@ -42,7 +43,7 @@ const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
 let config = { objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, lightMode: false, enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true },
-  memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null,
+  memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null, reportBounds: null,
   torreSwap: { enabled: [false, false, false, false] }, passeAuto: [false, false, false, false],
   torreAuto: { enabled: [false, false, false, false], alvo: [10, 10, 10, 10], done: ['', '', '', ''], hour: Array(4).fill(ENTRY_HOUR), remind: [true, true, true, true], remindHour: Array(4).fill(TORRE_REMIND_HOUR) },
   passeRemind: [true, true, true, true],
@@ -84,6 +85,7 @@ try {
     if (MEMORY_HOURS.includes(saved.memory.hours)) config.memory.hours = saved.memory.hours;
   }
   // Tamanho, posição e maximizada: o app reabre como estava (inclusive depois de atualizar).
+  config.reportBounds = saved.reportBounds ?? null;
   const bounds = saved.window?.bounds;
   if (bounds && ['x', 'y', 'width', 'height'].every(k => Number.isInteger(bounds[k])) && bounds.width >= 620 && bounds.height >= 480) {
     config.window = { bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }, maximized: saved.window.maximized === true };
@@ -129,7 +131,8 @@ try {
   if (saved.notify && typeof saved.notify === 'object') for (const [key, value] of Object.entries(saved.notify)) if (!(key in config.notify) && typeof value === 'boolean') config.notify[key] = value;
 } catch { /* Primeira execução: usamos os valores padrão. */ }
 if (config.accountCount === 3) config.enabled[3] = false;
-let win;
+let win, reportWindow;
+const reportPath = path.join(__dirname, 'report.html');
 let cardsViews = [];
 const cardsPath = path.join(__dirname, 'cards.html');
 let accounts = [];
@@ -147,7 +150,7 @@ const trayControl = createTrayControl({
     const tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png')));
     tray.setToolTip('PokeIdle Multi');
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Abrir', click: onOpen }, { type: 'separator' }, { label: 'Sair', click: onQuit }
+      { label: 'Abrir', click: onOpen }, { label: 'Relatório flutuante', click: toggleReport }, { type: 'separator' }, { label: 'Sair', click: onQuit }
     ]));
     tray.on('click', onOpen);
     return tray;
@@ -430,7 +433,7 @@ function measureUsage() {
 }
 function updateMetrics() {
   clearInterval(metricsTimer); metricsTimer = null; usage = null;
-  if (!addressOpen || headerHidden || closing || win.isMinimized()) return;
+  if (closing || !win || (!reportWindow && (!addressOpen || headerHidden || win.isMinimized()))) return;
   measureUsage(); // Primeira amostra inicia o intervalo de CPU.
   metricsTimer = setInterval(() => { measureUsage(); publish(); }, 3000);
   metricsTimer.unref();
@@ -440,7 +443,7 @@ function state() {
   const kick = { enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { kick, order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, lightMode: config.lightMode, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+  return { kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, lightMode: config.lightMode, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
@@ -463,7 +466,50 @@ function publishCards() {
     });
   });
 }
+function reportBounds(saved) {
+  const primary = screen.getPrimaryDisplay();
+  return normalizeBounds(saved, [primary, ...screen.getAllDisplays().filter(d => d.id !== primary.id)]);
+}
+function publishReport() {
+  if (closing || !reportWindow?.isVisible()) return;
+  const rows = visibleOrder().map(id => ({
+    id, enabled: Boolean(accounts[id]?.view), inMode: true,
+    name: config.names[id], color: config.colors[id], state: accounts[id]?.view ? monitor.accountState(id) : null
+  }));
+  reportWindow.webContents.send('state', reportOf({ accounts: rows, usage }));
+}
+function toggleReport() {
+  if (closing) return;
+  if (reportWindow) { reportWindow.close(); return; }
+  const popup = new BrowserWindow({
+    ...reportBounds(config.reportBounds), minWidth: 260, maxWidth: 520, minHeight: 160, maxHeight: 640,
+    alwaysOnTop: true, resizable: true, minimizable: false, maximizable: false, fullscreenable: false,
+    skipTaskbar: true, title: 'Relatório · PokeIdle Multi', backgroundColor: '#0f1626',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true }
+  });
+  reportWindow = popup;
+  popup.setMenu(null);
+  popup.webContents.on('will-navigate', event => event.preventDefault());
+  popup.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  popup.webContents.on('did-finish-load', publishReport);
+  let timer;
+  const persist = () => {
+    clearTimeout(timer);
+    try { config.reportBounds = reportBounds(popup.getBounds()); save(); } catch { /* Não impede fechar. */ }
+  };
+  const schedule = () => { clearTimeout(timer); timer = setTimeout(persist, 1000); };
+  popup.on('move', schedule);
+  popup.on('resize', schedule);
+  popup.on('close', persist);
+  popup.on('closed', () => {
+    clearTimeout(timer); reportWindow = null;
+    if (!closing) { updateMetrics(); publish(); }
+  });
+  popup.loadFile(reportPath);
+  updateMetrics(); publish();
+}
 function publish() {
+  publishReport();
   publishCards();
   if (uiView && !uiView.webContents.isDestroyed() && !closing) uiView.webContents.send('state', state());
   if (toggleView && !toggleView.webContents.isDestroyed() && !closing) toggleView.webContents.send('state', { headerHidden });
@@ -748,6 +794,7 @@ function createWindow() {
     event.preventDefault();
     saveWindowState();
     closing = true;
+    reportWindow?.close();
     clearInterval(networkTimer); clearInterval(ultraTimer); clearInterval(dailyTimer); accounts.forEach(a => a.health?.stop());
     monitor.stopAll(); sniper.closeAll(); applyKeepAwake(); void kickBridge.stop();
     // Garante que as gravações pendentes de cookies sejam enviadas ao disco.
@@ -829,6 +876,14 @@ else {
     require('electron').autoUpdater.on('before-quit-for-update', () => { trayControl.markQuitting(); closing = true; });
     // Apenas a interface local recebe acesso a estes comandos.
     ipcMain.handle('command', async (event, command, value) => {
+      const fromReport = reportWindow && event.sender === reportWindow.webContents &&
+        event.senderFrame === reportWindow.webContents.mainFrame && event.senderFrame.url === pathToFileURL(reportPath).href;
+      if (fromReport) {
+        if (command !== 'report-focus' || !Number.isInteger(value) ||
+            !visibleOrder().includes(value) || !accounts[value]?.view) throw new Error('Comando inválido');
+        focusAccount(value);
+        return null;
+      }
       const fromCards = cardsViews.some(view => event.sender === view.webContents &&
         event.senderFrame === view.webContents.mainFrame && event.senderFrame.url === pathToFileURL(cardsPath).href);
       if (fromCards) {
@@ -857,6 +912,10 @@ else {
           event.senderFrame !== uiView.webContents.mainFrame ||
           event.senderFrame.url !== pathToFileURL(uiPath).href) throw new Error('Origem inválida');
       if (command === 'state') return state();
+      if (command === 'report-toggle') {
+        if (value !== undefined) throw new Error('Comando inválido');
+        toggleReport(); return state();
+      }
       if (command === 'update') {
         if (!['check', 'install', 'cancel-wait'].includes(value)) throw new Error('Ação inválida');
         if (value === 'install') await installUpdate();
@@ -1152,6 +1211,6 @@ else {
       updates.start();
     }
   });
-  app.on('before-quit', () => trayControl.markQuitting());
+  app.on('before-quit', () => { trayControl.markQuitting(); reportWindow?.close(); });
   app.on('window-all-closed', () => app.quit());
 }
