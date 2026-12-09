@@ -435,6 +435,8 @@ function twitchWindow(purpose) {
   const login = purpose === 'login';
   const popup = new BrowserWindow({ parent: win, show: false, skipTaskbar: !login, title: 'Twitch',
     autoHideMenuBar: true, webPreferences: { partition: PARTITION, nodeIntegration: false, contextIsolation: true,
+      // Só na vigia: o vídeo precisa tocar escondido e mudo.
+      ...(purpose === 'watch' ? { autoplayPolicy: 'no-user-gesture-required' } : {}),
       sandbox: true, devTools: false, navigateOnDragDrop: false, backgroundThrottling: login } });
   const wc = popup.webContents;
   wc.setWindowOpenHandler(() => ({ action: 'deny' }));

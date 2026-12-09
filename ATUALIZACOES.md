@@ -2,6 +2,8 @@
 
 ## 1.0.0-beta.1
 
+- A Twitch é experimental e começa desligada.
+
 **Esta é uma beta e pode ter bugs.** As novas opções de uso (modo leve, manter o jogo aberto por conta, esconder na bandeja e recarga agendada) começam desligadas. O relatório flutuante começa fechado.
 
 - **Visual:** tema Pulso, fontes e ícones livres, barra de cima renovada e painel de Configurações mais fácil de navegar.

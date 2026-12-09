@@ -331,3 +331,8 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 .objectives-count { font-family: var(--font-mono); }
 .objectives-resets li { flex-wrap: wrap; }
 .objectives-empty { color: var(--text-dim); }
+
+#twitch-panel label { display: block; margin-block: var(--space-2); }
+#twitch-risk, #twitch-error { color: var(--warn); }
+#twitch-status { display: grid; grid-template-columns: max-content auto; gap: var(--space-1) var(--space-2); }
+#twitch-status dd { margin: 0; color: var(--text-dim); }

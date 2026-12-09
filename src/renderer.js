@@ -362,6 +362,38 @@ function renderActivity(state) {
     activitySignature = signature;
   }
 }
+// Controles locais da Twitch; não interrompa a digitação ao receber um estado.
+const twitchControl = name => document.querySelector('#twitch-' + name);
+const twitchChannel = twitchControl('channel');
+const twitchAccept = twitchControl('accept'), twitchEnable = twitchControl('enable');
+let twitchAction = 'start';
+function renderTwitch(state) {
+  const view = window.PokeTwitch.viewOf(state);
+  twitchAccept.checked = view.acceptedRisk;
+  twitchEnable.checked = view.enabled;
+  twitchEnable.disabled = !view.acceptedRisk;
+  if (document.activeElement !== twitchChannel) twitchChannel.value = view.channel;
+  twitchControl('login').disabled = !view.canLogin;
+  twitchControl('logout').disabled = !view.canLogout;
+  twitchControl('watch').disabled = !view.canWatch;
+  twitchControl('watch').textContent = view.watchLabel;
+  twitchAction = view.watchAction;
+  document.querySelectorAll('#twitch-status dd').forEach((el, i) => { el.textContent = view.status[i]; });
+  twitchControl('error').textContent = view.error;
+}
+for (const input of [twitchAccept, twitchEnable, twitchChannel]) {
+  input.addEventListener('change', () => {
+    if (input === twitchChannel && !twitchChannel.reportValidity()) return;
+    command('twitch-config', window.PokeTwitch.configFrom({ acceptedRisk: twitchAccept.checked,
+      enabled: twitchEnable.checked, channel: twitchChannel.value }));
+  });
+}
+twitchControl('login').onclick = () => command('twitch-login');
+twitchControl('logout').onclick = () => {
+  if (window.confirm('Sair da conta da Twitch e limpar a sessão neste app?')) command('twitch-logout');
+};
+twitchControl('watch').onclick = () => command('twitch-watch', twitchAction);
+
 // Objetivos usam os comandos existentes; o relógio só desenha na seção visível.
 let objectivesState = null;
 let objectivesPeriod = 'diaria';
@@ -611,6 +643,7 @@ function renderKick(state) {
 }
 function render(state) {
   renderActivity(state);
+  renderTwitch(state.twitch);
   renderObjectives(state);
   renderKick(state);
   document.querySelector('#account-count').value = String(state.accountCount);

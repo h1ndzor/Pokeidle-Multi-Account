@@ -9,17 +9,17 @@ test('ícones declarados existem na tabela fechada', () => {
 });
 test('dependências carregam em ordem antes do renderer', () => {
   const names = [...html.matchAll(/<script src="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(names, ['format.js', 'pulse.js', 'icons.js', 'activity.js', 'objectives-view.js', 'bar.js', 'renderer.js']);
+  assert.deepEqual(names, ['format.js', 'pulse.js', 'icons.js', 'activity.js', 'objectives-view.js', 'twitch-view.js', 'bar.js', 'renderer.js']);
 });
 test('CSP permanece exata e não há código inline', () => {
   assert.equal(html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1], "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'");
   assert.doesNotMatch(html, /style="|onclick=/i);
 });
 
-test('as 15 abas possuem slots vazios sem emojis e com o mapeamento esperado', () => {
+test('as 16 abas possuem slots vazios sem emojis e com o mapeamento esperado', () => {
   const tabs = [...html.matchAll(/<button[^>]*role="tab"[^>]*>(.*?)<\/button>/g)];
-  assert.equal(tabs.length, 15);
-  const names = 'atividade relogio alvo tarefas video colunas tv contas mira espadas castelo ingresso sino raio atualizar'.split(' ');
+  assert.equal(tabs.length, 16);
+  const names = 'atividade relogio video alvo tarefas video colunas tv contas mira espadas castelo ingresso sino raio atualizar'.split(' ');
   tabs.forEach((tab, index) => {
     const slots = [...tab[1].matchAll(/<span class="tab-icon icon-slot" aria-hidden="true" data-icon="([^"]+)">([^<]*)<\/span>/g)];
     assert.equal(slots.length, 1);
@@ -67,4 +67,10 @@ test('intervalos de recarga no seletor coincidem com as opções aceitas no proc
 
 test('manter o jogo aberto por conta é um controle de marcação', () => {
   assert.match(html, /<input\b(?=[^>]*\bid="pa-light-pin")(?=[^>]*\btype="checkbox")[^>]*>/);
+});
+
+test('aba Twitch aponta para o painel com aviso idêntico ao contrato', () => {
+  assert.match(html, /id="tab-twitch" data-panel="twitch-panel"/);
+  assert.match(html, /id="twitch-panel"[^>]*aria-labelledby="tab-twitch"[^>]*hidden/);
+  assert.equal(html.match(/<p id="twitch-risk">([^<]+)<\/p>/)[1], require('../src/twitch-farm').CONSENT_TEXT);
 });

@@ -219,3 +219,9 @@ Use `npm.cmd test` para executar os testes e `npm.cmd run dist` para gerar o ins
 Para compilar o instalador online no Windows, use `npm.cmd run dist:online`. O resultado fica em `dist/PokeIdle-Multi-Install.exe`. Instruções de manutenção e testes estão em [installer/README.md](installer/README.md).
 
 Este README será atualizado junto com as novas funcionalidades.
+
+## Twitch (experimental)
+
+Em Configurações → Twitch (experimental), leia o aviso: o farming pode violar os termos da Twitch e o risco é seu. Marque **Entendo o risco**, ligue a Twitch e use **Entrar na Twitch**. O login fica isolado das contas do jogo. Informe o canal e escolha **Assistir**.
+
+A vigia fica escondida e muda: só lê se o vídeo está tocando, os pontos e se há baú disponível. Não resgata nada, não guarda sua senha e não clica na página. Use **Parar** para interromper a vigia ou **Sair da conta** e confirme para limpar a sessão.
