@@ -16,7 +16,7 @@ const { createUltra } = require('./ultra');
 const { createRemoteAlerts, validSecret, validChat, CHANNELS: REMOTE_CHANNELS, DEFAULT_TYPES: REMOTE_DEFAULT_TYPES } = require('./remote-alerts');
 const { createPasse } = require('./passe');
 const { createTorreAuto, TARGETS: TORRE_TARGETS, validHour, ENTRY_HOUR, REMIND_HOUR: TORRE_REMIND_HOUR } = require('./torre-auto');
-const { frame } = require('./ui-layout');
+const { frame, normalizeViewMode, slotRect } = require('./ui-layout');
 const { createKickWatch } = require('./kick-watch');
 const { createKickBridge } = require('./kick-bridge');
 const { buildUserscript, KICK_SCRIPT_VERSION } = require('./kick-userscript');
@@ -38,7 +38,7 @@ const configPath = path.join(app.getPath('userData'), 'preferences.json');
 const uiPath = path.join(__dirname, 'index.html');
 const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
-let config = { objectives: { tasks: [] }, accountCount: 4, alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, lightMode: false, enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
+let config = { objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, lightMode: false, enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null,
@@ -60,6 +60,7 @@ try {
   const saved = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   config.objectives = { tasks: sanitizeTasks(saved.objectives?.tasks) };
   config.accountCount = saved.accountCount === 3 ? 3 : 4;
+  config.viewMode = normalizeViewMode(saved.viewMode);
   config.alerts = saved.alerts !== false; config.autoRecover = saved.autoRecover === true;
   if (Array.isArray(saved.names) && saved.names.length === 4) config.names = saved.names.map((v,i) => typeof v === 'string' && v.trim() ? v.trim().slice(0,24) : config.names[i]);
   if (Array.isArray(saved.colors) && saved.colors.length === 4) config.colors = saved.colors.map((v,i) => /^#[0-9a-f]{6}$/i.test(v) ? v : config.colors[i]);
@@ -424,7 +425,7 @@ function state() {
   const kick = { enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { kick, order: visibleOrder(), accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, lightMode: config.lightMode, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+  return { kick, order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, lightMode: config.lightMode, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
@@ -514,11 +515,7 @@ function layout() {
     view.setVisible(visible);
     if (card) {
       const target = cardsViews[id];
-      const left = config.accountCount === 3 ? Math.floor(i * width / 3) : (i % 2 ? Math.floor(width / 2) : 0);
-      const right = config.accountCount === 3 ? Math.floor((i + 1) * width / 3) : (i % 2 ? width : Math.floor(width / 2));
-      const upper = Math.floor(available / 2);
-      target.setBounds({ x: left, y: top + (config.accountCount !== 3 && i > 1 ? upper : 0),
-        width: right - left, height: config.accountCount === 3 ? available : (i > 1 ? available - upper : upper) });
+      target.setBounds(slotRect({ mode: config.viewMode, count: config.accountCount === 3 ? 3 : 4, index: i, width, top, height: available }));
       target.setVisible(true);
     }
     if (!visible) return; // Ocultar não fecha nem recria a página.
@@ -526,16 +523,7 @@ function layout() {
       view.setBounds({ x: 0, y: top, width, height: available });
       return;
     }
-    if (config.accountCount === 3) {
-      const left = Math.floor(i * width / 3);
-      const right = Math.floor((i + 1) * width / 3);
-      view.setBounds({ x: left, y: top, width: right - left, height: available });
-      return;
-    }
-    const left = Math.floor(width / 2);
-    const upper = Math.floor(available / 2);
-    view.setBounds({ x: i % 2 ? left : 0, y: top + (i > 1 ? upper : 0),
-      width: i % 2 ? width - left : left, height: i > 1 ? available - upper : upper });
+    view.setBounds(slotRect({ mode: config.viewMode, count: config.accountCount === 3 ? 3 : 4, index: i, width, top, height: available }));
   });
 }
 function loadAccount(account) {
@@ -870,6 +858,23 @@ else {
         const previous = { alerts: config.alerts, autoRecover: config.autoRecover }; Object.assign(config, { alerts: value.alerts, autoRecover: value.autoRecover });
         try { save(); } catch (error) { Object.assign(config, previous); throw error; }
         accounts.forEach(a => a.health?.configure());
+      }
+      else if (command === 'view-mode') {
+        if (typeof value !== 'string' || !['grid', 'colunas', 'foco'].includes(value)) throw new Error('Valor inválido');
+        if (value === 'foco') {
+          const order = visibleOrder();
+          const chosen = order.includes(lastActiveAccount) && accounts[lastActiveAccount]?.view
+            ? lastActiveAccount : order.find(id => accounts[id]?.view);
+          if (chosen === undefined) throw new Error('Nenhuma conta ligada.');
+          selected = chosen;
+          closeSettingsPanel(); layout(); accounts[chosen].view.webContents.focus();
+        } else {
+          const previous = config.viewMode;
+          config.viewMode = value;
+          try { save(); } catch (error) { config.viewMode = previous; throw error; }
+          selected = null;
+          closeSettingsPanel(); layout();
+        }
       }
       else if (command === 'grid') { selected = null; closeSettingsPanel(); layout(); }
       else if (command === 'address') {
