@@ -1,7 +1,7 @@
 // Confere o planejamento puro e a lista fechada de dados seguros dos cartões.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { normalizeLight, planGrid, cardOf } = require('../src/light-mode');
+const { normalizeLight, normalizePinned, planGrid, cardOf } = require('../src/light-mode');
 const grid = extra => planGrid({ order: [0, 1, 2, 3], enabled: () => true, ...extra });
 
 test('modo leve começa desligado e rejeita valores estranhos', () => {
@@ -90,4 +90,34 @@ test('memória calcula porcentagem limitada e rejeita valores inválidos', () =>
   for (const [memory, memoryLimit, expected] of [[0, 100, 0], [33.6, 100, 34], [200, 100, 100], [1, 0, null], [-1, 100, null], [NaN, 100, null], [1, Infinity, null], ['1', 100, null], [1, undefined, null], [undefined, 100, null], [1, -1, null]]) {
     assert.equal(cardOf({ state: { memory, memoryLimit } }).memoryPct, expected);
   }
+});
+
+test('fixação rejeita lixo e listas com tamanho errado', () => {
+  for (const value of [undefined, null, {}, 'true', 1, [], [true], Array(5).fill(true)]) {
+    assert.deepEqual(normalizePinned(value), [false, false, false, false]);
+  }
+});
+test('cada conta só é fixada com o booleano verdadeiro', () => {
+  assert.deepEqual(normalizePinned([true, 'true', 1, false]), [true, false, false, false]);
+});
+test('foco e fixadas seguem a ordem da grade sem repetir contas', () => {
+  assert.deepEqual(grid({ light: true, focus: 1, order: [3, 2, 3, 1, 0], pinned: [true, false, false, true] }),
+    { draw: [3, 1, 0], cards: [2], focus: 1 });
+});
+test('conta fixada em foco aparece só uma vez', () => {
+  assert.deepEqual(grid({ light: true, focus: 3, pinned: [false, false, false, true] }), { draw: [3], cards: [0, 1, 2], focus: 3 });
+});
+test('fixada desabilitada não desenha nem vira cartão', () => {
+  assert.deepEqual(grid({ light: true, focus: 1, pinned: [true, false, false, false], enabled: id => id !== 0 }),
+    { draw: [1], cards: [2, 3], focus: 1 });
+});
+test('todas as contas fixadas deixam a grade sem cartões', () => {
+  assert.deepEqual(grid({ light: true, focus: 2, pinned: Array(4).fill(true) }), { draw: [0, 1, 2, 3], cards: [], focus: 2 });
+});
+test('modo desligado ignora as fixações', () => {
+  assert.deepEqual(grid({ light: false, pinned: [true, false, false, false] }), { draw: [0, 1, 2, 3], cards: [], focus: null });
+});
+test('sem foco válido a primeira habilitada mantém o foco mesmo havendo fixada', () => {
+  assert.deepEqual(grid({ light: true, focus: 0, enabled: id => id !== 0, pinned: [false, false, false, true] }),
+    { draw: [1, 3], cards: [2], focus: 1 });
 });

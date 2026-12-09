@@ -2,17 +2,21 @@
 // Cartões recebem apenas campos escalares permitidos, nunca o estado completo.
 const { pulseOf } = require('./pulse');
 const normalizeLight = value => value === true;
+const normalizePinned = value => Array.isArray(value) && value.length === 4
+  ? Array.from(value, flag => flag === true) : [false, false, false, false];
 const integer = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
 // Remove marcação e controles; a interface deve renderizar estes textos com textContent.
 const plain = (value, limit = 60) => typeof value === 'string'
   ? value.replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, limit) : '';
 
-function planGrid({ light, order, enabled, focus }) {
+function planGrid({ light, order, enabled, focus, pinned }) {
   const available = [...new Set(order)].filter(id => enabled(id));
   const selected = available.includes(focus) ? focus : null;
   if (!normalizeLight(light)) return { draw: available, cards: [], focus: selected };
   const effective = selected ?? available[0] ?? null;
-  return { draw: effective === null ? [] : [effective], cards: available.filter(id => id !== effective), focus: effective };
+  const flags = normalizePinned(pinned);
+  const draw = available.filter(id => id === effective || flags[id]);
+  return { draw, cards: available.filter(id => !draw.includes(id)), focus: effective };
 }
 
 function cardOf({ id, name, color, state }) {
@@ -35,4 +39,4 @@ function cardOf({ id, name, color, state }) {
   };
 }
 
-module.exports = { normalizeLight, planGrid, cardOf };
+module.exports = { normalizeLight, normalizePinned, planGrid, cardOf };

@@ -2,7 +2,7 @@
 const { app, BrowserWindow, WebContentsView, ipcMain, Menu, Tray, nativeImage, shell, dialog, Notification, net, session, powerSaveBlocker, screen, safeStorage, clipboard } = require('electron');
 const { createTrayControl } = require('./tray');
 const { reportOf, normalizeBounds } = require('./report');
-const { normalizeLight, planGrid, cardOf } = require('./light-mode');
+const { normalizeLight, normalizePinned, planGrid, cardOf } = require('./light-mode');
 const { createObjectiveAlerts } = require('./objective-alerts');
 const { sanitizeTasks, addTask, toggleTask, removeTask, viewOf, autosOf } = require('./objectives');
 const crypto = require('node:crypto');
@@ -41,7 +41,7 @@ const configPath = path.join(app.getPath('userData'), 'preferences.json');
 const uiPath = path.join(__dirname, 'index.html');
 const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
-let config = { objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, lightMode: false, enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
+let config = { objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true, objetivos: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null, reportBounds: null,
@@ -68,6 +68,7 @@ try {
   if (Array.isArray(saved.names) && saved.names.length === 4) config.names = saved.names.map((v,i) => typeof v === 'string' && v.trim() ? v.trim().slice(0,24) : config.names[i]);
   if (Array.isArray(saved.colors) && saved.colors.length === 4) config.colors = saved.colors.map((v,i) => /^#[0-9a-f]{6}$/i.test(v) ? v : config.colors[i]);
   config.lightMode = normalizeLight(saved.lightMode);
+  config.lightPinned = normalizePinned(saved.lightPinned);
   config.trayMode = saved.trayMode === true;
   config.economy = saved.economy === true;
   config.keepAwake = saved.keepAwake === true;
@@ -445,7 +446,7 @@ function state() {
   const kick = { enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, lightMode: config.lightMode, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+  return { kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
@@ -458,7 +459,7 @@ function state() {
   })) };
 }
 function lightPlan() {
-  return planGrid({ light: config.lightMode, order: visibleOrder(), enabled: id => Boolean(accounts[id]?.view), focus: lastActiveAccount });
+  return planGrid({ light: config.lightMode, order: visibleOrder(), enabled: id => Boolean(accounts[id]?.view), focus: lastActiveAccount, pinned: config.lightPinned });
 }
 function publishCards() {
   const plan = lightPlan();
@@ -988,6 +989,13 @@ else {
         if (typeof value !== 'boolean') throw new Error('Valor inválido');
         const previous = config.lightMode; config.lightMode = value;
         try { save(); } catch (error) { config.lightMode = previous; throw error; }
+        layout(); publish();
+      }
+      else if (command === 'light-pin') {
+        const { id, pinned } = value ?? {};
+        if (!Number.isInteger(id) || id < 0 || id > 3 || id >= config.accountCount || typeof pinned !== 'boolean') throw new Error('Opção inválida.');
+        const previous = config.lightPinned[id]; config.lightPinned[id] = pinned;
+        try { save(); } catch (error) { config.lightPinned[id] = previous; throw error; }
         layout(); publish();
       }
       else if (command === 'tray-mode') {

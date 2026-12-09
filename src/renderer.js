@@ -473,6 +473,7 @@ pa('#pa-identity').onsubmit = async event => {
 bind(pa('#pa-position'), () => command('order', { id: paId, position: Number(pa('#pa-position').value) }));
 bind(pa('#pa-enabled'), () => command('enabled', { id: paId, enabled: pa('#pa-enabled').checked }));
 bind(pa('#pa-sound'), async () => { if (lastState?.accounts[paId]?.muted === pa('#pa-sound').checked) await command('mute', { id: paId }); });
+bind(pa('#pa-light-pin'), () => command('light-pin', { id: paId, pinned: pa('#pa-light-pin').checked }));
 bind(pa('#pa-torre-swap'), () => command('torre-swap', { id: paId, enabled: pa('#pa-torre-swap').checked }));
 bind(pa('#pa-torre-auto'), () => command('torre-auto', { id: paId, enabled: pa('#pa-torre-auto').checked }));
 bind(pa('#pa-torre-alvo'), () => command('torre-auto', { id: paId, alvo: Number(pa('#pa-torre-alvo').value) }));
@@ -512,6 +513,7 @@ function renderAccountPage(state) {
   check('#pa-enabled', a.enabled);
   const off = !a.enabled;
   check('#pa-sound', !a.muted, off);
+  check('#pa-light-pin', state.lightPinned[paId], off);
   check('#pa-torre-swap', a.torre.enabled, off);
   check('#pa-torre-auto', a.torreAuto.enabled, off);
   choose('#pa-torre-alvo', a.torreAuto.alvo, off);

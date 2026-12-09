@@ -64,3 +64,7 @@ test('intervalos de recarga no seletor coincidem com as opções aceitas no proc
   assert.equal(values.join(','), '0,0.5,1,2,4,6,8,12,24');
   assert.deepEqual(values.map(Number), JSON.parse('[' + hours[1] + ']'));
 });
+
+test('manter o jogo aberto por conta é um controle de marcação', () => {
+  assert.match(html, /<input\b(?=[^>]*\bid="pa-light-pin")(?=[^>]*\btype="checkbox")[^>]*>/);
+});
