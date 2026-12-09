@@ -30,9 +30,9 @@ Pode se inspirar na organização das telas; nunca copiar código, textos, image
 
 - **Farm de Twitch e Kick dentro do app, 24 h:** pontos, baús, qualidade mínima (160p), várias lives ao mesmo tempo e resgate dos bônus do jogo. A2a e A2b feitas: login e leitura isolados, com tela nas Configurações. Faltam os resgates (B), a Kick interna (C) e o teste real no Windows. A qualidade de 160p via configuração do player ficou de fora porque exigiria escrever no armazenamento da página.
 - **Avisos novos:** venda concluída no mercado, mensagem privada (DM), live parou; shiny com espécie e IV.
-- **Tela Início:** resumo com lives e monitor numa tela só.
 
 ## Feito
+- Início: resumo das contas em painel, monitor de recursos e atividade recente.
 
 - Trilho lateral recolhível e barra de status com acesso ao relatório flutuante.
 - Iniciar com o Windows, com abertura escondida quando a bandeja está ligada.

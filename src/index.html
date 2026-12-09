@@ -33,7 +33,7 @@
           <div class="settings-brand" aria-hidden="true"><span class="icon-slot" aria-hidden="true" data-icon="engrenagem"></span> Configurações</div>
           <div id="settings-tabs" role="tablist" aria-orientation="vertical" aria-label="Seções">
             <span class="tab-group" role="presentation">Visão geral</span>
-            <button type="button" role="tab" id="tab-summary" data-panel="summary-panel" aria-controls="summary-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="atividade"></span><span class="tab-label">Resumo</span><span class="tab-badge" id="badge-summary"></span></button>
+            <button type="button" role="tab" id="tab-summary" data-panel="summary-panel" aria-controls="summary-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="atividade"></span><span class="tab-label">Início</span><span class="tab-badge" id="badge-summary"></span></button>
             <button type="button" role="tab" id="tab-activity" data-panel="activity-panel" aria-controls="activity-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="relogio"></span><span class="tab-label">Atividade</span><span class="tab-badge" id="badge-activity"></span></button>
             <button type="button" role="tab" id="tab-twitch" data-panel="twitch-panel" aria-controls="twitch-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="video"></span><span class="tab-label">Twitch (experimental)</span></button>
             <button type="button" role="tab" id="tab-objectives" data-panel="objectives-panel" aria-controls="objectives-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="alvo"></span><span class="tab-label">Objetivos</span><span class="tab-badge badge-warn" id="badge-objectives"></span></button>
@@ -111,14 +111,11 @@
               <div id="activity-list"></div>
             </section>
             <section id="summary-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-summary" tabindex="-1">
-              <div class="section-head"><h2>📊 Resumo das contas</h2><button type="button" id="report-toggle" aria-pressed="false"><span class="icon-slot" aria-hidden="true" data-icon="atividade"></span>Relatório flutuante</button><span id="next-reset" class="pill"></span></div>
-              <p class="section-desc">Onde cada conta está e como vai a sessão de caça atual. Passe o mouse num valor para ver detalhes.</p>
-              <div id="summary" role="table" aria-label="Sessão de caça de cada conta"></div>
-              <div class="recent-cards">
-                <div class="card recent-card"><h3>Últimos avisos das contas</h3><div id="recent" class="recent-list" tabindex="0" aria-label="Últimos avisos das contas"></div></div>
-                <div class="card recent-card"><h3>📺 Avisos da Kick</h3><div id="recent-kick" class="recent-list" tabindex="0" aria-label="Avisos da Kick"></div></div>
-              </div>
-              <small class="note">Dados da sessão de caça que o próprio jogo guarda (XP/h e Gold/h desde que a conta entrou na hunt atual) e das mensagens que o servidor manda para a página. O app só lê; as ações no jogo são as que você liga (Torre e Passe automáticos) e o botão 🎟 Passe, sempre pelos botões do jogo.</small>
+              <div class="section-head"><h2>Início</h2><button type="button" id="report-toggle" aria-pressed="false"><span class="icon-slot" aria-hidden="true" data-icon="atividade"></span>Relatório flutuante</button><span id="next-reset" class="pill"></span></div>
+              <p id="home-status"></p>
+              <section aria-labelledby="home-accounts"><h3 id="home-accounts">Contas</h3><div id="home-rows"></div></section>
+              <section aria-labelledby="home-monitor"><h3 id="home-monitor">Monitor do app</h3><div id="home-measures"></div></section>
+              <section aria-labelledby="home-activity"><h3 id="home-activity">Atividade recente</h3><div id="home-news"></div><button type="button" id="home-all">Ver tudo</button></section>
             </section>
 
             <section id="lives-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-lives" tabindex="-1" hidden>
@@ -416,6 +413,8 @@
   <script src="objectives-view.js"></script>
   <script src="twitch-view.js"></script>
   <script src="bar.js"></script>
+  <script src="light-mode.js"></script>
+  <script src="home-view.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

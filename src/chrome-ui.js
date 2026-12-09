@@ -3,7 +3,7 @@
   function railItems(s) {
     const collapsed = s.compact || s.collapsed;
     return [
-      ['accounts', 'Contas', 'contas'], ['summary', 'Resumo', 'atividade'],
+      ['accounts', 'Contas', 'contas'], ['summary', 'Início', 'atividade'],
       ['activity', 'Atividade', 'relogio', s.activity], ['objectives', 'Objetivos', 'alvo', s.objectives],
       ['twitch', 'Twitch', 'video'], ['kick', 'Kick', 'tv'],
       ...(s.lives ? [['lives', 'Lives e links', 'video']] : []),

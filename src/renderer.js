@@ -909,7 +909,6 @@ function renderHunt(state) {
 // Números curtos: 12,3 mil · 1,2 mi.
 const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
 const short = value => value == null ? '—' : compact.format(value);
-const clock = ms => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 function where(game) {
   if (!game?.place) return game?.watching === false ? 'sem vigia' : 'aguardando';
   return game.place === 'hunt' && game.hunt ? `${game.placeName}: ${game.hunt}` : game.placeName;
@@ -919,53 +918,18 @@ function gameLine(game) {
   const s = game.summary;
   return `\n${game.nick || 'Sem nick'} · ${where(game)}${s ? ` · ${short(s.xpH)} XP/h · ${short(s.goldH)} Gold/h` : ''}${game.vote ? ' · 🗳 voto disponível' : ''}`;
 }
-function cell(row, text, title) {
-  const el = document.createElement('span'); el.setAttribute('role', 'cell'); el.textContent = text;
-  if (title) el.title = title;
-  row.append(el); return el;
-}
 // As listas só são refeitas quando algo muda (o painel recebe estado a cada 3 s).
 const drawn = {};
 const changedPart = (name, value) => { const key = JSON.stringify(value); if (drawn[name] === key) return false; drawn[name] = key; return true; };
-const HEAD_TITLES = { 'Gold/h': 'Ouro ganho por hora, antes dos gastos com bolas e poções', Drops: 'Drops raros da sessão (tokens, fragmentos, peças de TM, tickets…)', Sessão: 'Tempo da sessão de caça atual' };
+const drawHome = window.PokeHome.createView(document, id => command('focus', { id }));
+document.querySelector('#home-all').onclick = () => showSection('activity-panel', true);
 function renderGame(state) {
-  // O contador de mensagens muda o tempo todo: fica fora da comparação (refazer a tabela fecharia a dica do mouse).
-  const summaryKey = state.accounts.map(a => [a.name, a.color, a.enabled, a.game && { ...a.game, stats: a.game.stats && [a.game.stats.kills > 0, a.game.stats.captures] }]);
-  if (changedPart('summary', [state.accountCount, state.order, summaryKey])) renderSummary(state);
+  drawHome(state);
   reportToggle.setAttribute('aria-pressed', String(state.reportOpen));
   const reset = state.game.nextDaily;
   const today = new Date().toDateString() === new Date(reset).toDateString();
   document.querySelector('#next-reset').textContent = `Torre e prêmio do Boss renovam às 18h (${today ? 'hoje' : 'amanhã'})`;
-  const names = state.accounts.map(a => a.name);
-  // Avisos das contas e avisos da Kick em listas separadas, cada uma com rolagem (mais novos em cima).
-  const recentLines = list => list.map(item => { const line = document.createElement('div'); line.textContent = `${clock(item.at)} · ${item.account == null ? 'Todas' : names[item.account]} · ${item.text}`; return line; });
-  if (changedPart('recent', [names, state.game.recent])) document.querySelector('#recent').replaceChildren(...recentLines(state.game.recent));
-  if (changedPart('recentKick', [names, state.game.recentKick])) document.querySelector('#recent-kick').replaceChildren(...recentLines(state.game.recentKick ?? []));
   renderLives(state);
-}
-function renderSummary(state) {
-  const table = document.querySelector('#summary');
-  const head = document.createElement('div'); head.className = 'summary-row head'; head.setAttribute('role', 'row');
-  for (const title of ['Conta', 'Onde', 'XP/h', 'Gold/h', 'Abates', 'Capturas', 'Shinies', 'Drops', 'Sessão', 'Memória', 'Voto']) cell(head, title, HEAD_TITLES[title]);
-  const rows = [head];
-  for (const account of state.order.map(id => state.accounts[id])) {
-    const game = account.game, s = game?.summary;
-    const row = document.createElement('div'); row.className = 'summary-row'; row.setAttribute('role', 'row');
-    row.style.setProperty('--account-color', account.color);
-    row.classList.toggle('attention', Boolean(game?.problem));
-    cell(row, game?.nick ? `${account.name} (${game.nick})` : account.name).className = 'name';
-    const watched = game?.stats ? `Mensagens do servidor lidas: ${game.stats.frames.toLocaleString('pt-BR')} · abates vistos: ${game.stats.kills} · capturas vistas: ${game.stats.captures}` : '';
-    cell(row, !account.enabled ? 'desativada' : game?.problem || where(game), [game?.problem, watched].filter(Boolean).join('\n'));
-    cell(row, s ? short(s.xpH) : '—'); cell(row, s ? short(s.goldH) : '—');
-    cell(row, s ? short(s.kills) : '—'); cell(row, s ? short(s.captures) : '—');
-    cell(row, s ? `${s.shinies}${s.seen ? ` / ${s.seen} vistos` : ''}` : '—'); cell(row, s ? short(s.drops) : '—');
-    cell(row, s ? (s.minutes >= 60 ? `${Math.floor(s.minutes / 60)} h ${s.minutes % 60} min` : `${s.minutes} min`) : '—');
-    const memoryTitle = game?.memoryLimit ? `Recarrega acima de ${game.memoryLimit} MB${game.reload ? ` · última recarga automática às ${clock(game.reload.at)} (${game.reload.mb} MB)` : ''}` : '';
-    cell(row, game?.memory != null ? `${game.memory} MB${game.reload ? ' ↻' : ''}` : '—', memoryTitle);
-    cell(row, !game ? '—' : game.vote ? '🗳 disponível' : '—');
-    rows.push(row);
-  }
-  table.replaceChildren(...rows);
 }
 function renderLives(state) {
   const lives = state.game.lives;

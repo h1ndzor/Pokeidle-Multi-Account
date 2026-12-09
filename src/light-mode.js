@@ -1,6 +1,7 @@
 // Planeja o grid sem efeitos colaterais; o modo leve só liga com true.
 // Cartões recebem apenas campos escalares permitidos, nunca o estado completo.
-const { pulseOf } = require('./pulse');
+(() => {
+const { pulseOf } = typeof module === 'undefined' ? window.PokePulse : require('./pulse');
 const normalizeLight = value => value === true;
 const normalizePinned = value => Array.isArray(value) && value.length === 4
   ? Array.from(value, flag => flag === true) : [false, false, false, false];
@@ -39,4 +40,6 @@ function cardOf({ id, name, color, state }) {
   };
 }
 
-module.exports = { normalizeLight, normalizePinned, planGrid, cardOf };
+if (typeof module !== 'undefined') module.exports = { normalizeLight, normalizePinned, planGrid, cardOf };
+else window.PokeLight = { cardOf };
+})();

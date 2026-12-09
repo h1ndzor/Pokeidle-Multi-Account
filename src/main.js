@@ -537,7 +537,7 @@ let networkTimer;
 function measureUsage() {
   const metrics = app.getAppMetrics();
   const summarize = items => ({ cpu: items.reduce((n, p) => n + p.cpu.percentCPUUsage, 0), memory: items.reduce((n, p) => n + p.memory.workingSetSize / 1024, 0) });
-  usage = { total: summarize(metrics), accounts: accounts.map(a => {
+  usage = { measuredAt: Date.now(), total: summarize(metrics), accounts: accounts.map(a => {
     if (!a.view) return null;
     const pid = a.view.webContents.getOSProcessId();
     return metrics.find(p => p.pid === pid) ? summarize(metrics.filter(p => p.pid === pid)) : null;

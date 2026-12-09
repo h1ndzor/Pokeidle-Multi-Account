@@ -215,22 +215,6 @@ details.help p { margin: 8px 0 0; color: var(--text-dim); line-height: 1.5; }
 .shortcuts dd { margin: 0; color: var(--text-dim); }
 kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px solid var(--ink-600); border-bottom-width: 2px; border-radius: 5px; background: var(--ink-800); color: var(--text); font: 600 11px var(--font-body); text-align: center; }
 
-/* Resumo das contas */
-#summary { display: grid; gap: 3px; margin: 0 0 12px; overflow-x: auto; }
-.summary-row { display: grid; gap: 6px; align-items: center; min-width: 975px; font-size: 12px;
-  grid-template-columns: minmax(140px, 1.5fr) minmax(150px, 1.8fr) minmax(60px, .7fr) minmax(66px, .75fr) minmax(60px, .7fr) minmax(64px, .7fr) minmax(76px, .8fr) minmax(46px, .5fr) minmax(78px, .85fr) minmax(70px, .75fr) minmax(86px, .9fr);
-  padding: 6px 8px; border-left: 3px solid var(--account-color, var(--ink-700)); border-radius: 6px; background: var(--ink-800); }
-.summary-row.head { padding-top: 0; padding-bottom: 2px; border-left-color: transparent; background: transparent; color: var(--text-dim); font-size: 11.5px; font-weight: 600; }
-.summary-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.summary-row .name { font-weight: 600; }
-.summary-row.attention { background: var(--danger-ink); }
-/* Últimos avisos: contas e Kick lado a lado (um embaixo do outro em janela estreita), cada lista com rolagem. */
-.recent-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 10px; }
-.recent-list { height: 230px; overflow-y: auto; padding-right: 6px; color: var(--text); line-height: 1.7; scrollbar-width: thin; scrollbar-color: var(--ink-600) transparent; }
-.recent-list::-webkit-scrollbar { width: 8px; }
-.recent-list::-webkit-scrollbar-thumb { background: var(--ink-600); border-radius: 4px; }
-.recent-list:empty::before { content: 'Nada por enquanto.'; color: var(--text-dim); }
-
 /* Lives */
 #lives-list { display: grid; }
 #lives-list:empty::before { content: 'Nenhuma live oficial no ar agora.'; color: var(--text-dim); }
@@ -279,8 +263,8 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 .kick-steps button, #kick-copy { margin-left: 4px; }
 
 /* Tipografia por função, mantendo todas as medidas existentes. */
-.top > strong, .settings-brand, h2, h3, .select, .summary-row .name, .pa-pick, #pa-name, .identity input:first-child, .sniper-account label, .torre-account label { font-family: var(--font-display); }
-#usage, #health-status, .tab-badge, .summary-row:not(.head) span:not(.name) { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.top > strong, .settings-brand, h2, h3, .select, .pa-pick, #pa-name, .identity input:first-child, .sniper-account label, .torre-account label { font-family: var(--font-display); }
+#usage, #health-status, .tab-badge { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
 /* Pulso da barra: preserva medidas e os pontos de quebra existentes. */
 .pulse-mark { display: inline-block; width: 12px; height: 12px; border: 3px solid var(--signal); border-radius: var(--radius-pill); animation: bar-pulse var(--pulse-time) var(--ease) infinite; }
@@ -336,3 +320,31 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 #twitch-risk, #twitch-error { color: var(--warn); }
 #twitch-status { display: grid; grid-template-columns: max-content auto; gap: var(--space-1) var(--space-2); }
 #twitch-status dd { margin: 0; color: var(--text-dim); }
+
+/* Início: uma pauta contínua na ordem da grade; a faixa identifica cada conta. */
+#home-status { font-size: clamp(20px, 3vw, 32px); font-weight: 650; margin: 18px 0; }
+#summary-panel section { margin-block: 24px; }
+.home-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 18px; padding: 12px 14px; background: var(--ink-850); margin-bottom: 2px; overflow-wrap: anywhere; }
+.home-row > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.home-row small, #home-measures small { color: var(--text-dim); }
+.home-row progress { width: 54px; height: 8px; margin-left: 6px; }
+.home-stripe { position: absolute; inset: 0 auto 0 0; width: 4px; height: 100%; }
+.home-rates { font-size: 17px; font-variant-numeric: tabular-nums; }
+.home-pulse::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; margin-right: 5px; }
+.pulse-problem .home-pulse { color: var(--danger); }
+.pulse-slow .home-pulse { color: var(--warn); }
+@media (prefers-reduced-motion: no-preference) {
+  .pulse-ok .home-pulse::before, .pulse-slow .home-pulse::before { animation: home-beat var(--pulse-time) infinite; }
+}
+@keyframes home-beat { 50% { opacity: .45; } }
+#home-measures { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 20px; }
+#home-measures svg { display: block; width: 100%; height: 30px; }
+#home-measures .home-segments { grid-column: 1/-1; height: 8px; }
+#home-measures small { grid-column: 1/-1; }
+#summary-panel button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.home-row > small:last-of-type { text-align: right; }
+.home-row > small:nth-child(2):last-child, .home-row > p { grid-column: 1/-1; }
+@media (max-width: 900px) {
+  .home-row { grid-template-columns: 1fr; }
+  .home-row > small:last-of-type { text-align: left; }
+}
