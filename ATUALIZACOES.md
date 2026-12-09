@@ -1,5 +1,16 @@
 # Atualizações do aplicativo
 
+## 1.0.0-beta.1
+
+**Esta é uma beta e pode ter bugs.** As novas opções de uso (modo leve, manter o jogo aberto por conta, esconder na bandeja e recarga agendada) começam desligadas. O relatório flutuante começa fechado.
+
+- **Visual:** tema Pulso, fontes e ícones livres, barra de cima renovada e painel de Configurações mais fácil de navegar.
+- **Modo leve:** as contas fora de foco podem virar cartões com números mais legíveis. Em **Por conta**, escolha quais continuam mostrando o jogo.
+- **Janelas:** use **Grid**, **Colunas** ou **Foco**. Abra o relatório flutuante para acompanhar as contas por cima de outras janelas. A opção de esconder o app na bandeja ao fechar começa desligada.
+- **Painéis:** veja os avisos recentes em **Atividade** e acompanhe tarefas diárias e semanais em **Objetivos**.
+- **Avisos:** receba um lembrete quando faltar uma hora para vencer um objetivo próprio pendente. Em **Alertas**, use **Testar notificação** para conferir os avisos do Windows.
+- **Recarga:** a recarga automática por memória ou por horário nunca recarrega a conta ampliada. Os intervalos agendados vão de 30 minutos a 24 horas.
+
 ## Para quem usa
 
 O aplicativo instalado procura versões novas ao iniciar e a cada 6 horas (ou em **Configurações → Atualizações → Verificar**) e baixa em segundo plano. Pronta, a versão nova instala em silêncio quando o app é fechado; **⬆ Atualizar** na barra de cima reinicia na hora: fecha, instala sem assistente e reabre o app sozinho, como estava. Com conta na arena do Boss, na Torre, no Místico ou no Safari, o app pergunta antes e pode esperar.
@@ -8,7 +19,9 @@ A instalação fecha as quatro sessões por alguns segundos. Cookies pendentes s
 
 Ao executar com `npm.cmd start`, a atualização fica desativada: o código de desenvolvimento é atualizado pelo desenvolvedor. Para começar a receber atualizações, é necessário instalar uma primeira versão com o canal configurado.
 
-## Configurar o canal de distribuição
+## Configurar o canal de distribuição estável
+
+Para gerar ou distribuir a beta para instalação manual, siga o [guia de release](docs/GUIA-RELEASE.md).
 
 1. Crie ou escolha um repositório **público** no GitHub.
 2. Preencha `release-config.json` com `owner` (usuário/organização) e `repo` (nome do repositório). Não coloque URL completa nem credenciais. Enquanto os dois estiverem vazios, o app informa que o canal ainda não está configurado.
@@ -26,7 +39,7 @@ Os testes usam um atualizador simulado para verificar transições, erros, dupli
 
 ## Antes da distribuição pública
 
-O projeto atual não tem certificado de assinatura Windows configurado. Os hashes de download não substituem a assinatura do editor. Configure e teste a assinatura de código antes de distribuição pública; mantenha a validação de assinatura do atualizador habilitada. O exemplo atual de empacotamento conserva a opção anterior `signAndEditExecutable: false`, que precisa ser revista ao configurar o certificado.
+O projeto atual não tem certificado de assinatura Windows configurado. Os hashes de download não substituem a assinatura do editor. Configure e teste a assinatura de código antes de distribuição pública; mantenha a validação de assinatura do atualizador habilitada. A configuração atual usa `signAndEditExecutable: true` e `signExecutable: false`; revise o empacotamento ao configurar o certificado.
 
 O teste completo exige duas versões publicadas e uma instalação Windows: instalar a primeira, baixar a segunda pelo app, reiniciar e confirmar a versão, as configurações e os logins. Sem um repositório configurado, essa validação real permanece pendente.
 

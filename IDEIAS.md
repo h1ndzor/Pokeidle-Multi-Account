@@ -30,18 +30,23 @@
 Pode se inspirar na organização das telas; nunca copiar código, textos, imagens ou o visual idêntico deles.
 
 - **Farm de Twitch e Kick dentro do app, 24 h:** pontos, baús, qualidade mínima (160p), várias lives ao mesmo tempo e resgate dos bônus do jogo. Hoje só existe o vigia da Kick pelo Firefox.
-- **Avisos novos:** venda concluída no mercado, mensagem privada (DM), objetivo acabando em 1 h, live parou; shiny com espécie e IV.
-- **Tela Início e objetivos:** resumo com lives e monitor numa tela só; visão em colunas com objetivos diários e semanais de cada conta.
+- **Avisos novos:** venda concluída no mercado, mensagem privada (DM), live parou; shiny com espécie e IV.
+- **Tela Início:** resumo com lives e monitor numa tela só.
 
 ## Feito
 
+- **Visual Pulso:** barra e Configurações renovadas, com fontes e ícones livres.
+- **Grid, Colunas e Foco:** escolha na barra entre grade, contas lado a lado ou uma conta ampliada.
+- **Atividade e Objetivos:** histórico de avisos da sessão com filtros; tarefas diárias e semanais, com progresso e horários de reinício.
+- **Avisos:** lembrete de objetivo próprio pendente na última hora e botão para testar a notificação do Windows.
+
 - **Relatório flutuante:** pulso e números por conta, RAM total e clique para ampliar. Para depois: shinies vistos/capturados por mapa, mochila e pontos de Twitch/Kick.
 
-- **Fechar = esconder na bandeja:** opção para manter as contas caçando ao fechar a janela, com Abrir e Sair no ícone perto do relógio.
+- **Fechar = esconder na bandeja:** opção desligada por padrão para manter as contas caçando ao fechar a janela, com Abrir e Sair no ícone perto do relógio.
 
-- **Modo leve (cartões):** no grid, só a conta em foco desenha o jogo; as demais mostram cartões com os números e avisos da conta, e um clique troca o foco. A página continua rodando para manter a caça, por isso a memória não cai.
+- **Modo leve (cartões):** no grid, as contas fora de foco mostram cartões com números legíveis e avisos, mas em **Por conta** dá para escolher quais continuam mostrando o jogo. Um clique no cartão troca o foco. A página continua rodando para manter a caça, por isso a memória não cai.
 
-- **Recarga automática nunca na conta em foco:** a recarga de memória/agendada pula a conta ampliada e espera sair do foco, sem bloquear as demais (`src/monitor.js`).
+- **Recarga automática nunca na conta em foco:** a recarga de memória/agendada pula a conta ampliada e espera sair do foco, sem bloquear as demais (`src/monitor.js`). A recarga agendada oferece intervalos de 30 min a 24 h.
 - **Passe de Batalha: lembrete ou pegar sozinho.** Botão 🎟 Passe, opção "Pegar sozinho" por conta e lembrete às 21h (`src/passe.js`).
 - **Desafio da Torre: lembrete ou entrar sozinho.** Entrada diária automática por conta, com andar escolhido, e lembrete às 16h (`src/torre-auto.js`).
 - **Avisos no celular:** Discord, Telegram ou ntfy, por tipo (`src/remote-alerts.js`).

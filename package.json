@@ -1,7 +1,7 @@
 {
   "name": "pokeidle-multi",
   "productName": "PokeIdle Multi",
-  "version": "0.4.7",
+  "version": "1.0.0-beta.1",
   "private": true,
   "description": "Quatro sessões independentes do PokeIdle",
   "author": "Local",

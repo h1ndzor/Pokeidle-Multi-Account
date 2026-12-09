@@ -5,6 +5,10 @@
 App Electron para Windows que reúne 3 ou 4 contas do PokeIdle (https://pokeidle.io) na mesma janela, cada uma
 com login, zoom e som próprios. Além disso: resumo e alertas das contas (só lendo o jogo), avisos no celular,
 Diárias, Passe e Torre automáticos, Rotom Sniper e /hunt como extensões, vigia da Kick e atualização silenciosa.
+Em Configurações, **Atividade** reúne avisos e **Objetivos** mostra tarefas diárias e semanais.
+A barra alterna **Grid**, **Colunas** e **Foco**. Também há relatório flutuante, opção de esconder na
+bandeja, modo leve com escolha por conta de manter o jogo visível e recarga agendada de 30 min a 24 h
+(sem recarregar automaticamente a conta ampliada por memória ou horário).
 Detalhes de uso no [README.md](README.md).
 
 O dono do projeto (Yuri) está aprendendo a trabalhar com agentes: explique o que faz em português simples.
@@ -54,7 +58,7 @@ No PowerShell, use `npm.cmd`:
 - `npm.cmd test` — testes (`node --test tests/*.test.js`). Rode sempre antes de dizer que terminou e mostre o resultado.
 - `npm.cmd run dist` — gera o instalador NSIS em `dist/` (não publica nada).
 - `npm.cmd run dist:online` — gera `dist/PokeIdle-Multi-Install.exe`.
-- Publicação de versão: ver [ATUALIZACOES.md](ATUALIZACOES.md) (subir `version` no package.json, `dist`, subir 3 arquivos na release).
+- Distribuição estável: ver [ATUALIZACOES.md](ATUALIZACOES.md). Para a beta no Windows, siga o [guia de release](docs/GUIA-RELEASE.md).
 
 ## Convenções
 
