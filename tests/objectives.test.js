@@ -81,3 +81,10 @@ test('Ignora fora e desconhecidos sem transformar outros estados em feito', () =
   ]);
   for (const a of autos) { assert.equal(a.total, 1); assert.equal(a.done, 0); }
 });
+
+test('Torre conta apenas livre andamento e feita', () => {
+  const states = ['livre', 'andamento', 'feita', 'sem-tokens', 'fechada', 'desconhecida'];
+  const result = require('../src/objectives').autosOf(states.map(torre => ({ enabled: true, inMode: true, daily: { torre } }))).find(item => item.id === 'torre');
+  assert.equal(result.total, 3);
+  assert.equal(result.done, 1);
+});

@@ -312,3 +312,17 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 .activity-text { overflow-wrap: anywhere; }
 .activity-account { margin-right: var(--space-2); }
 .activity-empty { color: var(--text-dim); padding: var(--space-4); }
+
+/* Objetivos: progresso e tarefas sem alterar as medidas do painel. */
+.objectives-progress { accent-color: var(--signal); }
+.objectives-progress::-webkit-progress-bar { background: var(--ink-700); border-radius: var(--radius-pill); }
+.objectives-progress::-webkit-progress-value { background: var(--signal); border-radius: var(--radius-pill); }
+.objectives-items, .objectives-resets { list-style: none; padding: 0; }
+.objectives-item, .objectives-resets li, .objectives-form, .objectives-label { display: flex; align-items: center; gap: var(--space-2); }
+.objectives-item, .objectives-resets li { padding: var(--space-2); }
+.objectives-item.complete { color: var(--ok); }
+.objectives-remove { margin-left: auto; color: var(--text-dim); background: transparent; }
+.objectives-form { margin-top: var(--space-3); }
+.objectives-count { font-family: var(--font-mono); }
+.objectives-resets li { flex-wrap: wrap; }
+.objectives-empty { color: var(--text-dim); }

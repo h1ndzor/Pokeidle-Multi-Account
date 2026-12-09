@@ -358,11 +358,51 @@ function renderActivity(state) {
     activitySignature = signature;
   }
 }
+// Objetivos usam os comandos existentes; o relógio só desenha na seção visível.
+let objectivesState = null;
+let objectivesPeriod = 'diaria';
+let objectivesSignature = null;
+const objectivesView = window.PokeObjectives.createObjectivesView({
+  document, icons: window.PokeIcons,
+  onToggle: (id, done) => command('objective-toggle', { id, done }),
+  onRemove: id => command('objective-remove', { id }),
+  onAdd: (text, period) => command('objective-add', { text, period })
+});
+const objectivesVisible = () => settingsOpen && currentSection === 'objectives-panel' && document.visibilityState === 'visible';
+const objectivesButtons = ['diaria', 'semanal'].map((period, index) => {
+  const button = document.createElement('button'); button.type = 'button';
+  button.onclick = () => { objectivesPeriod = period; renderObjectives(objectivesState); };
+  document.querySelector('#objectives-periods').append(button);
+  return { period, label: index ? 'Semanais' : 'Diárias', button };
+});
+function renderObjectiveResets() {
+  if (!objectivesVisible() || !objectivesState?.objectives) return;
+  objectivesView.renderResets({ root: document.querySelector('#objectives-resets'), resets: objectivesState.objectives.resets, now: Date.now() });
+}
+function renderObjectives(state) {
+  if (!state?.objectives) return;
+  objectivesState = state;
+  const view = state.objectives;
+  const pending = Math.max(0, view.diaria.total - view.diaria.done);
+  document.querySelector('#badge-objectives').textContent = pending ? String(pending) : '';
+  for (const { period, label, button } of objectivesButtons) {
+    button.textContent = `${label} (${view[period].done}/${view[period].total})`;
+    button.setAttribute('aria-pressed', String(period === objectivesPeriod));
+  }
+  const signature = JSON.stringify([view.diaria, view.semanal, objectivesPeriod]);
+  if ((objectivesVisible() || objectivesSignature === null) && signature !== objectivesSignature) {
+    objectivesView.render({ root: document.querySelector('#objectives-list'), view: view[objectivesPeriod], period: objectivesPeriod, now: Date.now() });
+    objectivesSignature = signature;
+  }
+  renderObjectiveResets();
+}
+setInterval(renderObjectiveResets, 30000);
 function showSection(id, focusTab = false) {
   if (!hasSection(id)) id = 'summary-panel';
   if (id !== currentSection) document.querySelector('#settings-scroll').scrollTop = 0;
   currentSection = id;
   renderActivity(activityState);
+  renderObjectives(objectivesState);
   try { localStorage.setItem('settings-section', id); } catch { /* Sem armazenamento, a escolha vale até fechar o app. */ }
   for (const tab of settingsTabs) {
     const active = tab.dataset.panel === id;
@@ -565,6 +605,7 @@ function renderKick(state) {
 }
 function render(state) {
   renderActivity(state);
+  renderObjectives(state);
   renderKick(state);
   document.querySelector('#account-count').value = String(state.accountCount);
   document.documentElement.style.setProperty('--account-count', state.accountCount);

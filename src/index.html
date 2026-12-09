@@ -33,6 +33,7 @@
             <span class="tab-group" role="presentation">Visão geral</span>
             <button type="button" role="tab" id="tab-summary" data-panel="summary-panel" aria-controls="summary-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="atividade"></span><span class="tab-label">Resumo</span><span class="tab-badge" id="badge-summary"></span></button>
             <button type="button" role="tab" id="tab-activity" data-panel="activity-panel" aria-controls="activity-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="relogio"></span><span class="tab-label">Atividade</span><span class="tab-badge" id="badge-activity"></span></button>
+            <button type="button" role="tab" id="tab-objectives" data-panel="objectives-panel" aria-controls="objectives-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="alvo"></span><span class="tab-label">Objetivos</span><span class="tab-badge badge-warn" id="badge-objectives"></span></button>
             <button type="button" role="tab" id="tab-dailies" data-panel="dailies-panel" aria-controls="dailies-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="tarefas"></span><span class="tab-label">Diárias</span><span class="tab-badge" id="badge-dailies"></span></button>
             <button type="button" role="tab" id="tab-lives" data-panel="lives-panel" aria-controls="lives-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="video"></span><span class="tab-label">Lives e links</span><span class="tab-badge" id="badge-lives"></span></button>
             <span class="tab-group" role="presentation">Contas e extras</span>
@@ -72,6 +73,13 @@
               </details>
             </section>
 
+            <section id="objectives-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-objectives" tabindex="-1" hidden>
+              <div class="section-head"><h2>Objetivos</h2></div>
+              <p>Tarefas que reiniciam sozinhas no horário do jogo. As automáticas vêm das suas contas.</p>
+              <div id="objectives-periods" role="group" aria-label="Período dos objetivos"></div>
+              <div id="objectives-list"></div>
+              <div id="objectives-resets"></div>
+            </section>
             <section id="activity-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-activity" tabindex="-1" hidden>
               <div class="section-head"><h2>Atividade</h2></div>
               <p>Os avisos mais recentes das contas e da Kick, por dia. O histórico zera quando o app fecha.</p>
@@ -377,6 +385,7 @@
   <script src="pulse.js"></script>
   <script src="icons.js"></script>
   <script src="activity.js"></script>
+  <script src="objectives-view.js"></script>
   <script src="bar.js"></script>
   <script src="renderer.js"></script>
 </body>

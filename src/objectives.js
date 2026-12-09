@@ -54,9 +54,9 @@ function nextResets(now) {
 }
 function autosOf(accounts) {
   // renderer.js: dailyLabels/pendingDaily; torre-auto.js: dayState. Só feita é concluída;
-  // andamento, sem-tokens e fechada não são feitas. Desconhecida é o desconhecido da Torre.
+  // Só contas disponíveis, em andamento ou feitas participam do total da Torre.
   return [['passe', 'Pegar o Passe de Batalha'], ['vote', 'Votar no IdleHub'], ['torre', 'Entrar na Torre']].map(([id, text]) => {
-    const eligible = accounts.filter(a => a.enabled && a.inMode && a.daily?.[id] && !['fora', 'desconhecido', 'desconhecida'].includes(a.daily[id]));
+    const eligible = accounts.filter(a => a.enabled && a.inMode && a.daily?.[id] && (id === 'torre' ? ['livre', 'andamento', 'feita'].includes(a.daily[id]) : !['fora', 'desconhecido', 'desconhecida'].includes(a.daily[id])));
     const done = eligible.filter(a => a.daily[id] === (id === 'torre' ? 'feita' : 'feito')).length;
     return { id, text, done, total: eligible.length, complete: eligible.length > 0 && done === eligible.length, own: false };
   });
