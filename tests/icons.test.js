@@ -20,8 +20,8 @@ const document = {
     };
   }
 };
-test('os 24 nomes possuem elementos', () => {
-  const names = 'grade raio ingresso diarias video atualizar engrenagem som mudo mira recarregar menos mais inicio sino alvo cpu memoria atividade relogio tarefas colunas foco bandeja'.split(' ');
+test('os 34 nomes possuem elementos', () => {
+  const names = 'grade raio ingresso diarias video atualizar engrenagem som mudo mira recarregar menos mais inicio sino alvo cpu memoria atividade relogio tarefas colunas foco bandeja contas espadas castelo tv painel fechar pokebola chave escudo pasta'.split(' ');
   assert.deepEqual(Object.keys(ICONS), names);
   for (const name of names) assert.ok(ICONS[name].length > 0);
 });
@@ -115,4 +115,11 @@ test('troca o ícone sem operações inseguras', () => {
   assert.equal(item.children.length, 1);
   assert.equal(item.children[0].attrs.width, '12');
   assert.deepEqual(item.children[0].children.map(child => child.attrs), ICONS.mudo.map(node => node[1]));
+});
+
+test('slots estáticos das Configurações são preenchidos pelo inicializador existente', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../src/index.html'), 'utf8');
+  const slots = [...html.matchAll(/data-icon="([^"]+)"/g)].map(match => slot(match[1]));
+  fillIcons({ document, root: { querySelectorAll: () => slots } });
+  for (const item of slots) assert.ok(item.children[0].children.length > 0);
 });

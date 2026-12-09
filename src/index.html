@@ -28,29 +28,29 @@
       <div id="settings-backdrop" class="settings-backdrop" title="Fechar as Configurações"></div>
       <div class="sheet" role="dialog" aria-modal="true" aria-label="Configurações">
         <div class="settings-nav" role="navigation" aria-label="Seções das configurações">
-          <div class="settings-brand" aria-hidden="true">⚙ Configurações</div>
+          <div class="settings-brand" aria-hidden="true"><span class="icon-slot" aria-hidden="true" data-icon="engrenagem"></span> Configurações</div>
           <div id="settings-tabs" role="tablist" aria-orientation="vertical" aria-label="Seções">
             <span class="tab-group" role="presentation">Visão geral</span>
-            <button type="button" role="tab" id="tab-summary" data-panel="summary-panel" aria-controls="summary-panel"><span class="tab-icon" aria-hidden="true">📊</span><span class="tab-label">Resumo</span><span class="tab-badge" id="badge-summary"></span></button>
-            <button type="button" role="tab" id="tab-dailies" data-panel="dailies-panel" aria-controls="dailies-panel"><span class="tab-icon" aria-hidden="true">✅</span><span class="tab-label">Diárias</span><span class="tab-badge" id="badge-dailies"></span></button>
-            <button type="button" role="tab" id="tab-lives" data-panel="lives-panel" aria-controls="lives-panel"><span class="tab-icon" aria-hidden="true">🎥</span><span class="tab-label">Lives e links</span><span class="tab-badge" id="badge-lives"></span></button>
+            <button type="button" role="tab" id="tab-summary" data-panel="summary-panel" aria-controls="summary-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="atividade"></span><span class="tab-label">Resumo</span><span class="tab-badge" id="badge-summary"></span></button>
+            <button type="button" role="tab" id="tab-dailies" data-panel="dailies-panel" aria-controls="dailies-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="tarefas"></span><span class="tab-label">Diárias</span><span class="tab-badge" id="badge-dailies"></span></button>
+            <button type="button" role="tab" id="tab-lives" data-panel="lives-panel" aria-controls="lives-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="video"></span><span class="tab-label">Lives e links</span><span class="tab-badge" id="badge-lives"></span></button>
             <span class="tab-group" role="presentation">Contas e extras</span>
-            <button type="button" role="tab" id="tab-account" data-panel="account-panel" aria-controls="account-panel"><span class="tab-icon" aria-hidden="true">🧩</span><span class="tab-label">Por conta</span><span class="tab-badge" id="badge-account"></span></button>
-            <button type="button" role="tab" id="tab-kick" data-panel="kick-panel" aria-controls="kick-panel"><span class="tab-icon" aria-hidden="true">📺</span><span class="tab-label">Kick</span><span class="tab-badge" id="badge-kick"></span></button>
-            <button type="button" role="tab" id="tab-identity" data-panel="identity-panel" aria-controls="identity-panel"><span class="tab-icon" aria-hidden="true">👥</span><span class="tab-label">Contas</span><span class="tab-badge" id="badge-identity"></span></button>
-            <button type="button" role="tab" id="tab-sniper" data-panel="sniper-panel" aria-controls="sniper-panel"><span class="tab-icon" aria-hidden="true">🎯</span><span class="tab-label">Rotom Sniper</span><span class="tab-badge" id="badge-sniper"></span></button>
-            <button type="button" role="tab" id="tab-hunt" data-panel="hunt-panel" aria-controls="hunt-panel"><span class="tab-icon" aria-hidden="true">🗡</span><span class="tab-label">/hunt</span><span class="tab-badge" id="badge-hunt"></span></button>
-            <button type="button" role="tab" id="tab-torre" data-panel="torre-panel" aria-controls="torre-panel"><span class="tab-icon" aria-hidden="true">🗼</span><span class="tab-label">Torre</span><span class="tab-badge" id="badge-torre"></span></button>
-            <button type="button" role="tab" id="tab-passe" data-panel="passe-panel" aria-controls="passe-panel"><span class="tab-icon" aria-hidden="true">🎟</span><span class="tab-label">Passe</span><span class="tab-badge" id="badge-passe"></span></button>
+            <button type="button" role="tab" id="tab-account" data-panel="account-panel" aria-controls="account-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="colunas"></span><span class="tab-label">Por conta</span><span class="tab-badge" id="badge-account"></span></button>
+            <button type="button" role="tab" id="tab-kick" data-panel="kick-panel" aria-controls="kick-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="tv"></span><span class="tab-label">Kick</span><span class="tab-badge" id="badge-kick"></span></button>
+            <button type="button" role="tab" id="tab-identity" data-panel="identity-panel" aria-controls="identity-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="contas"></span><span class="tab-label">Contas</span><span class="tab-badge" id="badge-identity"></span></button>
+            <button type="button" role="tab" id="tab-sniper" data-panel="sniper-panel" aria-controls="sniper-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="mira"></span><span class="tab-label">Rotom Sniper</span><span class="tab-badge" id="badge-sniper"></span></button>
+            <button type="button" role="tab" id="tab-hunt" data-panel="hunt-panel" aria-controls="hunt-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="espadas"></span><span class="tab-label">/hunt</span><span class="tab-badge" id="badge-hunt"></span></button>
+            <button type="button" role="tab" id="tab-torre" data-panel="torre-panel" aria-controls="torre-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="castelo"></span><span class="tab-label">Torre</span><span class="tab-badge" id="badge-torre"></span></button>
+            <button type="button" role="tab" id="tab-passe" data-panel="passe-panel" aria-controls="passe-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="ingresso"></span><span class="tab-label">Passe</span><span class="tab-badge" id="badge-passe"></span></button>
             <span class="tab-group" role="presentation">Aplicativo</span>
-            <button type="button" role="tab" id="tab-health" data-panel="health-panel" aria-controls="health-panel"><span class="tab-icon" aria-hidden="true">🔔</span><span class="tab-label">Alertas</span><span class="tab-badge" id="badge-health"></span></button>
-            <button type="button" role="tab" id="tab-performance" data-panel="performance" aria-controls="performance"><span class="tab-icon" aria-hidden="true">⚡</span><span class="tab-label">Desempenho</span><span class="tab-badge" id="badge-performance"></span></button>
-            <button type="button" role="tab" id="tab-updates" data-panel="app-updates" aria-controls="app-updates"><span class="tab-icon" aria-hidden="true">⬆</span><span class="tab-label">Atualizações</span><span class="tab-badge" id="badge-updates"></span></button>
+            <button type="button" role="tab" id="tab-health" data-panel="health-panel" aria-controls="health-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="sino"></span><span class="tab-label">Alertas</span><span class="tab-badge" id="badge-health"></span></button>
+            <button type="button" role="tab" id="tab-performance" data-panel="performance" aria-controls="performance"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="raio"></span><span class="tab-label">Desempenho</span><span class="tab-badge" id="badge-performance"></span></button>
+            <button type="button" role="tab" id="tab-updates" data-panel="app-updates" aria-controls="app-updates"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="atualizar"></span><span class="tab-label">Atualizações</span><span class="tab-badge" id="badge-updates"></span></button>
           </div>
           <div class="settings-hint" aria-hidden="true"><kbd>Esc</kbd> ou clique fora para fechar</div>
         </div>
         <div class="sheet-main">
-          <button type="button" id="settings-close" class="sheet-close" title="Fechar (Esc)" aria-label="Fechar as Configurações">✕</button>
+          <button type="button" id="settings-close" class="sheet-close" title="Fechar (Esc)" aria-label="Fechar as Configurações"><span class="icon-slot" aria-hidden="true" data-icon="fechar"></span></button>
           <span id="message" role="alert"></span>
           <div id="settings-scroll" class="sheet-scroll">
 

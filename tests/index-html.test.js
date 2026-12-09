@@ -15,3 +15,16 @@ test('CSP permanece exata e não há código inline', () => {
   assert.equal(html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1], "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'");
   assert.doesNotMatch(html, /style="|onclick=/i);
 });
+
+test('as 13 abas possuem slots vazios sem emojis e com o mapeamento esperado', () => {
+  const tabs = [...html.matchAll(/<button[^>]*role="tab"[^>]*>(.*?)<\/button>/g)];
+  assert.equal(tabs.length, 13);
+  const names = 'atividade tarefas video colunas tv contas mira espadas castelo ingresso sino raio atualizar'.split(' ');
+  tabs.forEach((tab, index) => {
+    const slots = [...tab[1].matchAll(/<span class="tab-icon icon-slot" aria-hidden="true" data-icon="([^"]+)">([^<]*)<\/span>/g)];
+    assert.equal(slots.length, 1);
+    assert.equal(slots[0][1], names[index]);
+    assert.equal(slots[0][2], '');
+    assert.ok(Object.hasOwn(ICONS, slots[0][1]));
+  });
+});

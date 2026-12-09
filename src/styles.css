@@ -85,7 +85,9 @@ nav { display: grid; grid-template-columns: repeat(var(--account-count, 4), minm
 #settings-tabs [role=tab]:hover { background: var(--ink-850); color: var(--text); }
 #settings-tabs [role=tab][aria-selected=true] { background: var(--ink-700); color: var(--text); font-weight: 600; }
 #settings-tabs [role=tab][aria-selected=true]::before { content: ''; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 2px; background: var(--signal); }
-.tab-icon { width: 18px; flex-shrink: 0; text-align: center; }
+.tab-icon { width: 18px; flex-shrink: 0; text-align: center; color: var(--text-dim); }
+.tab-icon .icon { width: 16px; height: 16px; }
+#settings-tabs [role=tab][aria-selected=true] .tab-icon { color: var(--signal); }
 .tab-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tab-badge { flex-shrink: 0; padding: 1px 6px; border-radius: 999px; background: var(--ink-700); color: var(--text-dim); font-size: 10.5px; font-weight: 700; }
 .tab-badge:empty { display: none; }
@@ -96,7 +98,7 @@ nav { display: grid; grid-template-columns: repeat(var(--account-count, 4), minm
 .settings-hint { margin-top: auto; padding: 14px 10px 2px; color: var(--text-dim); font-size: 11px; }
 
 .sheet-main { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.sheet-close { position: absolute; top: 10px; right: 12px; z-index: 2; width: 30px; height: 30px; padding: 0; border-color: transparent; border-radius: 8px; background: transparent; color: var(--text-dim); font-size: 14px; }
+.sheet-close { display: inline-flex; align-items: center; justify-content: center; position: absolute; top: 10px; right: 12px; z-index: 2; width: 30px; height: 30px; padding: 0; border-color: transparent; border-radius: 8px; background: transparent; color: var(--text-dim); font-size: 14px; }
 .sheet-close:hover { background: var(--ink-700); color: var(--text); }
 #message { margin: 12px 54px 0 22px; padding: 8px 12px; border: 1px solid var(--danger); border-radius: 8px; background: var(--danger-ink); color: var(--danger); overflow-wrap: anywhere; }
 #message:empty { display: none; }
@@ -107,7 +109,7 @@ nav { display: grid; grid-template-columns: repeat(var(--account-count, 4), minm
 
 .settings-section { outline: none; }
 .section-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding-right: 40px; }
-.section-head h2 { margin: 0; font-size: 18px; font-weight: 650; }
+.section-head h2 { font-family: var(--font-display); margin: 0; font-size: 18px; font-weight: 650; }
 .section-desc { max-width: 780px; margin: 4px 0 14px; color: var(--text-dim); line-height: 1.5; }
 .pill { display: inline-flex; align-items: center; padding: 2px 9px; border: 1px solid var(--ink-600); border-radius: 999px; background: var(--ink-800); color: var(--text-dim); font-size: 11.5px; }
 .pill:empty { display: none; }
@@ -128,10 +130,10 @@ nav { display: grid; grid-template-columns: repeat(var(--account-count, 4), minm
 
 /* Interruptores no lugar das caixas de seleção principais */
 input.switch { position: relative; flex-shrink: 0; width: 38px; height: 22px; margin: 0; padding: 0; border: 1px solid var(--ink-600); border-radius: 999px;
-  background: var(--ink-600); cursor: pointer; appearance: none; transition: background var(--motion-time), border-color var(--motion-time); }
-input.switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--text-dim); transition: transform var(--motion-time), background var(--motion-time); }
+  background: var(--ink-600); cursor: pointer; appearance: none; transition: background var(--motion-time) var(--ease), border-color var(--motion-time) var(--ease); }
+input.switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--text-dim); transition: transform var(--motion-time) var(--ease), background var(--motion-time) var(--ease); }
 input.switch:checked { border-color: var(--signal); background: var(--signal-ink); }
-input.switch:checked::after { background: var(--text); transform: translateX(16px); }
+input.switch:checked::after { background: var(--signal); transform: translateX(16px); }
 input.switch:disabled { opacity: .45; cursor: not-allowed; }
 
 /* Uma coluna por conta, com a cor de cada uma */
