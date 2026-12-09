@@ -38,3 +38,18 @@ test('seção de objetivos está ligada à aba', () => {
   assert.match(html, /id="tab-objectives" data-panel="objectives-panel"/);
   assert.match(html, /id="objectives-panel"[^>]*aria-labelledby="tab-objectives"[^>]*hidden/);
 });
+
+test('seletor de visão mantém Grid e oferece três modos com ícones locais', () => {
+  const group = html.match(/<div id="view-modes" class="segmented" role="group" aria-label="Modo de visão">([\s\S]*?)<\/div>/);
+  assert.ok(group);
+  const buttons = [...group[1].matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/g)];
+  assert.equal(buttons.length, 3);
+  assert.deepEqual(buttons.map(button => button[1].match(/data-mode="([^"]+)"/)[1]), ['grid', 'colunas', 'foco']);
+  assert.match(buttons[0][1], /id="grid"/);
+  for (const button of buttons) {
+    assert.match(button[1], /type="button"/);
+    assert.match(button[2], /class="label view-label"/);
+    assert.ok(Object.hasOwn(ICONS, button[2].match(/data-icon="([^"]+)"/)[1]));
+  }
+  assert.doesNotMatch(html, /style="|onclick=/i);
+});

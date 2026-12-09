@@ -9,7 +9,16 @@
     const summary = game?.summary;
     return { pulse, attention: pulse === 'problem', xpText: summary ? format.compact(summary.xpH) : '', xpTitle: summary ? 'XP/h: ' + format.full(summary.xpH) : '' };
   }
-  const api = { capsuleOf };
+  function activeMode(state) {
+    return Number.isInteger(state?.selected) && state.selected >= 0 ? 'foco' : state?.viewMode === 'colunas' ? 'colunas' : 'grid';
+  }
+  function modeLabel(state) {
+    const mode = activeMode(state);
+    if (mode === 'foco') return `${typeof state?.name === 'string' ? state.name : 'Conta'} ampliada`;
+    if (state?.accountCount === 3) return '3 contas · três colunas';
+    return mode === 'colunas' ? '4 contas · colunas' : '4 contas · grid 2 × 2';
+  }
+  const api = { capsuleOf, activeMode, modeLabel };
   if (node) module.exports = api;
   else window.PokeBar = api;
 })();

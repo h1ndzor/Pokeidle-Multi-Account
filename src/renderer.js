@@ -701,8 +701,15 @@ function render(state) {
   if (closingPanel && settingsPanel.contains(document.activeElement)) document.querySelector('#settings').focus();
   renderBadges(state);
   if (document.activeElement !== document.querySelector('#url')) document.querySelector('#url').value = state.url;
-  const gridLabel = state.accountCount === 3 ? '3 contas · três colunas' : '4 contas · grid 2 × 2';
-  document.querySelector('#mode').textContent = state.selected === null ? gridLabel : `${state.accounts[state.selected].name} ampliada`;
+  const activeMode = PokeBar.activeMode(state);
+  const canFocus = state.accounts.some(account => account.enabled && account.id < state.accountCount);
+  document.querySelectorAll('#view-modes [data-mode]').forEach(button => {
+    const active = button.dataset.mode === activeMode;
+    button.setAttribute('aria-pressed', String(active));
+    button.classList.toggle('on', active);
+    if (button.dataset.mode === 'foco') button.disabled = !canFocus;
+  });
+  document.querySelector('#mode').textContent = PokeBar.modeLabel({ ...state, name: state.accounts[state.selected]?.name });
   state.accounts.forEach(account => {
     const card = container.children[account.id];
     const outsideMode = account.id >= state.accountCount;
@@ -930,7 +937,9 @@ function renderLives(state) {
   document.querySelector('#lives-list').replaceChildren(...list);
   }
 }
-document.querySelector('#grid').onclick = () => command('grid');
+document.querySelectorAll('#view-modes [data-mode]').forEach(button => {
+  button.onclick = () => command('view-mode', button.dataset.mode);
+});
 document.querySelector('#ultra').onclick = event => { const button = event.currentTarget; button.disabled = true; command('ultra').finally(() => { button.disabled = false; }); };
 function renderUltra(state) {
   const { total, on, saved, busy } = state.ultra;

@@ -13,7 +13,11 @@
   <header>
     <div class="top">
       <strong><span class="pulse-mark" aria-hidden="true"></span> PokeIdle</strong>
-      <button id="grid" title="Voltar à visão de todas as contas"><span class="icon-slot" data-icon="grade"></span><span class="label"> Grid</span></button>
+      <div id="view-modes" class="segmented" role="group" aria-label="Modo de visão">
+        <button type="button" id="grid" data-mode="grid" title="Grade: todas as contas ao mesmo tempo"><span class="icon-slot" data-icon="grade"></span><span class="label view-label"> Grid</span></button>
+        <button type="button" id="columns" data-mode="colunas" title="Colunas: as contas lado a lado"><span class="icon-slot" data-icon="colunas"></span><span class="label view-label"> Colunas</span></button>
+        <button type="button" id="focus-mode" data-mode="foco" title="Foco: uma conta ampliada"><span class="icon-slot" data-icon="foco"></span><span class="label view-label"> Foco</span></button>
+      </div>
       <button id="ultra" title="Modo ULTRA Economia do jogo em todas as contas (Ctrl+Alt+U)"><span class="icon-slot" data-icon="raio"></span><span class="label"><span class="ultra-label"> ULTRA</span></span></button>
       <button id="passe" title="Pegar o prêmio do Passe de Batalha em todas as contas (Ctrl+Alt+P)"><span class="icon-slot" data-icon="ingresso"></span><span class="label"><span class="passe-label"> Passe</span></span></button>
       <button id="dailies" title="Diárias de cada conta: voto, Passe e Torre"><span class="icon-slot" data-icon="diarias"></span><span class="label"><span class="dailies-label"> Diárias</span></span></button>

@@ -19,6 +19,11 @@ input { width: 290px; background: var(--ink-850); color: var(--text); border: 1p
 input[type=checkbox] { width: auto; padding: 0; accent-color: var(--signal); }
 
 /* Barra de cima */
+.segmented { display: inline-flex; gap: 0; border: 1px solid var(--ink-600); border-radius: var(--radius-sm); }
+.segmented button { border: 0; border-radius: 0; margin: 0; padding: var(--space-1); }
+.segmented button:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.segmented button:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.segmented button[aria-pressed="true"] { background: var(--signal-ink); color: var(--signal); }
 nav { display: grid; grid-template-columns: repeat(var(--account-count, 4), minmax(0, 1fr)); gap: 6px; flex: 1; min-width: 0; }
 .account { padding: 2px 3px; background: var(--ink-850); border: 1px solid var(--ink-700); border-radius: 6px; min-width: 0; }
 .account.active { border-color: var(--signal); }
@@ -42,7 +47,7 @@ nav { display: grid; grid-template-columns: repeat(var(--account-count, 4), minm
 #lives { font-weight: 600; border-color: #9146ff; }
 #update-ready { font-weight: 600; border-color: var(--signal); background: var(--signal-ink); color: var(--ok); }
 #settings[aria-expanded="true"] { background: var(--signal-ink); border-color: var(--signal); }
-@media (max-width: 1400px) { .ultra-label, .passe-label, .dailies-label, .update-label { display: none; } }
+@media (max-width: 1400px) { .view-label, .ultra-label, .passe-label, .dailies-label, .update-label { display: none; } }
 @media (max-width: 1250px) {
   .top > strong { display: none; }
   .controls { gap: 2px; }
@@ -62,7 +67,7 @@ nav { display: grid; grid-template-columns: repeat(var(--account-count, 4), minm
 }
 @media (max-width: 700px) {
   .top { gap: 4px; }
-  #grid, #ultra, #passe, #dailies, #lives, #update-ready, #settings { padding-left: 4px; padding-right: 4px; font-size: 11px; }
+  #view-modes button, #ultra, #passe, #dailies, #lives, #update-ready, #settings { padding-left: 4px; padding-right: 4px; font-size: 11px; }
 }
 
 /* Configurações: painel que desce por cima das telas */
