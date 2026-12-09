@@ -31,6 +31,7 @@ Instale pelo EXE completo numa máquina de teste ou VM. Use uma instalação est
 - [ ] **Atividade:** confira os avisos separados por dia, teste os filtros e veja se o contador de novidades atualiza ao abrir a tela.
 - [ ] **Objetivos:** alterne entre diários e semanais, crie e marque uma tarefa própria e confira progresso e horários de reinício. Se puder testar na última hora antes da meia-noite de Brasília, confira o lembrete de uma tarefa própria pendente (semanal no domingo).
 - [ ] **Bandeja:** confirme que **Fechar = esconder na bandeja** começa desligada. Ligue em **Desempenho**; feche a janela e confirme que o app continua rodando. No ícone perto do relógio, teste **Abrir** e depois **Sair**; este último deve encerrar o app.
+- [ ] Iniciar com o Windows: ligar, reiniciar o Windows e conferir (com e sem bandeja); desligar e conferir que não abre mais.
 - [ ] **Relatório flutuante:** abra em **Configurações → Resumo**, confira os números e se fica por cima de outras janelas. Clique numa conta para ampliá-la; feche o relatório e confira que inicia fechado ao reabrir o app.
 - [ ] **Notificação de teste:** em **Configurações → Alertas**, clique em **Testar notificação** e confirme que o Windows mostra o aviso.
 - [ ] **Recarga:** em **Desempenho**, confira os intervalos de **30 min** a **24 h** e a opção **nunca** para o agendamento. Teste o agendamento com uma conta ampliada: ela deve esperar sair do foco, sem bloquear as demais contas elegíveis.

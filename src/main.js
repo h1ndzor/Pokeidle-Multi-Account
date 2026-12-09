@@ -1,5 +1,6 @@
 // Processo principal: cria as janelas e mantém as quatro sessões vivas.
 const { app, BrowserWindow, WebContentsView, ipcMain, Menu, Tray, nativeImage, shell, dialog, Notification, net, session, powerSaveBlocker, screen, safeStorage, clipboard } = require('electron');
+const { createAutostart } = require('./autostart');
 const { createTrayControl } = require('./tray');
 const { reportOf, normalizeBounds } = require('./report');
 const { normalizeLight, normalizePinned, planGrid, cardOf } = require('./light-mode');
@@ -43,7 +44,7 @@ const configPath = path.join(app.getPath('userData'), 'preferences.json');
 const uiPath = path.join(__dirname, 'index.html');
 const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
-let config = { twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
+let config = { twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true, objetivos: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null, reportBounds: null,
@@ -72,6 +73,7 @@ try {
   if (Array.isArray(saved.colors) && saved.colors.length === 4) config.colors = saved.colors.map((v,i) => /^#[0-9a-f]{6}$/i.test(v) ? v : config.colors[i]);
   config.lightMode = normalizeLight(saved.lightMode);
   config.lightPinned = normalizePinned(saved.lightPinned);
+  config.startWithWindows = saved.startWithWindows === true;
   config.trayMode = saved.trayMode === true;
   config.economy = saved.economy === true;
   config.keepAwake = saved.keepAwake === true;
@@ -149,6 +151,7 @@ let uiTransparent = null;
 let toggleView;
 let gridShortcutView;
 let closing = false;
+const autostart = createAutostart({ app, platform: process.platform, isPackaged: app.isPackaged, execPath: process.execPath });
 const trayControl = createTrayControl({
   enabled: () => config.trayMode,
   createTray: ({ onOpen, onQuit }) => {
@@ -547,7 +550,7 @@ function state() {
   const kick = { enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+  return { twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
@@ -840,13 +843,16 @@ function saveWindowState() {
     save();
   } catch { /* Na próxima abertura a janela usa o tamanho padrão. */ }
 }
-function createWindow() {
+function createWindow(startHidden) {
   closing = false;
-  win = new BrowserWindow({ width: 1360, height: 900, ...savedBounds(), minWidth: 620, minHeight: 480,
+  win = new BrowserWindow({ show: !startHidden, width: 1360, height: 900, ...savedBounds(), minWidth: 620, minHeight: 480,
     title: 'PokeIdle Multi', backgroundColor: '#101722',
     webPreferences: { preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false } });
-  if (config.window?.maximized) win.maximize();
+  if (config.window?.maximized) {
+    if (startHidden) win.once('show', () => win.maximize());
+    else win.maximize();
+  }
   Menu.setApplicationMenu(null);
   accounts = Array.from({ length: 4 }, (_, i) => config.enabled[i] ? createAccount(i) : { view: null, status: 'Desativada', linkStatus: '' });
   win.webContents.on('will-navigate', event => event.preventDefault());
@@ -1103,6 +1109,20 @@ else {
       else if (['twitch-config', 'twitch-watch', 'twitch-login', 'twitch-logout'].includes(command)) {
         await twitchCommand(command, value);
       }
+      else if (command === 'start-with-windows') {
+        if (typeof value !== 'boolean') throw new Error('Valor inválido');
+        if (!autostart.supported) throw new Error('Disponível só no app instalado no Windows');
+        const previous = config.startWithWindows;
+        try {
+          autostart.apply(value);
+          config.startWithWindows = value;
+          save();
+        } catch (error) {
+          config.startWithWindows = previous;
+          try { autostart.apply(previous); } catch (rollbackError) { console.warn('Falha ao restaurar início com o Windows:', rollbackError); }
+          throw error;
+        }
+      }
       else if (command === 'tray-mode') {
         if (typeof value !== 'boolean') throw new Error('Valor inválido');
         const previous = config.trayMode; config.trayMode = value;
@@ -1316,7 +1336,8 @@ else {
       publish(); return state();
     });
     void sniper.start(); void hunt.start();
-    createWindow();
+    try { autostart.apply(config.startWithWindows); } catch (error) { console.warn('Falha ao sincronizar início com o Windows:', error); }
+    createWindow(autostart.supported && config.trayMode && autostart.startedByWindows(process.argv));
     if (config.twitch.enabled) void twitchRunner.refreshAuth();
     trayControl.sync();
     monitor.start();

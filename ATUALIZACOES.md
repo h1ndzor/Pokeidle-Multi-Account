@@ -9,6 +9,7 @@
 - **Visual:** tema Pulso, fontes e ícones livres, barra de cima renovada e painel de Configurações mais fácil de navegar.
 - **Modo leve:** as contas fora de foco podem virar cartões com números mais legíveis. Em **Por conta**, escolha quais continuam mostrando o jogo.
 - **Janelas:** use **Grid**, **Colunas** ou **Foco**. Abra o relatório flutuante para acompanhar as contas por cima de outras janelas. A opção de esconder o app na bandeja ao fechar começa desligada.
+- **Iniciar com o Windows:** opção desligada por padrão; com a bandeja ligada, o app começa escondido.
 - **Painéis:** veja os avisos recentes em **Atividade** e acompanhe tarefas diárias e semanais em **Objetivos**. A virada semanal acontece no domingo às 00:00 (Brasília).
 - **Avisos:** receba um lembrete quando faltar uma hora para vencer um objetivo próprio pendente. Em **Alertas**, use **Testar notificação** para conferir os avisos do Windows.
 - **Recarga:** a recarga automática por memória ou por horário nunca recarrega a conta ampliada. Os intervalos agendados vão de 30 minutos a 24 horas.

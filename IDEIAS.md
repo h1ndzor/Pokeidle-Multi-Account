@@ -2,7 +2,6 @@
 
 ## A fazer
 
-- Iniciar com o Windows, minimizado na bandeja.
 
 - **Auto hunt (XP):** por conta, olha na extensão /hunt qual é a melhor hunt de XP/h para o pokémon em campo e leva a conta sozinha para lá (o app já volta para uma hunt pelo atalho `?hunt=` do jogo).
 - **Auto farm (Outland):** por conta, leva a conta para o Outland mais alto que ela aguenta, para farmar drops (os degraus de cima multiplicam a chance dos fragmentos). "Aguenta" = continua abatendo sem ficar parada no Centro; se travar (sem abates, desmaios), desce um degrau.
@@ -34,6 +33,7 @@ Pode se inspirar na organização das telas; nunca copiar código, textos, image
 - **Tela Início:** resumo com lives e monitor numa tela só.
 
 ## Feito
+- Iniciar com o Windows, com abertura escondida quando a bandeja está ligada.
 
 - **Visual Pulso:** barra e Configurações renovadas, com fontes e ícones livres.
 - **Grid, Colunas e Foco:** escolha na barra entre grade, contas lado a lado ou uma conta ampliada.

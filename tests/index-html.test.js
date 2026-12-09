@@ -74,3 +74,8 @@ test('aba Twitch aponta para o painel com aviso idêntico ao contrato', () => {
   assert.match(html, /id="twitch-panel"[^>]*aria-labelledby="tab-twitch"[^>]*hidden/);
   assert.equal(html.match(/<p id="twitch-risk">([^<]+)<\/p>/)[1], require('../src/twitch-farm').CONSENT_TEXT);
 });
+
+test('início com o Windows tem interruptor ao lado da bandeja sem estilo ou evento inline', () => {
+  assert.match(html, /id="tray-mode"[^>]*><\/label>\s*<label[^>]*>[^\n]*Iniciar com o Windows[^\n]*id="start-with-windows" type="checkbox"/);
+  assert.doesNotMatch(html, /\s(?:style|onclick)\s*=/i);
+});
