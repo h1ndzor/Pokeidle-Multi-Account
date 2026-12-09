@@ -1,6 +1,7 @@
 // Verifica objetivos com DOM que rejeita HTML e estilos inline.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { nextResets } = require('../src/objectives');
 const { countdown, createObjectivesView } = require('../src/objectives-view');
 for (const [ms, expected] of [[-1, 'agora'], [0, 'agora'], [1, 'menos de 1 min'], [59999, 'menos de 1 min'], [60000, '1 min'], [720000, '12 min'], [11100000, '3 h 05 min'], [187200000, '2 d 4 h']]) test(`contagem em ${ms} milissegundos`, () => assert.equal(countdown(ms), expected));
 function setup(items = []) {
@@ -31,11 +32,12 @@ test('máximo vazio nunca é zero', () => assert.equal(setup().find('progress').
 test('vazio orienta inclusão', () => assert.ok(setup().nodes().some(n => n.textContent === 'Nenhum objetivo ainda. Adicione o primeiro abaixo.')));
 for (const trigger of ['Enter', 'clique']) test(`formulário por ${trigger} apara e limpa texto`, () => { const s = setup(); const input = s.find('input'); input.value = '  tarefa  '; assert.equal(s.find('button').type, 'submit'); s.find('form').onsubmit({ preventDefault() {} }); assert.deepEqual(s.calls, [['tarefa', 'diaria']]); assert.equal(input.value, ''); assert.equal(input.attrs.maxlength, '80'); });
 test('formulário ignora espaços', () => { const s = setup(); s.find('input').value = ' '; s.find('form').onsubmit({ preventDefault() {} }); assert.deepEqual(s.calls, []); });
-test('reinícios preservam ordem horário Brasília e nota semanal', () => {
-  const s = setup(); const at = Date.parse('2026-12-09T03:00:00Z');
-  s.view.renderResets({ root: s.root, resets: [{ id: 'passe', label: 'Passe', at }, { id: 'semana', label: 'Semana', at }], now: at });
+test('reinícios exibem domingo à meia-noite e contagem semanal em Brasília', () => {
+  const s = setup(); const now = Date.parse('2026-12-05T23:00:00-03:00');
+  s.view.renderResets({ root: s.root, resets: nextResets(now), now });
   const nodes = s.nodes();
-  assert.deepEqual(nodes.filter(n => n.tag === 'time').map(n => n.textContent), ['qua., 00:00', 'qua., 00:00']);
-  assert.deepEqual(nodes.filter(n => n.tag === 'small').map(n => n.textContent), ['(a virada semanal ainda precisa ser confirmada no jogo)']);
-  assert.deepEqual(nodes.filter(n => ['Passe', 'Semana'].includes(n.textContent)).map(n => n.textContent), ['Passe', 'Semana']);
+  assert.deepEqual(nodes.filter(n => n.tag === 'time').map(n => n.textContent), ['dom., 00:00', 'dom., 00:00', 'dom., 18:00']);
+  assert.deepEqual(nodes.filter(n => n.tag === 'small').map(n => n.textContent), ['(horário da virada semanal a confirmar no jogo)']);
+  const weeklyRow = nodes.find(n => n.tag === 'li' && n.children[0].textContent === 'Virada semanal');
+  assert.equal(weeklyRow.children[1].textContent, '1 h 00 min');
 });

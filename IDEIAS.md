@@ -37,7 +37,7 @@ Pode se inspirar na organização das telas; nunca copiar código, textos, image
 
 - **Visual Pulso:** barra e Configurações renovadas, com fontes e ícones livres.
 - **Grid, Colunas e Foco:** escolha na barra entre grade, contas lado a lado ou uma conta ampliada.
-- **Atividade e Objetivos:** histórico de avisos da sessão com filtros; tarefas diárias e semanais, com progresso e horários de reinício.
+- **Atividade e Objetivos:** histórico de avisos da sessão com filtros; tarefas diárias e semanais, com progresso e horários de reinício. A virada semanal acontece no domingo às 00:00 (Brasília).
 - **Avisos:** lembrete de objetivo próprio pendente na última hora e botão para testar a notificação do Windows.
 
 - **Relatório flutuante:** pulso e números por conta, RAM total e clique para ampliar. Para depois: shinies vistos/capturados por mapa, mochila e pontos de Twitch/Kick.

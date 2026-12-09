@@ -66,7 +66,7 @@ Em **Configurações → Alertas**, marque o que deve gerar notificação. **Not
 
 ### 📱 Avisos no celular
 
-**Objetivos vencendo:** na última hora antes da meia-noite de Brasília, o app avisa se houver objetivos próprios diários pendentes. No domingo, também avisa sobre os semanais.
+**Objetivos vencendo:** na última hora antes da meia-noite de Brasília, o app avisa se houver objetivos próprios diários pendentes. A semana vira no domingo às 00:00 (Brasília, UTC−3 fixo), na passagem de sábado para domingo. Se houver objetivos semanais pendentes, o aviso começa no sábado às 23:00.
 
 **Testar notificação** mostra um aviso de exemplo no Windows, mesmo com os alertas do app desligados.
 

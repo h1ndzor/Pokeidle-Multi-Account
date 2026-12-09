@@ -3,7 +3,8 @@ const { nextTorreReset } = require('./game-clock');
 const PERIODS = ['diaria', 'semanal'];
 const MAX_TASKS = 40;
 const MAX_TEXT = 80;
-const WEEK_START_DAY = 1; // Segunda-feira: a confirmar no jogo real.
+// Virada semanal em Brasília (UTC−3 fixo): dia 0 = domingo, hora 0 = meia-noite. Horário a confirmar.
+const WEEK_RESET = { day: 0, hour: 0 };
 const DAY = 86400000;
 const BRT = 10800000;
 const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(id);
@@ -21,8 +22,10 @@ function sanitizeTasks(saved) {
   return result;
 }
 function periodStart(period, now) {
-  const start = Math.floor((now - BRT) / DAY) * DAY + BRT;
-  return period === 'semanal' ? start - ((new Date(start - BRT).getUTCDay() - WEEK_START_DAY + 7) % 7) * DAY : start;
+  const hourOffset = period === 'semanal' ? WEEK_RESET.hour * 3600000 : 0;
+  const localDay = Math.floor((now - BRT - hourOffset) / DAY) * DAY;
+  const daysSinceStart = period === 'semanal' ? (new Date(localDay).getUTCDay() - WEEK_RESET.day + 7) % 7 : 0;
+  return localDay - daysSinceStart * DAY + BRT + hourOffset;
 }
 const isDone = (task, now) => task.doneAt >= periodStart(task.period, now);
 function addTask(tasks, value, { makeId, now }) {
@@ -70,4 +73,4 @@ function viewOf({ tasks, autos, now }) {
   }
   return view;
 }
-module.exports = { PERIODS, MAX_TASKS, MAX_TEXT, WEEK_START_DAY, sanitizeTasks, periodStart, isDone, addTask, toggleTask, removeTask, nextResets, viewOf, autosOf };
+module.exports = { PERIODS, MAX_TASKS, MAX_TEXT, sanitizeTasks, periodStart, isDone, addTask, toggleTask, removeTask, nextResets, viewOf, autosOf };

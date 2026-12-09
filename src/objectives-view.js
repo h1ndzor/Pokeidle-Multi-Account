@@ -57,7 +57,7 @@
       for (const reset of resets) {
         const row = el('li', '');
         row.append(el('span', '', reset.label), el('span', 'objectives-count', countdown(reset.at - now)), el('time', 'objectives-count', formatter.format(reset.at)));
-        if (reset.id === 'semana') row.append(el('small', '', '(a virada semanal ainda precisa ser confirmada no jogo)'));
+        if (reset.id === 'semana') row.append(el('small', '', '(horário da virada semanal a confirmar no jogo)'));
         list.append(row);
       }
       root.replaceChildren(el('h3', '', 'Próximos reinícios do jogo'), list);

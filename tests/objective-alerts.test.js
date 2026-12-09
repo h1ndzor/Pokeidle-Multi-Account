@@ -31,12 +31,17 @@ test('não avisa sem objetivos', () => {
 test('usa o plural para dois objetivos', () => {
   assert.deepEqual(simulate(['05T23:00'], ['diaria', 'diaria']), [daily.replace('1 pendente.', '2 pendentes.')]);
 });
-test('avisa antes da segunda e só volta a avisar no domingo seguinte', () => {
-  assert.deepEqual(simulate(['05T23:00', '06T23:01', '06T23:59', '07T00:00', '13T23:00'], ['semanal']), [weekly, weekly]);
+test('aviso semanal começa às 23h de sábado, não antes', () => {
+  assert.deepEqual(simulate(['05T22:59'], ['semanal']), []);
+  assert.deepEqual(simulate(['05T23:00'], ['semanal']), [weekly]);
 });
-test('diários e semanais geram avisos distintos no domingo', () => {
-  assert.deepEqual(simulate(['06T23:00'], ['diaria', 'semanal']), [daily, weekly]);
+test('aviso semanal não dispara no domingo e só volta no sábado seguinte', () => {
+  assert.deepEqual(simulate(['06T00:00', '06T23:00', '12T22:59'], ['semanal']), []);
+  assert.deepEqual(simulate(['05T23:00', '05T23:59', '06T00:00', '12T23:00'], ['semanal']), [weekly, weekly]);
+});
+test('diários e semanais geram avisos distintos no sábado', () => {
+  assert.deepEqual(simulate(['05T23:00'], ['diaria', 'semanal']), [daily, weekly]);
 });
 test('ignora tarefa já marcada no período', () => {
-  assert.deepEqual(simulate(['06T23:00'], ['diaria', 'diaria', 'semanal'], [at('06T00:00'), 0, at('02T12:00')]), [daily]);
+  assert.deepEqual(simulate(['05T23:00'], ['diaria', 'diaria', 'semanal'], [at('05T00:00'), 0, at('02T12:00')]), [daily]);
 });

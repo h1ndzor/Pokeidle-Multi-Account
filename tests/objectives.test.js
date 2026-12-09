@@ -14,10 +14,27 @@ test('Limita a quarenta', () => assert.equal(o.sanitizeTasks(Array.from({ length
 for (const [period, instant, expected] of [
   ['diaria', '2026-12-09T02:59:59Z', '2026-12-08T03:00:00Z'],
   ['diaria', '2026-12-09T03:00:00Z', '2026-12-09T03:00:00Z'],
-  ['semanal', '2026-12-07T02:59:59Z', '2026-11-30T03:00:00Z'],
-  ['semanal', '2026-12-07T03:00:00Z', '2026-12-07T03:00:00Z'],
-  ['semanal', '2027-01-01T12:00:00Z', '2026-12-28T03:00:00Z']
+  ['semanal', '2026-12-05T23:59:59-03:00', '2026-11-29T03:00:00Z'],
+  ['semanal', '2026-12-06T00:00:00-03:00', '2026-12-06T03:00:00Z'],
+  ['semanal', '2027-01-01T12:00:00Z', '2026-12-27T03:00:00Z']
 ]) test('Início em Brasília ' + instant + period, () => assert.equal(o.periodStart(period, Date.parse(instant)), Date.parse(expected)));
+test('Virada semanal mantém UTC−3 fixo no início histórico do horário de verão', () => {
+  // Em 04/11/2018, São Paulo adiantou o relógio à meia-noite.
+  const before = Date.parse('2018-11-04T02:59:59Z');
+  const reset = Date.parse('2018-11-04T03:00:00Z');
+  assert.equal(o.periodStart('semanal', before), Date.parse('2018-10-28T03:00:00Z'));
+  assert.equal(o.nextResets(before).find(r => r.id === 'semana').at, reset);
+  assert.equal(o.periodStart('semanal', reset), reset);
+  assert.equal(o.nextResets(reset).find(r => r.id === 'semana').at, Date.parse('2018-11-11T03:00:00Z'));
+});
+test('Objetivo semanal salvo conserva a marcação até a virada de domingo', () => {
+  const before = Date.parse('2026-12-05T23:59:59-03:00');
+  const reset = before + 1000;
+  const [saved] = o.sanitizeTasks([{ ...task, period: 'semanal', doneAt: before }]);
+  assert.equal(o.isDone(saved, before), true);
+  assert.equal(o.isDone(saved, reset), false);
+  assert.equal(saved.doneAt, before);
+});
 for (const period of o.PERIODS) test('Reinicia automaticamente ' + period, () => {
   const marked = { ...task, period, doneAt: now };
   assert.equal(o.isDone(marked, now), true);
@@ -58,7 +75,7 @@ for (const [instant, tower] of [
   const resets = o.nextResets(Date.parse(instant));
   assert.equal(resets.find(r => r.id === 'torre').at, Date.parse(tower));
   assert.equal(resets.find(r => r.id === 'passe').at, Date.parse('2026-12-10T03:00:00Z'));
-  assert.equal(resets.find(r => r.id === 'semana').at, Date.parse('2026-12-14T03:00:00Z'));
+  assert.equal(resets.find(r => r.id === 'semana').at, Date.parse('2026-12-13T03:00:00Z'));
   assert.deepEqual(resets.map(r => r.at), resets.map(r => r.at).sort((a, b) => a - b));
 });
 test('Conta tarefas próprias sem automáticos', () => {
