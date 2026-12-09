@@ -33,29 +33,33 @@
           <div class="settings-brand" aria-hidden="true"><span class="icon-slot" aria-hidden="true" data-icon="engrenagem"></span> Configurações</div>
           <div id="settings-tabs" role="tablist" aria-orientation="vertical" aria-label="Seções">
             <span class="tab-group" role="presentation">Visão geral</span>
-            <button type="button" role="tab" id="tab-summary" data-panel="summary-panel" aria-controls="summary-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="atividade"></span><span class="tab-label">Início</span><span class="tab-badge" id="badge-summary"></span></button>
-            <button type="button" role="tab" id="tab-activity" data-panel="activity-panel" aria-controls="activity-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="relogio"></span><span class="tab-label">Atividade</span><span class="tab-badge" id="badge-activity"></span></button>
-            <button type="button" role="tab" id="tab-twitch" data-panel="twitch-panel" aria-controls="twitch-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="video"></span><span class="tab-label">Twitch (experimental)</span></button>
-            <button type="button" role="tab" id="tab-objectives" data-panel="objectives-panel" aria-controls="objectives-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="alvo"></span><span class="tab-label">Objetivos</span><span class="tab-badge badge-warn" id="badge-objectives"></span></button>
-            <button type="button" role="tab" id="tab-dailies" data-panel="dailies-panel" aria-controls="dailies-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="tarefas"></span><span class="tab-label">Diárias</span><span class="tab-badge" id="badge-dailies"></span></button>
-            <button type="button" role="tab" id="tab-lives" data-panel="lives-panel" aria-controls="lives-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="video"></span><span class="tab-label">Lives e links</span><span class="tab-badge" id="badge-lives"></span></button>
-            <span class="tab-group" role="presentation">Contas e extras</span>
-            <button type="button" role="tab" id="tab-account" data-panel="account-panel" aria-controls="account-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="colunas"></span><span class="tab-label">Por conta</span><span class="tab-badge" id="badge-account"></span></button>
-            <button type="button" role="tab" id="tab-kick" data-panel="kick-panel" aria-controls="kick-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="tv"></span><span class="tab-label">Kick</span><span class="tab-badge" id="badge-kick"></span></button>
-            <button type="button" role="tab" id="tab-identity" data-panel="identity-panel" aria-controls="identity-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="contas"></span><span class="tab-label">Contas</span><span class="tab-badge" id="badge-identity"></span></button>
-            <button type="button" role="tab" id="tab-sniper" data-panel="sniper-panel" aria-controls="sniper-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="mira"></span><span class="tab-label">Rotom Sniper</span><span class="tab-badge" id="badge-sniper"></span></button>
-            <button type="button" role="tab" id="tab-hunt" data-panel="hunt-panel" aria-controls="hunt-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="espadas"></span><span class="tab-label">/hunt</span><span class="tab-badge" id="badge-hunt"></span></button>
-            <button type="button" role="tab" id="tab-torre" data-panel="torre-panel" aria-controls="torre-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="castelo"></span><span class="tab-label">Torre</span><span class="tab-badge" id="badge-torre"></span></button>
-            <button type="button" role="tab" id="tab-passe" data-panel="passe-panel" aria-controls="passe-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="ingresso"></span><span class="tab-label">Passe</span><span class="tab-badge" id="badge-passe"></span></button>
+            <button type="button" role="tab" id="tab-summary" data-panel="summary-panel" title="Início" aria-label="Início" aria-controls="summary-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="atividade"></span><span class="tab-label">Início</span><span class="tab-badge" id="badge-summary"></span></button>
+            <button type="button" role="tab" id="tab-activity" data-panel="activity-panel" title="Atividade" aria-label="Atividade" aria-controls="activity-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="relogio"></span><span class="tab-label">Atividade</span><span class="tab-badge" id="badge-activity"></span></button>
+            <button type="button" role="tab" id="tab-objectives" data-panel="objectives-panel" title="Objetivos" aria-label="Objetivos" aria-controls="objectives-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="alvo"></span><span class="tab-label">Objetivos</span><span class="tab-badge badge-warn" id="badge-objectives"></span></button>
+            <button type="button" role="tab" id="tab-dailies" data-panel="dailies-panel" title="Diárias" aria-label="Diárias" aria-controls="dailies-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="tarefas"></span><span class="tab-label">Diárias</span><span class="tab-badge" id="badge-dailies"></span></button>
+            <span class="tab-group" role="presentation">Contas</span>
+            <button type="button" role="tab" id="tab-identity" data-panel="identity-panel" title="Contas" aria-label="Contas" aria-controls="identity-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="contas"></span><span class="tab-label">Contas</span><span class="tab-badge" id="badge-identity"></span></button>
+            <button type="button" role="tab" id="tab-account" data-panel="account-panel" title="Por conta" aria-label="Por conta" aria-controls="account-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="colunas"></span><span class="tab-label">Por conta</span><span class="tab-badge" id="badge-account"></span></button>
+            <button type="button" role="tab" id="tab-lives" data-panel="lives-panel" title="Lives e links" aria-label="Lives e links" aria-controls="lives-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="video"></span><span class="tab-label">Lives e links</span><span class="tab-badge" id="badge-lives"></span></button>
+            <span class="tab-group" role="presentation">Automação do jogo</span>
+            <button type="button" role="tab" id="tab-sniper" data-panel="sniper-panel" title="Rotom Sniper" aria-label="Rotom Sniper" aria-controls="sniper-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="mira"></span><span class="tab-label">Rotom Sniper</span><span class="tab-badge" id="badge-sniper"></span></button>
+            <button type="button" role="tab" id="tab-hunt" data-panel="hunt-panel" title="/hunt" aria-label="/hunt" aria-controls="hunt-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="espadas"></span><span class="tab-label">/hunt</span><span class="tab-badge" id="badge-hunt"></span></button>
+            <button type="button" role="tab" id="tab-torre" data-panel="torre-panel" title="Torre" aria-label="Torre" aria-controls="torre-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="castelo"></span><span class="tab-label">Torre</span><span class="tab-badge" id="badge-torre"></span></button>
+            <button type="button" role="tab" id="tab-passe" data-panel="passe-panel" title="Passe" aria-label="Passe" aria-controls="passe-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="ingresso"></span><span class="tab-label">Passe</span><span class="tab-badge" id="badge-passe"></span></button>
+            <span class="tab-group" role="presentation">Farming</span>
+            <button type="button" role="tab" id="tab-twitch" data-panel="twitch-panel" title="Twitch (experimental)" aria-label="Twitch (experimental)" aria-controls="twitch-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="video"></span><span class="tab-label">Twitch (experimental)</span></button>
+            <button type="button" role="tab" id="tab-kick" data-panel="kick-panel" title="Kick" aria-label="Kick" aria-controls="kick-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="tv"></span><span class="tab-label">Kick</span><span class="tab-badge" id="badge-kick"></span></button>
             <span class="tab-group" role="presentation">Aplicativo</span>
-            <button type="button" role="tab" id="tab-health" data-panel="health-panel" aria-controls="health-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="sino"></span><span class="tab-label">Alertas</span><span class="tab-badge" id="badge-health"></span></button>
-            <button type="button" role="tab" id="tab-performance" data-panel="performance" aria-controls="performance"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="raio"></span><span class="tab-label">Desempenho</span><span class="tab-badge" id="badge-performance"></span></button>
-            <button type="button" role="tab" id="tab-updates" data-panel="app-updates" aria-controls="app-updates"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="atualizar"></span><span class="tab-label">Atualizações</span><span class="tab-badge" id="badge-updates"></span></button>
+            <button type="button" role="tab" id="tab-health" data-panel="health-panel" title="Alertas" aria-label="Alertas" aria-controls="health-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="sino"></span><span class="tab-label">Alertas</span><span class="tab-badge" id="badge-health"></span></button>
+            <button type="button" role="tab" id="tab-performance" data-panel="performance" title="Desempenho" aria-label="Desempenho" aria-controls="performance"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="raio"></span><span class="tab-label">Desempenho</span><span class="tab-badge" id="badge-performance"></span></button>
+            <button type="button" role="tab" id="tab-updates" data-panel="app-updates" title="Atualizações" aria-label="Atualizações" aria-controls="app-updates"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="atualizar"></span><span class="tab-label">Atualizações</span><span class="tab-badge" id="badge-updates"></span></button>
+            <button type="button" role="tab" id="tab-about" data-panel="about-panel" title="Sobre" aria-label="Sobre" aria-controls="about-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="tarefas"></span><span class="tab-label">Sobre</span></button>
           </div>
           <div class="settings-hint" aria-hidden="true"><kbd>Esc</kbd> ou clique fora para fechar</div>
         </div>
         <div class="sheet-main">
           <button type="button" id="settings-close" class="sheet-close" title="Fechar (Esc)" aria-label="Fechar as Configurações"><span class="icon-slot" aria-hidden="true" data-icon="fechar"></span></button>
+          <span id="confirmation-status" class="sr-only" role="status"></span>
           <span id="message" role="alert"></span>
           <div id="settings-scroll" class="sheet-scroll">
 
@@ -80,11 +84,11 @@
               <div class="section-head"><h2>Twitch (experimental)</h2></div>
               <p id="twitch-risk">O farming pode violar os termos da Twitch. O risco para a conta é seu. O app não guarda sua senha e a vigia começa desligada.</p>
               <label><input id="twitch-accept" type="checkbox" aria-describedby="twitch-risk"> Entendo o risco</label>
-              <label><input id="twitch-enable" type="checkbox" role="switch" disabled> Ligar a Twitch</label>
+              <label class="setting"><span class="setting-text"><strong>Ligar a Twitch</strong><small>Ativa a vigia do canal escolhido.</small></span><input id="twitch-enable" type="checkbox" class="switch" role="switch" disabled></label>
               <label>Canal (3 a 25 letras, números ou _) <input id="twitch-channel" pattern="[A-Za-z0-9_]{3,25}" maxlength="25"></label>
               <div>
-                <button id="twitch-login" type="button" disabled>Entrar na Twitch</button>
-                <button id="twitch-logout" type="button" disabled>Sair da conta</button>
+                <button class="action-primary" id="twitch-login" type="button" disabled>Entrar na Twitch</button>
+                <button class="action-danger" id="twitch-logout" type="button" disabled>Sair da conta</button>
                 <button id="twitch-watch" type="button" disabled>Assistir</button>
               </div>
               <dl id="twitch-status">
@@ -99,19 +103,20 @@
             </section>
             <section id="objectives-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-objectives" tabindex="-1" hidden>
               <div class="section-head"><h2>Objetivos</h2></div>
-              <p>Tarefas que reiniciam sozinhas no horário do jogo. As automáticas vêm das suas contas.</p>
+              <p class="section-desc">Tarefas que reiniciam sozinhas no horário do jogo. As automáticas vêm das suas contas.</p>
               <div id="objectives-periods" role="group" aria-label="Período dos objetivos"></div>
               <div id="objectives-list"></div>
               <div id="objectives-resets"></div>
             </section>
             <section id="activity-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-activity" tabindex="-1" hidden>
               <div class="section-head"><h2>Atividade</h2></div>
-              <p>Os avisos mais recentes das contas e da Kick, por dia. O histórico zera quando o app fecha.</p>
+              <p class="section-desc">Os avisos mais recentes das contas e da Kick, por dia. O histórico zera quando o app fecha.</p>
               <div id="activity-filters" role="group" aria-label="Filtrar avisos"></div>
               <div id="activity-list"></div>
             </section>
             <section id="summary-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-summary" tabindex="-1">
               <div class="section-head"><h2>Início</h2><button type="button" id="report-toggle" aria-pressed="false"><span class="icon-slot" aria-hidden="true" data-icon="atividade"></span>Relatório flutuante</button><span id="next-reset" class="pill"></span></div>
+              <p class="section-desc">Confira as contas abertas e os últimos avisos do jogo.</p>
               <p id="home-status"></p>
               <section aria-labelledby="home-accounts"><h3 id="home-accounts">Contas</h3><div id="home-rows"></div></section>
               <section aria-labelledby="home-monitor"><h3 id="home-monitor">Monitor do app</h3><div id="home-measures"></div></section>
@@ -143,7 +148,7 @@
                 <form id="pa-identity" class="pa-identity">
                   <input id="pa-name" maxlength="24" required spellcheck="false" aria-label="Nome da conta">
                   <input id="pa-color" type="color" aria-label="Cor da conta">
-                  <button type="submit">Salvar nome e cor</button>
+                  <button class="action-primary" type="submit">Salvar nome e cor</button>
                 </form>
                 <label class="setting" for="pa-position"><span class="setting-text"><strong>Lugar na grade e na barra</strong><small>Troca de lugar com a conta que está na posição escolhida. Login, cookies e opções continuam com a conta.</small></span><select id="pa-position"></select></label>
                 <label class="setting" for="pa-enabled"><span class="setting-text"><strong>Conta ligada</strong><small>Desligar encerra o jogo desta conta (e a caça dela), mas mantém o login.</small></span><input type="checkbox" id="pa-enabled" class="switch"></label>
@@ -248,18 +253,19 @@
               <div class="card">
                 <h3>Extensão</h3>
                 <p>O app usa a extensão instalada no seu Chrome, Edge, Brave, Opera ou Vivaldi e a carrega nas contas marcadas.</p>
-                <div class="sniper-actions"><button id="sniper-import">Importar do navegador</button><button id="sniper-folder">Escolher pasta…</button><button id="sniper-remove">Remover</button></div>
+                <div class="sniper-actions"><button id="sniper-import">Importar do navegador</button><button id="sniper-folder">Escolher pasta…</button><button class="action-danger" id="sniper-remove">Remover</button></div>
                 <label class="setting"><span class="setting-text"><strong>Atualizar pelo navegador ao abrir o app</strong><small>Pega sozinho a versão nova que estiver no navegador.</small></span><input type="checkbox" id="sniper-auto" class="switch"></label>
                 <div id="sniper-status" class="status-box" role="status"></div>
               </div>
               <div class="card">
                 <h3>Contas</h3>
                 <div id="sniper-accounts" class="account-grid"></div>
-                <small>Importar, atualizar ou ligar/desligar recarrega as contas afetadas. 🎯 na barra de cada conta ou Ctrl+Alt+S abre o cockpit da conta ampliada (ou da última usada).</small>
+                <small>Remover recarrega as contas afetadas, mas preserva as regras. Importar, atualizar ou ligar/desligar recarrega as contas afetadas. 🎯 na barra de cada conta ou Ctrl+Alt+S abre o cockpit da conta ampliada (ou da última usada).</small>
               </div>
               <div class="card" id="sniper-copy-card">
                 <h3>Copiar regras e radar</h3>
-                <div class="sniper-actions"><label for="sniper-copy-from">De</label><select id="sniper-copy-from"></select><button id="sniper-copy">Copiar para as outras contas ativas</button></div>
+                <p id="copy-warning">Substitui as regras e o radar das outras contas ativas com o Sniper carregado e zera os contadores das regras copiadas. Não altera histórico nem saldos.</p>
+                <div class="sniper-actions"><label for="sniper-copy-from">De</label><select id="sniper-copy-from"></select><button class="action-danger" id="sniper-copy" aria-describedby="copy-warning">Copiar para as outras contas ativas</button></div>
               </div>
             </section>
 
@@ -269,10 +275,10 @@
               <div class="card">
                 <h3>Extensão</h3>
                 <p>Como no Rotom Sniper, o app copia a extensão instalada no seu navegador e a carrega nas contas marcadas.</p>
-                <div class="sniper-actions"><button id="hunt-import">Importar do navegador</button><button id="hunt-folder">Escolher pasta…</button><button id="hunt-remove">Remover</button></div>
+                <div class="sniper-actions"><button id="hunt-import">Importar do navegador</button><button id="hunt-folder">Escolher pasta…</button><button class="action-danger" id="hunt-remove">Remover</button></div>
                 <label class="setting"><span class="setting-text"><strong>Atualizar pelo navegador ao abrir o app</strong><small>Pega sozinho a versão nova que estiver no navegador.</small></span><input type="checkbox" id="hunt-auto" class="switch"></label>
                 <div id="hunt-status" class="status-box" role="status"></div>
-                <small>Sem a extensão no navegador: instale "/hunt for PokeIdle" pela Chrome Web Store no Chrome, Edge, Brave, Opera ou Vivaldi e clique em Importar.</small>
+                <small>Remover recarrega as contas com a /hunt. Você pode importar de novo. Sem a extensão no navegador: instale "/hunt for PokeIdle" pela Chrome Web Store no Chrome, Edge, Brave, Opera ou Vivaldi e clique em Importar.</small>
               </div>
               <div class="card">
                 <h3>Contas</h3>
@@ -334,7 +340,7 @@
                 <form id="remote-form" class="remote-form" hidden>
                   <input id="remote-secret" type="password" autocomplete="off" spellcheck="false">
                   <input id="remote-chat" type="text" autocomplete="off" spellcheck="false" placeholder="ID do chat (ex.: 123456789)" aria-label="ID do chat do Telegram">
-                  <button type="submit">Salvar</button>
+                  <button class="action-primary" type="submit">Salvar</button>
                   <button type="button" id="remote-discover" hidden title="Mande um oi para o seu bot no Telegram antes">Descobrir meu chat</button>
                   <button type="button" id="remote-test">Testar</button>
                 </form>
@@ -387,9 +393,20 @@
               </div>
               <div class="card">
                 <h3>Popups de votação</h3>
-                <div class="settings-actions"><button id="close-popups">Fechar todos os popups de votação</button><span>Termine a votação antes de usar.</span></div>
+                <div class="settings-actions"><button class="action-danger" id="close-popups">Fechar todos os popups de votação</button><span>Termine a votação antes de usar.</span></div>
               </div>
               <small class="note">Para economizar também nas telas visíveis, ative manualmente o modo economia do próprio jogo. O app não altera essa opção.</small>
+            </section>
+
+            <section id="about-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-about" tabindex="-1" hidden>
+              <div class="section-head"><h2>Sobre</h2></div>
+              <p class="section-desc">Esta é uma versão beta. Consulte as versões ao relatar um problema.</p>
+              <dl class="card versions">
+                <div><dt>PokeIdle Multi</dt><dd id="about-appVersion">—</dd></div>
+                <div><dt>Electron</dt><dd id="about-electron">—</dd></div>
+                <div><dt>Chromium</dt><dd id="about-chrome">—</dd></div>
+                <div><dt>Node</dt><dd id="about-node">—</dd></div>
+              </dl>
             </section>
 
             <section id="app-updates" class="settings-section" role="tabpanel" aria-labelledby="tab-updates" tabindex="-1" hidden>
@@ -415,6 +432,7 @@
   <script src="bar.js"></script>
   <script src="light-mode.js"></script>
   <script src="home-view.js"></script>
+  <script src="settings-tools.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

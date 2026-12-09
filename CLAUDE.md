@@ -9,6 +9,7 @@ Em Configurações, **Atividade** reúne avisos e **Objetivos** mostra tarefas d
 A barra alterna **Grid**, **Colunas** e **Foco**. Também há relatório flutuante, opção de esconder na
 bandeja, modo leve com escolha por conta de manter o jogo visível e recarga agendada de 30 min a 24 h
 (sem recarregar automaticamente a conta ampliada por memória ou horário).
+Grupos das Configurações: Visão geral, Contas, Automação do jogo, Farming e Aplicativo.
 Detalhes de uso no [README.md](README.md).
 
 O dono do projeto (Yuri) está aprendendo a trabalhar com agentes: explique o que faz em português simples.

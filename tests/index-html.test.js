@@ -9,17 +9,17 @@ test('ícones declarados existem na tabela fechada', () => {
 });
 test('dependências carregam em ordem antes do renderer', () => {
   const names = [...html.matchAll(/<script src="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(names, ['format.js', 'pulse.js', 'icons.js', 'activity.js', 'objectives-view.js', 'twitch-view.js', 'bar.js', 'light-mode.js', 'home-view.js', 'renderer.js']);
+  assert.deepEqual(names, ['format.js', 'pulse.js', 'icons.js', 'activity.js', 'objectives-view.js', 'twitch-view.js', 'bar.js', 'light-mode.js', 'home-view.js', 'settings-tools.js', 'renderer.js']);
 });
 test('CSP permanece exata e não há código inline', () => {
   assert.equal(html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1], "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'");
   assert.doesNotMatch(html, /style="|onclick=/i);
 });
 
-test('as 16 abas possuem slots vazios sem emojis e com o mapeamento esperado', () => {
+test('as 17 abas possuem slots vazios sem emojis e com o mapeamento esperado', () => {
   const tabs = [...html.matchAll(/<button[^>]*role="tab"[^>]*>(.*?)<\/button>/g)];
-  assert.equal(tabs.length, 16);
-  const names = 'atividade relogio video alvo tarefas video colunas tv contas mira espadas castelo ingresso sino raio atualizar'.split(' ');
+  assert.equal(tabs.length, 17);
+  const names = 'atividade relogio alvo tarefas contas colunas video mira espadas castelo ingresso video tv sino raio atualizar tarefas'.split(' ');
   tabs.forEach((tab, index) => {
     const slots = [...tab[1].matchAll(/<span class="tab-icon icon-slot" aria-hidden="true" data-icon="([^"]+)">([^<]*)<\/span>/g)];
     assert.equal(slots.length, 1);
@@ -78,4 +78,19 @@ test('aba Twitch aponta para o painel com aviso idêntico ao contrato', () => {
 test('início com o Windows tem interruptor ao lado da bandeja sem estilo ou evento inline', () => {
   assert.match(html, /id="tray-mode"[^>]*><\/label>\s*<label[^>]*>[^\n]*Iniciar com o Windows[^\n]*id="start-with-windows" type="checkbox"/);
   assert.doesNotMatch(html, /\s(?:style|onclick)\s*=/i);
+});
+
+test('grupos preservam todas as abas, sem repetir ids, e apontam aos respectivos painéis', () => {
+  const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]);
+  assert.equal(new Set(ids).size, ids.length);
+  const structure = [...html.matchAll(/class="tab-group" role="presentation">([^<]+)|id="tab-([^"]+)" data-panel="([^"]+)"/g)].map(m => {
+    if (m[1]) return m[1];
+    assert.ok(html.includes('id="' + m[3] + '" class="settings-section" role="tabpanel" aria-labelledby="tab-' + m[2] + '"'));
+    return m[2];
+  });
+  assert.deepEqual(structure, ['Visão geral','summary','activity','objectives','dailies','Contas','identity','account','lives','Automação do jogo','sniper','hunt','torre','passe','Farming','twitch','kick','Aplicativo','health','performance','updates','about']);
+  for (const tag of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
+    assert.match(tag[1], /^ src="[\w.-]+\.js"$/);
+    assert.equal(tag[2], '');
+  }
 });

@@ -554,12 +554,13 @@ function updateMetrics() {
   }, 3000);
   metricsTimer.unref();
 }
+const { about } = require('./settings-tools');
 function state() {
   const kickAccount = config.kick.account, kickGame = kickInfo(kickAccount);
   const kick = { enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { rail: config.rail, sectionRequest, appVersion: app.getVersion(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+  return { rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
@@ -1343,13 +1344,7 @@ else {
           if (typeof value !== 'boolean') throw new Error('Valor inválido');
           extension.setAutoUpdate(value);
         }
-        else if (action === 'remove') {
-          const detail = key === 'sniper' ? 'As contas com o Sniper serão recarregadas. As regras de cada conta continuam guardadas caso você importe de novo.'
-            : 'As contas com a /hunt serão recarregadas. Dá para importar de novo quando quiser.';
-          const answer = await dialog.showMessageBox(win, { type: 'question', title: name,
-            message: `Remover ${key === 'sniper' ? 'o' : 'a'} ${name} do app?`, detail, buttons: ['Remover', 'Cancelar'], defaultId: 1, cancelId: 1 });
-          if (answer.response === 0) await extension.remove();
-        }
+        else if (action === 'remove') await extension.remove();
         else {
           if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3 || typeof value.enabled !== 'boolean') throw new Error('Conta inválida');
           await extension.setEnabled(value.id, value.enabled);
@@ -1364,11 +1359,7 @@ else {
         if (!Number.isInteger(from) || from < 0 || from > 3) throw new Error('Conta inválida');
         const targets = [0, 1, 2, 3].filter(i => i !== from && sniper.loaded(i) && accounts[i]?.view);
         if (!targets.length) throw new Error('Nenhuma outra conta ativa está com o Rotom Sniper carregado.');
-        const answer = await dialog.showMessageBox(win, { type: 'question', title: 'Rotom Sniper',
-          message: `Copiar regras e radar da ${config.names[from]}?`,
-          detail: `Substitui as regras e o radar de ${targets.map(i => config.names[i]).join(', ')}. Os contadores de compras das regras copiadas começam do zero. Liga/desliga, histórico e saldos de cada conta não mudam.`,
-          buttons: ['Copiar', 'Cancelar'], defaultId: 1, cancelId: 1 });
-        if (answer.response === 0) await sniper.copyRules(from, targets);
+        await sniper.copyRules(from, targets);
       }
       else if (command === 'account-count') {
         if (![3, 4].includes(value)) throw new Error('Escolha 3 ou 4 contas.');

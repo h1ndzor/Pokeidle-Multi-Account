@@ -37,7 +37,7 @@ Pode se inspirar na organização das telas; nunca copiar código, textos, image
 - Trilho lateral recolhível e barra de status com acesso ao relatório flutuante.
 - Iniciar com o Windows, com abertura escondida quando a bandeja está ligada.
 
-- **Visual Pulso:** barra e Configurações renovadas, com fontes e ícones livres.
+- **Visual Pulso:** Configurações em cinco grupos, com diagnóstico de versões em Sobre (feito). Barra e Configurações renovadas, com fontes e ícones livres.
 - **Grid, Colunas e Foco:** escolha na barra entre grade, contas lado a lado ou uma conta ampliada.
 - **Atividade e Objetivos:** histórico de avisos da sessão com filtros; tarefas diárias e semanais, com progresso e horários de reinício. A virada semanal acontece no domingo às 00:00 (Brasília).
 - **Avisos:** lembrete de objetivo próprio pendente na última hora e botão para testar a notificação do Windows.

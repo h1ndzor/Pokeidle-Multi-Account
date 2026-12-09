@@ -319,6 +319,28 @@ const memoryOptions = () => command('memory-options', { enabled: document.queryS
 for (const id of ['memory-enabled', 'memory-limit', 'memory-hours']) document.getElementById(id).onchange = memoryOptions;
 // Configurações: menu à esquerda e uma seção por vez, num painel que desce por cima das telas.
 const settingsPanel = document.querySelector('#settings-panel');
+// Intercepta só o primeiro clique; o segundo chega ao manipulador original.
+const confirmAction = window.PokeSettings.confirmation();
+settingsPanel.addEventListener('focusout', () => confirmAction.reset());
+settingsPanel.addEventListener('click', event => {
+  const button = event.target.closest('.action-danger, .objectives-remove');
+  if (!button) return;
+  if (!confirmAction.press(button, () => {
+    const children = [...button.childNodes];
+    const label = button.getAttribute('aria-label');
+    const action = label || button.textContent;
+    const notice = document.getElementById('confirmation-status');
+    notice.textContent = action + ': pressione Confirmar em até cinco segundos.';
+    button.textContent = 'Confirmar';
+    button.setAttribute('aria-label', 'Confirmar: ' + action);
+    return () => {
+      notice.textContent = '';
+      button.replaceChildren(...children);
+      if (label) button.setAttribute('aria-label', label);
+      else button.removeAttribute('aria-label');
+    };
+  })) event.stopImmediatePropagation();
+}, true);
 const settingsTabs = [...document.querySelectorAll('#settings-tabs [role=tab]')];
 const hasSection = id => settingsTabs.some(tab => tab.dataset.panel === id);
 const storedSection = () => { try { return localStorage.getItem('settings-section'); } catch { return null; } };
@@ -400,9 +422,7 @@ for (const input of [twitchAccept, twitchEnable, twitchChannel]) {
   });
 }
 twitchControl('login').onclick = () => command('twitch-login');
-twitchControl('logout').onclick = () => {
-  if (window.confirm('Sair da conta da Twitch e limpar a sessão neste app?')) command('twitch-logout');
-};
+twitchControl('logout').onclick = () => command('twitch-logout');
 twitchControl('watch').onclick = () => command('twitch-watch', twitchAction);
 
 // Objetivos usam os comandos existentes; o relógio só desenha na seção visível.
@@ -653,6 +673,8 @@ function renderKick(state) {
   }));
 }
 function render(state) {
+  for (const key of ['appVersion', 'electron', 'chrome', 'node'])
+    document.getElementById('about-' + key).textContent = state.about?.[key] || 'indisponível';
   renderActivity(state);
   renderTwitch(state.twitch);
   renderObjectives(state);
@@ -748,6 +770,7 @@ function render(state) {
   document.querySelector('header').hidden = state.headerHidden;
   const opening = state.addressOpen && !settingsOpen;
   settingsOpen = state.addressOpen;
+  if (!settingsOpen) confirmAction.reset();
   settingsPanel.hidden = !settingsOpen;
   if (settingsOpen && state.sectionRequest?.serial > handledSection) {
     handledSection = state.sectionRequest.serial;

@@ -2,6 +2,8 @@
 
 ## 1.0.0-beta.2
 
+- Configurações reúne cinco grupos e uma seção Sobre. Remoções pedem confirmação no próprio botão.
+
 - Início substitui Resumo: pulso das contas, monitor de CPU e memória e os cinco avisos mais recentes.
 
 - O trilho lateral abre as seções das Configurações e pode ser recolhido. A barra inferior mostra CPU, memória, contas abertas e versão, e permite alternar o relatório flutuante.

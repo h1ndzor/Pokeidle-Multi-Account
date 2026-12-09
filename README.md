@@ -232,3 +232,7 @@ Este README será atualizado junto com as novas funcionalidades.
 Em Configurações → Twitch (experimental), leia o aviso: o farming pode violar os termos da Twitch e o risco é seu. Marque **Entendo o risco**, ligue a Twitch e use **Entrar na Twitch**. O login fica isolado das contas do jogo. Informe o canal e escolha **Assistir**.
 
 A vigia fica escondida e muda: só lê se o vídeo está tocando, os pontos e se há baú disponível. Não resgata nada, não guarda sua senha e não clica na página. Use **Parar** para interromper a vigia ou **Sair da conta** e confirme para limpar a sessão.
+
+## Navegar nas Configurações
+
+No trilho lateral, abra **Configurações** e escolha uma aba no menu à esquerda. Em janelas estreitas, passe o ponteiro nos ícones para ver seus nomes. Use as setas para percorrer as abas e Esc para fechar. Em **Aplicativo → Sobre**, consulte as versões do app, Electron, Chromium e Node.
