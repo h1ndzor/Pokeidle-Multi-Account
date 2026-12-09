@@ -1,6 +1,7 @@
 // Processo principal: cria as janelas e mantém as quatro sessões vivas.
 const { app, BrowserWindow, WebContentsView, ipcMain, Menu, shell, dialog, Notification, net, session, powerSaveBlocker, screen, safeStorage, clipboard } = require('electron');
 const { normalizeLight, planGrid, cardOf } = require('./light-mode');
+const { sanitizeTasks, addTask, toggleTask, removeTask, viewOf, autosOf } = require('./objectives');
 const crypto = require('node:crypto');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -37,7 +38,7 @@ const configPath = path.join(app.getPath('userData'), 'preferences.json');
 const uiPath = path.join(__dirname, 'index.html');
 const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
-let config = { accountCount: 4, alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, lightMode: false, enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
+let config = { objectives: { tasks: [] }, accountCount: 4, alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, lightMode: false, enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null,
@@ -57,6 +58,7 @@ const NOTIFY_KEYS = Object.keys(config.notify);
 const MEMORY_LIMITS = [400, 500, 600, 800, 1000], MEMORY_HOURS = [0, 6, 12, 24];
 try {
   const saved = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  config.objectives = { tasks: sanitizeTasks(saved.objectives?.tasks) };
   config.accountCount = saved.accountCount === 3 ? 3 : 4;
   config.alerts = saved.alerts !== false; config.autoRecover = saved.autoRecover === true;
   if (Array.isArray(saved.names) && saved.names.length === 4) config.names = saved.names.map((v,i) => typeof v === 'string' && v.trim() ? v.trim().slice(0,24) : config.names[i]);
@@ -423,6 +425,7 @@ function state() {
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
   return { kick, order: visibleOrder(), accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, lightMode: config.lightMode, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+    objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
     id: i, name: config.names[i], color: config.colors[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
@@ -946,6 +949,16 @@ else {
         try { save(); } catch (error) { config.remote = previous; throw error; }
       }
       else if (command === 'remote-test') { await remote.test(); }
+      else if (['objective-add', 'objective-toggle', 'objective-remove'].includes(command)) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Opção inválida.');
+        if (command === 'objective-add' && (typeof value.text !== 'string' || typeof value.period !== 'string')) throw new Error('Opção inválida.');
+        if (command !== 'objective-add' && (typeof value.id !== 'string' || !/^[a-zA-Z0-9_-]{1,40}$/.test(value.id))) throw new Error('Opção inválida.');
+        if (command === 'objective-toggle' && typeof value.done !== 'boolean') throw new Error('Opção inválida.');
+        const previous = config.objectives.tasks;
+        config.objectives.tasks = command === 'objective-add' ? addTask(previous, value, { makeId: () => crypto.randomUUID(), now: Date.now() })
+          : command === 'objective-toggle' ? toggleTask(previous, value.id, value.done, { now: Date.now() }) : removeTask(previous, value.id);
+        try { save(); } catch (error) { config.objectives.tasks = previous; throw error; }
+      }
       else if (command === 'passe-auto') {
         if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3) throw new Error('Opção inválida.');
         if (value.enabled === undefined && value.remind === undefined) throw new Error('Opção inválida.');
