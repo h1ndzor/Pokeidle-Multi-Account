@@ -1,4 +1,5 @@
 // Processo de interface: desenha os botões e envia comandos ao main.js.
+window.PokeIcons.fillIcons({ document, root: document });
 const container = document.querySelector('#accounts');
 const message = document.querySelector('#message');
 const browserOptions = document.querySelector('#browser-options');
@@ -32,11 +33,24 @@ async function saveBrowsers(choices) {
 for (let id = 0; id < 4; id++) {
   const card = document.createElement('section');
   card.className = 'account';
-  card.innerHTML = `<div class="controls"><button class="select">Conta ${id + 1}</button><button class="minus" aria-label="Diminuir zoom da conta ${id + 1}">−</button><button class="zoom" title="Restaurar zoom para 100%">100%</button><button class="plus" aria-label="Aumentar zoom da conta ${id + 1}">+</button><button class="refresh" aria-label="Recarregar conta ${id + 1}">↻</button></div><small class="status">Carregando…</small>`;
+  card.innerHTML = `<div class="controls"><button class="select">Conta ${id + 1}</button><button class="minus" aria-label="Diminuir zoom da conta ${id + 1}"><span class="icon-slot" data-icon="menos"></span></button><button class="zoom" title="Restaurar zoom para 100%">100%</button><button class="plus" aria-label="Aumentar zoom da conta ${id + 1}"><span class="icon-slot" data-icon="mais"></span></button><button class="refresh" aria-label="Recarregar conta ${id + 1}"><span class="icon-slot" data-icon="recarregar"></span></button></div><small class="status">Carregando…</small>`;
+  window.PokeIcons.fillIcons({ document, root: card });
+  const ring = document.createElement('span');
+  ring.className = 'pulse-ring';
+  ring.setAttribute('aria-hidden', 'true');
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 14 14');
+  const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  for (const [key, value] of Object.entries({ cx: '7', cy: '7', r: '5', fill: 'none', stroke: 'currentColor', 'stroke-width': '2' })) circle.setAttribute(key, value);
+  svg.appendChild(circle); ring.appendChild(svg);
+  const nameButton = card.querySelector('.select');
+  nameButton.before(ring);
+  const xph = document.createElement('span'); xph.className = 'xph';
+  nameButton.after(xph);
   card.querySelector('.select').onclick = () => command('focus', { id });
   const sniperButton = document.createElement('button');
   sniperButton.className = 'sniper';
-  sniperButton.textContent = '🎯';
+  sniperButton.appendChild(window.PokeIcons.createIcon({ document, name: 'mira', size: 14 }));
   sniperButton.onclick = () => command('sniper-cockpit', { id });
   card.querySelector('.controls').append(sniperButton);
   const mute = document.createElement('button');
@@ -285,7 +299,7 @@ function renderDailies(state) {
   });
   const header = document.querySelector('#dailies');
   const label = document.createElement('span'); label.className = 'dailies-label'; label.textContent = ' Diárias';
-  header.replaceChildren('✅', label, pending ? ` ${pending}` : '');
+  header.querySelector('.label').replaceChildren(label, pending ? ` ${pending}` : '');
   header.classList.toggle('on', pending > 0);
   header.title = pending ? `${pending} diária${pending === 1 ? '' : 's'} para fazer (voto, Passe ou Torre). Clique para ver.` : 'Diárias de cada conta: voto, Passe e Torre.';
   return pending;
@@ -588,7 +602,7 @@ function render(state) {
     document.querySelector('#update-check').disabled = !['idle', 'current', 'error'].includes(update.phase);
     document.querySelector('#update-install').hidden = update.phase !== 'ready' || waiting;
     document.querySelector('#update-cancel').hidden = !waiting;
-    document.querySelector('#settings').textContent = update.phase === 'ready' ? 'Configurações •' : 'Configurações';
+    document.querySelector('#settings .label').textContent = update.phase === 'ready' ? 'Configurações •' : 'Configurações';
     const ready = document.querySelector('#update-ready');
     ready.hidden = update.phase !== 'ready' && update.phase !== 'installing';
     ready.disabled = update.phase === 'installing' || waiting;
@@ -618,7 +632,11 @@ function render(state) {
     card.querySelector('.select').textContent = account.name;
     card.style.setProperty('--account-color', account.color);
     card.style.order = String(Math.max(0, state.order.indexOf(account.id)));
-    card.classList.toggle('attention', account.health?.problem === true || Boolean(account.game?.problem));
+    const capsule = window.PokeBar.capsuleOf(account);
+    for (const pulse of ['off', 'ok', 'slow', 'problem', 'busy', 'waiting']) card.classList.toggle('pulse-' + pulse, capsule.pulse === pulse);
+    card.classList.toggle('attention', capsule.attention);
+    card.querySelector('.xph').textContent = capsule.xpText;
+    card.querySelector('.xph').title = capsule.xpTitle;
     document.querySelectorAll('#account-power label')[account.id].lastChild.textContent = account.name;
     browserOptions.children[account.id].firstChild.textContent = account.name;
     const identity = document.querySelectorAll('.identity')[account.id];
@@ -636,7 +654,7 @@ function render(state) {
     sniperButton.title = account.sniper.loaded ? `Abrir o cockpit do Rotom Sniper da ${account.name} (Ctrl+Alt+S)` : `Rotom Sniper ainda não carregou na ${account.name}`;
     sniperButton.setAttribute('aria-label', sniperButton.title);
     const mute = card.querySelector('.mute');
-    mute.textContent = account.muted ? '🔇' : '🔊';
+    window.PokeIcons.setIcon({ document, slot: mute, name: account.muted ? 'mudo' : 'som' });
     mute.title = `${account.muted ? 'Ativar' : 'Silenciar'} som da Conta ${account.id + 1}`;
     mute.setAttribute('aria-label', mute.title);
     mute.setAttribute('aria-pressed', String(account.muted));
@@ -808,7 +826,7 @@ function renderLives(state) {
   const lives = state.game.lives;
   const button = document.querySelector('#lives');
   button.hidden = !lives.length;
-  button.textContent = `🎥 ${lives.length}`;
+  button.querySelector('.label').textContent = ` ${lives.length}`;
   button.title = lives.length ? `Lives oficiais no ar: ${lives.map(l => l.name).join(', ')}` : '';
   document.querySelector('#lives-count').textContent = lives.length ? `${lives.length} no ar` : 'nenhuma no ar agora';
   const active = state.accounts.filter(a => a.enabled && a.id < state.accountCount);
@@ -839,7 +857,7 @@ function renderUltra(state) {
   const all = total > 0 && on + saved === total;
   // Em janelas estreitas a palavra ULTRA some (CSS) para não apertar os nomes das contas.
   const label = document.createElement('span'); label.className = 'ultra-label'; label.textContent = ' ULTRA';
-  if (busy) button.replaceChildren('⚡', label, ' …'); else button.replaceChildren('⚡', label, ` ${on}/${total}`);
+  button.querySelector('.label').replaceChildren(label, busy ? ' …' : ` ${on}/${total}`);
   button.classList.toggle('on', all);
   button.setAttribute('aria-pressed', String(all));
   button.disabled = busy || total === 0;
@@ -852,7 +870,7 @@ function renderPasse(state) {
   const button = document.querySelector('#passe');
   // Como no ULTRA, em janelas estreitas a palavra some e fica só o ícone com a contagem.
   const label = document.createElement('span'); label.className = 'passe-label'; label.textContent = ' Passe';
-  if (busy) button.replaceChildren('🎟', label, ' …'); else button.replaceChildren('🎟', label, ready ? ` ${ready}` : '');
+  button.querySelector('.label').replaceChildren(label, busy ? ' …' : ready ? ` ${ready}` : '');
   button.classList.toggle('on', ready > 0 && !busy);
   button.disabled = busy || total === 0;
   const names = state.accounts.filter(a => a.passe === 'pronto').map(a => a.name);

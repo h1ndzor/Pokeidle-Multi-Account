@@ -56,7 +56,16 @@
     }
     return svg;
   }
-  const api = { ICONS, createIcon };
+  function setIcon({ document, slot, name, size = 14 }) {
+    if (!Object.prototype.hasOwnProperty.call(ICONS, name)) return;
+    slot.replaceChildren(createIcon({ document, name, size }));
+  }
+  function fillIcons({ document, root, size = 14 }) {
+    for (const slot of root.querySelectorAll('[data-icon]')) {
+      if (!slot.querySelector('.icon')) setIcon({ document, slot, name: slot.getAttribute('data-icon'), size });
+    }
+  }
+  const api = { ICONS, createIcon, fillIcons, setIcon };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else window.PokeIcons = api;
 })();

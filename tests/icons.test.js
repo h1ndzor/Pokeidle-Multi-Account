@@ -83,3 +83,36 @@ test('expõe a API na página sem require', () => {
   require('node:vm').runInNewContext(fs.readFileSync(require.resolve('../src/icons'), 'utf8'), context);
   assert.equal(context.window.PokeIcons.createIcon({ document, name: 'raio' }).children.length, ICONS.raio.length);
 });
+
+// Reutiliza o DOM estrito também nos slots de preenchimento.
+const { fillIcons, setIcon } = require('../src/icons');
+function slot(name) {
+  const element = document.createElementNS('http://www.w3.org/2000/svg', 'span');
+  element.getAttribute = () => name;
+  element.querySelector = () => element.children.find(child => child.attrs.class === 'icon');
+  element.replaceChildren = (...children) => { element.children = children; };
+  return element;
+}
+test('preenche todos os slots', () => {
+  const slots = [slot('grade'), slot('som')];
+  fillIcons({ document, root: { querySelectorAll: () => slots } });
+  for (const item of slots) assert.equal(item.children.length, 1);
+});
+test('preencher novamente não duplica nem troca ícone', () => {
+  const item = slot('grade'); const root = { querySelectorAll: () => [item] };
+  fillIcons({ document, root }); const first = item.children[0];
+  fillIcons({ document, root }); assert.deepEqual(item.children, [first]);
+});
+test('preenchimento ignora nomes desconhecidos e herdados', () => {
+  const slots = [slot('desconhecido'), slot('toString')];
+  fillIcons({ document, root: { querySelectorAll: () => slots } });
+  for (const item of slots) assert.equal(item.children.length, 0);
+});
+test('troca o ícone sem operações inseguras', () => {
+  const item = slot('som');
+  setIcon({ document, slot: item, name: 'som' });
+  setIcon({ document, slot: item, name: 'mudo', size: 12 });
+  assert.equal(item.children.length, 1);
+  assert.equal(item.children[0].attrs.width, '12');
+  assert.deepEqual(item.children[0].children.map(child => child.attrs), ICONS.mudo.map(node => node[1]));
+});

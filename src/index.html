@@ -12,15 +12,15 @@
 <body>
   <header>
     <div class="top">
-      <strong><span class="dot"></span> PokeIdle</strong>
-      <button id="grid" title="Voltar à visão de todas as contas">▦ Grid</button>
-      <button id="ultra" title="Modo ULTRA Economia do jogo em todas as contas (Ctrl+Alt+U)">⚡ ULTRA</button>
-      <button id="passe" title="Pegar o prêmio do Passe de Batalha em todas as contas (Ctrl+Alt+P)">🎟<span class="passe-label"> Passe</span></button>
-      <button id="dailies" title="Diárias de cada conta: voto, Passe e Torre">✅<span class="dailies-label"> Diárias</span></button>
-      <button id="lives" hidden title="Lives oficiais do PokeIdle no ar">🎥 0</button>
-      <button id="update-ready" hidden>⬆<span class="update-label"> Atualizar</span></button>
+      <strong><span class="pulse-mark" aria-hidden="true"></span> PokeIdle</strong>
+      <button id="grid" title="Voltar à visão de todas as contas"><span class="icon-slot" data-icon="grade"></span><span class="label"> Grid</span></button>
+      <button id="ultra" title="Modo ULTRA Economia do jogo em todas as contas (Ctrl+Alt+U)"><span class="icon-slot" data-icon="raio"></span><span class="label"><span class="ultra-label"> ULTRA</span></span></button>
+      <button id="passe" title="Pegar o prêmio do Passe de Batalha em todas as contas (Ctrl+Alt+P)"><span class="icon-slot" data-icon="ingresso"></span><span class="label"><span class="passe-label"> Passe</span></span></button>
+      <button id="dailies" title="Diárias de cada conta: voto, Passe e Torre"><span class="icon-slot" data-icon="diarias"></span><span class="label"><span class="dailies-label"> Diárias</span></span></button>
+      <button id="lives" hidden title="Lives oficiais do PokeIdle no ar"><span class="icon-slot" data-icon="video"></span><span class="label"> 0</span></button>
+      <button id="update-ready" hidden><span class="icon-slot" data-icon="atualizar"></span><span class="label"><span class="update-label"> Atualizar</span></span></button>
       <nav id="accounts" aria-label="Contas e controles individuais"></nav>
-      <button id="settings" aria-expanded="false" aria-controls="settings-panel">Configurações</button>
+      <button id="settings" aria-expanded="false" aria-controls="settings-panel"><span class="icon-slot" data-icon="engrenagem"></span><span class="label">Configurações</span></button>
     </div>
     <span id="mode" class="sr-only" role="status">4 contas · grid 2 × 2</span>
     <!-- Painel que desce por cima das telas: menu à esquerda, uma seção por vez à direita. -->
@@ -366,6 +366,10 @@
       </div>
     </section>
   </header>
+  <script src="format.js"></script>
+  <script src="pulse.js"></script>
+  <script src="icons.js"></script>
+  <script src="bar.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>
