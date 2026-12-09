@@ -448,8 +448,38 @@ function publish() {
   if (uiView && !uiView.webContents.isDestroyed() && !closing) uiView.webContents.send('state', state());
   if (toggleView && !toggleView.webContents.isDestroyed() && !closing) toggleView.webContents.send('state', { headerHidden });
 }
+function ensureCards() {
+  if (cardsViews.length) return;
+  // Uma view por quadrante evita que uma superfície transparente bloqueie cliques no jogo em foco.
+  cardsViews = Array.from({ length: 4 }, () => {
+    const view = new WebContentsView({ webPreferences: {
+      preload: path.join(__dirname, 'preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true
+    } });
+    view.setVisible(false);
+    win.contentView.addChildView(view);
+    view.webContents.on('will-navigate', event => event.preventDefault());
+    view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    view.webContents.on('did-finish-load', publishCards);
+    view.webContents.loadFile(cardsPath);
+    return view;
+  });
+  // Mantém as Configurações e os botões acima dos cartões recém-criados.
+  for (const view of [uiView, toggleView, gridShortcutView]) {
+    if (!view) continue;
+    win.contentView.removeChildView(view); win.contentView.addChildView(view);
+  }
+}
+function destroyCards() {
+  cardsViews.forEach(view => {
+    if (win && !win.isDestroyed()) win.contentView.removeChildView(view);
+    if (!view.webContents.isDestroyed()) view.webContents.close();
+  });
+  cardsViews = [];
+}
 function layout() {
   if (!win || win.isDestroyed()) return;
+  if (config.lightMode) ensureCards();
+  else if (cardsViews.length) destroyCards();
   const [width, height] = win.getContentSize();
   // As contas sempre começam abaixo da barra: as Configurações abrem por cima delas, sem redimensionar o jogo.
   const { top, ui, overlay } = frame({ width, height, headerHidden, settingsOpen: addressOpen });
@@ -665,19 +695,6 @@ function createWindow() {
   win.webContents.on('will-navigate', event => event.preventDefault());
   installReloadKeys(win.webContents);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  // Uma view por quadrante evita que uma superfície transparente bloqueie cliques no jogo em foco.
-  cardsViews = Array.from({ length: 4 }, () => {
-    const view = new WebContentsView({ webPreferences: {
-      preload: path.join(__dirname, 'preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true
-    } });
-    view.setVisible(false);
-    win.contentView.addChildView(view);
-    view.webContents.on('will-navigate', event => event.preventDefault());
-    view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    view.webContents.on('did-finish-load', publishCards);
-    view.webContents.loadFile(cardsPath);
-    return view;
-  });
   // A interface fica numa view acima das contas: assim o painel de Configurações desce por cima das telas.
   uiView = new WebContentsView({ webPreferences: {
     preload: path.join(__dirname, 'preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false
@@ -738,8 +755,7 @@ function createWindow() {
     if (uiView && !uiView.webContents.isDestroyed()) uiView.webContents.close();
     if (toggleView && !toggleView.webContents.isDestroyed()) toggleView.webContents.close();
     if (gridShortcutView && !gridShortcutView.webContents.isDestroyed()) gridShortcutView.webContents.close();
-    cardsViews.forEach(view => { if (!view.webContents.isDestroyed()) view.webContents.close(); });
-    cardsViews = [];
+    destroyCards();
     gridShortcutView = null;
     toggleView = null;
     uiView = null;
