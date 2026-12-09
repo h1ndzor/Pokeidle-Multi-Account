@@ -1,0 +1,31 @@
+// Planeja o grid sem efeitos colaterais; o modo leve só liga com true.
+// Cartões recebem apenas campos escalares permitidos, nunca o estado completo.
+const normalizeLight = value => value === true;
+const integer = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+// Remove marcação e controles; a interface deve renderizar estes textos com textContent.
+const plain = (value, limit = 60) => typeof value === 'string'
+  ? value.replace(/<[^>]*>/g, '').replace(/[\u0000-\u001f\u007f]/g, '').slice(0, limit) : '';
+
+function planGrid({ light, order, enabled, focus }) {
+  const available = [...new Set(order)].filter(id => enabled(id));
+  const selected = available.includes(focus) ? focus : null;
+  if (!normalizeLight(light)) return { draw: available, cards: [], focus: selected };
+  const effective = selected ?? available[0] ?? null;
+  return { draw: effective === null ? [] : [effective], cards: available.filter(id => id !== effective), focus: effective };
+}
+
+function cardOf({ id, name, color, state }) {
+  const summary = state?.summary;
+  const memory = state?.memory;
+  return {
+    id: integer(id), name: plain(name), color: typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color) ? color : '#888888',
+    nick: plain(state?.nick), place: plain(state?.place), placeName: plain(state?.placeName), hunt: plain(state?.hunt),
+    xpH: integer(summary?.xpH), goldH: integer(summary?.goldH), kills: integer(summary?.kills),
+    captures: integer(summary?.captures), shinies: integer(summary?.shinies), drops: integer(summary?.drops),
+    vote: Boolean(state?.vote), problem: plain(state?.problem, 120),
+    memoryMb: typeof memory === 'number' && Number.isFinite(memory) && memory >= 0 ? integer(memory) : null,
+    watching: Boolean(state?.watching), waiting: state == null
+  };
+}
+
+module.exports = { normalizeLight, planGrid, cardOf };
