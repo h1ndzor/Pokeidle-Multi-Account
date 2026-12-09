@@ -320,10 +320,49 @@ const storedSection = () => { try { return localStorage.getItem('settings-sectio
 let settingsOpen = false;
 let pendingSection = null; // Seção pedida por um atalho (ex.: 🎥) enquanto o painel abre.
 let currentSection = hasSection(storedSection()) ? storedSection() : 'summary-panel';
+// O histórico usa os avisos existentes, sem comandos ou persistência dos textos.
+const activity = window.PokeActivity;
+const activityView = activity.createActivityView({ document, icons: window.PokeIcons });
+let activityState = null;
+let activityFilter = 'todos';
+let activitySignature = null;
+let lastSeenAt = 0;
+try { lastSeenAt = Number(localStorage.getItem('activity-last-seen')) || 0; } catch { /* Memória local indisponível. */ }
+const activityButtons = Object.entries(activity.FILTERS).map(([id, entry]) => {
+  const button = document.createElement('button'); button.type = 'button';
+  button.onclick = () => { activityFilter = id; renderActivity(activityState); };
+  document.querySelector('#activity-filters').append(button);
+  return { id, entry, button };
+});
+function renderActivity(state) {
+  if (!state) return;
+  activityState = state;
+  const items = activity.merge(state.game?.recent, state.game?.recentKick);
+  const visible = settingsOpen && currentSection === 'activity-panel';
+  if (visible) {
+    lastSeenAt = Math.max(lastSeenAt, Date.now(), items[0]?.at ?? 0);
+    try { localStorage.setItem('activity-last-seen', String(lastSeenAt)); } catch { /* Vale até fechar o app. */ }
+  }
+  const unseen = activity.newCount(items, lastSeenAt);
+  document.querySelector('#badge-activity').textContent = unseen ? String(unseen) : '';
+  const totals = activity.counts(items);
+  for (const { id, entry, button } of activityButtons) {
+    button.textContent = `${entry.label} (${totals[id]})`;
+    button.setAttribute('aria-pressed', String(id === activityFilter));
+  }
+  const names = state.accounts.map(account => account.name);
+  const colors = state.accounts.map(account => account.color);
+  const signature = JSON.stringify([items, activityFilter, names, colors, new Date().toDateString()]);
+  if ((visible || activitySignature === null) && signature !== activitySignature) {
+    activityView.render({ root: document.querySelector('#activity-list'), items, names, colors, filter: activityFilter });
+    activitySignature = signature;
+  }
+}
 function showSection(id, focusTab = false) {
   if (!hasSection(id)) id = 'summary-panel';
   if (id !== currentSection) document.querySelector('#settings-scroll').scrollTop = 0;
   currentSection = id;
+  renderActivity(activityState);
   try { localStorage.setItem('settings-section', id); } catch { /* Sem armazenamento, a escolha vale até fechar o app. */ }
   for (const tab of settingsTabs) {
     const active = tab.dataset.panel === id;
@@ -525,6 +564,7 @@ function renderKick(state) {
   }));
 }
 function render(state) {
+  renderActivity(state);
   renderKick(state);
   document.querySelector('#account-count').value = String(state.accountCount);
   document.documentElement.style.setProperty('--account-count', state.accountCount);

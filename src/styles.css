@@ -298,3 +298,17 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 @media (max-width: 1400px) { .xph { display: none; } }
 @media (max-width: 1100px) { .icon { width: 12px; height: 12px; } }
 @media (prefers-reduced-motion: reduce) { .pulse-mark, .pulse-ring { animation: none; } }
+
+/* Histórico somente de leitura, com cores e tipografia dos tokens. */
+#activity-filters { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+#activity-filters button { border-radius: var(--radius-pill); color: var(--text-dim); }
+#activity-filters button[aria-pressed="true"] { background: var(--signal); color: var(--signal-ink); }
+.activity-day { font-family: var(--font-display); color: var(--text-dim); }
+.activity-items { list-style: none; padding: 0; }
+.activity-item { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: var(--space-2); padding-block: var(--space-2); }
+.activity-time { font-family: var(--font-mono); color: var(--text-dim); }
+.activity-marker { display: flex; align-items: baseline; gap: var(--space-1); }
+.activity-dot { width: var(--space-2); height: var(--space-2); border-radius: var(--radius-pill); background: var(--account-color, var(--text-dim)); }
+.activity-text { overflow-wrap: anywhere; }
+.activity-account { margin-right: var(--space-2); }
+.activity-empty { color: var(--text-dim); padding: var(--space-4); }

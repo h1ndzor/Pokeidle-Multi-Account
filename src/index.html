@@ -32,6 +32,7 @@
           <div id="settings-tabs" role="tablist" aria-orientation="vertical" aria-label="Seções">
             <span class="tab-group" role="presentation">Visão geral</span>
             <button type="button" role="tab" id="tab-summary" data-panel="summary-panel" aria-controls="summary-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="atividade"></span><span class="tab-label">Resumo</span><span class="tab-badge" id="badge-summary"></span></button>
+            <button type="button" role="tab" id="tab-activity" data-panel="activity-panel" aria-controls="activity-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="relogio"></span><span class="tab-label">Atividade</span><span class="tab-badge" id="badge-activity"></span></button>
             <button type="button" role="tab" id="tab-dailies" data-panel="dailies-panel" aria-controls="dailies-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="tarefas"></span><span class="tab-label">Diárias</span><span class="tab-badge" id="badge-dailies"></span></button>
             <button type="button" role="tab" id="tab-lives" data-panel="lives-panel" aria-controls="lives-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="video"></span><span class="tab-label">Lives e links</span><span class="tab-badge" id="badge-lives"></span></button>
             <span class="tab-group" role="presentation">Contas e extras</span>
@@ -71,6 +72,12 @@
               </details>
             </section>
 
+            <section id="activity-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-activity" tabindex="-1" hidden>
+              <div class="section-head"><h2>Atividade</h2></div>
+              <p>Os avisos mais recentes das contas e da Kick, por dia. O histórico zera quando o app fecha.</p>
+              <div id="activity-filters" role="group" aria-label="Filtrar avisos"></div>
+              <div id="activity-list"></div>
+            </section>
             <section id="summary-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-summary" tabindex="-1">
               <div class="section-head"><h2>📊 Resumo das contas</h2><span id="next-reset" class="pill"></span></div>
               <p class="section-desc">Onde cada conta está e como vai a sessão de caça atual. Passe o mouse num valor para ver detalhes.</p>
@@ -369,6 +376,7 @@
   <script src="format.js"></script>
   <script src="pulse.js"></script>
   <script src="icons.js"></script>
+  <script src="activity.js"></script>
   <script src="bar.js"></script>
   <script src="renderer.js"></script>
 </body>

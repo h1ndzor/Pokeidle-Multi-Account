@@ -1,0 +1,42 @@
+// Testa o histórico e impede APIs inseguras no DOM de mentira.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const a = require('../src/activity');
+const item = (at, type = 'shiny') => ({ at, type, text: 'aviso', account: 0 });
+test('junta em ordem decrescente', () => assert.deepEqual(a.merge([item(1)], [item(2)]).map(x => x.at), [2, 1]));
+test('descarta entradas inválidas', () => assert.equal(a.merge([null, {}, { at: '1', text: '' }, { at: Infinity, text: '' }, { at: 1 }, item(0)]).length, 1));
+test('limita aos 150 mais novos', () => { const result = a.merge(Array.from({ length: 200 }, (_, i) => item(i))); assert.equal(result.length, 150); assert.equal(result[149].at, 50); });
+const all = ['shiny', 'p5', 'drop', 'sniper', 'quedas', 'lenta', 'memoria', 'reminders', 'lives', 'kick', 'desconhecido'].map((type, i) => item(i, type));
+for (const [id, n] of Object.entries({ todos: 11, jogo: 4, contas: 3, lembretes: 1, lives: 2, desconhecido: 11 })) test(`filtra ${id}`, () => assert.equal(a.filterItems(all, id).length, n));
+test('conta por filtro', () => assert.deepEqual(a.counts(all), { todos: 11, jogo: 4, contas: 3, lembretes: 1, lives: 2 }));
+test('agrupa hoje ontem e data antiga', () => {
+  const now = Date.parse('2026-12-09T12:00:00Z');
+  assert.deepEqual(a.groupByDay([item(now), item(now - 86400000), item(now - 172800000)], { now, timeZone: 'UTC' }).map(g => g.label), ['Hoje', 'Ontem', '07/12']);
+});
+test('respeita meia-noite de São Paulo', () => {
+  const now = Date.parse('2026-12-09T03:01:00Z');
+  assert.deepEqual(a.groupByDay([item(now), item(now - 120000)], { now, timeZone: 'America/Sao_Paulo' }).map(g => g.label), ['Hoje', 'Ontem']);
+});
+test('novidades são estritamente posteriores', () => assert.equal(a.newCount([item(1), item(2), item(3)], 2), 1));
+function setup() {
+  const props = [];
+  class Element {
+    constructor(tag) { this.tag = tag; this.children = []; this.style = { setProperty: (key, value) => { assert.equal(key, '--account-color'); props.push(value); } }; }
+    set innerHTML(_) { throw Error('proibido'); }
+    set outerHTML(_) { throw Error('proibido'); }
+    insertAdjacentHTML() { throw Error('proibido'); }
+    setAttribute(key) { if (key === 'style') throw Error('proibido'); }
+    append(...nodes) { this.children.push(...nodes); }
+    replaceChildren(...nodes) { this.children = nodes; }
+  }
+  const document = { createElement: tag => new Element(tag) };
+  const root = document.createElement('div');
+  const view = a.createActivityView({ document, icons: { createIcon: () => document.createElement('svg') } });
+  const texts = node => [node.textContent, ...node.children.flatMap(texts)].filter(x => x !== undefined);
+  return { root, props, texts, render: options => view.render({ root, items: [], ...options }) };
+}
+test('texto malicioso permanece texto', () => { const v = setup(); const text = '<img src=x onerror=alert(1)>'; v.render({ items: [{ ...item(1), text }] }); assert.ok(v.texts(v.root).includes(text)); });
+test('cor inválida não é aplicada', () => { const v = setup(); v.render({ items: [item(1)], colors: ['red; background:url(x)'] }); assert.deepEqual(v.props, []); });
+test('cor hexadecimal válida é aplicada', () => { const v = setup(); v.render({ items: [item(1)], colors: ['#aAbBcC'] }); assert.deepEqual(v.props, ['#aAbBcC']); });
+test('estado vazio orienta o usuário', () => { const v = setup(); v.render({}); assert.deepEqual(v.texts(v.root), ['Nenhum aviso ainda. Quando algo acontecer nas contas, aparece aqui.']); });
+test('conta nula mostra Todas', () => { const v = setup(); v.render({ items: [{ ...item(1), account: null }] }); assert.ok(v.texts(v.root).includes('Todas')); });
