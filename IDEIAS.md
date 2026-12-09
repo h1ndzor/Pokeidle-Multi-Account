@@ -27,7 +27,6 @@ Só as ideias; código, textos e visual deles não.
 - **Modo leve de verdade:** no grid, as contas fora de foco viram um cartão leve com os números do Resumo (XP/h, Gold/h, drops, shinies) e só a conta em foco desenha o jogo. Hoje a conta ampliada já esconde as outras, mas no grid as 4 desenham.
 - **Limite de FPS por conta:** 15, 30, 60 ou sem limite, para aliviar a GPU sem mudar a caça.
 - **Fechar = esconder na bandeja:** fechar a janela só esconde, a caça continua. Opção de iniciar com o Windows, minimizado.
-- **Recarga automática nunca na conta em foco:** conferir se a recarga de memória/agendada já pula a conta ampliada.
 - **Relatório flutuante:** janelinha sempre por cima (ou faixa fina) com shinies vistos/capturados, drops raros, mochila por conta, pontos Twitch/Kick do dia e RAM; clique abre a tela certa do app.
 - **Farm de Twitch e Kick dentro do app, 24 h:** pontos, baús, qualidade mínima (160p), várias lives ao mesmo tempo e resgate dos bônus do jogo. Hoje só existe o vigia da Kick pelo Firefox.
 - **Avisos novos:** venda concluída no mercado, mensagem privada (DM), objetivo acabando em 1 h, live parou; shiny com espécie e IV.
@@ -35,6 +34,7 @@ Só as ideias; código, textos e visual deles não.
 
 ## Feito
 
+- **Recarga automática nunca na conta em foco:** a recarga de memória/agendada pula a conta ampliada e espera sair do foco, sem bloquear as demais (`src/monitor.js`).
 - **Passe de Batalha: lembrete ou pegar sozinho.** Botão 🎟 Passe, opção "Pegar sozinho" por conta e lembrete às 21h (`src/passe.js`).
 - **Desafio da Torre: lembrete ou entrar sozinho.** Entrada diária automática por conta, com andar escolhido, e lembrete às 16h (`src/torre-auto.js`).
 - **Avisos no celular:** Discord, Telegram ou ntfy, por tipo (`src/remote-alerts.js`).

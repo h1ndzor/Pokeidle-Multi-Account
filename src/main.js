@@ -222,6 +222,7 @@ const remote = createRemoteAlerts({
 });
 const gameStates = new Map(); // conta -> estado do jogo (game-watch.js)
 const monitor = createMonitor({
+  focused: () => selected,
   accounts: () => closing ? [] : accounts.map((a, i) => ({ id: i, wc: a.view?.webContents })).filter(p => p.wc && !p.wc.isDestroyed()),
   label: i => config.names[i],
   options: () => config,
