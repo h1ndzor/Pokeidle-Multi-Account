@@ -1,6 +1,6 @@
 // Acompanha o jogo de cada conta e cuida de: avisos de conta caída ou parada, alertas (shiny, P5, drops raros,
 // compras do Sniper), resumo da sessão, lembretes (18h e voto), lives oficiais no ar e a recarga automática que
-// devolve a memória que a página do jogo acumula com as horas.
+// devolve a memória que a página do jogo acumula com as horas, sem recarregar a conta ampliada.
 //
 // Fontes (ver game-watch.js): o depurador do Chromium em cada conta, só para LER os frames do WebSocket do jogo
 // (Network.webSocketFrameReceived), e uma consulta curta à página a cada 20 s. Nada é enviado ao jogo por aqui (a troca
@@ -40,7 +40,7 @@ const memoryLimit = (limitMb, baseline) => Math.max(limitMb, baseline ? Math.rou
 const PLACE_NAMES = { hunt: 'Caçando', centro: 'Centro Pokémon', casa: 'Casa', arena: 'Arena do Boss', torre: 'Torre Eterna',
   mistico: 'Místico', safari: 'Safari', login: 'Tela de login', outro: 'No jogo' };
 
-function createMonitor({ accounts, label, options, saveVotes = () => {}, notify, reload, memory, changed, observe = () => {}, forward = () => {}, now = Date.now,
+function createMonitor({ accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, observe = () => {}, forward = () => {}, now = Date.now,
   every = (fn, ms) => { const t = setInterval(fn, ms); t.unref?.(); return t; }, stop = clearInterval,
   at = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, cancel = clearTimeout }) {
   const games = new Map(); // conta -> createGameState()
@@ -239,8 +239,10 @@ function createMonitor({ accounts, label, options, saveVotes = () => {}, notify,
     }
     const settings = opt().memory;
     if (!settings?.enabled || now() - lastReloadAt < RELOAD_GAP_MS) return;
+    // A conta ampliada espera sair do foco, sem consumir o intervalo entre recargas.
     const candidates = [];
     for (const { id } of accounts()) {
+      if (id === focused()) continue;
       const mb = lastMemory.get(id);
       const age = now() - (loadedAt.get(id) ?? now());
       const tooBig = mb != null && mb > memoryLimit(settings.limitMb, baseline.get(id));

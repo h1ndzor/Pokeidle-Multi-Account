@@ -41,14 +41,14 @@ function fakePage(probe) {
 }
 const inGame = (extra = {}) => ({ inGame: true, taken: false, alert: null, vote: false, nick: 'Ash', session: null, purchases: [], ...extra });
 
-function setup({ pages, config = {}, memory = new Map() } = {}) {
+function setup({ pages, config = {}, memory = new Map(), focused } = {}) {
   const time = fakeTime();
   const notes = [], reloads = [];
   const options = { alerts: true, notify: { quedas: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false },
     memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], ...config };
   const monitor = createMonitor({ accounts: () => pages.map((wc, id) => ({ id, wc })), label: i => `Conta ${i + 1}`, options: () => options,
     notify: n => notes.push(n), reload: (id, reason) => reloads.push({ id, reason }), memory: () => memory, changed: () => {},
-    now: time.now, every: time.every, at: time.at, stop: time.stop, cancel: time.cancel });
+    focused, now: time.now, every: time.every, at: time.at, stop: time.stop, cancel: time.cancel });
   return { time, notes, reloads, options, monitor };
 }
 
@@ -239,4 +239,78 @@ test('avisos da Kick ficam numa lista própria e as duas listas guardam bem mais
   assert.equal(s.recent[0].text, 'jogo 29', 'mais novo em cima');
   for (let k = 0; k < 200; k++) monitor.note(0, 'memoria', `mais ${k}`);
   assert.equal(monitor.state().recent.length, 150, 'tem limite');
+});
+
+test('memória: conta ampliada acima do limite não é recarregada', async () => {
+  let selected = 0;
+  const pages = [fakePage(inGame())];
+  const memory = new Map(pages.map((_, id) => [id, 300]));
+  const { time, reloads, monitor } = setup({ pages, memory, focused: () => selected,
+    config: { memory: { enabled: true, limitMb: 500, hours: 0 } } });
+  pages.forEach((page, id) => {
+    monitor.attach(id, page); page.open(); monitor.pageLoaded(id);
+    page.frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } });
+  });
+  monitor.start();
+  await time.tick(6 * 60000);
+  memory.set(0, 900);
+  await time.tick(15 * 60000);
+  assert.equal(reloads.length, 0);
+  monitor.stopAll();
+});
+
+test('memória: conta ampliada após 6 h não é recarregada', async () => {
+  let selected = 0;
+  const pages = [fakePage(inGame())];
+  const memory = new Map(pages.map((_, id) => [id, 300]));
+  const { time, reloads, monitor } = setup({ pages, memory, focused: () => selected,
+    config: { memory: { enabled: true, limitMb: 500, hours: 6 } } });
+  pages.forEach((page, id) => {
+    monitor.attach(id, page); page.open(); monitor.pageLoaded(id);
+    page.frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } });
+  });
+  monitor.start();
+  await time.tick(6 * 60000);
+  await time.tick(6 * 3600000);
+  assert.equal(reloads.length, 0);
+  monitor.stopAll();
+});
+
+test('memória: conta ampliada não bloqueia a recarga de outra candidata', async () => {
+  let selected = 0;
+  const pages = [fakePage(inGame()), fakePage(inGame())];
+  const memory = new Map(pages.map((_, id) => [id, 300]));
+  const { time, reloads, monitor } = setup({ pages, memory, focused: () => selected,
+    config: { memory: { enabled: true, limitMb: 500, hours: 0 } } });
+  pages.forEach((page, id) => {
+    monitor.attach(id, page); page.open(); monitor.pageLoaded(id);
+    page.frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } });
+  });
+  monitor.start();
+  await time.tick(6 * 60000);
+  memory.set(0, 900); memory.set(1, 700);
+  await time.tick(15 * 60000);
+  assert.deepEqual(reloads.map(r => r.id), [1]);
+  monitor.stopAll();
+});
+
+test('memória: ao sair do foco a conta é recarregada na checagem seguinte', async () => {
+  let selected = 0;
+  const pages = [fakePage(inGame())];
+  const memory = new Map(pages.map((_, id) => [id, 300]));
+  const { time, reloads, monitor } = setup({ pages, memory, focused: () => selected,
+    config: { memory: { enabled: true, limitMb: 500, hours: 0 } } });
+  pages.forEach((page, id) => {
+    monitor.attach(id, page); page.open(); monitor.pageLoaded(id);
+    page.frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } });
+  });
+  monitor.start();
+  await time.tick(6 * 60000);
+  memory.set(0, 900);
+  await time.tick(15 * 60000);
+  assert.equal(reloads.length, 0);
+  selected = null;
+  await time.tick(60000);
+  assert.deepEqual(reloads.map(r => r.id), [0]);
+  monitor.stopAll();
 });
