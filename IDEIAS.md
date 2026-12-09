@@ -28,7 +28,7 @@
 
 Pode se inspirar na organização das telas; nunca copiar código, textos, imagens ou o visual idêntico deles.
 
-- **Farm de Twitch e Kick dentro do app, 24 h:** pontos, baús, qualidade mínima (160p), várias lives ao mesmo tempo e resgate dos bônus do jogo. A2a e A2b feitas: login e leitura isolados, com tela nas Configurações. Faltam os resgates (B), a Kick interna (C) e o teste real no Windows. A qualidade de 160p via configuração do player ficou de fora porque exigiria escrever no armazenamento da página.
+- **Farm de Twitch e Kick dentro do app, 24 h:** pontos, baús, qualidade mínima (160p), várias lives ao mesmo tempo e resgate dos bônus do jogo. A2a e A2b feitas: login e leitura isolados, com tela nas Configurações. Etapa B parcialmente feita: baú automático opcional no canal assistido, ainda sem teste real do clique. Faltam bônus do PokeIdle, vários canais, 160p e Kick interna. A qualidade de 160p via configuração do player ficou de fora porque exigiria escrever no armazenamento da página.
 - **Avisos novos:** venda concluída no mercado, mensagem privada (DM), live parou; shiny com espécie e IV.
 
 ## Feito

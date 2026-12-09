@@ -85,6 +85,7 @@
               <p id="twitch-risk">O farming pode violar os termos da Twitch. O risco para a conta é seu. O app não guarda sua senha e a vigia começa desligada.</p>
               <label><input id="twitch-accept" type="checkbox" aria-describedby="twitch-risk"> Entendo o risco</label>
               <label class="setting"><span class="setting-text"><strong>Ligar a Twitch</strong><small>Ativa a vigia do canal escolhido.</small></span><input id="twitch-enable" type="checkbox" class="switch" role="switch" disabled></label>
+              <label class="setting"><span class="setting-text"><strong>Pegar o baú de pontos sozinho</strong><small>Clica no botão de bônus do canal, como você faria. A Twitch pode considerar automação contra os termos.</small></span><input id="twitch-claim" type="checkbox" class="switch" role="switch" disabled></label>
               <label>Canal (3 a 25 letras, números ou _) <input id="twitch-channel" pattern="[A-Za-z0-9_]{3,25}" maxlength="25"></label>
               <div>
                 <button class="action-primary" id="twitch-login" type="button" disabled>Entrar na Twitch</button>
@@ -98,6 +99,8 @@
                 <dt>Pontos</dt><dd>—</dd>
                 <dt>Baú disponível</dt><dd>—</dd>
                 <dt>Última leitura</dt><dd>—</dd>
+                <dt>Baús pegos</dt><dd>0</dd>
+                <dt>Último baú</dt><dd>—</dd>
               </dl>
               <p id="twitch-error" role="status"></p>
             </section>

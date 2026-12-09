@@ -20,9 +20,18 @@ function validChannel(name) {
   return typeof name === 'string' && /^[a-zA-Z0-9_]{3,25}$/.test(name) ? name.toLowerCase() : '';
 }
 
+// O comando exige os quatro campos; preferências antigas são apenas normalizadas.
+function validCommandConfig(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Reflect.ownKeys(value).length !== 4) return false;
+  const channel = field(value, 'channel');
+  return ['acceptedRisk', 'enabled', 'autoClaim'].every(key => typeof field(value, key) === 'boolean')
+    && (channel === '' || Boolean(validChannel(channel)));
+}
+
 function normalizeConfig(value) {
   const acceptedRisk = field(value, 'acceptedRisk') === true;
-  return { enabled: acceptedRisk && field(value, 'enabled') === true, acceptedRisk, channel: validChannel(field(value, 'channel')) };
+  const enabled = acceptedRisk && field(value, 'enabled') === true;
+  return { enabled, acceptedRisk, autoClaim: enabled && field(value, 'autoClaim') === true, channel: validChannel(field(value, 'channel')) };
 }
 
 function isAllowedUrl(value, { purpose } = {}) {
@@ -72,6 +81,23 @@ function pageRead(parse) {
 // Apenas funções locais constantes entram na expressão, nunca configuração ou dados externos.
 const READ_SCRIPT = '(' + pageRead.toString() + ')(' + parsePoints.toString() + ')';
 
+const CLAIM_SCRIPT = `(() => {
+  try {
+    const summary = document.querySelector('[data-test-selector="community-points-summary"]');
+    if (!summary) return false;
+    const buttons = summary.querySelectorAll('button[aria-label*="Claim" i], button[aria-label*="Resgatar" i]');
+    for (const button of buttons) {
+      if (button.matches(':disabled') || button.closest('[aria-disabled="true" i]')) continue;
+      if (!button.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      const rect = button.getBoundingClientRect();
+      if (!(rect.width > 0 && rect.height > 0)) continue;
+      button.click();
+      return true;
+    }
+  } catch {}
+  return false;
+})()`;
+
 function sanitizeReading(value) {
   const points = field(value, 'points');
   return {
@@ -82,7 +108,7 @@ function sanitizeReading(value) {
 }
 
 function createTwitchFarm({ now = Date.now, onChange = () => {} } = {}) {
-  const stopped = () => ({ watching: false, ...neutral(), lastReadAt: null, error: '' });
+  const stopped = () => ({ watching: false, claims: 0, lastClaimAt: null, ...neutral(), lastReadAt: null, error: '' });
   const data = { ...normalizeConfig(), connected: false, ...stopped() };
   const state = () => ({ ...data });
   function update(patch) {
@@ -111,10 +137,15 @@ function createTwitchFarm({ now = Date.now, onChange = () => {} } = {}) {
       const stamp = now();
       return update({ ...sanitizeReading(value), lastReadAt: Number.isFinite(stamp) ? stamp : null, error: '' });
     },
+    claimed() {
+      if (!data.watching) return state();
+      const stamp = now();
+      return update({ claims: data.claims + 1, lastClaimAt: Number.isFinite(stamp) ? stamp : null });
+    },
     readingFailed() {
       return data.watching ? update({ ...neutral(), lastReadAt: null, error: 'leitura-falhou' }) : state();
     }
   };
 }
 
-module.exports = { PARTITION, CONSENT_TEXT, validChannel, normalizeConfig, isAllowedUrl, watchUrl, parsePoints, READ_SCRIPT, sanitizeReading, createTwitchFarm };
+module.exports = { PARTITION, CONSENT_TEXT, validChannel, validCommandConfig, normalizeConfig, isAllowedUrl, watchUrl, parsePoints, READ_SCRIPT, CLAIM_SCRIPT, sanitizeReading, createTwitchFarm };

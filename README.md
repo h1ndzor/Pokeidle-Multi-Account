@@ -232,7 +232,7 @@ Este README será atualizado junto com as novas funcionalidades.
 
 Em Configurações → Twitch (experimental), leia o aviso: o farming pode violar os termos da Twitch e o risco é seu. Marque **Entendo o risco**, ligue a Twitch e use **Entrar na Twitch**. O login fica isolado das contas do jogo. Informe o canal e escolha **Assistir**.
 
-A vigia fica escondida e muda: só lê se o vídeo está tocando, os pontos e se há baú disponível. Não resgata nada, não guarda sua senha e não clica na página. Use **Parar** para interromper a vigia ou **Sair da conta** e confirme para limpar a sessão.
+A vigia fica escondida e muda: por padrão, só lê se o vídeo está tocando, os pontos e se há baú disponível. **Pegar o baú de pontos sozinho** começa desligado. Se você ligar, a vigia pode clicar no botão de bônus do canal. A Twitch pode considerar isso automação contra os termos. O contador vale para a sessão atual e não confirma crédito de pontos. O app não guarda sua senha nem resgata bônus do PokeIdle. Use **Parar** para interromper a vigia ou **Sair da conta** e confirme para limpar a sessão.
 
 ## Navegar nas Configurações
 

@@ -1,8 +1,9 @@
 // Vigia sem Electron: uma janela por ciclo; callbacks antigos nunca atualizam o estado.
-const { READ_SCRIPT, isAllowedUrl, watchUrl } = require('./twitch-farm');
+const { READ_SCRIPT, CLAIM_SCRIPT, isAllowedUrl, watchUrl } = require('./twitch-farm');
 
-function createTwitchRunner({ farm, openWindow, setTimer = setInterval, clearTimer = clearInterval, hasAuthCookie, log = () => {} }) {
+function createTwitchRunner({ farm, openWindow, setTimer = setInterval, clearTimer = clearInterval, hasAuthCookie, now = () => performance.now(), log = () => {} }) {
   let epoch = 0, authEpoch = 0, window = null, timer = null;
+  let claimPending = false, lastAttempt = -Infinity;
   function stop() {
     ++epoch;
     ++authEpoch;
@@ -46,10 +47,16 @@ function createTwitchRunner({ farm, openWindow, setTimer = setInterval, clearTim
           if (!await refreshAuth() || !active()) return;
           if (!onChannel()) { farm.readingFailed(); return; }
           const result = await window.read(READ_SCRIPT);
-          if (active()) {
-            if (onChannel()) farm.applyReading(result);
-            else farm.readingFailed();
-          }
+          if (!active()) return;
+          if (!onChannel()) { farm.readingFailed(); return; }
+          const reading = farm.applyReading(result);
+          if (farm.state().autoClaim !== true || reading.claimable !== true || claimPending || now() - lastAttempt < 30000) return;
+          if (!active() || !onChannel()) return;
+          claimPending = true;
+          try {
+            const clicked = await window.read(CLAIM_SCRIPT);
+            if (clicked === true && active() && onChannel()) farm.claimed();
+          } finally { lastAttempt = now(); claimPending = false; }
         } catch {
           if (active()) { log('twitch-leitura-falhou'); farm.readingFailed(); }
         } finally { busy = false; }

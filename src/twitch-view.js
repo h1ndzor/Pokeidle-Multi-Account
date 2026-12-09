@@ -8,8 +8,9 @@
     ['leitura-falhou', 'Não foi possível ler os sinais da live.']
   ]);
   const messageOf = error => errors.get(error) ?? 'Erro desconhecido na Twitch.';
-  function configFrom({ acceptedRisk, enabled, channel } = {}) {
+  function configFrom({ acceptedRisk, enabled, channel, autoClaim } = {}) {
     return { acceptedRisk: acceptedRisk === true, enabled: acceptedRisk === true && enabled === true,
+      autoClaim: acceptedRisk === true && enabled === true && autoClaim === true,
       channel: typeof channel === 'string' && /^[a-zA-Z0-9_]{3,25}$/.test(channel) ? channel.toLowerCase() : '' };
   }
   function viewOf(state = {}) {
@@ -20,7 +21,8 @@
       watchAction: state.watching ? 'stop' : 'start', watchLabel: state.watching ? 'Parar' : 'Assistir',
       status: [yes(state.connected), yes(state.watching), yes(state.playing),
         Number.isFinite(state.points) ? format.full(state.points) : '—', yes(state.claimable),
-        Number.isFinite(state.lastReadAt) ? new Date(state.lastReadAt).toLocaleTimeString('pt-BR') : '—'],
+        Number.isFinite(state.lastReadAt) ? new Date(state.lastReadAt).toLocaleTimeString('pt-BR') : '—',
+        format.full(state.claims ?? 0), Number.isFinite(state.lastClaimAt) ? new Date(state.lastClaimAt).toLocaleTimeString('pt-BR') : '—'],
       error: messageOf(state.error ?? '') };
   }
   const api = { messageOf, viewOf, configFrom };

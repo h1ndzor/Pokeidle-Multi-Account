@@ -397,13 +397,15 @@ function renderActivity(state) {
 }
 // Controles locais da Twitch; não interrompa a digitação ao receber um estado.
 const twitchControl = name => document.querySelector('#twitch-' + name);
-const twitchChannel = twitchControl('channel');
+const twitchChannel = twitchControl('channel'), twitchClaim = twitchControl('claim');
 const twitchAccept = twitchControl('accept'), twitchEnable = twitchControl('enable');
 let twitchAction = 'start';
 function renderTwitch(state) {
   const view = window.PokeTwitch.viewOf(state);
   twitchAccept.checked = view.acceptedRisk;
   twitchEnable.checked = view.enabled;
+  twitchClaim.checked = view.autoClaim;
+  twitchClaim.disabled = !view.enabled;
   twitchEnable.disabled = !view.acceptedRisk;
   if (document.activeElement !== twitchChannel) twitchChannel.value = view.channel;
   twitchControl('login').disabled = !view.canLogin;
@@ -414,11 +416,11 @@ function renderTwitch(state) {
   document.querySelectorAll('#twitch-status dd').forEach((el, i) => { el.textContent = view.status[i]; });
   twitchControl('error').textContent = view.error;
 }
-for (const input of [twitchAccept, twitchEnable, twitchChannel]) {
+for (const input of [twitchAccept, twitchEnable, twitchChannel, twitchClaim]) {
   input.addEventListener('change', () => {
     if (input === twitchChannel && !twitchChannel.reportValidity()) return;
     command('twitch-config', window.PokeTwitch.configFrom({ acceptedRisk: twitchAccept.checked,
-      enabled: twitchEnable.checked, channel: twitchChannel.value }));
+      enabled: twitchEnable.checked, autoClaim: twitchClaim.checked, channel: twitchChannel.value }));
   });
 }
 twitchControl('login').onclick = () => command('twitch-login');

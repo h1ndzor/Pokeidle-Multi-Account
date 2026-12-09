@@ -25,7 +25,7 @@ const { frame, COMPACT_WIDTH, normalizeRail, normalizeViewMode, slotRect } = req
 const { createKickWatch } = require('./kick-watch');
 const { createKickBridge } = require('./kick-bridge');
 const { buildUserscript, KICK_SCRIPT_VERSION } = require('./kick-userscript');
-const { PARTITION, validChannel, normalizeConfig, isAllowedUrl, createTwitchFarm } = require('./twitch-farm');
+const { PARTITION, validCommandConfig, normalizeConfig, isAllowedUrl, createTwitchFarm } = require('./twitch-farm');
 const { createTwitchRunner } = require('./twitch-runner');
 const KICK_PORT = 38617;
 const VIOLENTMONKEY_URL = 'https://addons.mozilla.org/firefox/addon/violentmonkey/';
@@ -481,10 +481,7 @@ function closeTwitch() {
 async function twitchCommand(command, value) {
   if (twitchClosing || clearingTwitch) throw new Error('Twitch indisponível');
   if (command === 'twitch-config') {
-    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 3 ||
-        !['acceptedRisk', 'enabled', 'channel'].every(k => Object.hasOwn(value, k)) ||
-        typeof value.enabled !== 'boolean' || typeof value.acceptedRisk !== 'boolean' ||
-        (value.channel !== '' && !validChannel(value.channel))) throw new Error('Configuração inválida');
+    if (!validCommandConfig(value)) throw new Error('Configuração inválida');
     const previous = config.twitch, next = normalizeConfig(value);
     if (!next.enabled || next.channel !== previous.channel) twitchRunner.stop();
     if (!next.enabled) loginWindow?.destroy();

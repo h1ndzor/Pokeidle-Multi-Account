@@ -4,18 +4,18 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { PARTITION, normalizeConfig, validChannel, isAllowedUrl, watchUrl, parsePoints, sanitizeReading,
-  READ_SCRIPT, createTwitchFarm } = require('../src/twitch-farm');
+  READ_SCRIPT, CLAIM_SCRIPT, validCommandConfig, createTwitchFarm } = require('../src/twitch-farm');
 const empty = { playing: false, points: null, claimable: false };
 const config = { enabled: true, acceptedRisk: true, channel: 'abc' };
 
 test('só liga por opção e consentimento explícitos', () => {
   assert.equal(PARTITION, 'persist:pokeidle-twitch');
   for (const value of [undefined, [], true, 'abc', Object.create(config), { enabled: 1, acceptedRisk: 'true' }]) {
-    assert.deepEqual(normalizeConfig(value), { enabled: false, acceptedRisk: false, channel: '' });
+    assert.deepEqual(normalizeConfig(value), { enabled: false, acceptedRisk: false, autoClaim: false, channel: '' });
   }
   assert.equal(normalizeConfig({ enabled: true }).enabled, false);
   assert.equal(normalizeConfig({ enabled: 1, acceptedRisk: true }).enabled, false);
-  assert.deepEqual(normalizeConfig({ ...config, channel: 'ABC', senha: 'fora' }), config);
+  assert.deepEqual(normalizeConfig({ ...config, channel: 'ABC', senha: 'fora' }), { ...config, autoClaim: false });
 });
 
 test('valida o canal antes de montar o endereço', () => {
@@ -106,7 +106,7 @@ test('vigia apenas com os requisitos, expõe cópias e limpa leituras vencidas',
     assert.ok(Object.values(s).every(v => v === null || ['number', 'boolean', 'string'].includes(typeof v)));
     s.channel = 'alterado';
   } });
-  assert.deepEqual(farm.state(), { ...empty, ...normalizeConfig(), connected: false, watching: false, lastReadAt: null, error: '' });
+  assert.deepEqual(farm.state(), { ...empty, ...normalizeConfig(), connected: false, watching: false, claims: 0, lastClaimAt: null, lastReadAt: null, error: '' });
   assert.equal(farm.startWatching().error, 'risco-nao-aceito');
   farm.configure({ ...config, channel: '' });
   assert.equal(farm.startWatching().error, 'canal-invalido');
@@ -130,4 +130,41 @@ test('vigia apenas com os requisitos, expõe cópias e limpa leituras vencidas',
   }
   farm.state().channel = 'outro';
   assert.equal(farm.state().channel, 'abc');
+});
+
+test('comando exige quatro chaves; preferências antigas mantêm o baú desligado', () => {
+  const full = { ...config, autoClaim: true };
+  assert.equal(validCommandConfig(full), true);
+  assert.equal(validCommandConfig(config), false);
+  assert.equal(validCommandConfig({ ...full, extra: 1 }), false);
+  assert.equal(normalizeConfig(config).autoClaim, false);
+  assert.equal(normalizeConfig(full).autoClaim, true);
+  for (const key of ['enabled', 'acceptedRisk', 'autoClaim']) {
+    assert.equal(validCommandConfig({ ...full, [key]: 1 }), false);
+    for (const v of [false, 'true', 1]) assert.equal(normalizeConfig({ ...full, [key]: v }).autoClaim, false);
+  }
+});
+
+test('baú só clica uma vez dentro do resumo, em botão compatível, visível e habilitado', () => {
+  assert.doesNotMatch(CLAIM_SCRIPT, /fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|document\.cookie|indexedDB|eval|Function|innerHTML|dispatchEvent|postMessage|window\.open|location/);
+  function run(entries) {
+    const clicks = [];
+    const buttons = entries.map(([label, opts = {}], i) => ({ label, ...opts,
+      matches: selector => selector === ':disabled' && opts.disabled,
+      closest: () => opts.ariaDisabled,
+      checkVisibility: () => !opts.hidden,
+      getBoundingClientRect: () => ({ width: 3, height: 4, ...opts }),
+      click: () => clicks.push(i) }));
+    const select = (items, selector) => selector === 'button[aria-label*="Claim" i], button[aria-label*="Resgatar" i]'
+      ? items.filter(b => /claim|resgatar/i.test(b.label)) : [];
+    const document = { querySelector: s => s === '[data-test-selector="community-points-summary"]'
+      ? { querySelectorAll: sel => select(buttons.filter(b => !b.outside), sel) } : null,
+      querySelectorAll: sel => select(buttons, sel) };
+    return [vm.runInNewContext(CLAIM_SCRIPT, { document }), clicks];
+  }
+  const invalid = [['Claim', { outside: true }], ['Resgatar', { hidden: true }], ['Claim', { width: 0 }],
+    ['Claim', { height: 0 }], ['Claim', { disabled: true }], ['Claim', { ariaDisabled: true }], ['Comprar']];
+  for (const entries of [[], invalid]) assert.deepEqual(run(entries), [false, []]);
+  assert.deepEqual(run([...invalid, ['RESGATAR'], ['Claim']]), [true, [invalid.length]]);
+  assert.equal(vm.runInNewContext(CLAIM_SCRIPT, { document: { querySelector() { throw Error(); } } }), false);
 });
