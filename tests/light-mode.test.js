@@ -73,3 +73,10 @@ test('números inválidos não atravessam o cartão', () => {
     assert.equal(card.watching, false);
   }
 });
+
+test('desligado preserva a ordem visível de três e quatro contas', () => {
+  for (const order of [[2, 0, 1], [3, 1, 0, 2]]) {
+    assert.deepEqual(planGrid({ light: false, order, enabled: () => true, focus: 0 }).draw, order);
+    assert.deepEqual(planGrid({ light: false, order, enabled: id => id !== 1, focus: 1 }).draw, order.filter(id => id !== 1));
+  }
+});
