@@ -1,11 +1,34 @@
-/* Cartões ocupam apenas seu quadrante nativo; nenhuma camada cobre o jogo em foco. */
-html, body { margin: 0; height: 100%; background: var(--ink-900); color: var(--text); font-family: var(--font-body); }
-main { padding: 12px; }
-button { width: 100%; padding: 20px; text-align: left; color: inherit; background: var(--ink-800); border: 1px solid var(--ink-600); border-radius: var(--radius-md); font: inherit; cursor: pointer; }
-button:focus-visible { outline: 3px solid var(--signal); }
-h2 { margin-top: 0; }
-p { margin: 8px 0; }
-
-/* Nomes em destaque e métricas alinhadas sem alterar as medidas. */
-h2 { font-family: var(--font-display); }
-p:has(span), p:nth-of-type(3), p:last-child { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+/* Pulso adaptável ao quadrante, sem alterar o layout das contas. */
+html, body { margin: 0; min-height: 100%; background: var(--ink-900); color: var(--text); font-family: var(--font-body); }
+main { padding: var(--space-3); }
+.card { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; padding: clamp(12px, 2vw, 24px); text-align: left; color: inherit; background: var(--ink-800); border: 1px solid var(--ink-700); border-radius: var(--radius-lg); font: inherit; cursor: pointer; }
+.card:hover, .card:focus-visible { border-color: var(--account-color); box-shadow: 0 0 16px color-mix(in srgb, var(--account-color) 20%, transparent); }
+.card:focus-visible { outline: 2px solid var(--account-color); outline-offset: 2px; }
+.card-header, .card-footer, .chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.card-name { font: 600 clamp(18px, 3vw, 30px) var(--font-display); overflow-wrap: anywhere; }
+.place { margin-left: auto; }
+.chip { padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); background: var(--ink-700); }
+.heroes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.hero { display: flex; flex-direction: column; }
+.number { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.hero .number { font-size: clamp(24px, 5vw, 64px); }
+.metric-label { color: var(--text-dim); margin-right: var(--space-2); }
+.pulse-ring, .memory-ring { width: 36px; height: 36px; flex-shrink: 0; }
+.pulse-ring { order: -1; color: var(--account-color); }
+.ring-track { stroke: var(--ink-600); }
+.ring-value { stroke: currentColor; transform-origin: center; }
+.memory-ring { color: var(--signal); transform: rotate(-90deg); }
+.pulse-ok .pulse-ring .ring-value { animation: pulse var(--pulse-time) var(--ease) infinite; }
+.pulse-slow .pulse-ring { color: var(--warn); }
+.pulse-slow .pulse-ring .ring-value { animation: pulse calc(var(--pulse-time) / 2) var(--ease) infinite; }
+.pulse-problem.card { border-color: var(--danger); }
+.pulse-problem .pulse-ring { color: var(--danger); filter: drop-shadow(0 0 5px var(--danger)); }
+.pulse-busy .pulse-ring { opacity: .35; }
+.pulse-waiting .pulse-ring { stroke-dasharray: 4 4; animation: spin calc(var(--pulse-time) * 3) var(--ease) infinite; }
+.problem { background: var(--danger-ink); color: var(--danger); border-radius: var(--radius-sm); padding: var(--space-2); overflow-wrap: anywhere; }
+.vote { color: var(--signal); margin-left: auto; }
+.focus-hint { color: var(--text-dim); opacity: 0; font-size: 12px; }
+.card:hover .focus-hint, .card:focus-visible .focus-hint { opacity: 1; }
+@keyframes pulse { 50% { opacity: .4; transform: scale(.88); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .card .pulse-ring, .card .pulse-ring .ring-value { animation: none; } }

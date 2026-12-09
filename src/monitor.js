@@ -11,6 +11,7 @@ const PROBE_MS = 20000;
 const PACE_MIN = 30; // abates em 15 min na hora anterior: abaixo disso, o ritmo é baixo demais para comparar
 const PACE_DROP = 0.4;
 const PACE_EVERY_MS = 60 * 60000;
+const isSlow = pace => Boolean(pace && pace.prev >= PACE_MIN && pace.last < pace.prev * PACE_DROP);
 const MEMORY_MS = 60000;
 const BATCH_MS = 4000; // eventos de uma conta em sequência viram uma notificação só
 const RELOAD_GAP_MS = 3 * 60000; // entre duas recargas automáticas (uma conta por vez)
@@ -149,7 +150,7 @@ function createMonitor({ accounts, label, options, focused = () => null, saveVot
   // Ritmo de abates caiu para menos de 40% da hora anterior (sem a conta ter parado de vez): um aviso por hora.
   function checkPace(id, state) {
     const pace = state.pace?.();
-    if (!pace || active.has(id) || pace.prev < PACE_MIN || pace.last >= pace.prev * PACE_DROP) return;
+    if (!isSlow(pace) || active.has(id)) return;
     if (now() - (paceAlerted.get(id) ?? -Infinity) < PACE_EVERY_MS) return;
     paceAlerted.set(id, now());
     push(id, 'lenta', `📉 Ritmo caiu: ${pace.last} abates nos últimos 15 min (antes, uns ${pace.prev}).`);
@@ -311,7 +312,7 @@ function createMonitor({ accounts, label, options, focused = () => null, saveVot
       if (!g) return null;
       const place = g.place(), settings = opt().memory;
       return { nick: g.nick(), place, placeName: place ? PLACE_NAMES[place] : '', hunt: g.hunt(), summary: g.summary(), vote: g.vote(),
-        problem: active.get(i)?.text ?? null, memory: lastMemory.get(i) ?? null,
+        slow: isSlow(g.pace?.()), problem: active.get(i)?.text ?? null, memory: lastMemory.get(i) ?? null,
         memoryLimit: settings ? memoryLimit(settings.limitMb, baseline.get(i)) : null,
         reload: reloads.get(i) ? { at: reloads.get(i).at, mb: reloads.get(i).mb } : null, watching: debuggers.has(i), stats: g.stats() };
     },

@@ -217,11 +217,13 @@ test('ritmo caindo vira aviso "lenta" (um por hora) e tudo que vai para os últi
   // 80 min caçando a 10 abates por minuto (as leituras são a cada 20 s).
   for (let i = 0; i < 80 * 3; i++) { kills += 3; ms += 20000; page.frame({ t: 'pong' }); await time.tick(20000); }
   assert.equal(notes.length, 0);
+  assert.equal(monitor.accountState(0).slow, false);
   // 15 min bem devagar.
   for (let i = 0; i < 15 * 3; i++) { kills += i % 3 === 0 ? 1 : 0; ms += 20000; page.frame({ t: 'pong' }); await time.tick(20000); }
   await time.tick(5000);
   const slow = notes.filter(n => n.body.includes('Ritmo caiu'));
   assert.equal(slow.length, 1);
+  assert.equal(monitor.accountState(0).slow, true);
   assert.match(slow[0].body, /📉 Ritmo caiu: \d+ abates nos últimos 15 min \(antes, uns \d+\)\./);
   assert.ok(forwarded.some(f => f.account === 0 && f.type === 'lenta' && f.text.startsWith('📉 Ritmo caiu')));
   monitor.stop?.();
