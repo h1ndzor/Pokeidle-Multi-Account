@@ -2,6 +2,8 @@
 
 ## A fazer
 
+- Iniciar com o Windows, minimizado na bandeja.
+
 - **Auto hunt (XP):** por conta, olha na extensão /hunt qual é a melhor hunt de XP/h para o pokémon em campo e leva a conta sozinha para lá (o app já volta para uma hunt pelo atalho `?hunt=` do jogo).
 - **Auto farm (Outland):** por conta, leva a conta para o Outland mais alto que ela aguenta, para farmar drops (os degraus de cima multiplicam a chance dos fragmentos). "Aguenta" = continua abatendo sem ficar parada no Centro; se travar (sem abates, desmaios), desce um degrau.
 - **Kick: priorizar os canais seguidos.** Na troca automática de live, ir primeiro para as lives oficiais de canais que a conta da Kick segue (ou de uma lista de prioridade escolhida no app), em vez da mais vista, para os pontos não se espalharem: os pontos da Kick são de cada canal. Só cair para outra live oficial quando nenhum canal seguido estiver no ar.
@@ -27,13 +29,14 @@
 
 Pode se inspirar na organização das telas; nunca copiar código, textos, imagens ou o visual idêntico deles.
 
-- **Fechar = esconder na bandeja:** fechar a janela só esconde, a caça continua. Opção de iniciar com o Windows, minimizado.
 - **Relatório flutuante:** janelinha sempre por cima (ou faixa fina) com shinies vistos/capturados, drops raros, mochila por conta, pontos Twitch/Kick do dia e RAM; clique abre a tela certa do app.
 - **Farm de Twitch e Kick dentro do app, 24 h:** pontos, baús, qualidade mínima (160p), várias lives ao mesmo tempo e resgate dos bônus do jogo. Hoje só existe o vigia da Kick pelo Firefox.
 - **Avisos novos:** venda concluída no mercado, mensagem privada (DM), objetivo acabando em 1 h, live parou; shiny com espécie e IV.
 - **Tela Início e objetivos:** resumo com lives e monitor numa tela só; visão em colunas com objetivos diários e semanais de cada conta.
 
 ## Feito
+
+- **Fechar = esconder na bandeja:** opção para manter as contas caçando ao fechar a janela, com Abrir e Sair no ícone perto do relógio.
 
 - **Modo leve (cartões):** no grid, só a conta em foco desenha o jogo; as demais mostram cartões com os números e avisos da conta, e um clique troca o foco. A página continua rodando para manter a caça, por isso a memória não cai.
 

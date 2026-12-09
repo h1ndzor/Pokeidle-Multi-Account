@@ -80,6 +80,7 @@ for (let id = 0; id < 4; id++) {
   document.querySelector('#account-power').append(label);
 }
 document.querySelector('#light-mode').onchange = event => command('light-mode', event.target.checked);
+document.querySelector('#tray-mode').onchange = event => command('tray-mode', event.target.checked);
 document.querySelector('#economy').onchange = event => command('economy', event.target.checked);
 document.querySelector('#keep-awake').onchange = event => command('keep-awake', event.target.checked);
 for (let id = 0; id < 4; id++) {
@@ -613,6 +614,7 @@ function render(state) {
   document.querySelector('#health-recover').checked = state.autoRecover;
   document.querySelector('#health-status').textContent = state.accounts.map(a => a.name + ': ' + (a.health ? a.health.message + (a.health.nextRetry ? ' · próxima tentativa às ' + new Date(a.health.nextRetry).toLocaleTimeString() : '') + (a.health.attempts ? ' · tentativas: ' + a.health.attempts + '/3' : '') : 'Desativada')).join('\n');
   document.querySelector('#light-mode').checked = state.lightMode;
+  document.querySelector('#tray-mode').checked = state.trayMode;
   document.querySelector('#economy').checked = state.economy;
   document.querySelector('#keep-awake').checked = state.keepAwake;
   renderSniper(state);

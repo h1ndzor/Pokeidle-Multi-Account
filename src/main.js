@@ -1,5 +1,6 @@
 // Processo principal: cria as janelas e mantém as quatro sessões vivas.
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, shell, dialog, Notification, net, session, powerSaveBlocker, screen, safeStorage, clipboard } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, Tray, nativeImage, shell, dialog, Notification, net, session, powerSaveBlocker, screen, safeStorage, clipboard } = require('electron');
+const { createTrayControl } = require('./tray');
 const { normalizeLight, planGrid, cardOf } = require('./light-mode');
 const { sanitizeTasks, addTask, toggleTask, removeTask, viewOf, autosOf } = require('./objectives');
 const crypto = require('node:crypto');
@@ -38,7 +39,7 @@ const configPath = path.join(app.getPath('userData'), 'preferences.json');
 const uiPath = path.join(__dirname, 'index.html');
 const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
-let config = { objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, lightMode: false, enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
+let config = { objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, lightMode: false, enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null,
@@ -65,6 +66,7 @@ try {
   if (Array.isArray(saved.names) && saved.names.length === 4) config.names = saved.names.map((v,i) => typeof v === 'string' && v.trim() ? v.trim().slice(0,24) : config.names[i]);
   if (Array.isArray(saved.colors) && saved.colors.length === 4) config.colors = saved.colors.map((v,i) => /^#[0-9a-f]{6}$/i.test(v) ? v : config.colors[i]);
   config.lightMode = normalizeLight(saved.lightMode);
+  config.trayMode = saved.trayMode === true;
   config.economy = saved.economy === true;
   config.keepAwake = saved.keepAwake === true;
   if (saved.sniper && typeof saved.sniper === 'object') {
@@ -139,6 +141,19 @@ let uiTransparent = null;
 let toggleView;
 let gridShortcutView;
 let closing = false;
+const trayControl = createTrayControl({
+  enabled: () => config.trayMode,
+  createTray: ({ onOpen, onQuit }) => {
+    const tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png')));
+    tray.setToolTip('PokeIdle Multi');
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Abrir', click: onOpen }, { type: 'separator' }, { label: 'Sair', click: onQuit }
+    ]));
+    tray.on('click', onOpen);
+    return tray;
+  },
+  showWindow: () => focusAccount(null), hideWindow: () => win.hide(), quitApp: () => app.quit()
+});
 let lastActiveAccount = 0;
 let keepAwakeId = null;
 const partitionOf = i => `persist:pokeidle-account-${i + 1}`;
@@ -425,7 +440,7 @@ function state() {
   const kick = { enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { kick, order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, lightMode: config.lightMode, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+  return { kick, order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, lightMode: config.lightMode, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
@@ -728,6 +743,7 @@ function createWindow() {
   win.on('resize', layout);
   for (const name of ['minimize', 'restore', 'show']) win.on(name, () => { layout(); updateMetrics(); publish(); });
   win.on('close', event => {
+    if (trayControl.onWindowClose(event) === 'hidden') return;
     if (closing) return;
     event.preventDefault();
     saveWindowState();
@@ -739,6 +755,7 @@ function createWindow() {
       .finally(() => win.destroy());
   });
   win.on('closed', () => {
+    trayControl.destroy();
     // WebContentsView exige limpeza explícita quando a janela termina.
     clearInterval(metricsTimer); clearInterval(networkTimer); clearInterval(ultraTimer); clearInterval(dailyTimer);
     accounts.forEach(a => a.health?.stop());
@@ -809,7 +826,7 @@ else {
       }
     });
     // Permite ao instalador encerrar o app sem o fluxo normal de fechamento interceptar.
-    require('electron').autoUpdater.on('before-quit-for-update', () => { closing = true; });
+    require('electron').autoUpdater.on('before-quit-for-update', () => { trayControl.markQuitting(); closing = true; });
     // Apenas a interface local recebe acesso a estes comandos.
     ipcMain.handle('command', async (event, command, value) => {
       const fromCards = cardsViews.some(view => event.sender === view.webContents &&
@@ -911,6 +928,12 @@ else {
         const previous = config.lightMode; config.lightMode = value;
         try { save(); } catch (error) { config.lightMode = previous; throw error; }
         layout(); publish();
+      }
+      else if (command === 'tray-mode') {
+        if (typeof value !== 'boolean') throw new Error('Valor inválido');
+        const previous = config.trayMode; config.trayMode = value;
+        try { save(); } catch (error) { config.trayMode = previous; throw error; }
+        trayControl.sync();
       }
       else if (command === 'economy') {
         if (typeof value !== 'boolean') throw new Error('Valor inválido');
@@ -1118,6 +1141,7 @@ else {
     });
     void sniper.start(); void hunt.start();
     createWindow();
+    trayControl.sync();
     monitor.start();
     // Chave do vigia da Kick: criada uma vez e guardada (o script instalado no Firefox usa a mesma).
     if (!config.kick.token) { config.kick.token = crypto.randomBytes(16).toString('hex'); try { save(); } catch { /* Tenta de novo na próxima abertura. */ } }
@@ -1128,5 +1152,6 @@ else {
       updates.start();
     }
   });
+  app.on('before-quit', () => trayControl.markQuitting());
   app.on('window-all-closed', () => app.quit());
 }
