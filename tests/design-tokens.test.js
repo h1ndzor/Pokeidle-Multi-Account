@@ -11,15 +11,22 @@ const luminance = hex => hex.slice(1).match(/../g).map(value => {
   return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
 }).reduce((sum, value, i) => sum + value * [.2126, .7152, .0722][i], 0);
 test('todos os tokens de cor esperados existem', () => {
-  for (const name of 'ink-950 ink-900 ink-850 ink-800 ink-700 ink-600 text text-dim signal signal-ink warn warn-ink danger danger-ink ok'.split(' ')) {
+  for (const name of 'ink-950 ink-900 ink-850 ink-800 ink-700 ink-600 text text-dim signal signal-ink warn warn-ink danger danger-text danger-ink ok'.split(' ')) {
     assert.match(colors[name] || '', /^#[\da-f]{6}$/i, name);
   }
 });
 test('texto e estados atendem ao contraste WCAG AA', t => {
-  const pairs = ['ink-950', 'ink-900', 'ink-800'].flatMap(bg => ['text', 'text-dim'].map(fg => [fg, bg]));
-  pairs.push(...['signal', 'warn', 'danger', 'ok'].map(fg => [fg, 'ink-900']));
+  // Fundos sólidos dos textos, inclusive herança em painéis e estados de hover.
+  const dark = ['ink-950', 'ink-900', 'ink-850', 'ink-800', 'ink-700', 'ink-600'];
+  const pairs = dark.flatMap(bg => ['text', 'text-dim', 'signal', 'warn', 'ok', 'danger-text'].map(fg => [fg, bg]));
+  pairs.push(...['danger-ink', ...dark.slice(0, -1)].map(bg => ['danger', bg]));
+  pairs.push(
+    ['signal', 'signal-ink'], ['signal-ink', 'signal'], ['ok', 'signal-ink'],
+    ['text', 'signal-ink'], ['warn', 'warn-ink'], ['text', 'warn-ink'], ['text', 'danger-ink'],
+    ['#ddd0ff', '#33215c'], ['#fbcfe8', '#4a1d3a']
+  );
   for (const [fg, bg] of pairs) {
-    const a = luminance(colors[fg]), b = luminance(colors[bg]);
+    const a = luminance(colors[fg] ?? fg), b = luminance(colors[bg] ?? bg);
     const ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
     t.diagnostic(`${fg} / ${bg}: ${ratio.toFixed(3)}:1`);
     assert.ok(ratio >= 4.5, `${fg} / ${bg}: ${ratio}`);
@@ -43,5 +50,15 @@ test('CSS e HTML não carregam recursos externos', () => {
     for (const resource of resources) {
       assert.ok(!/(?:https?:)?\/\//i.test(resource), `${file}: ${resource}`);
     }
+  }
+});
+
+test('folhas que estilizam botões declaram foco visível', () => {
+  const files = fs.readdirSync(src).filter(name => name.endsWith('.css'));
+  for (const file of files) {
+    const css = read(file).replace(/\/\*[\s\S]*?\*\//g, '');
+    const selectors = [...css.matchAll(/([^{}]+)\{/g)].map(match => match[1]);
+    if (!selectors.some(selector => /(?<![\w-])button(?![\w-])/.test(selector))) continue;
+    assert.ok(selectors.some(selector => /(?<![\w-])button(?![\w-])[^,]*:focus-visible\b/.test(selector)), file);
   }
 });

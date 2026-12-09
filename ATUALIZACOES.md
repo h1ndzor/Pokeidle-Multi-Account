@@ -1,12 +1,16 @@
 # Atualizações do aplicativo
 
+**Esta é uma beta e pode ter bugs.** As opções novas começam desligadas; o relatório flutuante começa fechado.
+
 ## 1.0.0-beta.2
 
-- Configurações reúne cinco grupos e uma seção Sobre. Remoções pedem confirmação no próprio botão.
-
-- Início substitui Resumo: pulso das contas, monitor de CPU e memória e os cinco avisos mais recentes.
-
-- O trilho lateral abre as seções das Configurações e pode ser recolhido. A barra inferior mostra CPU, memória, contas abertas e versão, e permite alternar o relatório flutuante.
+- **Janela:** o trilho lateral dá acesso aos painéis e pode ser recolhido. A barra de status mostra CPU, memória, contas abertas e versão, e abre ou fecha o relatório flutuante.
+- **Início:** veja o pulso das contas, o monitor de CPU e memória e os cinco avisos mais recentes. Clique no nome de uma conta para ampliá-la.
+- **Configurações:** o menu foi reorganizado em cinco grupos. A seção **Sobre** mostra as versões do app e dos componentes; ações que apagam dados pedem confirmação no próprio botão.
+- **Iniciar com o Windows:** desligado por padrão. Se a bandeja estiver ativada, o app inicia escondido.
+- **Twitch experimental:** desligada por padrão e só para leitura. A vigia não clica na página nem resgata recompensas.
+- **Objetivos:** acompanhe tarefas diárias e semanais. A semana vira de sábado para domingo, à meia-noite no horário de Brasília.
+- **Da beta.1:** continuam o tema Pulso, modo leve por conta, Grid/Colunas/Foco, relatório flutuante, bandeja, atividade, lembretes e recarga agendada.
 
 ## 1.0.0-beta.1
 
