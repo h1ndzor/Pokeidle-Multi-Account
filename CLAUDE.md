@@ -13,6 +13,8 @@ O dono do projeto (Yuri) está aprendendo a trabalhar com agentes: explique o qu
 
 Processo principal (main):
 - `main.js` — cria a janela e as views (uma por conta), guarda `preferences.json`, trata o IPC `command` e liga todos os módulos.
+- `light-mode.js` — lógica pura do modo leve: quais contas desenham e dados seguros dos cartões.
+- `format.js` — formatação pt-BR de números, usada em Node e na página.
 - `ui-layout.js` — calcula as medidas da barra e das views (puro; `COMPACT_WIDTH` precisa bater com o CSS).
 - `account-health.js` — saúde de cada conta e recarga automática com espera de 15/30/60 s.
 - `app-updates.js` — máquina de estados da atualização em volta do electron-updater.
@@ -34,6 +36,7 @@ Processo principal (main):
 Preload e interface (renderer):
 - `preload.js` — expõe `window.poke = { command, onState }` para as views da interface.
 - `index.html` + `renderer.js` + `styles.css` — barra de cima e painel de Configurações.
+- `cards.*` — view isolada dos cartões; só recebe os dados filtrados de `light-mode.js`.
 - `toggle.*` — botão que mostra/esconde a barra.
 - `grid-shortcut.*` — botão de voltar ao grid com a barra escondida.
 
@@ -105,5 +108,4 @@ Git e documentação:
 
 ## Ideias pendentes
 
-Ficam no [IDEIAS.md](IDEIAS.md): "A fazer", "Para decidir depois", ideias do Hubzy (só a ideia, nunca código,
-texto ou visual deles) e "Feito". O estudo do modo leve sem navegador fica em `MODO-LEVE.md` (quando estiver no git).
+Ficam no [IDEIAS.md](IDEIAS.md): "A fazer", "Para decidir depois", ideias do Hubzy (pode se inspirar na organização das telas; nunca copiar código, textos, imagens ou o visual idêntico deles) e "Feito". O estudo do modo leve sem navegador fica em `MODO-LEVE.md` (quando estiver no git).

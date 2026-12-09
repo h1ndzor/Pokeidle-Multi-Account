@@ -14,6 +14,9 @@
 
 ## Para decidir depois
 
+- **Modo leve sem navegador** (só a conexão com o servidor do jogo): estudo de viabilidade. Riscos: falar direto com o servidor e mexer nos logins/tokens. Fere a regra de agir só pelos botões do jogo; só com decisão do Yuri.
+- **Limite de FPS por conta:** o `webContents.setFrameRate` do Electron 44 só vale com renderização offscreen ([documentação oficial da v44.12.0](https://github.com/electron/electron/blob/v44.12.0/docs/api/web-contents.md#contentssetframeratefps)); não serve nas views normais. Procurar outro jeito seguro.
+
 - **Histórico de drops e sessões:** registro por conta que não some ao fechar o app, resumo do dia e exportar CSV.
 - **Miniaturas ao vivo:** com uma conta ampliada, mostrar as outras três pequenas, com clique para trocar.
 - **Alerta de preço no mercado:** avisar quando um item ficar abaixo do preço escolhido (depende dos dados do mercado que o jogo manda).
@@ -22,10 +25,8 @@
 
 ## Do Hubzy (hubzy.io) — ideias para copiar
 
-Só as ideias; código, textos e visual deles não.
+Pode se inspirar na organização das telas; nunca copiar código, textos, imagens ou o visual idêntico deles.
 
-- **Modo leve de verdade:** no grid, as contas fora de foco viram um cartão leve com os números do Resumo (XP/h, Gold/h, drops, shinies) e só a conta em foco desenha o jogo. Hoje a conta ampliada já esconde as outras, mas no grid as 4 desenham.
-- **Limite de FPS por conta:** 15, 30, 60 ou sem limite, para aliviar a GPU sem mudar a caça.
 - **Fechar = esconder na bandeja:** fechar a janela só esconde, a caça continua. Opção de iniciar com o Windows, minimizado.
 - **Relatório flutuante:** janelinha sempre por cima (ou faixa fina) com shinies vistos/capturados, drops raros, mochila por conta, pontos Twitch/Kick do dia e RAM; clique abre a tela certa do app.
 - **Farm de Twitch e Kick dentro do app, 24 h:** pontos, baús, qualidade mínima (160p), várias lives ao mesmo tempo e resgate dos bônus do jogo. Hoje só existe o vigia da Kick pelo Firefox.
@@ -33,6 +34,8 @@ Só as ideias; código, textos e visual deles não.
 - **Tela Início e objetivos:** resumo com lives e monitor numa tela só; visão em colunas com objetivos diários e semanais de cada conta.
 
 ## Feito
+
+- **Modo leve (cartões):** no grid, só a conta em foco desenha o jogo; as demais mostram cartões com os números e avisos da conta, e um clique troca o foco. A página continua rodando para manter a caça, por isso a memória não cai.
 
 - **Recarga automática nunca na conta em foco:** a recarga de memória/agendada pula a conta ampliada e espera sair do foco, sem bloquear as demais (`src/monitor.js`).
 - **Passe de Batalha: lembrete ou pegar sozinho.** Botão 🎟 Passe, opção "Pegar sozinho" por conta e lembrete às 21h (`src/passe.js`).
