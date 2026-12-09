@@ -23,6 +23,8 @@ const { frame, normalizeViewMode, slotRect } = require('./ui-layout');
 const { createKickWatch } = require('./kick-watch');
 const { createKickBridge } = require('./kick-bridge');
 const { buildUserscript, KICK_SCRIPT_VERSION } = require('./kick-userscript');
+const { PARTITION, validChannel, normalizeConfig, isAllowedUrl, createTwitchFarm } = require('./twitch-farm');
+const { createTwitchRunner } = require('./twitch-runner');
 const KICK_PORT = 38617;
 const VIOLENTMONKEY_URL = 'https://addons.mozilla.org/firefox/addon/violentmonkey/';
 const browsers = detectBrowsers();
@@ -41,7 +43,7 @@ const configPath = path.join(app.getPath('userData'), 'preferences.json');
 const uiPath = path.join(__dirname, 'index.html');
 const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
-let config = { objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
+let config = { twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true, objetivos: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null, reportBounds: null,
@@ -61,6 +63,7 @@ const NOTIFY_KEYS = Object.keys(config.notify);
 const MEMORY_LIMITS = [400, 500, 600, 800, 1000], MEMORY_HOURS = [0, 0.5, 1, 2, 4, 6, 8, 12, 24];
 try {
   const saved = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  config.twitch = normalizeConfig(saved.twitch);
   config.objectives = { tasks: sanitizeTasks(saved.objectives?.tasks) };
   config.accountCount = saved.accountCount === 3 ? 3 : 4;
   config.viewMode = normalizeViewMode(saved.viewMode);
@@ -412,6 +415,102 @@ function installReloadKeys(wc, accountId) {
   });
 }
 
+// Twitch: sessão exclusiva; nenhum dado de autenticação sai desta consulta.
+const AUTH_COOKIE = 'auth-token'; // Nome ainda não verificado na Twitch real.
+let twitchSession, loginWindow, clearingTwitch = false, twitchClosing = false;
+function isolatedSession() {
+  if (!twitchSession) {
+    twitchSession = session.fromPartition(PARTITION);
+    twitchSession.setPermissionRequestHandler((_wc, _name, cb) => cb(false));
+    twitchSession.setPermissionCheckHandler(() => false);
+    twitchSession.on('will-download', event => event.preventDefault());
+  }
+  return twitchSession;
+}
+async function hasAuthCookie() {
+  return (await isolatedSession().cookies.get({ url: 'https://www.twitch.tv', name: AUTH_COOKIE })).length > 0;
+}
+function twitchWindow(purpose) {
+  isolatedSession();
+  const login = purpose === 'login';
+  const popup = new BrowserWindow({ parent: win, show: false, skipTaskbar: !login, title: 'Twitch',
+    autoHideMenuBar: true, webPreferences: { partition: PARTITION, nodeIntegration: false, contextIsolation: true,
+      sandbox: true, devTools: false, navigateOnDragDrop: false, backgroundThrottling: login } });
+  const wc = popup.webContents;
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  function guard(event, url, _inPlace, isMainFrame) {
+    if ((event.isMainFrame ?? url?.isMainFrame ?? isMainFrame) === false) return;
+    if (!isAllowedUrl(event.url ?? url?.url ?? url, { purpose })) event.preventDefault();
+  }
+  for (const name of ['will-navigate', 'will-redirect', 'will-frame-navigate']) wc.on(name, guard);
+  popup.on('page-title-updated', event => event.preventDefault());
+  if (login) wc.on('did-navigate', () => {
+    const url = wc.getURL();
+    popup.setTitle(isAllowedUrl(url, { purpose }) ? new URL(url).hostname : 'Twitch');
+  });
+  else wc.setAudioMuted(true);
+  return popup;
+}
+const twitchFarm = createTwitchFarm({ onChange: () => { if (uiView && !twitchClosing) publish(); } });
+twitchFarm.configure(config.twitch);
+const twitchRunner = createTwitchRunner({ farm: twitchFarm, hasAuthCookie, openWindow(url, onClosed) {
+  const popup = twitchWindow('watch'), wc = popup.webContents;
+  popup.once('closed', onClosed);
+  void popup.loadURL(url).catch(() => { if (!popup.isDestroyed()) popup.destroy(); });
+  // Reconfere o destino no próprio documento: ele pode navegar depois da consulta do processo principal.
+  const pathLiteral = JSON.stringify(new URL(url).pathname);
+  return { url: () => wc.mainFrame.url, read: script => wc.executeJavaScriptInIsolatedWorld(1, [{
+    code: `if (location.origin !== 'https://www.twitch.tv' || location.username || location.password || location.pathname.toLowerCase() !== ${pathLiteral}) throw Error(); ${script}`
+  }]), destroy: () => { if (!popup.isDestroyed()) popup.destroy(); } };
+} });
+function closeTwitch() {
+  twitchClosing = true;
+  twitchRunner.stop();
+  loginWindow?.destroy();
+}
+async function twitchCommand(command, value) {
+  if (twitchClosing || clearingTwitch) throw new Error('Twitch indisponível');
+  if (command === 'twitch-config') {
+    if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length !== 3 ||
+        !['acceptedRisk', 'enabled', 'channel'].every(k => Object.hasOwn(value, k)) ||
+        typeof value.enabled !== 'boolean' || typeof value.acceptedRisk !== 'boolean' ||
+        (value.channel !== '' && !validChannel(value.channel))) throw new Error('Configuração inválida');
+    const previous = config.twitch, next = normalizeConfig(value);
+    if (!next.enabled || next.channel !== previous.channel) twitchRunner.stop();
+    if (!next.enabled) loginWindow?.destroy();
+    config.twitch = next;
+    try { save(); } catch (error) { config.twitch = previous; throw error; }
+    twitchFarm.configure(next);
+  } else if (command === 'twitch-watch') {
+    if (value === 'start') await twitchRunner.start();
+    else if (value === 'stop') twitchRunner.stop();
+    else throw new Error('Ação inválida');
+  } else {
+    if (value !== undefined) throw new Error('Valor inválido');
+    if (command === 'twitch-login') {
+      if (!config.twitch.enabled) throw new Error('Twitch desligada');
+      if (loginWindow) { loginWindow.focus(); return; }
+      const popup = loginWindow = twitchWindow('login');
+      popup.once('closed', () => {
+        loginWindow = null;
+        if (!clearingTwitch && !twitchClosing) void twitchRunner.refreshAuth();
+      });
+      popup.show();
+      void popup.loadURL('https://www.twitch.tv/login').catch(() => { if (!popup.isDestroyed()) popup.destroy(); });
+    } else if (command === 'twitch-logout') {
+      clearingTwitch = true;
+      try {
+        twitchRunner.stop();
+        loginWindow?.destroy();
+        twitchFarm.setConnected(false);
+        const isolated = isolatedSession();
+        const results = await Promise.allSettled([isolated.clearStorageData(), isolated.clearCache()]);
+        if (results.some(r => r.status === 'rejected')) throw new Error('Falha ao limpar a sessão Twitch');
+      } finally { clearingTwitch = false; }
+    }
+  }
+}
+
 function save() {
   fs.mkdirSync(path.dirname(configPath), { recursive: true });
   const temporary = `${configPath}.tmp`;
@@ -446,7 +545,7 @@ function state() {
   const kick = { enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+  return { twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
@@ -797,6 +896,7 @@ function createWindow() {
     event.preventDefault();
     saveWindowState();
     closing = true;
+    closeTwitch();
     reportWindow?.close();
     clearInterval(networkTimer); clearInterval(ultraTimer); clearInterval(dailyTimer); accounts.forEach(a => a.health?.stop());
     monitor.stopAll(); sniper.closeAll(); applyKeepAwake(); void kickBridge.stop();
@@ -876,7 +976,7 @@ else {
       }
     });
     // Permite ao instalador encerrar o app sem o fluxo normal de fechamento interceptar.
-    require('electron').autoUpdater.on('before-quit-for-update', () => { trayControl.markQuitting(); closing = true; });
+    require('electron').autoUpdater.on('before-quit-for-update', () => { trayControl.markQuitting(); closing = true; closeTwitch(); });
     // Apenas a interface local recebe acesso a estes comandos.
     ipcMain.handle('command', async (event, command, value) => {
       const fromReport = reportWindow && event.sender === reportWindow.webContents &&
@@ -997,6 +1097,9 @@ else {
         const previous = config.lightPinned[id]; config.lightPinned[id] = pinned;
         try { save(); } catch (error) { config.lightPinned[id] = previous; throw error; }
         layout(); publish();
+      }
+      else if (['twitch-config', 'twitch-watch', 'twitch-login', 'twitch-logout'].includes(command)) {
+        await twitchCommand(command, value);
       }
       else if (command === 'tray-mode') {
         if (typeof value !== 'boolean') throw new Error('Valor inválido');
@@ -1212,6 +1315,7 @@ else {
     });
     void sniper.start(); void hunt.start();
     createWindow();
+    if (config.twitch.enabled) void twitchRunner.refreshAuth();
     trayControl.sync();
     monitor.start();
     // Chave do vigia da Kick: criada uma vez e guardada (o script instalado no Firefox usa a mesma).
@@ -1223,6 +1327,6 @@ else {
       updates.start();
     }
   });
-  app.on('before-quit', () => { trayControl.markQuitting(); reportWindow?.close(); });
+  app.on('before-quit', () => { closeTwitch(); trayControl.markQuitting(); reportWindow?.close(); });
   app.on('window-all-closed', () => app.quit());
 }

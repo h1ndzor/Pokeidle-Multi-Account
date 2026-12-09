@@ -29,7 +29,7 @@
 
 Pode se inspirar na organização das telas; nunca copiar código, textos, imagens ou o visual idêntico deles.
 
-- **Farm de Twitch e Kick dentro do app, 24 h:** pontos, baús, qualidade mínima (160p), várias lives ao mesmo tempo e resgate dos bônus do jogo. Hoje só existe o vigia da Kick pelo Firefox.
+- **Farm de Twitch e Kick dentro do app, 24 h:** pontos, baús, qualidade mínima (160p), várias lives ao mesmo tempo e resgate dos bônus do jogo. A2a liga o login isolado e a leitura da Twitch ao processo principal, ainda sem interface. Faltam a tela (A2b), os resgates (B) e a Kick interna (C). A qualidade de 160p via configuração do player ficou de fora porque exigiria escrever no armazenamento da página.
 - **Avisos novos:** venda concluída no mercado, mensagem privada (DM), live parou; shiny com espécie e IV.
 - **Tela Início:** resumo com lives e monitor numa tela só.
 
