@@ -1,5 +1,6 @@
 // Processo principal: cria as janelas e mantém as quatro sessões vivas.
 const { app, BrowserWindow, WebContentsView, ipcMain, Menu, shell, dialog, Notification, net, session, powerSaveBlocker, screen, safeStorage, clipboard } = require('electron');
+const { normalizeLight, planGrid, cardOf } = require('./light-mode');
 const crypto = require('node:crypto');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -36,7 +37,7 @@ const configPath = path.join(app.getPath('userData'), 'preferences.json');
 const uiPath = path.join(__dirname, 'index.html');
 const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
-let config = { accountCount: 4, alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
+let config = { accountCount: 4, alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, lightMode: false, enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null,
@@ -60,6 +61,7 @@ try {
   config.alerts = saved.alerts !== false; config.autoRecover = saved.autoRecover === true;
   if (Array.isArray(saved.names) && saved.names.length === 4) config.names = saved.names.map((v,i) => typeof v === 'string' && v.trim() ? v.trim().slice(0,24) : config.names[i]);
   if (Array.isArray(saved.colors) && saved.colors.length === 4) config.colors = saved.colors.map((v,i) => /^#[0-9a-f]{6}$/i.test(v) ? v : config.colors[i]);
+  config.lightMode = normalizeLight(saved.lightMode);
   config.economy = saved.economy === true;
   config.keepAwake = saved.keepAwake === true;
   if (saved.sniper && typeof saved.sniper === 'object') {
@@ -123,6 +125,8 @@ try {
 } catch { /* Primeira execução: usamos os valores padrão. */ }
 if (config.accountCount === 3) config.enabled[3] = false;
 let win;
+let cardsViews = [];
+const cardsPath = path.join(__dirname, 'cards.html');
 let accounts = [];
 let selected = null; // null significa grid; 0 a 3 significa uma conta ampliada.
 let addressOpen = false;
@@ -418,7 +422,7 @@ function state() {
   const kick = { enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { kick, order: visibleOrder(), accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+  return { kick, order: visibleOrder(), accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, lightMode: config.lightMode, keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
     remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
     id: i, name: config.names[i], color: config.colors[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
@@ -429,12 +433,54 @@ function state() {
     torre: { enabled: config.torreSwap.enabled[i], status: torreSwap.status(i) }
   })) };
 }
+function lightPlan() {
+  return planGrid({ light: config.lightMode, order: visibleOrder(), enabled: id => Boolean(accounts[id]?.view), focus: lastActiveAccount });
+}
+function publishCards() {
+  const plan = lightPlan();
+  cardsViews.forEach((view, id) => {
+    if (!closing && !view.webContents.isDestroyed()) view.webContents.send('state', {
+      cards: selected === null && plan.cards.includes(id) ? [cardOf({ id, name: config.names[id], color: config.colors[id], state: monitor.accountState(id) })] : []
+    });
+  });
+}
 function publish() {
+  publishCards();
   if (uiView && !uiView.webContents.isDestroyed() && !closing) uiView.webContents.send('state', state());
   if (toggleView && !toggleView.webContents.isDestroyed() && !closing) toggleView.webContents.send('state', { headerHidden });
 }
+function ensureCards() {
+  if (cardsViews.length) return;
+  // Uma view por quadrante evita que uma superfície transparente bloqueie cliques no jogo em foco.
+  cardsViews = Array.from({ length: 4 }, () => {
+    const view = new WebContentsView({ webPreferences: {
+      preload: path.join(__dirname, 'preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true
+    } });
+    view.setVisible(false);
+    win.contentView.addChildView(view);
+    view.webContents.on('will-navigate', event => event.preventDefault());
+    view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    view.webContents.on('did-finish-load', publishCards);
+    view.webContents.loadFile(cardsPath);
+    return view;
+  });
+  // Mantém as Configurações e os botões acima dos cartões recém-criados.
+  for (const view of [uiView, toggleView, gridShortcutView]) {
+    if (!view) continue;
+    win.contentView.removeChildView(view); win.contentView.addChildView(view);
+  }
+}
+function destroyCards() {
+  cardsViews.forEach(view => {
+    if (win && !win.isDestroyed()) win.contentView.removeChildView(view);
+    if (!view.webContents.isDestroyed()) view.webContents.close();
+  });
+  cardsViews = [];
+}
 function layout() {
   if (!win || win.isDestroyed()) return;
+  if (config.lightMode) ensureCards();
+  else if (cardsViews.length) destroyCards();
   const [width, height] = win.getContentSize();
   // As contas sempre começam abaixo da barra: as Configurações abrem por cima delas, sem redimensionar o jogo.
   const { top, ui, overlay } = frame({ width, height, headerHidden, settingsOpen: addressOpen });
@@ -451,14 +497,27 @@ function layout() {
   }
   const available = Math.max(1, height - top);
   const order = visibleOrder();
+  const plan = lightPlan();
+  if (config.lightMode && selected === null) lastActiveAccount = plan.focus;
+  cardsViews.forEach(view => view.setVisible(false));
   accounts.forEach(({ view }, id) => {
     const i = order.indexOf(id); // posição na grade
     if (!view) return;
     if (view.webContents.getBackgroundThrottling() !== config.economy) view.webContents.setBackgroundThrottling(config.economy);
     const zoom = currentZoom()[id];
     if (view.webContents.getZoomFactor() !== zoom) view.webContents.setZoomFactor(zoom);
-    const visible = (selected === null && i >= 0) || selected === id;
+    const card = selected === null && plan.cards.includes(id);
+    const visible = (selected === null && plan.draw.includes(id)) || selected === id;
     view.setVisible(visible);
+    if (card) {
+      const target = cardsViews[id];
+      const left = config.accountCount === 3 ? Math.floor(i * width / 3) : (i % 2 ? Math.floor(width / 2) : 0);
+      const right = config.accountCount === 3 ? Math.floor((i + 1) * width / 3) : (i % 2 ? width : Math.floor(width / 2));
+      const upper = Math.floor(available / 2);
+      target.setBounds({ x: left, y: top + (config.accountCount !== 3 && i > 1 ? upper : 0),
+        width: right - left, height: config.accountCount === 3 ? available : (i > 1 ? available - upper : upper) });
+      target.setVisible(true);
+    }
     if (!visible) return; // Ocultar não fecha nem recria a página.
     if (selected !== null) {
       view.setBounds({ x: 0, y: top, width, height: available });
@@ -529,7 +588,7 @@ function createAccount(i) {
     wc.on('did-create-window', account.votePopups.register);
     wc.setAudioMuted(config.muted[i]);
     installReloadKeys(wc, i);
-    wc.on('focus', () => { lastActiveAccount = i; });
+    wc.on('focus', () => { lastActiveAccount = i; if (config.lightMode) { layout(); publish(); } });
     wc.on('will-prevent-unload', event => {
       if (closing || account.reloadUntil > Date.now()) { event.preventDefault(); return; }
       const answer = dialog.showMessageBoxSync(win, {
@@ -597,7 +656,7 @@ async function setAccountEnabled(id, enabled, accountCount = config.accountCount
   if (enabled) {
     accounts[id] = createAccount(id);
     // A barra (com as Configurações) e os botões flutuantes devem continuar acima das páginas recém-criadas.
-    for (const view of [uiView, toggleView, gridShortcutView]) { win.contentView.removeChildView(view); win.contentView.addChildView(view); }
+    for (const view of [...cardsViews, uiView, toggleView, gridShortcutView]) { win.contentView.removeChildView(view); win.contentView.addChildView(view); }
     void startAccount(accounts[id], id);
   } else {
     old.health.stop(); sniper.closeCockpit(id); ultra.forget(id); passe.forget(id); monitor.forget(id); torreSwap.forget(id); torreAuto.forget(id);
@@ -697,6 +756,7 @@ function createWindow() {
     if (uiView && !uiView.webContents.isDestroyed()) uiView.webContents.close();
     if (toggleView && !toggleView.webContents.isDestroyed()) toggleView.webContents.close();
     if (gridShortcutView && !gridShortcutView.webContents.isDestroyed()) gridShortcutView.webContents.close();
+    destroyCards();
     gridShortcutView = null;
     toggleView = null;
     uiView = null;
@@ -761,6 +821,15 @@ else {
     require('electron').autoUpdater.on('before-quit-for-update', () => { closing = true; });
     // Apenas a interface local recebe acesso a estes comandos.
     ipcMain.handle('command', async (event, command, value) => {
+      const fromCards = cardsViews.some(view => event.sender === view.webContents &&
+        event.senderFrame === view.webContents.mainFrame && event.senderFrame.url === pathToFileURL(cardsPath).href);
+      if (fromCards) {
+        if (command !== 'light-focus' || !Number.isInteger(value) || !config.lightMode || selected !== null ||
+            !visibleOrder().includes(value) || !accounts[value]?.view) throw new Error('Comando inválido');
+        lastActiveAccount = value;
+        layout(); accounts[value].view.webContents.focus(); publish();
+        return null;
+      }
       const fromGridShortcut = gridShortcutView && event.sender === gridShortcutView.webContents &&
         event.senderFrame === gridShortcutView.webContents.mainFrame && event.senderFrame.url === pathToFileURL(gridShortcutPath).href;
       if (fromGridShortcut) {
@@ -828,6 +897,12 @@ else {
         // "No aplicativo" trocaria o jogo da conta pela live: nesse caso abre no navegador padrão.
         const choice = config.browsers[id] === 'internal' ? 'default' : config.browsers[id];
         await openBrowserLink(url, choice, { browsers, openExternal: shell.openExternal });
+      }
+      else if (command === 'light-mode') {
+        if (typeof value !== 'boolean') throw new Error('Valor inválido');
+        const previous = config.lightMode; config.lightMode = value;
+        try { save(); } catch (error) { config.lightMode = previous; throw error; }
+        layout(); publish();
       }
       else if (command === 'economy') {
         if (typeof value !== 'boolean') throw new Error('Valor inválido');
