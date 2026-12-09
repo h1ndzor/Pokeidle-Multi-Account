@@ -1,5 +1,6 @@
 // Planeja o grid sem efeitos colaterais; o modo leve só liga com true.
 // Cartões recebem apenas campos escalares permitidos, nunca o estado completo.
+const { pulseOf } = require('./pulse');
 const normalizeLight = value => value === true;
 const integer = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
 // Remove marcação e controles; a interface deve renderizar estes textos com textContent.
@@ -22,7 +23,7 @@ function cardOf({ id, name, color, state }) {
   const memoryPct = Number.isFinite(memory) && memory >= 0 && Number.isFinite(limit) && limit > 0
     ? Math.min(100, Math.round(memory / limit * 100)) : null;
   return {
-    pulse: state == null ? 'waiting' : problem ? 'problem' : state.slow === true ? 'slow' : state.place === 'hunt' ? 'ok' : 'busy',
+    pulse: pulseOf(state == null ? state : { problem, slow: state.slow, place: state.place }),
     memoryPct,
     id: integer(id), name: plain(name), color: typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color) ? color : '#888888',
     nick: plain(state?.nick), place: plain(state?.place), placeName: plain(state?.placeName), hunt: plain(state?.hunt),
