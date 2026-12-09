@@ -53,3 +53,14 @@ test('seletor de visão mantém Grid e oferece três modos com ícones locais', 
   }
   assert.doesNotMatch(html, /style="|onclick=/i);
 });
+
+test('intervalos de recarga no seletor coincidem com as opções aceitas no processo principal', () => {
+  const select = html.match(/<select id="memory-hours">([\s\S]*?)<\/select>/);
+  assert.ok(select);
+  const values = [...select[1].matchAll(/<option value="([^"]+)">/g)].map(match => match[1]);
+  const main = fs.readFileSync(require('node:path').join(__dirname, '../src/main.js'), 'utf8');
+  const hours = main.match(/\bMEMORY_HOURS\s*=\s*\[([^\]]+)\]/);
+  assert.ok(hours);
+  assert.equal(values.join(','), '0,0.5,1,2,4,6,8,12,24');
+  assert.deepEqual(values.map(Number), JSON.parse('[' + hours[1] + ']'));
+});

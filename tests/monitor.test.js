@@ -316,3 +316,19 @@ test('memória: ao sair do foco a conta é recarregada na checagem seguinte', as
   assert.deepEqual(reloads.map(r => r.id), [0]);
   monitor.stopAll();
 });
+
+test('memória: recarga de meia hora espera o intervalo e informa 30 min', async () => {
+  const page = fakePage(inGame());
+  const { time, reloads, monitor } = setup({ pages: [page], memory: new Map([[0, 300]]),
+    config: { memory: { enabled: true, limitMb: 500, hours: 0.5 } } });
+  monitor.attach(0, page); page.open(); monitor.pageLoaded(0);
+  page.frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } });
+  monitor.start();
+  await time.tick(20 * 60000);
+  assert.equal(reloads.length, 0);
+  await time.tick(10 * 60000);
+  assert.equal(reloads.length, 0);
+  await time.tick(60000);
+  assert.deepEqual(reloads, [{ id: 0, reason: 'Recarregada após 30 min aberta, para liberar memória.' }]);
+  monitor.stopAll();
+});

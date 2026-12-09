@@ -57,7 +57,7 @@ let config = { objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', ale
 const bools = (value, fallback) => (Array.isArray(value) && value.length === 4 ? value.map(v => (typeof v === 'boolean' ? v : fallback)) : null);
 const isOrder = value => Array.isArray(value) && value.length === 4 && [0, 1, 2, 3].every(id => value.includes(id));
 const NOTIFY_KEYS = Object.keys(config.notify);
-const MEMORY_LIMITS = [400, 500, 600, 800, 1000], MEMORY_HOURS = [0, 6, 12, 24];
+const MEMORY_LIMITS = [400, 500, 600, 800, 1000], MEMORY_HOURS = [0, 0.5, 1, 2, 4, 6, 8, 12, 24];
 try {
   const saved = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   config.objectives = { tasks: sanitizeTasks(saved.objectives?.tasks) };

@@ -255,7 +255,8 @@ function createMonitor({ accounts, label, options, focused = () => null, saveVot
     const pick = candidates[0], state = game(pick.id);
     lastReloadAt = now();
     reloads.set(pick.id, { at: now(), mb: pick.mb, place: state.place(), hunt: state.hunt(), checked: false });
-    const reason = pick.tooBig ? `Recarregada para liberar memória (${pick.mb} MB).` : `Recarregada após ${settings.hours} h aberta, para liberar memória.`;
+    const interval = settings.hours < 1 ? `${settings.hours * 60} min` : `${settings.hours} h`;
+    const reason = pick.tooBig ? `Recarregada para liberar memória (${pick.mb} MB).` : `Recarregada após ${interval} aberta, para liberar memória.`;
     remember(pick.id, 'memoria', reason);
     reload(pick.id, reason);
     changed();
