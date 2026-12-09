@@ -40,6 +40,7 @@ Processo principal (main):
 Preload e interface (renderer):
 - `preload.js` — expõe `window.poke = { command, onState }` para as views da interface.
 - `index.html` + `renderer.js` + `styles.css` — barra de cima e painel de Configurações.
+- `rail.*` e `status.*` — superfícies locais isoladas, com apresentação pura em `chrome-ui.js`. O main verifica webContents, frame principal e URL local antes da lista fechada de comandos e valores por origem em `command-guard.js`. Não disponibilize o estado inteiro às views auxiliares.
 - `cards.*` — view isolada dos cartões; só recebe os dados filtrados de `light-mode.js`.
 - `toggle.*` — botão que mostra/esconde a barra.
 - `grid-shortcut.*` — botão de voltar ao grid com a barra escondida.

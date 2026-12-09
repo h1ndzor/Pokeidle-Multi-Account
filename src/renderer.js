@@ -323,6 +323,15 @@ const settingsTabs = [...document.querySelectorAll('#settings-tabs [role=tab]')]
 const hasSection = id => settingsTabs.some(tab => tab.dataset.panel === id);
 const storedSection = () => { try { return localStorage.getItem('settings-section'); } catch { return null; } };
 let settingsOpen = false;
+let handledSection = 0, lastIndicators = '';
+function publishIndicators(unseen) {
+  const tab = currentSection.replace(/-panel$/, '');
+  const section = ['summary', 'activity', 'objectives', 'twitch', 'kick', 'lives'].includes(tab) ? tab : 'settings';
+  const signature = section + ':' + unseen;
+  if (lastIndicators === signature) return;
+  lastIndicators = signature;
+  void window.poke.command('rail-indicators', { section, activity: unseen }).catch(() => { lastIndicators = ''; });
+}
 let pendingSection = null; // Seção pedida por um atalho (ex.: 🎥) enquanto o painel abre.
 let currentSection = hasSection(storedSection()) ? storedSection() : 'summary-panel';
 // O histórico usa os avisos existentes, sem comandos ou persistência dos textos.
@@ -350,6 +359,7 @@ function renderActivity(state) {
   }
   const unseen = activity.newCount(items, lastSeenAt);
   document.querySelector('#badge-activity').textContent = unseen ? String(unseen) : '';
+  publishIndicators(unseen);
   const totals = activity.counts(items);
   for (const { id, entry, button } of activityButtons) {
     button.textContent = `${entry.label} (${totals[id]})`;
@@ -728,7 +738,6 @@ function render(state) {
     document.querySelector('#update-check').disabled = !['idle', 'current', 'error'].includes(update.phase);
     document.querySelector('#update-install').hidden = update.phase !== 'ready' || waiting;
     document.querySelector('#update-cancel').hidden = !waiting;
-    document.querySelector('#settings .label').textContent = update.phase === 'ready' ? 'Configurações •' : 'Configurações';
     const ready = document.querySelector('#update-ready');
     ready.hidden = update.phase !== 'ready' && update.phase !== 'installing';
     ready.disabled = update.phase === 'installing' || waiting;
@@ -738,12 +747,14 @@ function render(state) {
   }
   document.querySelector('header').hidden = state.headerHidden;
   const opening = state.addressOpen && !settingsOpen;
-  const closingPanel = !state.addressOpen && settingsOpen;
   settingsOpen = state.addressOpen;
   settingsPanel.hidden = !settingsOpen;
-  document.querySelector('#settings').setAttribute('aria-expanded', String(settingsOpen));
-  if (opening) { showSection(pendingSection ?? currentSection, true); pendingSection = null; }
-  if (closingPanel && settingsPanel.contains(document.activeElement)) document.querySelector('#settings').focus();
+  if (settingsOpen && state.sectionRequest?.serial > handledSection) {
+    handledSection = state.sectionRequest.serial;
+    const section = state.sectionRequest.section;
+    pendingSection = null;
+    showSection(section === 'settings' ? (state.update?.phase === 'ready' ? 'app-updates' : currentSection) : section + '-panel', true);
+  } else if (opening) { showSection(pendingSection ?? currentSection, true); pendingSection = null; }
   renderBadges(state);
   if (document.activeElement !== document.querySelector('#url')) document.querySelector('#url').value = state.url;
   const activeMode = PokeBar.activeMode(state);
@@ -1014,7 +1025,6 @@ function renderPasse(state) {
     : ready ? `Prêmio do Passe de Batalha para pegar: ${names.join(', ')}. Clique para pegar em todas as contas (Ctrl+Alt+P).`
       : 'Passe de Batalha: nenhum prêmio pendente agora. Clique para conferir em todas as contas (Ctrl+Alt+P).';
 }
-document.querySelector('#settings').onclick = () => command('address');
 document.querySelector('#apply-all').onclick = () => saveBrowsers(Array(4).fill(browserChoices[0]));
 document.querySelector('#address').onsubmit = event => {
   event.preventDefault(); command('url', document.querySelector('#url').value.trim());

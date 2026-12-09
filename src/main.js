@@ -20,7 +20,8 @@ const { createUltra } = require('./ultra');
 const { createRemoteAlerts, validSecret, validChat, CHANNELS: REMOTE_CHANNELS, DEFAULT_TYPES: REMOTE_DEFAULT_TYPES } = require('./remote-alerts');
 const { createPasse } = require('./passe');
 const { createTorreAuto, TARGETS: TORRE_TARGETS, validHour, ENTRY_HOUR, REMIND_HOUR: TORRE_REMIND_HOUR } = require('./torre-auto');
-const { frame, normalizeViewMode, slotRect } = require('./ui-layout');
+const { allowed } = require('./command-guard');
+const { frame, COMPACT_WIDTH, normalizeRail, normalizeViewMode, slotRect } = require('./ui-layout');
 const { createKickWatch } = require('./kick-watch');
 const { createKickBridge } = require('./kick-bridge');
 const { buildUserscript, KICK_SCRIPT_VERSION } = require('./kick-userscript');
@@ -44,7 +45,7 @@ const configPath = path.join(app.getPath('userData'), 'preferences.json');
 const uiPath = path.join(__dirname, 'index.html');
 const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
-let config = { twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
+let config = { rail: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true, objetivos: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null, reportBounds: null,
@@ -64,6 +65,7 @@ const NOTIFY_KEYS = Object.keys(config.notify);
 const MEMORY_LIMITS = [400, 500, 600, 800, 1000], MEMORY_HOURS = [0, 0.5, 1, 2, 4, 6, 8, 12, 24];
 try {
   const saved = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  config.rail = normalizeRail(saved.rail);
   config.twitch = normalizeConfig(saved.twitch);
   config.objectives = { tasks: sanitizeTasks(saved.objectives?.tasks) };
   config.accountCount = saved.accountCount === 3 ? 3 : 4;
@@ -148,6 +150,9 @@ let addressOpen = false;
 let headerHidden = false;
 let uiView; // Barra de cima e Configurações (index.html), acima das contas.
 let uiTransparent = null;
+let railView, statusView;
+let railSection = 'settings', activityBadge = 0;
+let sectionRequest = null, sectionSerial = 0;
 let toggleView;
 let gridShortcutView;
 let closing = false;
@@ -540,9 +545,13 @@ function measureUsage() {
 }
 function updateMetrics() {
   clearInterval(metricsTimer); metricsTimer = null; usage = null;
-  if (closing || !win || (!reportWindow && (!addressOpen || headerHidden || win.isMinimized()))) return;
+  if (closing || !win || (!reportWindow && (headerHidden || win.isMinimized() || !win.isVisible()))) return;
   measureUsage(); // Primeira amostra inicia o intervalo de CPU.
-  metricsTimer = setInterval(() => { measureUsage(); publish(); }, 3000);
+  metricsTimer = setInterval(() => {
+    measureUsage();
+    if (addressOpen) publish();
+    else { publishStatus(); publishReport(); }
+  }, 3000);
   metricsTimer.unref();
 }
 function state() {
@@ -550,7 +559,7 @@ function state() {
   const kick = { enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+  return { rail: config.rail, sectionRequest, appVersion: app.getVersion(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
@@ -615,10 +624,27 @@ function toggleReport() {
   popup.loadFile(reportPath);
   updateMetrics(); publish();
 }
+function publishRail(data) {
+  if (closing || !railView || railView.webContents.isDestroyed()) return;
+  const daily = data.objectives.diaria;
+  railView.webContents.send('state', { ...config.rail, active: addressOpen ? railSection : 'accounts',
+    activity: activityBadge, objectives: Math.max(0, daily.total - daily.done),
+    lives: data.game.lives.length, ready: data.update?.phase === 'ready', compact: win.getContentSize()[0] < COMPACT_WIDTH });
+}
+function publishStatus() {
+  if (closing || !statusView || statusView.webContents.isDestroyed()) return;
+  statusView.webContents.send('state', { total: usage?.total, count: accounts.filter(a => a.view).length,
+    version: app.getVersion(), reportOpen: Boolean(reportWindow) });
+}
 function publish() {
   publishReport();
   publishCards();
-  if (uiView && !uiView.webContents.isDestroyed() && !closing) uiView.webContents.send('state', state());
+  if (uiView && !uiView.webContents.isDestroyed() && !closing) {
+    const data = state();
+    uiView.webContents.send('state', data);
+    publishRail(data);
+    publishStatus();
+  }
   if (toggleView && !toggleView.webContents.isDestroyed() && !closing) toggleView.webContents.send('state', { headerHidden });
 }
 function ensureCards() {
@@ -637,7 +663,7 @@ function ensureCards() {
     return view;
   });
   // Mantém as Configurações e os botões acima dos cartões recém-criados.
-  for (const view of [uiView, toggleView, gridShortcutView]) {
+  for (const view of [railView, statusView, uiView, toggleView, gridShortcutView]) {
     if (!view) continue;
     win.contentView.removeChildView(view); win.contentView.addChildView(view);
   }
@@ -655,7 +681,12 @@ function layout() {
   else if (cardsViews.length) destroyCards();
   const [width, height] = win.getContentSize();
   // As contas sempre começam abaixo da barra: as Configurações abrem por cima delas, sem redimensionar o jogo.
-  const { top, ui, overlay } = frame({ width, height, headerHidden, settingsOpen: addressOpen });
+  const { rail, status, content, ui, overlay } = frame({ width, height, headerHidden, settingsOpen: addressOpen, ...config.rail });
+  for (const [view, bounds] of [[railView, rail], [statusView, status]]) {
+    if (!view) continue;
+    view.setVisible(Boolean(bounds));
+    if (bounds) view.setBounds(bounds);
+  }
   if (uiView) {
     uiView.setVisible(Boolean(ui));
     if (ui) uiView.setBounds(ui);
@@ -667,7 +698,7 @@ function layout() {
     gridShortcutView.setBounds({ x: 0, y: 0, width: 36, height: 36 });
     gridShortcutView.setVisible(headerHidden && selected !== null);
   }
-  const available = Math.max(1, height - top);
+  const slot = { left: content.x, top: content.y, width: content.width, height: content.height };
   const order = visibleOrder();
   const plan = lightPlan();
   if (config.lightMode && selected === null) lastActiveAccount = plan.focus;
@@ -683,15 +714,15 @@ function layout() {
     view.setVisible(visible);
     if (card) {
       const target = cardsViews[id];
-      target.setBounds(slotRect({ mode: config.viewMode, count: config.accountCount === 3 ? 3 : 4, index: i, width, top, height: available }));
+      target.setBounds(slotRect({ mode: config.viewMode, count: config.accountCount === 3 ? 3 : 4, index: i, ...slot }));
       target.setVisible(true);
     }
     if (!visible) return; // Ocultar não fecha nem recria a página.
     if (selected !== null) {
-      view.setBounds({ x: 0, y: top, width, height: available });
+      view.setBounds(content);
       return;
     }
-    view.setBounds(slotRect({ mode: config.viewMode, count: config.accountCount === 3 ? 3 : 4, index: i, width, top, height: available }));
+    view.setBounds(slotRect({ mode: config.viewMode, count: config.accountCount === 3 ? 3 : 4, index: i, ...slot }));
   });
 }
 function loadAccount(account) {
@@ -815,7 +846,7 @@ async function setAccountEnabled(id, enabled, accountCount = config.accountCount
   if (enabled) {
     accounts[id] = createAccount(id);
     // A barra (com as Configurações) e os botões flutuantes devem continuar acima das páginas recém-criadas.
-    for (const view of [...cardsViews, uiView, toggleView, gridShortcutView]) { win.contentView.removeChildView(view); win.contentView.addChildView(view); }
+    for (const view of [...cardsViews, railView, statusView, uiView, toggleView, gridShortcutView]) { win.contentView.removeChildView(view); win.contentView.addChildView(view); }
     void startAccount(accounts[id], id);
   } else {
     old.health.stop(); sniper.closeCockpit(id); ultra.forget(id); passe.forget(id); monitor.forget(id); torreSwap.forget(id); torreAuto.forget(id);
@@ -859,6 +890,20 @@ function createWindow(startHidden) {
   installReloadKeys(win.webContents);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   // A interface fica numa view acima das contas: assim o painel de Configurações desce por cima das telas.
+  function chromeView(name) {
+    const view = new WebContentsView({ webPreferences: {
+      preload: path.join(__dirname, 'preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true
+    } });
+    win.contentView.addChildView(view);
+    view.webContents.on('will-navigate', event => event.preventDefault());
+    view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    installReloadKeys(view.webContents);
+    view.webContents.on('did-finish-load', publish);
+    view.webContents.loadFile(path.join(__dirname, name + '.html'));
+    return view;
+  }
+  railView = chromeView('rail');
+  statusView = chromeView('status');
   uiView = new WebContentsView({ webPreferences: {
     preload: path.join(__dirname, 'preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false
   } });
@@ -896,8 +941,14 @@ function createWindow(startHidden) {
   // Passe e Torre diária continuam com o app minimizado (pegar sozinho e lembretes).
   dailyTimer = setInterval(() => { if (!closing) { void passe.refreshAll(); void torreAuto.tick(); kickWatch.tick(); objectiveAlerts.tick(); } }, 20000);
   ultraTimer.unref();
-  win.on('resize', layout);
-  for (const name of ['minimize', 'restore', 'show']) win.on(name, () => { layout(); updateMetrics(); publish(); });
+  let compactRail = win.getContentSize()[0] < COMPACT_WIDTH;
+  win.on('resize', () => {
+    layout();
+    const compact = win.getContentSize()[0] < COMPACT_WIDTH;
+    if (compact !== compactRail) { compactRail = compact; publishRail(state()); }
+  });
+  updateMetrics();
+  for (const name of ['minimize', 'restore', 'show', 'hide']) win.on(name, () => { layout(); updateMetrics(); publish(); });
   win.on('close', event => {
     if (trayControl.onWindowClose(event) === 'hidden') return;
     if (closing) return;
@@ -922,6 +973,8 @@ function createWindow(startHidden) {
     if (uiView && !uiView.webContents.isDestroyed()) uiView.webContents.close();
     if (toggleView && !toggleView.webContents.isDestroyed()) toggleView.webContents.close();
     if (gridShortcutView && !gridShortcutView.webContents.isDestroyed()) gridShortcutView.webContents.close();
+    for (const view of [railView, statusView]) if (view && !view.webContents.isDestroyed()) view.webContents.close();
+    railView = statusView = null;
     destroyCards();
     gridShortcutView = null;
     toggleView = null;
@@ -987,6 +1040,28 @@ else {
     require('electron').autoUpdater.on('before-quit-for-update', () => { trayControl.markQuitting(); closing = true; closeTwitch(); });
     // Apenas a interface local recebe acesso a estes comandos.
     ipcMain.handle('command', async (event, command, value) => {
+      for (const [origin, view] of [['rail', railView], ['status', statusView]]) {
+        if (!view || event.sender !== view.webContents) continue;
+        if (closing || !win || event.senderFrame !== view.webContents.mainFrame ||
+            event.senderFrame.url !== pathToFileURL(path.join(__dirname, origin + '.html')).href ||
+            !allowed(origin, command, value)) throw new Error('Comando inválido');
+        if (command === 'report-toggle') toggleReport();
+        else if (command === 'rail-collapse') {
+          const previous = config.rail;
+          config.rail = { collapsed: value };
+          try { save(); } catch (error) { config.rail = previous; throw error; }
+        } else if (command === 'close-panels') closeSettingsPanel();
+        else {
+          addressOpen = true;
+          railSection = value;
+          sectionRequest = { section: value, serial: ++sectionSerial };
+          void monitor.probeAll();
+        }
+        layout();
+        if (command === 'open-section') uiView.webContents.focus();
+        publish();
+        return null;
+      }
       const fromReport = reportWindow && event.sender === reportWindow.webContents &&
         event.senderFrame === reportWindow.webContents.mainFrame && event.senderFrame.url === pathToFileURL(reportPath).href;
       if (fromReport) {
@@ -1022,6 +1097,11 @@ else {
       if (!win || !uiView || event.sender !== uiView.webContents ||
           event.senderFrame !== uiView.webContents.mainFrame ||
           event.senderFrame.url !== pathToFileURL(uiPath).href) throw new Error('Origem inválida');
+      if (command === 'rail-indicators') {
+        if (!allowed('rail', 'open-section', value?.section) || !Number.isSafeInteger(value.activity) || value.activity < 0) throw new Error('Valor inválido');
+        railSection = value.section; activityBadge = value.activity;
+        publishRail(state()); return null;
+      }
       if (command === 'state') return state();
       if (command === 'report-toggle') {
         if (value !== undefined) throw new Error('Comando inválido');
@@ -1067,7 +1147,7 @@ else {
       else if (command === 'address') {
         // true abre, false fecha (Esc, ✕ ou clique fora do painel); sem valor, alterna.
         if (value != null && typeof value !== 'boolean') throw new Error('Valor inválido');
-        addressOpen = typeof value === 'boolean' ? value : !addressOpen; layout(); updateMetrics(); if (addressOpen) void monitor.probeAll();
+        addressOpen = typeof value === 'boolean' ? value : !addressOpen; layout(); updateMetrics(); if (addressOpen) void monitor.probeAll(); else railView?.webContents.focus();
       }
       else if (command === 'torre-swap') {
         if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3 || typeof value.enabled !== 'boolean') throw new Error('Conta inválida');

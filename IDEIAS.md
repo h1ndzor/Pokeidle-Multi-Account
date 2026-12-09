@@ -33,6 +33,8 @@ Pode se inspirar na organização das telas; nunca copiar código, textos, image
 - **Tela Início:** resumo com lives e monitor numa tela só.
 
 ## Feito
+
+- Trilho lateral recolhível e barra de status com acesso ao relatório flutuante.
 - Iniciar com o Windows, com abertura escondida quando a bandeja está ligada.
 
 - **Visual Pulso:** barra e Configurações renovadas, com fontes e ícones livres.

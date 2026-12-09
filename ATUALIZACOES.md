@@ -1,5 +1,9 @@
 # Atualizações do aplicativo
 
+## 1.0.0-beta.2
+
+- O trilho lateral abre as seções das Configurações e pode ser recolhido. A barra inferior mostra CPU, memória, contas abertas e versão, e permite alternar o relatório flutuante.
+
 ## 1.0.0-beta.1
 
 - A Twitch é experimental e começa desligada.

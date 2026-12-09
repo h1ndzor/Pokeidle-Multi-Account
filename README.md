@@ -2,6 +2,12 @@
 
 Aplicativo para Windows que reúne **três ou quatro contas independentes do [PokeIdle](https://pokeidle.io)** na mesma janela, com login, zoom e áudio separados.
 
+## Trilho lateral e barra de status
+
+Use o trilho para abrir uma seção das Configurações. **Contas** fecha o painel sem mudar o modo de visão.
+**Recolher trilho** deixa só os ícones; **Expandir trilho** traz os nomes de volta. Abaixo de 1100 px ele fica recolhido automaticamente.
+A barra inferior mostra CPU, memória do app, contas abertas e versão. Clique em **Relatório flutuante** para abrir ou fechar o relatório.
+
 ## Instalar
 
 Baixe o [instalador online](https://github.com/h1ndzor/Pokeidle-Multi-Account/releases/latest/download/PokeIdle-Multi-Install.exe), execute e clique em **Baixar e instalar**. Ele busca a última versão estável. Depois abra o app e faça login em cada conta que deseja usar.
@@ -17,7 +23,7 @@ O **instalador online** `PokeIdle-Multi-Install.exe` está disponível nas relea
 - **Áudio:** use **🔊 / 🔇** para silenciar ou ativar o som de cada conta. A escolha fica salva.
 - **Recarregar:** clique em **↻** para atualizar apenas aquela conta. Dentro do jogo, **F5** também recarrega. Para atualizações do jogo, use **Ctrl+F5** ou **Shift+clique em ↻** para recarregar ignorando o cache.
 - **Esconder a barra:** clique em **⌃** no canto superior direito para ganhar espaço. O botão flutuante **☰** mostra os controles novamente. Com uma conta ampliada e a barra escondida, o canto superior esquerdo tem uma área clicável de 36×36 pixels para voltar ao grid; ela fica transparente e revela o ícone ao passar o mouse ou receber foco.
-- **Configurações:** o botão **Configurações** (canto direito da barra) abre um painel que desce por cima das telas, sem mudar o tamanho das contas. O menu à esquerda divide os assuntos (**Resumo**, **Atividade**, **Objetivos**, **Lives e links**, **Contas**, **Rotom Sniper**, **/hunt**, **Torre**, **Alertas**, **Desempenho** e **Atualizações**) e mostra uma seção por vez; os números ao lado de cada item avisam o que precisa de atenção (contas com problema, lives no ar, extensões carregadas, versão nova). Feche com **Esc**, com o **✕** ou clicando fora do painel; ampliar uma conta, voltar ao grid ou clicar numa notificação também fecha. Ele reabre na última seção usada.
+- **Configurações:** o botão **Configurações** (no trilho lateral) abre um painel que desce por cima das telas, sem mudar o tamanho das contas. O menu à esquerda divide os assuntos (**Resumo**, **Atividade**, **Objetivos**, **Lives e links**, **Contas**, **Rotom Sniper**, **/hunt**, **Torre**, **Alertas**, **Desempenho** e **Atualizações**) e mostra uma seção por vez; os números ao lado de cada item avisam o que precisa de atenção (contas com problema, lives no ar, extensões carregadas, versão nova). Feche com **Esc**, com o **✕** ou clicando fora do painel; ampliar uma conta, voltar ao grid ou clicar numa notificação também fecha. Configurações reabre na última seção usada; se houver atualização pronta, leva à seção Atualizações.
 - **Links e lives:** em **Configurações → Lives e links**, escolha o navegador de cada conta: padrão do Windows, Chrome, Edge, Firefox ou **No aplicativo**. Isso vale para links de nova aba/janela e links diretos da Twitch. O navegador externo usa seus próprios logins; **No aplicativo** substitui a página daquela conta pelo link.
 - **Votação nas contas 2, 3 e 4:** o botão VOTE do jogo (IdleHub, `idlehub.io/votar/…`, e o antigo TopIdle) abre em um popup com a sessão da conta correspondente, preservando o nick enviado pelo jogo. O jogo permanece aberto. Faça login e vote manualmente; o popup fecha se o site solicitar, ou pelo **X**. O login Google pode bloquear navegadores embutidos; o login real com Google/Discord ainda precisa ser validado.
 - **Lives da conta principal (Conta 1):** escolha **Padrão do Windows** ou um navegador instalado em **Configurações → Lives e links** para essa conta. Os links da Twitch abrem nesse navegador.
