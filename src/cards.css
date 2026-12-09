@@ -1,7 +1,11 @@
 /* Cartões ocupam apenas seu quadrante nativo; nenhuma camada cobre o jogo em foco. */
-html, body { margin: 0; height: 100%; background: #101722; color: #e5e7eb; font-family: system-ui, sans-serif; }
+html, body { margin: 0; height: 100%; background: var(--ink-900); color: var(--text); font-family: var(--font-body); }
 main { padding: 12px; }
-button { width: 100%; padding: 20px; text-align: left; color: inherit; background: #1c2738; border: 1px solid #445168; border-radius: 12px; font: inherit; cursor: pointer; }
-button:focus-visible { outline: 3px solid #60a5fa; }
+button { width: 100%; padding: 20px; text-align: left; color: inherit; background: var(--ink-800); border: 1px solid var(--ink-600); border-radius: var(--radius-md); font: inherit; cursor: pointer; }
+button:focus-visible { outline: 3px solid var(--signal); }
 h2 { margin-top: 0; }
 p { margin: 8px 0; }
+
+/* Nomes em destaque e métricas alinhadas sem alterar as medidas. */
+h2 { font-family: var(--font-display); }
+p:has(span), p:nth-of-type(3), p:last-child { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
