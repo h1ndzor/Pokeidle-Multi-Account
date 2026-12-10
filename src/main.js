@@ -21,7 +21,7 @@ const { createUltra } = require('./ultra');
 const { createRemoteAlerts, validSecret, validChat, CHANNELS: REMOTE_CHANNELS, DEFAULT_TYPES: REMOTE_DEFAULT_TYPES } = require('./remote-alerts');
 const { createPasse } = require('./passe');
 const { createTorreAuto, TARGETS: TORRE_TARGETS, validHour, ENTRY_HOUR, REMIND_HOUR: TORRE_REMIND_HOUR } = require('./torre-auto');
-const { allowed } = require('./command-guard');
+const { allowed, LOG_COMMANDS } = require('./command-guard');
 const { createAppLog, describe, gone, localStamp } = require('./app-log');
 const { focusRects, frame, COMPACT_WIDTH, normalizeRail, normalizeViewMode, slotRect } = require('./ui-layout');
 const { createKickWatch } = require('./kick-watch');
@@ -1250,6 +1250,17 @@ else {
         if (!Number.isSafeInteger(value?.activity) || value.activity < 0) throw new Error('Valor inválido');
         activityBadge = value.activity;
         publishRail(state()); return null;
+      }
+      if (LOG_COMMANDS.includes(command)) {
+        // Registro de erros: a tela pede as linhas quando abre (o estado público não as carrega). Não aceita valor.
+        if (!allowed('ui', command, value)) throw new Error('Comando inválido');
+        if (command === 'log-open-folder') {
+          const problem = await shell.openPath(appLog.folder);
+          if (problem) throw new Error('Não foi possível abrir a pasta do registro: ' + problem);
+          return true;
+        }
+        if (command === 'log-clear' && !appLog.clear()) throw new Error('Não foi possível limpar o registro. Feche o arquivo de log aberto em outro programa e tente de novo.');
+        return appLog.read(150).join('\n');
       }
       if (command === 'state') return state();
       if (command === 'report-toggle') {

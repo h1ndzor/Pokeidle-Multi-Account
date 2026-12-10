@@ -260,3 +260,15 @@ test('o processo principal registra início, fim e as falhas do app, das contas 
   assert.doesNotMatch(main, /appLog\.\w+\([^\n]*config\.names/, 'o nome escolhido para a conta nunca vai ao registro');
   assert.doesNotMatch(main.match(/function state\(\) \{[\s\S]*?\n\}\n/)[0], /appLog/, 'o estado público não carrega o registro');
 });
+
+test('os comandos do registro chegam só pela interface principal, sem valor e depois da conferência de origem', () => {
+  const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+  const start = main.indexOf('if (LOG_COMMANDS.includes(command)) {');
+  assert.ok(start > 0);
+  assert.ok(main.indexOf("throw new Error('Origem inválida')") < start, 'a origem é conferida antes');
+  const block = main.slice(start, main.indexOf('\n      }\n', start));
+  assert.match(block, /if \(!allowed\('ui', command, value\)\) throw new Error\('Comando inválido'\);\s+if \(command === 'log-open-folder'\)/, 'valida antes de executar');
+  assert.match(block, /shell\.openPath\(appLog\.folder\)/);
+  assert.match(block, /appLog\.clear\(\)/);
+  assert.match(block, /return appLog\.read\(150\)\.join\('\\n'\)/);
+});
