@@ -10,3 +10,23 @@ test('controles antigos permanecem na cápsula, menu individual ou ações da ba
   for (const id of ['lives','dailies','update-ready','view-modes']) assert.ok(html.includes('id="'+id+'"'));
   assert.match(renderer,/tools.append\(\.\.\.card.querySelectorAll\('\.minus,\.zoom,\.plus,\.refresh,\.sniper,\.mute'\)/);
 });
+test('CSS e geometria nativa usam a mesma largura local e as duas alturas', () => {
+  const css = fs.readFileSync(require.resolve('../src/styles.css'), 'utf8');
+  const {COMPACT_WIDTH,frame} = require('../src/ui-layout');
+  const height = w => frame({width:w+56,height:703,collapsed:true}).bar.height;
+  assert.ok(css.includes('--toolbar-height: '+height(COMPACT_WIDTH+1)+'px'));
+  assert.ok(css.includes('@media (max-width: '+COMPACT_WIDTH+'px) {\n  :root { --toolbar-height: '+height(COMPACT_WIDTH)+'px;'));
+});
+test('contraste AA dos textos, seleção e recuperação nas três paletas', () => {
+  const css = fs.readFileSync(require.resolve('../src/tokens.css'), 'utf8');
+  const colors = block => Object.fromEntries([...block.matchAll(/--([\w-]+): #(\w{6});/g)].map(m => [m[1],m[2]]));
+  const luma = hex => hex.match(/../g).map(c => parseInt(c,16)/255).map(v => v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
+  const base=colors(css.split('}')[0]);
+  for(const theme of ['gelo','brasa','nevoa']){
+    const palette={...base,...colors(css.split('data-palette="'+theme+'"]').at(1)?.split('}')[0]||'')};
+    for(const [fg,bg] of [['text','ink-850'],['text-dim','ink-850'],['signal','signal-ink'],['danger-text','danger-ink'],['ink-950','signal']]){
+      const [lo,hi]=[luma(palette[fg]),luma(palette[bg])].sort((a,b)=>a-b);
+      assert.ok((hi+.05)/(lo+.05)>=4.5,theme+': '+fg+'/'+bg);
+    }
+  }
+});

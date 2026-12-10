@@ -47,9 +47,9 @@ for (let id = 0; id < 4; id++) {
   for (const [key, value] of Object.entries({ cx: '7', cy: '7', r: '5', fill: 'none', stroke: 'currentColor', 'stroke-width': '2' })) circle.setAttribute(key, value);
   svg.appendChild(circle); ring.appendChild(svg);
   const nameButton = card.querySelector('.select');
-  nameButton.before(ring);
+  const caption = document.createElement('span'); caption.className = 'capsule-name';
   const xph = document.createElement('span'); xph.className = 'xph';
-  nameButton.after(xph);
+  nameButton.replaceChildren(ring, caption, xph);
   card.querySelector('.select').onclick = () => command('focus', { id });
   const sniperButton = document.createElement('button');
   sniperButton.className = 'sniper';
@@ -785,6 +785,7 @@ function render(state) {
   renderBadges(state);
   if (document.activeElement !== document.querySelector('#url')) document.querySelector('#url').value = state.url;
   const activeMode = PokeBar.activeMode(state);
+  for (const id of ['ultra','passe','dailies','lives','update-ready','grid','columns','focus-mode']) { const b = document.getElementById(id); b.setAttribute('aria-label', b.title || b.textContent.trim()); }
   const canFocus = state.accounts.some(account => account.enabled && account.id < state.accountCount);
   document.querySelectorAll('#view-modes [data-mode]').forEach(button => {
     const active = button.dataset.mode === activeMode;
@@ -800,13 +801,13 @@ function render(state) {
     browserOptions.children[account.id].hidden = outsideMode;
     document.querySelectorAll('#identities .identity')[account.id].hidden = outsideMode;
     document.querySelectorAll('#account-power label')[account.id].hidden = outsideMode;
-    card.querySelector('.select').textContent = String(account.id + 1).padStart(2, '0') + ' · ' + account.name;
+    card.querySelector('.capsule-name').textContent = String(account.id + 1).padStart(2, '0') + ' · ' + account.name;
     card.style.order = String(Math.max(0, state.order.indexOf(account.id)));
     const capsule = window.PokeBar.capsuleOf(account);
     for (const pulse of ['off', 'ok', 'slow', 'problem', 'busy', 'waiting']) card.classList.toggle('pulse-' + pulse, capsule.pulse === pulse);
     card.classList.toggle('attention', capsule.attention);
     const warning = { problem: '⚠ Sem sinal', waiting: '◌ Sem sinal', slow: '◷ Lento' }[capsule.pulse];
-    card.querySelector('.xph').textContent = warning || (capsule.xpText && capsule.xpText + '/h');
+    card.querySelector('.xph').textContent = warning || (capsule.xpText && capsule.xpText + ' XP/h');
     card.querySelector('.more').title = 'Mais opções: ' + account.name;
     card.querySelector('.more').setAttribute('aria-label', card.querySelector('.more').title);
     card.querySelector('.xph').title = capsule.xpTitle;
@@ -832,6 +833,7 @@ function render(state) {
     mute.setAttribute('aria-label', mute.title);
     mute.setAttribute('aria-pressed', String(account.muted));
     const status = account.health?.problem ? account.health.message : account.game?.problem || account.linkStatus || account.status;
+    card.querySelector('.select').setAttribute('aria-label', [account.name, warning, capsule.xpTitle].filter(Boolean).join(' · '));
     card.querySelector('.select').title = `${account.name}: ${status}${gameLine(account.game)}`;
     card.querySelector('.status').textContent = status;
     card.querySelector('.status').title = status;
@@ -999,7 +1001,7 @@ function renderMenu(state) {
   if (!a) { if (menu.open) menu.close(); return; }
   pa('#menu-heading').textContent = 'Opções · ' + a.name;
   if (document.activeElement !== pa('#menu-name')) pa('#menu-name').value = a.name;
-  pa('#menu-tools').append(toolRows[id]); toolRows[id].hidden = false;
+  if (toolRows[id].parentNode !== pa('#menu-tools')) pa('#menu-tools').append(toolRows[id]); toolRows[id].hidden = false;
   pa('#menu-left').disabled = state.order.indexOf(id) <= 0;
   pa('#menu-right').disabled = state.order.indexOf(id) >= state.order.length - 1;
   pa('#menu-light').checked = state.lightMode; pa('#menu-pin').checked = state.lightPinned[id];

@@ -671,7 +671,7 @@ function publishStatus() {
     version: app.getVersion(), reportOpen: Boolean(reportWindow) });
 }
 function publish() {
-  const next = accounts.map((a, id) => a.view ? recoveryOf(a.health?.state(), monitor.problemOf(id), recovery[id], Date.now()) : null);
+  const next = accounts.map((a, id) => a.view && id < config.accountCount ? recoveryOf(a.health?.state(), monitor.problemOf(id), recovery[id], Date.now()) : null);
   const changed = next.some((r, i) => Boolean(r) !== Boolean(recovery[i])) || next.length !== recovery.length;
   recovery = next;
   if (changed && !closing) layout();
@@ -1119,6 +1119,7 @@ else {
       const senderCard = cardsViews.findIndex(view => event.sender === view.webContents &&
         event.senderFrame === view.webContents.mainFrame && event.senderFrame.url === pathToFileURL(cardsPath).href);
       if (senderCard !== -1) {
+        if (page !== 'contas' || accountMenu !== null) throw new Error('Cartão inativo');
         if (selected === null && recovery[senderCard] && visibleOrder().includes(senderCard) && accounts[senderCard]?.view && allowed('recovery', command, value)) {
           if (command === 'recovery-refresh') refreshAccount(senderCard);
           else {
@@ -1163,7 +1164,7 @@ else {
       }
       if (command === 'refresh-active') {
         if (!allowed('ui', command, value)) throw new Error('Comando inválido');
-        const id = selected ?? lastActiveAccount;
+        const id = selected ?? (accounts[lastActiveAccount]?.view ? lastActiveAccount : visibleOrder().find(i => accounts[i]?.view));
         if (accounts[id]?.view) refreshAccount(id, value);
         return state();
       }

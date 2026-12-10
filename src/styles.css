@@ -397,3 +397,16 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
   .top { flex-wrap:wrap; align-content:center; gap:3px; }
   #accounts { flex-basis:100%; }
 }
+.controls .select { display:grid; grid-template-columns:14px minmax(0,1fr); align-items:center; gap:0 5px; padding:1px 3px; line-height:1.1; text-align:left; }
+.controls .pulse-ring { grid-row:span 2; align-self:center; }
+.capsule-name,.controls .xph { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.capsule-name { font-size:13px; }
+.controls .xph { font-size:11px; grid-column:2; }
+.controls .more { padding:4px; }
+.top .view-label { display:inline; }
+#view-modes button { padding:4px 6px; }
+.menu-tools button { min-width:30px; min-height:30px; }
+@media(max-width:1100px) {
+  #view-modes { margin-right:auto; }
+  .controls .select { padding:0 2px; }
+}

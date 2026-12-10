@@ -32,6 +32,8 @@ Pode se inspirar na organização das telas; nunca copiar código, textos, image
 - **Avisos novos:** venda concluída no mercado, mensagem privada (DM), live parou; shiny com espécie e IV.
 
 ## Feito
+
+- Contas: barra única, coluna recolhível no Foco e recuperação no quadrante com falha.
 - Casca da UI v3: trilho por página, contas numeradas e barra de status.
 - Início: resumo das contas em painel, monitor de recursos e atividade recente.
 

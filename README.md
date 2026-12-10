@@ -244,3 +244,7 @@ Em Desempenho, escolha a paleta Gelo, Brasa ou Névoa. O número e o nome identi
 O aplicativo abre em **Contas**. No trilho expandido, clique no nome de uma conta para ampliá-la.
 Painel, Objetivos, Atividade, Farming, Automação e Ajustes abrem as seções correspondentes.
 Use Esc para voltar aos jogos. O Relatório abre pelo trilho ou pela barra inferior.
+
+### Controles das contas
+Clique na cápsula numerada para ampliar a conta ou voltar à grade. A engrenagem reúne nome, posição, som, zoom, navegador, modo leve e recarga (Shift ignora o cache). O zoom da grade é independente do zoom ampliado. No Foco, use a seta lateral ou **Ctrl+Alt+J** para recolher a coluna de contas; a escolha fica salva.
+Se a página cair ou perder a conexão confirmada, o quadrante oferece recarga e abertura no navegador externo. A sessão do aplicativo não é transferida. Quando a conexão volta, o jogo reaparece.
