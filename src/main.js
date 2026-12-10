@@ -159,7 +159,7 @@ let uiView; // Barra de cima e Configurações (index.html), acima das contas.
 let uiTransparent = null;
 let railView, statusView;
 let activityBadge = 0;
-let commandOverlay = false;
+let commandOverlay = false, shortcutOrigin = null;
 let sectionRequest = null, sectionSerial = 0;
 let toggleView;
 let gridShortcutView;
@@ -418,7 +418,7 @@ function installReloadKeys(wc, accountId) {
   wc.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown' || input.isAutoRepeat) return;
     if (!headerHidden && wc !== uiView?.webContents && input.control && !input.alt && !input.shift && !input.meta && input.key.toLowerCase() === 'k') {
-      event.preventDefault(); uiView?.webContents.focus(); uiView?.webContents.send('command-shortcut'); return;
+      event.preventDefault(); shortcutOrigin = wc; uiView?.webContents.focus(); uiView?.webContents.send('command-shortcut'); return;
     }
     if (input.control && input.alt && !input.shift && input.key.toLowerCase() === 'j' && selected !== null && !headerHidden && page === 'contas') {
       event.preventDefault();
@@ -1164,7 +1164,13 @@ else {
           event.senderFrame.url !== pathToFileURL(uiPath).href) throw new Error('Origem inválida');
       if (['command-overlay','rail-collapse','focus-collapse','report-focus'].includes(command)) {
         if (!allowed('ui', command, value)) throw Error('Valor inválido');
-        if (command === 'command-overlay') commandOverlay = value;
+        if (command === 'command-overlay') {
+          commandOverlay = value;
+          if (!value && shortcutOrigin) {
+            if (!shortcutOrigin.isDestroyed()) shortcutOrigin.focus();
+            shortcutOrigin = null;
+          }
+        }
         if (command === 'report-focus') {
           if (!visibleOrder().includes(value) || !accounts[value]?.view) throw Error('Conta indisponível');
           focusAccount(value);
