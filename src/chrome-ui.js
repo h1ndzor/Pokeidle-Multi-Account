@@ -1,16 +1,17 @@
-// Apresentação pura das superfícies locais; não recebe nomes, mensagens nem URLs das contas.
+// Apresentação pura das superfícies locais, com dados filtrados pelo processo principal.
 (() => {
   function railItems(s) {
     const collapsed = s.compact || s.collapsed;
+    const accounts = s.accounts ?? [];
     return [
-      ['accounts', 'Contas', 'contas'], ['summary', 'Início', 'atividade'],
-      ['activity', 'Atividade', 'relogio', s.activity], ['objectives', 'Objetivos', 'alvo', s.objectives],
-      ['twitch', 'Twitch', 'video'], ['kick', 'Kick', 'tv'],
-      ...(s.lives ? [['lives', 'Lives e links', 'video']] : []),
-      ['settings', 'Configurações', 'engrenagem'],
-      ...(s.ready ? [['update', 'Atualizar', 'atualizar']] : []),
+      ['summary', 'Painel', 'painel'], ['accounts', 'Contas', 'contas', accounts.some(a => a.pulse === 'problem') ? '!' : ''],
+      ...(!collapsed ? accounts.map(a => ['account-' + a.id, String(a.id + 1).padStart(2, '0') + ' · ' + a.name,
+        null, a.xpText ? a.xpText + '/h' : '—', a.pulse]) : []),
+      ['objectives', 'Objetivos', 'alvo', s.objectives], ['activity', 'Atividade', 'atividade', s.activity],
+      ['twitch', 'Farming', 'video'], ['dailies', 'Automação', 'raio'],
+      ['settings', 'Ajustes', 'engrenagem'], ['report', 'Relatório', 'painel'],
       ['collapse', collapsed ? 'Expandir trilho' : 'Recolher trilho', collapsed ? 'mais' : 'menos']
-    ].map(([id, label, icon, badge]) => ({ id, label, icon, badge: badge || '', active: s.active === id }));
+    ].map(([id, label, icon, badge, pulse]) => ({ id, label, icon, pulse, badge: badge || '', active: s.active === id }));
   }
   function statusLabels({ count, total, version }, format) {
     return { count: count === 1 ? '1 conta aberta' : format.full(count) + ' contas abertas',

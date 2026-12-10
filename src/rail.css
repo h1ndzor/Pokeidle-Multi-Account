@@ -14,3 +14,13 @@ small { margin-left: auto; color: var(--warn); font-family: var(--font-mono); }
   header strong, button span { display: none; }
   small { position: absolute; right: 0; top: 0; background: var(--ink-850); font-size: 10px; }
 }
+
+button[data-id=objectives], button[data-id=twitch], button[data-id=settings], footer { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 4px; }
+button[data-id^="account-"] { min-height: 28px; padding-left: 16px; gap: 6px; font-size: 12px; }
+button[data-id^="account-"] span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+button[data-id^="account-"] small { color: var(--text-dim); white-space: nowrap; }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--offline); }
+.dot.ok { background: var(--signal); }
+.dot.slow { background: var(--warn); }
+.dot.problem, button[data-id=accounts] small:not(:empty) { background: var(--danger); color: var(--danger-ink); }
+button[data-id=accounts] small:not(:empty) { padding: 0 5px; border-radius: 50%; }

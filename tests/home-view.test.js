@@ -45,8 +45,8 @@ test('Painel mostra valores completos, estados vazios e só cinco avisos', () =>
   draw(s); assert.deepEqual(roots['#home-news'].children.map(e => e.textContent), [8,7,6,5,4].map(i => 'Aviso ' + i));
   assert.doesNotMatch(JSON.stringify(roots), /secreto/);
 });
-test('Trilho e aba dizem Início sem alterar o comando nem usar atributos executáveis', () => {
-  assert.equal(railItems({}).find(i => i.id === 'summary').label, 'Início');
+test('Trilho diz Painel e a aba diz Início sem alterar o comando nem usar atributos executáveis', () => {
+  assert.equal(railItems({}).find(i => i.id === 'summary').label, 'Painel');
   const html = fs.readFileSync(require.resolve('../src/index.html'), 'utf8');
   assert.match(html, /id="tab-summary"[^\n]+>Início</); assert.doesNotMatch(html, /\s(?:style|onclick)\s*=/i);
 });

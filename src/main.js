@@ -624,12 +624,13 @@ function toggleReport() {
   popup.loadFile(reportPath);
   updateMetrics(); publish();
 }
+const { railAccounts } = require('./rail-accounts');
 function publishRail(data) {
   if (closing || !railView || railView.webContents.isDestroyed()) return;
   const daily = data.objectives.diaria;
   railView.webContents.send('state', { appearance: config.appearance, ...config.rail, active: addressOpen ? railSection : 'accounts',
     activity: activityBadge, objectives: Math.max(0, daily.total - daily.done),
-    lives: data.game.lives.length, ready: data.update?.phase === 'ready', compact: win.getContentSize()[0] < COMPACT_WIDTH });
+    accounts: railAccounts(data), compact: win.getContentSize()[0] < COMPACT_WIDTH });
 }
 function publishStatus() {
   if (closing || !statusView || statusView.webContents.isDestroyed()) return;
@@ -1047,6 +1048,10 @@ else {
         if (closing || !win || event.senderFrame !== view.webContents.mainFrame ||
             event.senderFrame.url !== pathToFileURL(path.join(__dirname, origin + '.html')).href ||
             !allowed(origin, command, value)) throw new Error('Comando inválido');
+        if (command === 'report-focus') {
+          if (!visibleOrder().includes(value) || !accounts[value]?.view) throw new Error('Conta indisponível');
+          focusAccount(value); return null;
+        }
         if (command === 'report-toggle') toggleReport();
         else if (command === 'rail-collapse') {
           const previous = config.rail;
