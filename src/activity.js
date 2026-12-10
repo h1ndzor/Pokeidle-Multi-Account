@@ -39,7 +39,7 @@
       if (text !== undefined) el.textContent = text;
       return el;
     };
-    function render({ root, items, names = [], colors = [], filter = 'todos', now }) {
+    function render({ root, items, names = [], filter = 'todos', now }) {
       const nodes = [];
       for (const group of groupByDay(filterItems(items, filter), { now })) {
         nodes.push(element('h3', 'activity-day', group.label));
@@ -49,8 +49,6 @@
           const time = element('time', 'activity-time', new Intl.DateTimeFormat('pt-BR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(item.at));
           const marker = element('span', 'activity-marker');
           const dot = element('span', 'activity-dot');
-          const color = item.account == null ? null : colors[item.account];
-          if (typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)) dot.style.setProperty('--account-color', color);
           marker.append(dot, icons.createIcon({ document, name: Object.hasOwn(ICON_OF, item.type) ? ICON_OF[item.type] : 'sino' }));
           const content = element('span', 'activity-text');
           content.append(element('strong', 'activity-account', item.account == null ? 'Todas' : names[item.account] ?? `Conta ${item.account + 1}`), element('span', 'activity-message', item.text));

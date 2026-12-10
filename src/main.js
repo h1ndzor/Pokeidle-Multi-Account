@@ -45,7 +45,8 @@ const configPath = path.join(app.getPath('userData'), 'preferences.json');
 const uiPath = path.join(__dirname, 'index.html');
 const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
-let config = { rail: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
+const { appearanceOf, setPalette } = require('./appearance');
+let config = { appearance: appearanceOf(), rail: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true, objetivos: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null, reportBounds: null,
@@ -65,6 +66,7 @@ const NOTIFY_KEYS = Object.keys(config.notify);
 const MEMORY_LIMITS = [400, 500, 600, 800, 1000], MEMORY_HOURS = [0, 0.5, 1, 2, 4, 6, 8, 12, 24];
 try {
   const saved = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  config.appearance = appearanceOf(saved.appearance);
   config.rail = normalizeRail(saved.rail);
   config.twitch = normalizeConfig(saved.twitch);
   config.objectives = { tasks: sanitizeTasks(saved.objectives?.tasks) };
@@ -557,7 +559,7 @@ function state() {
   const kick = { enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+  return { appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
@@ -576,7 +578,7 @@ function publishCards() {
   const plan = lightPlan();
   cardsViews.forEach((view, id) => {
     if (!closing && !view.webContents.isDestroyed()) view.webContents.send('state', {
-      cards: selected === null && plan.cards.includes(id) ? [cardOf({ id, name: config.names[id], color: config.colors[id], state: monitor.accountState(id) })] : []
+      appearance: config.appearance, cards: selected === null && plan.cards.includes(id) ? [cardOf({ id, name: config.names[id], color: config.colors[id], state: monitor.accountState(id) })] : []
     });
   });
 }
@@ -590,7 +592,7 @@ function publishReport() {
     id, enabled: Boolean(accounts[id]?.view), inMode: true,
     name: config.names[id], color: config.colors[id], state: accounts[id]?.view ? monitor.accountState(id) : null
   }));
-  reportWindow.webContents.send('state', reportOf({ accounts: rows, usage }));
+  reportWindow.webContents.send('state', { appearance: config.appearance, ...reportOf({ accounts: rows, usage }) });
 }
 function toggleReport() {
   if (closing) return;
@@ -625,13 +627,13 @@ function toggleReport() {
 function publishRail(data) {
   if (closing || !railView || railView.webContents.isDestroyed()) return;
   const daily = data.objectives.diaria;
-  railView.webContents.send('state', { ...config.rail, active: addressOpen ? railSection : 'accounts',
+  railView.webContents.send('state', { appearance: config.appearance, ...config.rail, active: addressOpen ? railSection : 'accounts',
     activity: activityBadge, objectives: Math.max(0, daily.total - daily.done),
     lives: data.game.lives.length, ready: data.update?.phase === 'ready', compact: win.getContentSize()[0] < COMPACT_WIDTH });
 }
 function publishStatus() {
   if (closing || !statusView || statusView.webContents.isDestroyed()) return;
-  statusView.webContents.send('state', { total: usage?.total, count: accounts.filter(a => a.view).length,
+  statusView.webContents.send('state', { appearance: config.appearance, total: usage?.total, count: accounts.filter(a => a.view).length,
     version: app.getVersion(), reportOpen: Boolean(reportWindow) });
 }
 function publish() {
@@ -643,7 +645,8 @@ function publish() {
     publishRail(data);
     publishStatus();
   }
-  if (toggleView && !toggleView.webContents.isDestroyed() && !closing) toggleView.webContents.send('state', { headerHidden });
+  if (toggleView && !toggleView.webContents.isDestroyed() && !closing) toggleView.webContents.send('state', { appearance: config.appearance, headerHidden });
+  if (!closing && gridShortcutView && !gridShortcutView.webContents.isDestroyed()) gridShortcutView.webContents.send('state', { appearance: config.appearance });
 }
 function ensureCards() {
   if (cardsViews.length) return;
@@ -928,6 +931,7 @@ function createWindow(startHidden) {
   gridShortcutView.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   gridShortcutView.webContents.on('will-navigate', event => event.preventDefault());
   installReloadKeys(gridShortcutView.webContents);
+  gridShortcutView.webContents.on('did-finish-load', publish);
   gridShortcutView.webContents.loadFile(gridShortcutPath);
   layout();
   accounts.forEach((account, i) => void startAccount(account, i));
@@ -1090,11 +1094,12 @@ else {
         // Ocultar a barra também fecha as Configurações, que ficam nela.
         if (command === 'toggle-header') { headerHidden = !headerHidden; if (headerHidden) addressOpen = false; layout(); updateMetrics(); publish(); }
         else if (command !== 'state') throw new Error('Comando inválido');
-        return { headerHidden };
+        return { appearance: config.appearance, headerHidden };
       }
       if (!win || !uiView || event.sender !== uiView.webContents ||
           event.senderFrame !== uiView.webContents.mainFrame ||
           event.senderFrame.url !== pathToFileURL(uiPath).href) throw new Error('Origem inválida');
+      if (command === 'set-palette') { setPalette(config, value, save); publish(); return state(); }
       if (command === 'rail-indicators') {
         if (!allowed('rail', 'open-section', value?.section) || !Number.isSafeInteger(value.activity) || value.activity < 0) throw new Error('Valor inválido');
         railSection = value.section; activityBadge = value.activity;

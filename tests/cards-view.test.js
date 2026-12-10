@@ -29,7 +29,7 @@ function setup(extra = {}) {
 test('nome malicioso permanece texto literal', () => {
   const name = '<img src=x onerror=alert(1)>';
   const s = setup({ name, problem: name });
-  assert.equal(s.find('card-name').textContent, name);
+  assert.equal(s.find('card-name').textContent, '08 · ' + name);
   assert.equal(s.find('problem').textContent, name);
   assert.equal(s.all().some(n => n.tag === 'img'), false);
 });

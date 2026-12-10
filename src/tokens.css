@@ -1,21 +1,24 @@
 /* Base visual Pulso: cores, tipografia e movimento locais, sem alterar o layout. */
 :root {
-  --ink-950: #0a0f1c;
-  --ink-900: #0f1626;
-  --ink-850: #121b2f;
-  --ink-800: #151e33;
-  --ink-700: #1e2a45;
-  --ink-600: #2b3a5c;
-  --text: #eaf0ff;
-  --text-dim: #9aa9c7;
-  --signal: #5eead4;
-  --signal-ink: #0c3b36;
-  --warn: #fbbf24;
-  --warn-ink: #3b2d0a;
-  --danger: #fb7185;
-  --danger-text: #fda4af;
-  --danger-ink: #3d1420;
-  --ok: #4ade80;
+  --ink-950: #080809;
+  --ink-900: #0b0b0d;
+  --ink-850: #131316;
+  --ink-800: #1b1b1f;
+  --ink-700: #252529;
+  --ink-600: #303036;
+  --text: #ececf0;
+  --text-dim: #adadb7;
+  --signal: #8ab4ff;
+  --signal-ink: #202d43;
+  --warn: #ecc079;
+  --warn-ink: #342d22;
+  --danger: #f79090;
+  --danger-text: #ffafaf;
+  --danger-ink: #352224;
+  --ok: var(--signal);
+  --line: #35353b;
+  --control: #686870;
+  --offline: #a4a4ac;
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
@@ -34,4 +37,18 @@
 }
 @media (prefers-reduced-motion: reduce) {
   :root { --pulse-time: 0s; --motion-time: 0s; }
+}
+
+:root[data-palette="brasa"] {
+  --signal: #efaf89;
+  --signal-ink: #38291f;
+}
+:root[data-palette="nevoa"] {
+  --signal: #d7d7dc;
+  --signal-ink: #303034;
+  --warn: #d2d2d7;
+  --warn-ink: #303033;
+  --danger: #f2f2f5;
+  --danger-text: #f2f2f5;
+  --danger-ink: #333337;
 }

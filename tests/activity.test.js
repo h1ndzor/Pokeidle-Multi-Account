@@ -37,6 +37,6 @@ function setup() {
 }
 test('texto malicioso permanece texto', () => { const v = setup(); const text = '<img src=x onerror=alert(1)>'; v.render({ items: [{ ...item(1), text }] }); assert.ok(v.texts(v.root).includes(text)); });
 test('cor inválida não é aplicada', () => { const v = setup(); v.render({ items: [item(1)], colors: ['red; background:url(x)'] }); assert.deepEqual(v.props, []); });
-test('cor hexadecimal válida é aplicada', () => { const v = setup(); v.render({ items: [item(1)], colors: ['#aAbBcC'] }); assert.deepEqual(v.props, ['#aAbBcC']); });
+test('cor antiga da conta não é aplicada', () => { const v = setup(); v.render({ items: [item(1)], colors: ['#aAbBcC'] }); assert.deepEqual(v.props, []); });
 test('estado vazio orienta o usuário', () => { const v = setup(); v.render({}); assert.deepEqual(v.texts(v.root), ['Nenhum aviso ainda. Quando algo acontecer nas contas, aparece aqui.']); });
 test('conta nula mostra Todas', () => { const v = setup(); v.render({ items: [{ ...item(1), account: null }] }); assert.ok(v.texts(v.root).includes('Todas')); });

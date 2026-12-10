@@ -388,10 +388,9 @@ function renderActivity(state) {
     button.setAttribute('aria-pressed', String(id === activityFilter));
   }
   const names = state.accounts.map(account => account.name);
-  const colors = state.accounts.map(account => account.color);
-  const signature = JSON.stringify([items, activityFilter, names, colors, new Date().toDateString()]);
+  const signature = JSON.stringify([items, activityFilter, names, new Date().toDateString()]);
   if ((visible || activitySignature === null) && signature !== activitySignature) {
-    activityView.render({ root: document.querySelector('#activity-list'), items, names, colors, filter: activityFilter });
+    activityView.render({ root: document.querySelector('#activity-list'), items, names, filter: activityFilter });
     activitySignature = signature;
   }
 }
@@ -506,7 +505,7 @@ document.querySelector('#lives').onclick = async () => {
 for (let id = 0; id < 4; id++) {
   const form = document.createElement('form'); form.className = 'identity';
   const name = document.createElement('input'); name.maxLength = 24; name.required = true; name.setAttribute('aria-label', 'Nome da conta ' + (id + 1));
-  const color = document.createElement('input'); color.type = 'color'; color.setAttribute('aria-label', 'Cor da conta ' + (id + 1));
+  const color = document.createElement('input'); color.type = 'hidden'; color.setAttribute('aria-label', 'Cor da conta ' + (id + 1));
   const button = document.createElement('button'); button.textContent = 'Salvar';
   form.append(name, color, button); form.onsubmit = async event => { event.preventDefault(); button.disabled = true; await command('identity', { id, name: name.value, color: color.value }); button.disabled = false; };
   document.querySelector('#identities').append(form);
@@ -561,11 +560,9 @@ function renderAccountPage(state) {
     button.hidden = !state.order.includes(id);
     button.style.order = String(Math.max(0, state.order.indexOf(id)));
     button.textContent = account.name;
-    button.style.setProperty('--account-color', account.color);
     button.classList.toggle('on', id === paId);
     button.setAttribute('aria-pressed', String(id === paId));
   });
-  pa('#account-panel').style.setProperty('--account-color', a.color);
   // Não sobrescreve o controle que a pessoa está mexendo.
   const check = (selector, value, disabled = false) => { const el = pa(selector); if (document.activeElement !== el) el.checked = value; el.disabled = disabled; };
   const choose = (selector, value, disabled = false) => { const el = pa(selector); if (document.activeElement !== el) el.value = String(value); el.disabled = disabled; };
@@ -674,7 +671,10 @@ function renderKick(state) {
     row.append(dt, dd); return row;
   }));
 }
+const palette = document.querySelector('#palette');
+palette.onchange = () => command('set-palette', palette.value);
 function render(state) {
+  palette.value = state.appearance?.palette ?? 'gelo';
   for (const key of ['appVersion', 'electron', 'chrome', 'node'])
     document.getElementById('about-' + key).textContent = state.about?.[key] || 'indisponível';
   renderActivity(state);
@@ -798,8 +798,7 @@ function render(state) {
     browserOptions.children[account.id].hidden = outsideMode;
     document.querySelectorAll('#identities .identity')[account.id].hidden = outsideMode;
     document.querySelectorAll('#account-power label')[account.id].hidden = outsideMode;
-    card.querySelector('.select').textContent = account.name;
-    card.style.setProperty('--account-color', account.color);
+    card.querySelector('.select').textContent = String(account.id + 1).padStart(2, '0') + ' · ' + account.name;
     card.style.order = String(Math.max(0, state.order.indexOf(account.id)));
     const capsule = window.PokeBar.capsuleOf(account);
     for (const pulse of ['off', 'ok', 'slow', 'problem', 'busy', 'waiting']) card.classList.toggle('pulse-' + pulse, capsule.pulse === pulse);
@@ -850,7 +849,6 @@ function render(state) {
   for (const selector of ['#sniper-accounts', '#hunt-accounts', '#torre-accounts', '#torre-auto-accounts', '#torre-remind-accounts', '#passe-accounts', '#account-power', '#identities', '#browser-options']) {
     [...document.querySelector(selector).children].forEach((item, i) => {
       if (!state.accounts[i]) return;
-      item.style.setProperty('--account-color', state.accounts[i].color);
       item.style.order = String(Math.max(0, state.order.indexOf(i))); // mesma ordem da grade
     });
   }
@@ -974,7 +972,6 @@ function renderLives(state) {
       const open = document.createElement('button');
       open.textContent = account.name;
       open.title = `Abrir ${live.name} no navegador da ${account.name}`;
-      open.style.setProperty('--account-color', account.color);
       open.onclick = () => command('open-live', { platform: live.platform, name: live.name, id: account.id });
       row.append(open);
     }

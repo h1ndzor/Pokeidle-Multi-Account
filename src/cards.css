@@ -2,7 +2,7 @@
 html, body { margin: 0; min-height: 100%; background: var(--ink-900); color: var(--text); font-family: var(--font-body); }
 main { padding: var(--space-3); }
 .card { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; padding: clamp(12px, 2vw, 24px); text-align: left; color: inherit; background: var(--ink-800); border: 1px solid var(--ink-700); border-radius: var(--radius-lg); font: inherit; cursor: pointer; }
-.card:hover, .card:focus-visible { border-color: var(--account-color); box-shadow: 0 0 16px color-mix(in srgb, var(--account-color) 20%, transparent); }
+.card:hover, .card:focus-visible { border-color: var(--signal); box-shadow: 0 0 16px color-mix(in srgb, var(--signal) 20%, transparent); }
 button.card:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
 .card-header, .card-footer, .chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .card-name { font: 600 clamp(18px, 3vw, 30px) var(--font-display); overflow-wrap: anywhere; }
@@ -14,7 +14,7 @@ button.card:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px;
 .hero .number { font-size: clamp(24px, 5vw, 64px); }
 .metric-label { color: var(--text-dim); margin-right: var(--space-2); }
 .pulse-ring, .memory-ring { width: 36px; height: 36px; flex-shrink: 0; }
-.pulse-ring { order: -1; color: var(--account-color); }
+.pulse-ring { order: -1; color: var(--signal); }
 .ring-track { stroke: var(--ink-600); }
 .ring-value { stroke: currentColor; transform-origin: center; }
 .memory-ring { color: var(--signal); transform: rotate(-90deg); }

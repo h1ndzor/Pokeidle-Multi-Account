@@ -25,7 +25,7 @@ function setup(extra = {}) {
 }
 test('nome malicioso permanece texto', () => {
   const name = '<img src=x onerror=alert(1)>';
-  assert.equal(setup({ name }).cells[1].textContent, name);
+  assert.equal(setup({ name }).cells[1].textContent, '03 · ' + name);
 });
 test('abrevia as taxas e deixa os números completos no título', () => {
   const { cells } = setup();
@@ -43,7 +43,7 @@ test('botão nativo aceita teclado e envia só o id ao clicar', () => {
 });
 test('indicador usa a cor e descreve o pulso', () => {
   const { cells, button } = setup({ pulse: 'slow' });
-  assert.equal(button.style.color, '#aabbcc');
+  assert.equal(button.style.color, undefined);
   assert.equal(cells[0].attrs['aria-label'], 'Lenta');
 });
 test('mostra shinies, drops e memória por conta', () => {

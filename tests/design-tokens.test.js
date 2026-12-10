@@ -5,17 +5,21 @@ const fs = require('node:fs');
 const path = require('node:path');
 const src = path.join(__dirname, '../src');
 const read = file => fs.readFileSync(path.join(src, file), 'utf8');
-const colors = Object.fromEntries([...read('tokens.css').matchAll(/--([\w-]+):\s*(#[\da-f]{6})/gi)].map(match => [match[1], match[2]]));
+const parse = css => Object.fromEntries([...css.matchAll(/--([\w-]+):\s*(#[\da-f]{6})/gi)].map(match => [match[1], match[2]]));
+const css = read('tokens.css'), base = parse(css.split('}')[0]);
+for (const palette of ['gelo', 'brasa', 'nevoa']) {
+const colors = { ...base, ...(palette === 'gelo' ? {} : parse(css.split('data-palette="' + palette + '"] {')[1].split('}')[0])) };
+colors.ok = colors.signal;
 const luminance = hex => hex.slice(1).match(/../g).map(value => {
   const channel = parseInt(value, 16) / 255;
   return channel <= .04045 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4;
 }).reduce((sum, value, i) => sum + value * [.2126, .7152, .0722][i], 0);
 test('todos os tokens de cor esperados existem', () => {
-  for (const name of 'ink-950 ink-900 ink-850 ink-800 ink-700 ink-600 text text-dim signal signal-ink warn warn-ink danger danger-text danger-ink ok'.split(' ')) {
+  for (const name of 'ink-950 ink-900 ink-850 ink-800 ink-700 ink-600 text text-dim signal signal-ink warn warn-ink danger danger-text danger-ink line control offline ok'.split(' ')) {
     assert.match(colors[name] || '', /^#[\da-f]{6}$/i, name);
   }
 });
-test('texto e estados atendem ao contraste WCAG AA', t => {
+test(palette + ': texto e estados atendem ao contraste WCAG AA', t => {
   // Fundos sólidos dos textos, inclusive herança em painéis e estados de hover.
   const dark = ['ink-950', 'ink-900', 'ink-850', 'ink-800', 'ink-700', 'ink-600'];
   const pairs = dark.flatMap(bg => ['text', 'text-dim', 'signal', 'warn', 'ok', 'danger-text'].map(fg => [fg, bg]));
@@ -32,6 +36,7 @@ test('texto e estados atendem ao contraste WCAG AA', t => {
     assert.ok(ratio >= 4.5, `${fg} / ${bg}: ${ratio}`);
   }
 });
+}
 test('fontes usam arquivos relativos existentes dentro de src', () => {
   const urls = [...read('fonts.css').matchAll(/url\(['"]?([^'")]+)['"]?\)/g)];
   assert.equal(urls.length, 3);

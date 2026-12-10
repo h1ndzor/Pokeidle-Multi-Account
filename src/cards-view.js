@@ -33,10 +33,9 @@
       for (const card of cards) {
         const button = el('button', `card pulse-${card.pulse}`);
         button.type = 'button';
-        button.style.setProperty('--account-color', card.color);
         button.onclick = () => onFocus(card.id);
         const header = el('span', 'card-header');
-        header.append(el('span', 'card-name', card.name));
+        header.append(el('span', 'card-name', String(card.id + 1).padStart(2, '0') + ' · ' + card.name));
         if (card.pulse === 'waiting') {
           button.append(header, el('span', 'waiting-text', 'Aguardando dados…'));
         } else {

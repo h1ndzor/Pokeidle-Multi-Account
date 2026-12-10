@@ -15,13 +15,12 @@
         button.type = 'button';
         button.id = 'report-account-' + card.id;
         button.onclick = () => onFocus(card.id);
-        button.style.setProperty('--account-color', card.color);
         const pulse = el('span');
         pulse.className = 'pulse ' + card.pulse;
         pulse.setAttribute('role', 'img');
         pulse.setAttribute('aria-label', labels[card.pulse]);
         pulse.title = card.problem || labels[card.pulse];
-        const name = el('strong', card.name);
+        const name = el('strong', String(card.id + 1).padStart(2, '0') + ' · ' + card.name);
         name.title = card.name;
         button.append(pulse, name);
         for (const [label, key] of [['XP/h', 'xpH'], ['Gold/h', 'goldH'], ['Shinies', 'shinies'], ['Drops', 'drops']]) {

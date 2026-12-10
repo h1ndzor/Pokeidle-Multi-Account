@@ -147,11 +147,11 @@
               <p class="section-desc">Todas as opções de uma conta num lugar só. Escolha a conta:</p>
               <div id="pa-picker" class="pa-picker" role="group" aria-label="Escolher a conta"></div>
               <div class="card">
-                <h3>Nome, cor e lugar na grade</h3>
+                <h3>Nome e lugar na grade</h3>
                 <form id="pa-identity" class="pa-identity">
                   <input id="pa-name" maxlength="24" required spellcheck="false" aria-label="Nome da conta">
-                  <input id="pa-color" type="color" aria-label="Cor da conta">
-                  <button class="action-primary" type="submit">Salvar nome e cor</button>
+                  <input id="pa-color" type="hidden" aria-label="Cor da conta">
+                  <button class="action-primary" type="submit">Salvar nome</button>
                 </form>
                 <label class="setting" for="pa-position"><span class="setting-text"><strong>Lugar na grade e na barra</strong><small>Troca de lugar com a conta que está na posição escolhida. Login, cookies e opções continuam com a conta.</small></span><select id="pa-position"></select></label>
                 <label class="setting" for="pa-enabled"><span class="setting-text"><strong>Conta ligada</strong><small>Desligar encerra o jogo desta conta (e a caça dela), mas mantém o login.</small></span><input type="checkbox" id="pa-enabled" class="switch"></label>
@@ -227,7 +227,7 @@
                 <small>Desligar encerra o jogo daquela conta (e a caça dela), mas mantém os cookies. Ligar carrega a página de novo. A escolha vale também na próxima abertura.</small>
               </div>
               <div class="card">
-                <h3>Nome e cor</h3>
+                <h3>Nome</h3>
                 <div id="identities"></div>
                 <small>Muda só a identificação na barra e nos avisos, sem trocar cookies nem login.</small>
               </div>
@@ -366,6 +366,7 @@
 
             <section id="performance" class="settings-section" role="tabpanel" aria-labelledby="tab-performance" tabindex="-1" hidden>
               <div class="section-head"><h2>⚡ Desempenho</h2></div>
+              <label>Paleta <select id="palette"><option value="gelo">Gelo</option><option value="brasa">Brasa</option><option value="nevoa">Névoa</option></select></label>
               <p class="section-desc">Quanto o app está usando agora e opções para ele pesar menos.</p>
               <div class="card">
                 <h3>Uso agora</h3>
@@ -437,5 +438,5 @@
   <script src="home-view.js"></script>
   <script src="settings-tools.js"></script>
   <script src="renderer.js"></script>
-</body>
+<script src="palette.js"></script></body>
 </html>
