@@ -73,4 +73,11 @@ function viewOf({ tasks, autos, now }) {
   }
   return view;
 }
-module.exports = { PERIODS, MAX_TASKS, MAX_TEXT, sanitizeTasks, periodStart, isDone, addTask, toggleTask, removeTask, nextResets, viewOf, autosOf };
+// A tarefa semanal também vence hoje quando a virada coincide com o fim do dia do jogo.
+function dueToday(view) {
+  const end = view.resets.find(r => r.id === 'passe').at;
+  const weekly = view.resets.find(r => r.id === 'semana').at <= end;
+  const pending = period => period.total - period.done;
+  return pending(view.diaria) + (weekly ? pending(view.semanal) : 0);
+}
+module.exports = { dueToday, PERIODS, MAX_TASKS, MAX_TEXT, sanitizeTasks, periodStart, isDone, addTask, toggleTask, removeTask, nextResets, viewOf, autosOf };

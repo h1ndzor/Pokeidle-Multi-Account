@@ -105,3 +105,12 @@ test('Torre conta apenas livre andamento e feita', () => {
   assert.equal(result.total, 3);
   assert.equal(result.done, 1);
 });
+
+test('selo soma semanais pendentes só no último dia da semana do jogo', () => {
+  const { dueToday, viewOf } = require('../src/objectives');
+  const tasks = [{ id: 'd', period: 'diaria' }, { id: 's', period: 'semanal' }];
+  const due = date => dueToday(viewOf({ tasks, autos: [], now: Date.parse(date) }));
+  assert.equal(due('2026-12-11T15:00:00Z'), 1);
+  assert.equal(due('2026-12-12T15:00:00Z'), 2);
+  assert.equal(due('2026-12-13T03:00:00Z'), 1);
+});

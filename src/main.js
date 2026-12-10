@@ -629,12 +629,13 @@ function toggleReport() {
   popup.loadFile(reportPath);
   updateMetrics(); publish();
 }
+const { dueToday } = require('./objectives');
 const { railAccounts } = require('./rail-accounts');
 function publishRail(data) {
   if (closing || !railView || railView.webContents.isDestroyed()) return;
-  const daily = data.objectives.diaria;
+  const due = dueToday(data.objectives);
   railView.webContents.send('state', { appearance: config.appearance, ...config.rail, active: pages.rail[page],
-    activity: activityBadge, objectives: Math.max(0, daily.total - daily.done),
+    activity: activityBadge, objectives: due,
     accounts: railAccounts(data), compact: win.getContentSize()[0] < COMPACT_WIDTH });
 }
 function publishStatus() {
