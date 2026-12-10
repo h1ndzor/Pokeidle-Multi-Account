@@ -32,6 +32,7 @@ Pode se inspirar na organização das telas; nunca copiar código, textos, image
 - **Avisos novos:** venda concluída no mercado, mensagem privada (DM), live parou; shiny com espécie e IV.
 
 ## Feito
+- Casca da UI v3: trilho por página, contas numeradas e barra de status.
 - Início: resumo das contas em painel, monitor de recursos e atividade recente.
 
 - Trilho lateral recolhível e barra de status com acesso ao relatório flutuante.

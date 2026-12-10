@@ -309,11 +309,7 @@ function renderDailies(state) {
   header.title = pending ? `${pending} diária${pending === 1 ? '' : 's'} para fazer (voto, Passe ou Torre). Clique para ver.` : 'Diárias de cada conta: voto, Passe e Torre.';
   return pending;
 }
-document.querySelector('#dailies').onclick = async () => {
-  if (settingsOpen) { showSection('dailies-panel', true); return; }
-  pendingSection = 'dailies-panel';
-  if (!await command('address', true)) pendingSection = null;
-};
+document.querySelector('#dailies').onclick = () => command('open-section', 'dailies');
 const memoryOptions = () => command('memory-options', { enabled: document.querySelector('#memory-enabled').checked,
   limitMb: Number(document.querySelector('#memory-limit').value), hours: Number(document.querySelector('#memory-hours').value) });
 for (const id of ['memory-enabled', 'memory-limit', 'memory-hours']) document.getElementById(id).onchange = memoryOptions;
@@ -347,14 +343,12 @@ const storedSection = () => { try { return localStorage.getItem('settings-sectio
 let settingsOpen = false;
 let handledSection = 0, lastIndicators = '';
 function publishIndicators(unseen) {
-  const tab = currentSection.replace(/-panel$/, '');
-  const section = ['summary', 'activity', 'objectives', 'twitch', 'kick', 'lives'].includes(tab) ? tab : 'settings';
-  const signature = section + ':' + unseen;
+  const signature = String(unseen);
   if (lastIndicators === signature) return;
   lastIndicators = signature;
-  void window.poke.command('rail-indicators', { section, activity: unseen }).catch(() => { lastIndicators = ''; });
+  void window.poke.command('rail-indicators', { activity: unseen }).catch(() => { lastIndicators = ''; });
 }
-let pendingSection = null; // Seção pedida por um atalho (ex.: 🎥) enquanto o painel abre.
+const pages = window.PokePages;
 let currentSection = hasSection(storedSection()) ? storedSection() : 'summary-panel';
 // O histórico usa os avisos existentes, sem comandos ou persistência dos textos.
 const activity = window.PokeActivity;
@@ -469,10 +463,14 @@ function showSection(id, focusTab = false) {
   if (!hasSection(id)) id = 'summary-panel';
   if (id !== currentSection) document.querySelector('#settings-scroll').scrollTop = 0;
   currentSection = id;
+  const group = pages.pageOf(id);
+  document.querySelector('.settings-brand').textContent = pages.labels[group];
+  document.querySelector('.sheet').setAttribute('aria-label', pages.labels[group]);
   renderActivity(activityState);
   renderObjectives(objectivesState);
   try { localStorage.setItem('settings-section', id); } catch { /* Sem armazenamento, a escolha vale até fechar o app. */ }
   for (const tab of settingsTabs) {
+    tab.hidden = !pages.groups[group].includes(tab.dataset.panel);
     const active = tab.dataset.panel === id;
     tab.setAttribute('aria-selected', String(active));
     tab.tabIndex = active ? 0 : -1;
@@ -480,14 +478,15 @@ function showSection(id, focusTab = false) {
     if (active && focusTab) tab.focus();
   }
 }
-settingsTabs.forEach((tab, index) => {
+settingsTabs.forEach(tab => {
   tab.onclick = () => showSection(tab.dataset.panel);
   tab.onkeydown = event => {
     const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
-    const target = event.key === 'Home' ? 0 : event.key === 'End' ? settingsTabs.length - 1
-      : step ? (index + step + settingsTabs.length) % settingsTabs.length : null;
+    const visible = settingsTabs.filter(t => !t.hidden), index = visible.indexOf(tab);
+    const target = event.key === 'Home' ? 0 : event.key === 'End' ? visible.length - 1
+      : step ? (index + step + visible.length) % visible.length : null;
     if (target === null) return;
-    event.preventDefault(); showSection(settingsTabs[target].dataset.panel, true);
+    event.preventDefault(); showSection(visible[target].dataset.panel, true);
   };
 });
 showSection(currentSection);
@@ -497,11 +496,7 @@ document.querySelector('#settings-backdrop').onclick = closeSettings;
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && settingsOpen && !event.defaultPrevented) { event.preventDefault(); closeSettings(); }
 });
-document.querySelector('#lives').onclick = async () => {
-  if (settingsOpen) { showSection('lives-panel', true); return; }
-  pendingSection = 'lives-panel';
-  if (!await command('address', true)) pendingSection = null;
-};
+document.querySelector('#lives').onclick = () => command('open-section', 'lives');
 for (let id = 0; id < 4; id++) {
   const form = document.createElement('form'); form.className = 'identity';
   const name = document.createElement('input'); name.maxLength = 24; name.required = true; name.setAttribute('aria-label', 'Nome da conta ' + (id + 1));
@@ -777,9 +772,8 @@ function render(state) {
   if (settingsOpen && state.sectionRequest?.serial > handledSection) {
     handledSection = state.sectionRequest.serial;
     const section = state.sectionRequest.section;
-    pendingSection = null;
-    showSection(section === 'settings' ? (state.update?.phase === 'ready' ? 'app-updates' : currentSection) : section + '-panel', true);
-  } else if (opening) { showSection(pendingSection ?? currentSection, true); pendingSection = null; }
+    showSection(section === 'settings' && state.update?.phase === 'ready' ? 'app-updates' : pages.panelOf(section), true);
+  } else if (opening) { showSection(pages.groups[state.page]?.[0] ?? 'identity-panel', true); }
   renderBadges(state);
   if (document.activeElement !== document.querySelector('#url')) document.querySelector('#url').value = state.url;
   const activeMode = PokeBar.activeMode(state);
@@ -945,7 +939,7 @@ function gameLine(game) {
 const drawn = {};
 const changedPart = (name, value) => { const key = JSON.stringify(value); if (drawn[name] === key) return false; drawn[name] = key; return true; };
 const drawHome = window.PokeHome.createView(document, id => command('focus', { id }));
-document.querySelector('#home-all').onclick = () => showSection('activity-panel', true);
+document.querySelector('#home-all').onclick = () => command('open-section', 'activity');
 function renderGame(state) {
   drawHome(state);
   reportToggle.setAttribute('aria-pressed', String(state.reportOpen));

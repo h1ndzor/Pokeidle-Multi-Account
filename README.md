@@ -239,3 +239,8 @@ A vigia fica escondida e muda: por padrão, só lê se o vídeo está tocando, o
 No trilho lateral, abra **Configurações** e escolha uma aba no menu à esquerda. Em janelas estreitas, passe o ponteiro nos ícones para ver seus nomes. Use as setas para percorrer as abas e Esc para fechar. Em **Aplicativo → Sobre**, consulte as versões do app, Electron, Chromium e Node.
 
 Em Desempenho, escolha a paleta Gelo, Brasa ou Névoa. O número e o nome identificam a conta; a cor indica o estado.
+
+### Navegação da UI v3
+O aplicativo abre em **Contas**. No trilho expandido, clique no nome de uma conta para ampliá-la.
+Painel, Objetivos, Atividade, Farming, Automação e Ajustes abrem as seções correspondentes.
+Use Esc para voltar aos jogos. O Relatório abre pelo trilho ou pela barra inferior.

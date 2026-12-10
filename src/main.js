@@ -148,12 +148,13 @@ let cardsViews = [];
 const cardsPath = path.join(__dirname, 'cards.html');
 let accounts = [];
 let selected = null; // null significa grid; 0 a 3 significa uma conta ampliada.
-let addressOpen = false;
+const pages = require('./pages');
+let page = 'contas';
 let headerHidden = false;
 let uiView; // Barra de cima e Configurações (index.html), acima das contas.
 let uiTransparent = null;
 let railView, statusView;
-let railSection = 'settings', activityBadge = 0;
+let activityBadge = 0;
 let sectionRequest = null, sectionSerial = 0;
 let toggleView;
 let gridShortcutView;
@@ -203,7 +204,11 @@ const extensions = { sniper, hunt };
 // Notificações do Windows. Guardadas até fechar: sem referência, o clique pode se perder.
 const notifications = new Set();
 // Mostrar uma conta (ou o grid) fecha as Configurações, que ficariam por cima dela.
-function closeSettingsPanel() { if (!addressOpen) return; addressOpen = false; updateMetrics(); }
+function openSection(section) {
+  page = pages.pageOf(pages.panelOf(section));
+  sectionRequest = { section, serial: ++sectionSerial };
+}
+function closeSettingsPanel() { if (page === 'contas') return; page = 'contas'; updateMetrics(); }
 function focusAccount(i) {
   if (closing || !win || win.isDestroyed()) return;
   if (win.isMinimized()) win.restore();
@@ -548,7 +553,7 @@ function updateMetrics() {
   measureUsage(); // Primeira amostra inicia o intervalo de CPU.
   metricsTimer = setInterval(() => {
     measureUsage();
-    if (addressOpen) publish();
+    if (page !== 'contas') publish();
     else { publishStatus(); publishReport(); }
   }, 3000);
   metricsTimer.unref();
@@ -562,7 +567,7 @@ function state() {
   return { appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
-    memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, addressOpen, headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
+    memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, page, addressOpen: page !== 'contas', headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
     id: i, name: config.names[i], color: config.colors[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
     sniper: { enabled: config.sniper.enabled[i], loaded: sniper.loaded(i) }, hunt: { enabled: config.hunt.enabled[i], loaded: hunt.loaded(i) },
     ultra: ultra.stateOf(i), passe: passe.stateOf(i), passeAuto: config.passeAuto[i], passeRemind: config.passeRemind[i] !== false, daily: dailyOf(i), game: a.view ? monitor.accountState(i) : null,
@@ -628,7 +633,7 @@ const { railAccounts } = require('./rail-accounts');
 function publishRail(data) {
   if (closing || !railView || railView.webContents.isDestroyed()) return;
   const daily = data.objectives.diaria;
-  railView.webContents.send('state', { appearance: config.appearance, ...config.rail, active: addressOpen ? railSection : 'accounts',
+  railView.webContents.send('state', { appearance: config.appearance, ...config.rail, active: pages.rail[page],
     activity: activityBadge, objectives: Math.max(0, daily.total - daily.done),
     accounts: railAccounts(data), compact: win.getContentSize()[0] < COMPACT_WIDTH });
 }
@@ -683,7 +688,7 @@ function layout() {
   else if (cardsViews.length) destroyCards();
   const [width, height] = win.getContentSize();
   // As contas sempre começam abaixo da barra: as Configurações abrem por cima delas, sem redimensionar o jogo.
-  const { rail, status, content, ui, overlay } = frame({ width, height, headerHidden, settingsOpen: addressOpen, ...config.rail });
+  const { rail, status, content, ui, overlay } = frame({ width, height, headerHidden, settingsOpen: page !== 'contas', ...config.rail });
   for (const [view, bounds] of [[railView, rail], [statusView, status]]) {
     if (!view) continue;
     view.setVisible(Boolean(bounds));
@@ -1059,9 +1064,7 @@ else {
           try { save(); } catch (error) { config.rail = previous; throw error; }
         } else if (command === 'close-panels') closeSettingsPanel();
         else {
-          addressOpen = true;
-          railSection = value;
-          sectionRequest = { section: value, serial: ++sectionSerial };
+          openSection(value);
           void monitor.probeAll();
         }
         layout();
@@ -1097,7 +1100,7 @@ else {
         event.senderFrame === toggleView.webContents.mainFrame && event.senderFrame.url === pathToFileURL(togglePath).href;
       if (fromToggle) {
         // Ocultar a barra também fecha as Configurações, que ficam nela.
-        if (command === 'toggle-header') { headerHidden = !headerHidden; if (headerHidden) addressOpen = false; layout(); updateMetrics(); publish(); }
+        if (command === 'toggle-header') { headerHidden = !headerHidden; if (headerHidden) page = 'contas'; layout(); updateMetrics(); publish(); }
         else if (command !== 'state') throw new Error('Comando inválido');
         return { appearance: config.appearance, headerHidden };
       }
@@ -1105,9 +1108,13 @@ else {
           event.senderFrame !== uiView.webContents.mainFrame ||
           event.senderFrame.url !== pathToFileURL(uiPath).href) throw new Error('Origem inválida');
       if (command === 'set-palette') { setPalette(config, value, save); publish(); return state(); }
+      if (command === 'open-section') {
+        if (!allowed('rail', command, value)) throw new Error('Seção inválida');
+        openSection(value); layout(); updateMetrics(); void monitor.probeAll(); publish(); return state();
+      }
       if (command === 'rail-indicators') {
-        if (!allowed('rail', 'open-section', value?.section) || !Number.isSafeInteger(value.activity) || value.activity < 0) throw new Error('Valor inválido');
-        railSection = value.section; activityBadge = value.activity;
+        if (!Number.isSafeInteger(value?.activity) || value.activity < 0) throw new Error('Valor inválido');
+        activityBadge = value.activity;
         publishRail(state()); return null;
       }
       if (command === 'state') return state();
@@ -1155,7 +1162,8 @@ else {
       else if (command === 'address') {
         // true abre, false fecha (Esc, ✕ ou clique fora do painel); sem valor, alterna.
         if (value != null && typeof value !== 'boolean') throw new Error('Valor inválido');
-        addressOpen = typeof value === 'boolean' ? value : !addressOpen; layout(); updateMetrics(); if (addressOpen) void monitor.probeAll(); else railView?.webContents.focus();
+        if (value ?? (page === 'contas')) openSection('settings'); else page = 'contas';
+        layout(); updateMetrics(); if (page !== 'contas') void monitor.probeAll(); else railView?.webContents.focus();
       }
       else if (command === 'torre-swap') {
         if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3 || typeof value.enabled !== 'boolean') throw new Error('Conta inválida');

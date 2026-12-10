@@ -9,7 +9,7 @@ test('ícones declarados existem na tabela fechada', () => {
 });
 test('dependências carregam em ordem antes do renderer', () => {
   const names = [...html.matchAll(/<script src="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(names, ['format.js', 'pulse.js', 'icons.js', 'activity.js', 'objectives-view.js', 'twitch-view.js', 'bar.js', 'light-mode.js', 'home-view.js', 'settings-tools.js', 'renderer.js', 'palette.js']);
+  assert.deepEqual(names, ['format.js', 'pulse.js', 'icons.js', 'activity.js', 'objectives-view.js', 'twitch-view.js', 'bar.js', 'light-mode.js', 'home-view.js', 'settings-tools.js', 'pages.js', 'renderer.js', 'palette.js']);
 });
 test('CSP permanece exata e não há código inline', () => {
   assert.equal(html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1], "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'");
@@ -92,5 +92,15 @@ test('grupos preservam todas as abas, sem repetir ids, e apontam aos respectivos
   for (const tag of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
     assert.match(tag[1], /^ src="[\w.-]+\.js"$/);
     assert.equal(tag[2], '');
+  }
+});
+
+test('cada painel existente pertence a exatamente uma página e cada aba tem destino', () => {
+  const pages = require('../src/pages');
+  const panels = [...html.matchAll(/id="([^"]+)" class="settings-section" role="tabpanel"/g)].map(m => m[1]);
+  assert.deepEqual(Object.values(pages.groups).flat().sort(), panels.sort());
+  assert.deepEqual(Object.keys(pages.groups).sort(), ['ajustes','atividade','automacao','contas','farming','objetivos','painel']);
+  for (const [page, section] of Object.entries(pages.rail)) {
+    if (page !== 'contas') assert.equal(pages.pageOf(pages.panelOf(section)), page);
   }
 });
