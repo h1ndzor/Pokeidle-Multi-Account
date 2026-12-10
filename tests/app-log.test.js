@@ -1,10 +1,13 @@
-// Registro de erros e eventos: o que a sanitização esconde, o rodízio de arquivos e a tolerância a falhas de disco.
+// Registro de erros e eventos: o que a sanitização esconde, o rodízio de arquivos, a tolerância a falhas de disco,
+// o aviso de falhas repetidas e o que o processo principal faz com exceção e promessa rejeitada.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const vm = require('node:vm');
+const { EventEmitter } = require('node:events');
 const os = require('node:os');
 const path = require('node:path');
-const { createAppLog, sanitize, describe, gone, localStamp } = require('../src/app-log');
+const { createAppLog, createBurstGuard, sanitize, describe, gone, localStamp } = require('../src/app-log');
 
 const DIR = path.join(path.sep, 'dados', 'logs');
 const FILE = path.join(DIR, 'app.log'), ONE = path.join(DIR, 'app.1.log'), TWO = path.join(DIR, 'app.2.log'), THREE = path.join(DIR, 'app.3.log');
@@ -31,6 +34,14 @@ function fakeDisk(initial = {}) {
 }
 const open = (disk, options = {}) => createAppLog({ dir: DIR, fs: disk, now: () => 0, stamp: () => STAMP, ...options });
 const nth = n => line('info', 'app', 'linha ' + n);
+
+// Relógio controlado: now() lê o instante e now.set(ms) o muda.
+function clock(start = 0) {
+  let time = start;
+  const now = () => time;
+  now.set = ms => { time = ms; };
+  return now;
+}
 
 test('sanitize esconde e-mail, tokens e chaves longas, mesmo sem nome de campo', () => {
   assert.equal(sanitize('login de maria.souza@mail.com.br recusado'), 'login de <e-mail> recusado');
@@ -249,6 +260,70 @@ test('localStamp escreve o horário do computador em ISO 8601 com o fuso e repre
     assert.equal(Date.parse(localStamp(ms)), ms);
   }
   assert.equal(localStamp(NaN), 'data-inválida');
+});
+
+test('createBurstGuard avisa na terceira falha em 60 segundos e repete só um minuto depois, com falhas novas', () => {
+  const now = clock(), burst = createBurstGuard({ now });
+  const at = (ms, expected, why) => { now.set(ms); assert.equal(burst(), expected, why); };
+  at(0, false);
+  at(0, false);
+  at(59_999, true, 'terceira falha dentro da janela');
+  at(59_999, false, 'depois do aviso a contagem recomeça');
+  at(61_000, false);
+  at(119_998, false, 'terceira falha na janela, mas falta 1 ms para um minuto do aviso');
+  at(119_999, true, 'um minuto inteiro depois do aviso');
+});
+
+test('createBurstGuard não avisa quando as falhas não chegam a três em 60 segundos; com 60 s exatos, a falha já saiu da janela', () => {
+  const now = clock(), burst = createBurstGuard({ now });
+  for (const ms of [0, 30_000, 60_000, 90_000, 150_000, 210_000]) { now.set(ms); assert.equal(burst(), false, String(ms)); }
+});
+
+test('createBurstGuard em rajada de falhas (uma por segundo) avisa uma vez por minuto', () => {
+  const now = clock(), burst = createBurstGuard({ now }), alerts = [];
+  for (let ms = 0; ms < 250_000; ms += 1000) { now.set(ms); if (burst()) alerts.push(ms); }
+  assert.deepEqual(alerts, [2000, 62_000, 122_000, 182_000, 242_000]);
+});
+
+test('createBurstGuard aceita limite e janela próprios; valor inválido cai no padrão', () => {
+  const now = clock(1000), burst = createBurstGuard({ now, limit: 1, windowMs: 1000 }), loose = createBurstGuard({ now, limit: 0, windowMs: -5 });
+  assert.equal(burst(), true, 'com limite 1, a primeira falha já avisa');
+  now.set(1999);
+  assert.equal(burst(), false, 'menos de uma janela do aviso');
+  now.set(2000);
+  assert.equal(burst(), true);
+  assert.deepEqual([loose(), loose(), loose()], [false, false, true], 'limite 0 e janela negativa viram 3 em 60 s');
+});
+
+test('createBurstGuard aguenta o relógio voltar (ajuste de hora do Windows) e não lança exceção com relógio sem valor', () => {
+  const now = clock(100_000), burst = createBurstGuard({ now });
+  assert.deepEqual([burst(), burst(), burst()], [false, false, true]);
+  now.set(40_000); // O relógio voltou 60 s: as falhas de antes ficaram "no futuro" e saem da conta; o aviso antigo não segura o próximo.
+  assert.deepEqual([burst(), burst(), burst()], [false, false, true]);
+  const broken = createBurstGuard({ now: () => NaN });
+  assert.deepEqual([broken(), broken(), broken()], [false, false, false]);
+});
+
+test('no processo principal, exceção e rejeição só geram linhas no registro: nada é relançado, o app não é encerrado nem abre diálogo', () => {
+  const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+  assert.doesNotMatch(main, /\brelayed\b/, 'nada do reenvio da rejeição ficou para trás');
+  const start = main.indexOf('const repeatedFailures = createBurstGuard(');
+  assert.ok(start > 0, 'o contador de falhas repetidas existe');
+  const handlers = main.slice(start, main.indexOf("process.on('exit'", start));
+  const written = [], fake = new EventEmitter(), never = name => () => assert.fail('falha do processo principal não usa ' + name);
+  const off = { exit: never('exit'), quit: never('quit'), relaunch: never('relaunch'), showErrorBox: never('diálogo de erro') };
+  let time = 0;
+  // Roda os ouvintes de verdade, com o processo principal substituído: um relançamento ou um encerramento falharia o teste.
+  vm.runInNewContext(handlers, { process: Object.assign(fake, { exit: never('process.exit') }), app: off, dialog: off, setImmediate: never('setImmediate'), createBurstGuard, describe,
+    appLog: { error: (origin, message) => written.push('[' + origin + '] ' + message) }, Date: { now: () => time } });
+  const error = new Error('deu errado'), exception = '[processo] Exceção não capturada: ' + describe(error);
+  assert.doesNotThrow(() => fake.emit('unhandledRejection', error), 'rejeição não vira exceção');
+  assert.deepEqual(written, ['[processo] Promessa rejeitada sem tratamento: ' + describe(error)]);
+  for (let n = 0; n < 3; n++) assert.doesNotThrow(() => fake.emit('uncaughtException', error));
+  assert.deepEqual(written.slice(1), [exception, exception, exception, '[processo] Falhas repetidas: o app pode estar instável. Reinicie o app.']);
+  time = 61_000;
+  fake.emit('uncaughtException', error);
+  assert.deepEqual(written.slice(5), [exception], 'um minuto depois, uma exceção isolada volta a só registrar');
 });
 
 test('o processo principal registra início, fim e as falhas do app, das contas e das atualizações', () => {

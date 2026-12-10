@@ -7,6 +7,7 @@
 // - app.log vira app.1.log quando enche, até maxFiles cópias; a mais antiga é descartada.
 // - Gravar nunca derruba o app: falha de disco é engolida, e as últimas linhas ficam também na memória
 //   para a tela (as de sessões anteriores são lidas do disco ao abrir).
+// - createBurstGuard conta as falhas repetidas do processo principal, para o registro avisar que o app pode estar instável.
 // - Sem Electron: a pasta, o fs e o relógio entram por parâmetro, para dar para testar no Node.
 const path = require('node:path');
 
@@ -102,6 +103,25 @@ function localStamp(ms) {
 // Valor inteiro válido ou o padrão.
 const whole = (value, fallback, min) => Number.isInteger(value) && value >= min ? value : fallback;
 
+// Conta as falhas repetidas do processo principal. Cada chamada é uma falha no instante now(); a resposta diz se é hora de
+// avisar que o app pode estar instável: chegou a `limit` falhas dentro de `windowMs` e faz pelo menos `windowMs` do último aviso.
+// Como o aviso sai no instante da última falha, no próximo aviso só contam falhas posteriores a ele. O relógio entra por
+// parâmetro e o estado fica no fechamento: mesma sequência de instantes, mesma resposta.
+function createBurstGuard({ now = Date.now, limit = 3, windowMs = 60_000 } = {}) {
+  const need = whole(limit, 3, 1), span = whole(windowMs, 60_000, 1);
+  let hits = []; // Instantes das falhas que ainda estão dentro da janela.
+  let warned = -Infinity; // Instante do último aviso.
+  return function hit() {
+    const time = now();
+    hits = hits.filter(at => time - at >= 0 && time - at < span); // O que ficou "no futuro" (relógio atrasado) também sai.
+    hits.push(time);
+    const since = time - warned;
+    if (hits.length < need || (since >= 0 && since < span)) return false;
+    warned = time;
+    return true;
+  };
+}
+
 // Cria o registro. Gravação síncrona e pequena: pode ser chamada até no encerramento do app.
 function createAppLog({ dir, fs, now = Date.now, stamp = ms => new Date(ms).toISOString(), maxBytes = 1_000_000, maxFiles = 5, maxBuffer = MAX_BUFFER } = {}) {
   const file = path.join(dir, 'app.log');
@@ -172,4 +192,4 @@ function createAppLog({ dir, fs, now = Date.now, stamp = ms => new Date(ms).toIS
   };
 }
 
-module.exports = { createAppLog, sanitize, describe, gone, localStamp };
+module.exports = { createAppLog, createBurstGuard, sanitize, describe, gone, localStamp };

@@ -22,7 +22,7 @@ const { createRemoteAlerts, validSecret, validChat, CHANNELS: REMOTE_CHANNELS, D
 const { createPasse } = require('./passe');
 const { createTorreAuto, TARGETS: TORRE_TARGETS, validHour, ENTRY_HOUR, REMIND_HOUR: TORRE_REMIND_HOUR } = require('./torre-auto');
 const { allowed, LOG_COMMANDS } = require('./command-guard');
-const { createAppLog, describe, gone, localStamp } = require('./app-log');
+const { createAppLog, createBurstGuard, describe, gone, localStamp } = require('./app-log');
 const { focusRects, frame, COMPACT_WIDTH, normalizeRail, normalizeViewMode, slotRect } = require('./ui-layout');
 const { createKickWatch } = require('./kick-watch');
 const { createKickBridge } = require('./kick-bridge');
@@ -47,18 +47,16 @@ const configPath = path.join(app.getPath('userData'), 'preferences.json');
 // Registro de erros e eventos (Ajustes → Registro de erros): fica em <dados do app>\logs e nunca guarda senhas.
 const appLog = createAppLog({ dir: path.join(app.getPath('userData'), 'logs'), fs, now: Date.now, stamp: localStamp });
 appLog.info('app', 'Início do PokeIdle Multi ' + app.getVersion() + ' (Electron ' + process.versions.electron + ', Node ' + process.versions.node + ', ' + process.platform + ' ' + process.arch + (app.isPackaged ? ')' : ', desenvolvimento)'));
-const relayed = new Set(); // Rejeições repassadas como exceção, para o mesmo erro não entrar duas vezes no registro.
-// Falhas do processo: só registram. O que o Electron faz depois (aviso na tela ou encerramento) continua como era.
-process.on('uncaughtException', error => { if (!relayed.delete(error)) appLog.error('processo', 'Exceção não capturada: ' + describe(error)); });
-process.on('unhandledRejection', reason => {
-  appLog.error('processo', 'Promessa rejeitada sem tratamento: ' + describe(reason));
-  // Sem outro ouvinte, mantém o comportamento padrão do Node: a rejeição vira exceção não capturada (e o Electron a trata como antes).
-  if (process.listenerCount('unhandledRejection') === 1) {
-    const error = reason ?? new Error('Promessa rejeitada sem motivo.');
-    relayed.add(error);
-    setImmediate(() => { throw error; });
-  }
+// Falhas do processo principal: só registram, e o app segue rodando (nada aqui o encerra). Com este ouvinte próprio em
+// uncaughtException, o Electron deixa de mostrar o diálogo padrão de erro no processo principal; e uma promessa rejeitada
+// sem tratamento só é anotada, sem virar exceção. Exceções repetidas (3 em 60 segundos) geram o aviso de instabilidade,
+// no máximo uma vez por minuto.
+const repeatedFailures = createBurstGuard({ now: Date.now });
+process.on('uncaughtException', error => {
+  appLog.error('processo', 'Exceção não capturada: ' + describe(error));
+  if (repeatedFailures()) appLog.error('processo', 'Falhas repetidas: o app pode estar instável. Reinicie o app.');
 });
+process.on('unhandledRejection', reason => appLog.error('processo', 'Promessa rejeitada sem tratamento: ' + describe(reason)));
 process.on('exit', () => appLog.info('app', 'Fim'));
 const uiPath = path.join(__dirname, 'index.html');
 const togglePath = path.join(__dirname, 'toggle.html');

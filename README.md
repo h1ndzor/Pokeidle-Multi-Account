@@ -228,9 +228,13 @@ O app guarda um **registro de erros e eventos** para ajudar a descobrir o que ac
 - **Abrir pasta:** abre a pasta do registro no Explorador de Arquivos.
 - **Limpar:** apaga o registro. Pede um segundo clique em **Confirmar**, em até cinco segundos.
 
-**Onde fica:** na pasta `logs` dos dados do app, ou seja `%APPDATA%\PokeIdleMulti\logs` (`PokeIdleMulti-Dev` no perfil de desenvolvimento). O arquivo atual é `app.log`. Quando ele chega a 1 MB, vira `app.1.log`, depois `app.2.log`, até `app.5.log`, e a cópia mais antiga é descartada: são cerca de 6 MB no total.
+**Onde fica (Windows):** `%APPDATA%\PokeIdleMulti\logs`, a pasta `logs` dos dados do app (`PokeIdleMulti-Dev` no perfil de desenvolvimento). O arquivo atual é `app.log`. Quando ele chega a 1 MB, vira `app.1.log`, depois `app.2.log`, até `app.5.log`, e a cópia mais antiga é descartada: são cerca de 6 MB no total.
+
+**Ao reportar um problema:** copie as linhas mostradas na tela (**Copiar**) e cole na mensagem. Não é preciso procurar o arquivo.
 
 **O que ele grava:** o início e o fim de cada uso do app (com a versão), falhas do próprio app (erros não tratados, páginas e processos interrompidos), falhas das páginas das contas (erro de carregamento com o código, página sem responder, sem rede, página interrompida) e a hora em que cada conta voltou, falhas ao salvar as preferências e falhas de atualização.
+
+**Quando o próprio app falha:** um erro não tratado no processo principal (exceção ou promessa rejeitada) não fecha o app nem abre janela de erro: o app anota a linha e continua rodando. Se três exceções acontecerem em um minuto, o registro ganha a linha `Falhas repetidas: o app pode estar instável. Reinicie o app.`, no máximo uma vez por minuto.
 
 **O que ele nunca grava:** senhas, cookies e tokens (são mascarados), endereços completos (fica só o servidor e o começo do caminho), e-mails, a pasta do usuário do Windows, os nomes escolhidos para as contas e o conteúdo das páginas. O registro fica só neste computador: o app não o envia para lugar nenhum. Se a última sessão não termina com a linha `Fim`, o app foi fechado de forma inesperada (queda de energia, encerramento pelo Windows ou travamento).
 
