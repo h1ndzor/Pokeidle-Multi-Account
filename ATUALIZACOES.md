@@ -2,13 +2,22 @@
 
 **Esta é uma beta e pode ter bugs.** As opções novas começam desligadas; o relatório flutuante começa fechado.
 
-## 1.0.0-beta.3 — pré-lançamento
+## 1.0.0-beta.4 — pré-lançamento
+
+O que mudou desde a beta 3:
+- **Atividade:** página redesenhada para acompanhar os avisos.
+- **Objetivos:** página redesenhada para acompanhar as tarefas.
+- **Ajustes:** agora têm busca e uma seção **Aparência**.
+- **Aparência:** escolha entre Gelo, Brasa e Névoa.
+- **Aparência:** ajuste a densidade e o tamanho do texto ou reduza o movimento.
+- **Ctrl+K:** abre a paleta de comandos.
+- **Farming e Automação:** opções organizadas em cartões.
 
 - **Navegação:** trilho recolhível com atalhos agrupados por conta e páginas Painel, Contas, Objetivos, Atividade, Farming, Automação e Ajustes.
 - **Contas:** barra única com cápsulas numeradas, Grid/Colunas/Foco e engrenagem por conta. A coluna da direita do Foco recolhe pela seta ou com **Ctrl+Alt+J**. No Grid e em Colunas, o cartão de problema ajuda a tentar recuperar o jogo.
 - **Painel:** destaca problemas primeiro, mostra o próximo objetivo, CPU e RAM e os cinco avisos recentes. Dá para ampliar, silenciar ou recarregar uma conta direto da lista.
-- **Visual:** paletas Gelo, Brasa e Névoa em **Ajustes → Desempenho**. Relatório flutuante e bandeja continuam disponíveis.
-- **Instalação manual:** o instalador online continua buscando a estável. Para testar esta beta, use o instalador completo e siga o [guia de release](docs/GUIA-RELEASE.md). No GitHub, publique somente como **pré-lançamento**.
+- **Visual:** paletas Gelo, Brasa e Névoa em **Ajustes → Aparência**. Relatório flutuante e bandeja continuam disponíveis.
+- **Instalação manual:** o instalador online continua buscando a estável. Para testar esta beta, use o instalador completo (`PokeIdle Multi Setup 1.0.0-beta.4.exe`) e siga o [guia de release](docs/GUIA-RELEASE.md). No GitHub, publique somente como **pré-lançamento**.
 
 ## 1.0.0-beta.2
 

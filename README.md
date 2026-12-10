@@ -11,7 +11,7 @@ O app abre em **Contas**. No trilho, os atalhos das contas ficam agrupados abaix
 - **Objetivos** e **Atividade:** tarefas diárias e semanais, e histórico de avisos da sessão, respectivamente.
 - **Farming:** Twitch (experimental), Kick e Lives e links.
 - **Automação:** Diárias, Torre, Passe, Rotom Sniper e /hunt.
-- **Ajustes:** opções das contas, alertas e recuperação, Desempenho, Atualizações e Sobre. Troque a paleta em **Ajustes → Desempenho → Paleta**: **Gelo**, **Brasa** ou **Névoa**. A seção **Sobre** mostra as versões do app e dos componentes. Use **Esc** para voltar aos jogos.
+- **Ajustes:** opções das contas, alertas e recuperação, Desempenho, Atualizações e Sobre. Troque a paleta em **Ajustes → Aparência**: **Gelo**, **Brasa** ou **Névoa**. A seção **Sobre** mostra as versões do app e dos componentes. Use **Esc** para voltar aos jogos.
 
 A barra inferior mostra CPU, RAM do app, contas abertas e versão. Abra ou feche o **Relatório flutuante** pelo trilho ou pela barra inferior. Para deixar o app rodando ao fechar a janela, ligue **Fechar = esconder na bandeja** em **Ajustes → Desempenho**. No ícone perto do relógio, **Abrir** traz a janela de volta e **Sair** encerra o app.
 
