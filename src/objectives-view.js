@@ -22,6 +22,7 @@
       progress.setAttribute('max', String(Math.max(1, view.total)));
       progress.setAttribute('aria-label', `${view.done}/${view.total}`);
       const list = el('ul', 'objectives-items');
+      const ownList = el('ul', 'objectives-items');
       for (const item of view.items) {
         const row = el('li', `objectives-item${(item.own ? item.done : item.complete) ? ' complete' : ''}`);
         if (item.own) {
@@ -36,11 +37,12 @@
         } else {
           row.append(icon('tarefas'), el('span', '', item.text), el('span', 'objectives-count', `${item.done}/${item.total}`));
         }
-        list.append(row);
+        (item.own ? ownList : list).append(row);
       }
-      if (!view.items.length) list.append(el('li', 'objectives-empty', 'Nenhum objetivo ainda. Adicione o primeiro abaixo.'));
+      if (!view.items.some(item => !item.own)) list.append(el('li', 'objectives-empty', 'Nenhum objetivo automático neste período.'));
+      if (!view.items.some(item => item.own)) ownList.append(el('li', 'objectives-empty', 'Nenhum objetivo ainda. Adicione o primeiro abaixo.'));
       const form = el('form', 'objectives-form');
-      const input = el('input', ''); input.type = 'text'; input.setAttribute('maxlength', '80'); input.setAttribute('aria-label', 'Novo objetivo');
+      const input = el('input', ''); input.type = 'text'; input.placeholder = 'Escreva uma tarefa…'; input.setAttribute('maxlength', '80'); input.setAttribute('aria-label', 'Novo objetivo');
       const add = el('button', ''); add.type = 'submit'; add.append(icon('mais'), el('span', '', 'Adicionar'));
       form.onsubmit = event => {
         event.preventDefault();
@@ -49,18 +51,18 @@
         onAdd(text, period); input.value = '';
       };
       form.append(input, add);
-      root.replaceChildren(progress, list, form);
+      root.replaceChildren(el('strong', 'objectives-count', view.done + '/' + view.total + ' concluídos'), progress, el('h3', '', 'Objetivos do jogo'), list, el('h3', '', 'Minhas tarefas'), ownList, form);
     }
     function renderResets({ root, resets, now }) {
       const list = el('ul', 'objectives-resets');
       const formatter = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short' });
       for (const reset of resets) {
         const row = el('li', '');
-        row.append(el('span', '', reset.label), el('span', 'objectives-count', countdown(reset.at - now)), el('time', 'objectives-count', formatter.format(reset.at)));
+        row.append(el('span', '', reset.id === 'passe' ? 'Diárias e Passe de Batalha' : reset.label), el('span', 'objectives-count', countdown(reset.at - now)), el('time', 'objectives-count', formatter.format(reset.at)));
         if (reset.id === 'semana') row.append(el('small', '', '(horário da virada semanal a confirmar no jogo)'));
         list.append(row);
       }
-      root.replaceChildren(el('h3', '', 'Próximos reinícios do jogo'), list);
+      root.replaceChildren(el('h3', '', 'Próximos reinícios · Brasília'), list);
     }
     return { render, renderResets };
   }

@@ -41,3 +41,5 @@ test('reinícios exibem domingo à meia-noite e contagem semanal em Brasília', 
   const weeklyRow = nodes.find(n => n.tag === 'li' && n.children[0].textContent === 'Virada semanal');
   assert.equal(weeklyRow.children[1].textContent, '1 h 00 min');
 });
+
+test('tarefas próprias e automáticas ocupam listas distintas', () => { const s = setup([own, { text: 'Torre', done: 0, total: 2 }]); const lists = s.nodes().filter(n => n.tag === 'ul'); assert.deepEqual(lists.map(n => n.children.length), [1, 1]); assert.equal(lists[1].children[0].children[0].tag, 'label'); });

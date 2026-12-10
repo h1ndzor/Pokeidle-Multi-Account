@@ -421,3 +421,13 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 .activity-text { min-width:0; display:grid; gap:3px; }
 .activity-account, .objectives-label span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #activity-panel .section-head { display:flex; justify-content:space-between; align-items:center; }
+#objectives-list, #objectives-resets { margin-top:16px; padding:16px; background:var(--ink-850); border:1px solid var(--line); border-radius:var(--radius-md); }
+.objectives-progress { display:block; width:100%; height:7px; margin:8px 0 16px; }
+.objectives-item { border-bottom:1px solid var(--line); }
+.objectives-item > .objectives-count { margin-left:auto; }
+.objectives-label, .objectives-form input { min-width:0; }
+.objectives-form input { flex:1; }
+.objectives-resets { display:grid; grid-template-columns:repeat(auto-fit,minmax(155px,1fr)); gap:8px; }
+.objectives-resets li { display:grid; align-content:start; background:var(--ink-800); border-radius:var(--radius-sm); }
+.objectives-resets small { color:var(--text-dim); }
+#objectives-periods button[aria-pressed="true"] { background:var(--signal); color:var(--signal-ink); }
