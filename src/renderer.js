@@ -471,11 +471,40 @@ function renderObjectives(state) {
   renderObjectiveResets();
 }
 setInterval(renderObjectiveResets, 30000);
+const searchBox = document.querySelector('#settings-search-box');
+const query = document.querySelector('#settings-query'), results = document.querySelector('#settings-results');
+function searchRows(id) {
+  const panel = document.getElementById(id);
+  const section = settingsTabs.find(tab => tab.dataset.panel === id).title;
+  return [{label: section, target: panel}, ...Array.from(panel.querySelectorAll('legend,h3,label,button,summary'), target => ({
+    label: (target.querySelector('strong') || target).textContent.trim(), target
+  })).filter(row => row.label)];
+}
+function search() {
+  results.replaceChildren();
+  if (!query.value.trim()) return;
+  const matches = pages.searchSettings(query.value, searchRows);
+  if (!matches.length) results.textContent = 'Nada encontrado. Tente outra palavra.';
+  for (const {id,label,target} of matches) {
+    const button = document.createElement('button');
+    button.textContent = settingsTabs.find(tab => tab.dataset.panel === id).title + ' · ' + label;
+    button.onclick = () => {
+      query.value = ''; search(); showSection(id);
+      const details = target.closest('details'); if (details) details.open = true;
+      target.tabIndex = -1; target.focus(); target.scrollIntoView({block:'nearest'});
+      target.classList.add('search-hit'); target.addEventListener('blur', () => target.classList.remove('search-hit'), {once:true});
+    };
+    results.append(button);
+  }
+}
+query.oninput = search;
 function showSection(id, focusTab = false) {
   if (!hasSection(id)) id = 'summary-panel';
   if (id !== currentSection) document.querySelector('#settings-scroll').scrollTop = 0;
   currentSection = id;
   const group = pages.pageOf(id);
+  searchBox.hidden = group !== 'ajustes';
+  if (searchBox.hidden) { query.value = ''; search(); }
   document.querySelector('.settings-brand').textContent = pages.labels[group];
   document.querySelector('.sheet').setAttribute('aria-label', pages.labels[group]);
   renderActivity(activityState);
@@ -506,6 +535,12 @@ const closeSettings = () => { if (settingsOpen) void command('address', false); 
 document.querySelector('#settings-close').onclick = closeSettings;
 document.querySelector('#settings-backdrop').onclick = closeSettings;
 document.addEventListener('keydown', event => {
+  if (settingsOpen && !searchBox.hidden) {
+    if ((event.ctrlKey && event.key.toLowerCase() === 'f') || (event.key === '/' && !event.target.closest('input, textarea, select'))) {
+      event.preventDefault(); query.focus(); query.select(); return;
+    }
+    if (event.key === 'Escape' && query.value) { event.preventDefault(); query.value = ''; search(); query.focus(); return; }
+  }
   if (event.key === 'Escape' && settingsOpen && !event.defaultPrevented) { event.preventDefault(); closeSettings(); }
 });
 document.querySelector('#lives').onclick = () => command('open-section', 'lives');

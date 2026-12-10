@@ -445,3 +445,8 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 .appearance-choice [aria-pressed=true] { outline: 2px solid var(--signal); }
 [data-pref=palette]::before { content: ''; display: inline-block; width: 1em; height: 1em; border-radius: 50%; vertical-align: middle; background: var(--sample); margin-right: 8px; }
 [value=gelo] { --sample: #8ab4ff; } [value=brasa] { --sample: #efaf89; } [value=nevoa] { --sample: #d7d7dc; }
+#settings-search-box { padding: 12px 48px 8px 20px; border-bottom: 1px solid var(--line); }
+#settings-search-box label { font-weight: 600; margin-right: 8px; }
+#settings-results:not(:empty) { display: grid; gap: 4px; max-height: 28vh; overflow: auto; margin-top: 8px; }
+#settings-results button { text-align: left; }
+.search-hit { outline: 2px solid var(--warn); outline-offset: -2px; }

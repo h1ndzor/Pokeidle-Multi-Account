@@ -104,3 +104,10 @@ test('cada painel existente pertence a exatamente uma página e cada aba tem des
     if (page !== 'contas') assert.equal(pages.pageOf(pages.panelOf(section)), page);
   }
 });
+test('busca inclui todas as seções de Ajustes e ignora acentos e caixa', () => {
+  const {groups,searchSettings} = require('../src/pages');
+  const describe = id => [{label:html.match(new RegExp('data-panel="'+id+'" title="([^"]+)"'))[1]}];
+  for (const id of groups.ajustes) assert.ok(searchSettings(describe(id)[0].label,describe).some(hit=>hit.id===id));
+  assert.equal(searchSettings('APARENCIA',describe)[0].id,'appearance-panel');
+  assert.deepEqual(searchSettings('inexistente',describe),[]);
+});
