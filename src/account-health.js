@@ -1,6 +1,8 @@
 // Eventos do navegador, não um detector de progresso da caça.
-function createHealth({ options, online, reload, notify, changed, later = setTimeout, cancel = clearTimeout }) {
-  let timer, stable, stopped = false, incident = false, canRetry = false;
+// log(tipo, mensagem, detalhe) avisa o registro de erros: 'falha' quando um problema começa (ou muda de motivo)
+// e 'volta' quando a página carrega depois dele.
+function createHealth({ options, online, reload, notify, changed, later = setTimeout, cancel = clearTimeout, log = () => {} }) {
+  let timer, stable, stopped = false, incident = false, canRetry = false, reported = '';
   let state = { problem: false, message: 'Aguardando página', attempts: 0, nextRetry: null };
   function clearRetry() { if (timer) cancel(timer); timer = null; state.nextRetry = null; }
   function schedule() {
@@ -20,11 +22,12 @@ function createHealth({ options, online, reload, notify, changed, later = setTim
   }
   return {
     state: () => ({ ...state }),
-    fail(message, recoverable = true) {
+    fail(message, recoverable = true, detail = '') {
       if (stopped) return;
       if (stable) cancel(stable); stable = null;
       const first = !incident; incident = true;
       state.problem = true; state.message = message; canRetry = recoverable;
+      if (reported !== message) { reported = message; log('falha', message, detail); } // Uma linha por problema, sem repetir a cada tentativa.
       if (first && options().alerts) notify(message);
       if (!timer) schedule();
       if (!recoverable) clearRetry();
@@ -33,6 +36,7 @@ function createHealth({ options, online, reload, notify, changed, later = setTim
     loaded() {
       if (stopped) return;
       clearRetry(); state.problem = false; state.message = 'Página carregada (caça não verificada)';
+      if (reported) { reported = ''; log('volta', state.message); }
       if (stable) cancel(stable);
       stable = later(() => { incident = false; state.attempts = 0; stable = null; changed(); }, 60000);
       stable?.unref?.(); changed();

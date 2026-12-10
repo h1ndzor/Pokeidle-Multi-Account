@@ -7,7 +7,8 @@
 // Controlador independente da interface, para testar sem instalar nada de verdade.
 const CHECK_EVERY_MS = 6 * 3600000;
 
-function createUpdates({ updater, enabled, version, disabledReason, notify, prepareInstall, announce = () => {},
+// onError(erro) recebe cada falha do atualizador, para o registro de erros.
+function createUpdates({ updater, enabled, version, disabledReason, notify, prepareInstall, announce = () => {}, onError = () => {},
   every = (fn, ms) => { const t = setInterval(fn, ms); t.unref?.(); return t; } }) {
   let state = { phase: enabled ? 'idle' : 'disabled', version, nextVersion: '', percent: 0,
     message: enabled ? 'Pronto para verificar atualizações.' : disabledReason };
@@ -27,7 +28,7 @@ function createUpdates({ updater, enabled, version, disabledReason, notify, prep
     set({ phase: 'ready', nextVersion: info.version, percent: 100, message: `Versão ${info.version} pronta: instala sozinha quando você fechar o app, sem janela de instalação.` });
     if (announced !== info.version) { announced = info.version; announce(info.version); }
   });
-  updater.on('error', () => { if (state.phase !== 'ready' && state.phase !== 'installing') fail(); });
+  updater.on('error', error => { onError(error); if (state.phase !== 'ready' && state.phase !== 'installing') fail(); });
 
   async function action(name) {
     if (!enabled) return;
@@ -41,7 +42,7 @@ function createUpdates({ updater, enabled, version, disabledReason, notify, prep
         await prepareInstall();
         updater.quitAndInstall(true, true); // silenciosa, e o app abre de novo sozinho
       }
-    } catch { fail(); }
+    } catch (error) { onError(error); fail(); }
   }
 
   return {

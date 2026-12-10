@@ -22,6 +22,7 @@ const { createRemoteAlerts, validSecret, validChat, CHANNELS: REMOTE_CHANNELS, D
 const { createPasse } = require('./passe');
 const { createTorreAuto, TARGETS: TORRE_TARGETS, validHour, ENTRY_HOUR, REMIND_HOUR: TORRE_REMIND_HOUR } = require('./torre-auto');
 const { allowed } = require('./command-guard');
+const { createAppLog, describe, gone, localStamp } = require('./app-log');
 const { focusRects, frame, COMPACT_WIDTH, normalizeRail, normalizeViewMode, slotRect } = require('./ui-layout');
 const { createKickWatch } = require('./kick-watch');
 const { createKickBridge } = require('./kick-bridge');
@@ -43,6 +44,22 @@ let updates;
 const devProfile = !app.isPackaged && process.argv.includes('--dev-profile');
 app.setPath('userData', path.join(app.getPath('appData'), devProfile ? 'PokeIdleMulti-Dev' : 'PokeIdleMulti'));
 const configPath = path.join(app.getPath('userData'), 'preferences.json');
+// Registro de erros e eventos (Ajustes → Registro de erros): fica em <dados do app>\logs e nunca guarda senhas.
+const appLog = createAppLog({ dir: path.join(app.getPath('userData'), 'logs'), fs, now: Date.now, stamp: localStamp });
+appLog.info('app', 'Início do PokeIdle Multi ' + app.getVersion() + ' (Electron ' + process.versions.electron + ', Node ' + process.versions.node + ', ' + process.platform + ' ' + process.arch + (app.isPackaged ? ')' : ', desenvolvimento)'));
+const relayed = new Set(); // Rejeições repassadas como exceção, para o mesmo erro não entrar duas vezes no registro.
+// Falhas do processo: só registram. O que o Electron faz depois (aviso na tela ou encerramento) continua como era.
+process.on('uncaughtException', error => { if (!relayed.delete(error)) appLog.error('processo', 'Exceção não capturada: ' + describe(error)); });
+process.on('unhandledRejection', reason => {
+  appLog.error('processo', 'Promessa rejeitada sem tratamento: ' + describe(reason));
+  // Sem outro ouvinte, mantém o comportamento padrão do Node: a rejeição vira exceção não capturada (e o Electron a trata como antes).
+  if (process.listenerCount('unhandledRejection') === 1) {
+    const error = reason ?? new Error('Promessa rejeitada sem motivo.');
+    relayed.add(error);
+    setImmediate(() => { throw error; });
+  }
+});
+process.on('exit', () => appLog.info('app', 'Fim'));
 const uiPath = path.join(__dirname, 'index.html');
 const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
@@ -208,6 +225,29 @@ const hunt = createRotomSniper({
 const extensions = { sniper, hunt };
 // Notificações do Windows. Guardadas até fechar: sem referência, o clique pode se perder.
 const notifications = new Set();
+// Nome curto da página interna interrompida, para o registro. As contas entram pelo número, em createAccount.
+function viewName(webContents) {
+  const same = view => view?.webContents === webContents;
+  if (same(uiView)) return 'interface';
+  if (same(railView)) return 'trilho';
+  if (same(statusView)) return 'barra de status';
+  if (same(reportWindow)) return 'relatório flutuante';
+  if (same(toggleView)) return 'botão de mostrar a barra';
+  if (same(gridShortcutView)) return 'atalho de voltar ao grid';
+  if (cardsViews.some(same)) return 'cartões do modo leve';
+  return 'janela auxiliar';
+}
+// Página de uma janela interna interrompida (as contas registram a própria linha, com o motivo) e processo auxiliar que terminou.
+// Chega só o motivo e o código: nenhum caminho, endereço ou conteúdo de página.
+const CRASHED = new Set(['crashed', 'oom', 'launch-failed', 'integrity-failure']);
+app.on('render-process-gone', (_event, webContents, details) => {
+  if (closing || accounts.some(a => a.view?.webContents === webContents)) return;
+  appLog.error('janela', 'Página interrompida (' + viewName(webContents) + '; ' + gone(details) + ')');
+});
+app.on('child-process-gone', (_event, details) => {
+  if (details?.reason === 'clean-exit') return; // Saída normal (canais de áudio, por exemplo) não é evento.
+  appLog[CRASHED.has(details?.reason) ? 'error' : 'warn']('processo', 'Processo auxiliar encerrado (' + gone(details) + ')');
+});
 // Mostrar uma conta (ou o grid) fecha as Configurações, que ficariam por cima dela.
 function openSection(section) {
   accountMenu = null;
@@ -546,10 +586,12 @@ async function twitchCommand(command, value) {
 }
 
 function save() {
-  fs.mkdirSync(path.dirname(configPath), { recursive: true });
-  const temporary = `${configPath}.tmp`;
-  fs.writeFileSync(temporary, JSON.stringify(config, null, 2));
-  fs.renameSync(temporary, configPath);
+  try {
+    fs.mkdirSync(path.dirname(configPath), { recursive: true });
+    const temporary = `${configPath}.tmp`;
+    fs.writeFileSync(temporary, JSON.stringify(config, null, 2));
+    fs.renameSync(temporary, configPath);
+  } catch (error) { appLog.error('preferencias', 'Não foi possível salvar as preferências: ' + describe(error)); throw error; }
 }
 // Contas na ordem em que aparecem na grade (no modo de 3 contas, só as três primeiras contas).
 function visibleOrder() { return config.order.filter(id => id < config.accountCount); }
@@ -812,10 +854,12 @@ function createAccount(i) {
       backgroundThrottling: config.economy
     } });
     const account = { view, status: 'Carregando…', linkStatus: '' };
+    const number = 'Conta ' + String(i + 1).padStart(2, '0'); // No registro de erros a conta aparece pelo número, nunca pelo nome.
     const wc = view.webContents;
     account.health = createHealth({ options: () => config, online: () => net.isOnline(),
       reload: () => { if (!closing && accounts[i] === account) refreshAccount(i, false, true); },
       notify: message => { if (accounts[i] === account) showNotification(config.names[i] + ' precisa de atenção', message, i); },
+      log: (kind, text, detail) => appLog[kind === 'falha' ? 'error' : 'info']('conta', number + (kind === 'falha' ? ': ' + text + (detail ? ' (' + detail + ')' : '') : ' voltou: ' + text)),
       changed: publish });
     // Vigia do jogo: ligado antes de a página carregar, para ler o "welcome" do servidor desde o início.
     monitor.attach(i, wc);
@@ -871,9 +915,9 @@ function createAccount(i) {
     });
     wc.on('did-navigate', (_event, _url, status) => { if (status >= 400) { account.loadFailed = true; account.health.fail('Servidor respondeu HTTP ' + status, status >= 500); } });
     wc.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
-      if (isMainFrame && code !== -3) { account.loadFailed = true; account.status = `Erro: ${description}`; account.health.fail(account.status, code > -200); publish(); }
+      if (isMainFrame && code !== -3) { account.loadFailed = true; account.status = `Erro: ${description}`; account.health.fail(account.status, code > -200, 'código ' + code); publish(); }
     });
-    wc.on('render-process-gone', () => { if (closing) return; account.health.fail('Página interrompida'); account.status = 'Página interrompida. Use ↻.'; publish(); });
+    wc.on('render-process-gone', (_event, details) => { if (closing) return; account.health.fail('Página interrompida', true, gone(details)); account.status = 'Página interrompida. Use ↻.'; publish(); });
     win.contentView.addChildView(view);
     return account;
 }
@@ -1067,6 +1111,7 @@ async function installUpdate() {
 
 if (!app.requestSingleInstanceLock()) {
   if (!app.isPackaged) console.error('PokeIdle Multi já está aberto com estes dados (o app instalado, por exemplo). Feche-o ou use "npm run start:dev" para um perfil separado.');
+  appLog.warn('app', 'Outra cópia do PokeIdle Multi já está aberta com estes dados; esta cópia fecha.');
   app.quit();
 }
 else {
@@ -1078,7 +1123,8 @@ else {
       updater: applicationUpdater, enabled: app.isPackaged && configured, version: app.getVersion(),
       disabledReason: !app.isPackaged ? 'Disponível no aplicativo instalado. Você está no modo de desenvolvimento.' : 'Canal de atualizações ainda não configurado nesta versão.',
       notify: publish,
-      announce: next => { if (config.alerts) showNotification('PokeIdle Multi', `Versão ${next} baixada. Ela instala sozinha quando você fechar o app, ou clique em "⬆ Atualizar" para reiniciar agora (uns 30 segundos).`); },
+      onError: error => appLog.error('atualizacao', 'Falha na atualização: ' + describe(error)),
+      announce: next => { appLog.info('atualizacao', 'Versão ' + next + ' baixada: instala quando o app fechar'); if (config.alerts) showNotification('PokeIdle Multi', `Versão ${next} baixada. Ela instala sozinha quando você fechar o app, ou clique em "⬆ Atualizar" para reiniciar agora (uns 30 segundos).`); },
       prepareInstall: async () => {
         saveWindowState();
         await Promise.all(accounts.filter(a => a.view).map(a => a.view.webContents.session.cookies.flushStore()));
@@ -1303,7 +1349,7 @@ else {
           save();
         } catch (error) {
           config.startWithWindows = previous;
-          try { autostart.apply(previous); } catch (rollbackError) { console.warn('Falha ao restaurar início com o Windows:', rollbackError); }
+          try { autostart.apply(previous); } catch (rollbackError) { console.warn('Falha ao restaurar início com o Windows:', rollbackError); appLog.warn('windows', 'Falha ao restaurar início com o Windows: ' + describe(rollbackError)); }
           throw error;
         }
       }
@@ -1510,7 +1556,7 @@ else {
       publish(); return state();
     });
     void sniper.start(); void hunt.start();
-    try { autostart.apply(config.startWithWindows); } catch (error) { console.warn('Falha ao sincronizar início com o Windows:', error); }
+    try { autostart.apply(config.startWithWindows); } catch (error) { console.warn('Falha ao sincronizar início com o Windows:', error); appLog.warn('windows', 'Falha ao sincronizar início com o Windows: ' + describe(error)); }
     createWindow(autostart.supported && config.trayMode && autostart.startedByWindows(process.argv));
     if (config.twitch.enabled) void twitchRunner.refreshAuth();
     trayControl.sync();

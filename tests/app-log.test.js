@@ -250,3 +250,13 @@ test('localStamp escreve o horário do computador em ISO 8601 com o fuso e repre
   }
   assert.equal(localStamp(NaN), 'data-inválida');
 });
+
+test('o processo principal registra início, fim e as falhas do app, das contas e das atualizações', () => {
+  const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+  assert.match(main, /createAppLog\(\{ dir: path\.join\(app\.getPath\('userData'\), 'logs'\), fs,/);
+  for (const wiring of ["appLog.info('app', 'Início", "process.on('uncaughtException'", "process.on('unhandledRejection'", "process.on('exit', () => appLog.info('app', 'Fim'))",
+    "app.on('render-process-gone'", "app.on('child-process-gone'", "'código ' + code", "log: (kind, text, detail) => appLog",
+    "onError: error => appLog.error('atualizacao'", "appLog.error('preferencias'"]) assert.ok(main.includes(wiring), wiring);
+  assert.doesNotMatch(main, /appLog\.\w+\([^\n]*config\.names/, 'o nome escolhido para a conta nunca vai ao registro');
+  assert.doesNotMatch(main.match(/function state\(\) \{[\s\S]*?\n\}\n/)[0], /appLog/, 'o estado público não carrega o registro');
+});
