@@ -491,7 +491,7 @@ function search() {
     button.onclick = () => {
       query.value = ''; search(); showSection(id);
       const details = target.closest('details'); if (details) details.open = true;
-      target.tabIndex = -1; target.focus(); target.scrollIntoView({block:'nearest'});
+      if (!target.matches('button,input,select,textarea,summary,[tabindex]')) target.tabIndex = -1; target.focus(); target.scrollIntoView({block:'nearest'});
       target.classList.add('search-hit'); target.addEventListener('blur', () => target.classList.remove('search-hit'), {once:true});
     };
     results.append(button);
@@ -819,7 +819,7 @@ function render(state) {
   if (settingsOpen && state.sectionRequest?.serial > handledSection) {
     handledSection = state.sectionRequest.serial;
     const section = state.sectionRequest.section;
-    showSection(section === 'settings' && state.update?.phase === 'ready' ? 'app-updates' : pages.panelOf(section), true);
+    showSection(pages.panelOf(section), true);
   } else if (opening) { showSection(pages.groups[state.page]?.[0] ?? 'identity-panel', true); }
   renderBadges(state);
   if (document.activeElement !== document.querySelector('#url')) document.querySelector('#url').value = state.url;

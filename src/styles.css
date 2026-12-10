@@ -450,3 +450,11 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 #settings-results:not(:empty) { display: grid; gap: 4px; max-height: 28vh; overflow: auto; margin-top: 8px; }
 #settings-results button { text-align: left; }
 .search-hit { outline: 2px solid var(--warn); outline-offset: -2px; }
+.sheet:has(#settings-search-box:not([hidden])) { width: calc(100% - 16px); grid-template-columns: clamp(155px, 16vw, 300px) minmax(0,1fr); }
+.sheet:has(#settings-query) #settings-tabs [role=tab]:not([hidden]) { justify-content: start; }
+.sheet:has(#settings-search-box:not([hidden])) #settings-tabs .tab-label { display: inline; }
+@media (min-width: 1120px) {
+  .sheet:has(#settings-search-box:not([hidden])) .settings-section:not([hidden]) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; align-items: start; }
+  .sheet:has(#settings-search-box:not([hidden])) .settings-section > :not(.card) { grid-column: 1/-1; }
+  .appearance-choice { min-height: 110px; }
+}
