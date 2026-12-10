@@ -1105,3 +1105,54 @@ document.querySelector('#update-install').onclick = () => command('update', 'ins
 document.querySelector('#update-ready').onclick = () => command('update', 'install');
 document.querySelector('#update-cancel').onclick = () => command('update', 'cancel-wait');
 command('state');
+
+const cmdDialog = pa('#commands-dialog'), cmdInput = pa('#commands-input'), cmdList = pa('#commands-list');
+let cmdItems = [], cmdMatches = [], cmdIndex = 0, cmdBusy = false;
+function drawCommands() {
+  cmdMatches = window.PokeCommands.filter(cmdItems, cmdInput.value);
+  cmdList.replaceChildren(...cmdMatches.map((row,i) => {
+    const item = document.createElement('div');
+    item.id = 'cmd-option-'+i; item.setAttribute('role','option');
+    item.setAttribute('aria-selected', String(i===cmdIndex)); item.textContent = row.label;
+    item.onclick = () => runCommand(row); return item;
+  }));
+  if (!cmdMatches.length) { cmdList.textContent = 'Nenhum comando encontrado.'; cmdInput.removeAttribute('aria-activedescendant'); }
+  else { cmdInput.setAttribute('aria-activedescendant','cmd-option-'+cmdIndex); cmdList.children[cmdIndex].scrollIntoView({block:'nearest'}); }
+}
+async function toggleCommands() {
+  if (cmdBusy || !lastState) return false;
+  cmdBusy = true;
+  try {
+    if (!await command('command-overlay',!cmdDialog.open)) return false;
+    if (cmdDialog.open) cmdDialog.close();
+    else {
+      cmdItems = window.PokeCommands.catalog(pages,searchRows,lastState);
+      cmdInput.value=''; cmdIndex=0; cmdDialog.showModal(); drawCommands(); cmdInput.focus();
+    }
+    return true;
+  } finally { cmdBusy=false; }
+}
+async function runCommand(row) {
+  if (!row || !await toggleCommands()) return;
+  if (row.action==='page') return row.value==='contas'?command('address',false):command('open-section',pages.rail[row.value]);
+  if (row.action==='settings') { if(await command('open-section','settings')) showSection(row.value,true); return; }
+  if (row.action==='button') return document.getElementById(row.value).click();
+  return command(row.action,row.value);
+}
+pa('#commands-open').onclick = toggleCommands;
+window.poke.onCommandShortcut?.(toggleCommands);
+cmdDialog.oncancel = e => { e.preventDefault(); void toggleCommands(); };
+cmdInput.oninput = () => { cmdIndex=0; drawCommands(); };
+document.addEventListener('keydown',e=>{
+  if(e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.key.toLowerCase()==='k') {
+    if (!cmdDialog.open && e.target.closest('input,textarea,select,[contenteditable=true]')) return;
+    e.preventDefault(); e.stopImmediatePropagation(); if(!e.repeat) void toggleCommands(); return;
+  }
+  if(!cmdDialog.open) return;
+  if(!['Escape','Tab','Enter','ArrowUp','ArrowDown'].includes(e.key)) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  if(e.key==='Escape') void toggleCommands();
+  else if(e.key==='Enter') void runCommand(cmdMatches[cmdIndex]);
+  else if(e.key==='Tab') cmdInput.focus();
+  else if(cmdMatches.length) { cmdIndex=(cmdIndex+(e.key==='ArrowUp'?-1:1)+cmdMatches.length)%cmdMatches.length; drawCommands(); }
+},true);

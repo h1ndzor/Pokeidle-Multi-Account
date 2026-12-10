@@ -24,8 +24,15 @@
       <button id="lives" hidden title="Lives oficiais do PokeIdle no ar"><span class="icon-slot" data-icon="video"></span><span class="label"> 0</span></button>
       <button id="update-ready" hidden><span class="icon-slot" data-icon="atualizar"></span><span class="label"><span class="update-label"> Atualizar</span></span></button>
       <button id="mute-all" aria-label="Silenciar todas" title="Silenciar todas"><span class="icon-slot" data-icon="mudo"></span></button>
+      <button id="commands-open" title="Buscar comandos (Ctrl+K)" aria-label="Buscar comandos">⌕</button>
       <button id="refresh-active" aria-label="Recarregar conta ativa" title="Recarregar conta ativa (Shift: sem cache)"><span class="icon-slot" data-icon="recarregar"></span></button>
     </div>
+    <dialog id="commands-dialog" aria-labelledby="commands-title">
+      <h2 id="commands-title">Buscar comandos</h2>
+      <input id="commands-input" role="combobox" aria-label="Filtrar comandos" aria-controls="commands-list" aria-expanded="true" autocomplete="off" placeholder="Página, ajuste ou ação…">
+      <div id="commands-list" role="listbox" aria-label="Comandos"></div>
+      <small>↑ ↓ navegar · Enter executar · Esc fechar</small>
+    </dialog>
     <dialog id="account-menu" aria-labelledby="menu-heading">
       <h2 id="menu-heading">Opções da conta</h2>
       <label>Nome <input id="menu-name" maxlength="24"></label>
@@ -470,6 +477,7 @@
   <script src="home-view.js"></script>
   <script src="settings-tools.js"></script>
   <script src="pages.js"></script>
+  <script src="commands.js"></script>
   <script src="renderer.js"></script>
 <script src="palette.js"></script></body>
 </html>

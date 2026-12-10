@@ -463,3 +463,10 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 .appearance-preview { background: var(--ink-800); }
 .sample-dot { display: inline-block; background: var(--signal); width: .8em; height: .8em; border-radius: 50%; }
 @media (min-width:1120px) { #appearance-panel .appearance-preview { grid-column: 1/-1; } }
+
+#commands-dialog { width:min(36rem,90vw); color:var(--text);background:var(--ink-850);border:1px solid var(--control);border-radius:var(--radius-lg);padding:var(--space-6); }
+#commands-dialog::backdrop { background:rgb(0 0 0 / 68%); }
+#commands-input { width:100%;box-sizing:border-box; }
+#commands-list { max-height:48vh;overflow:auto;margin:1rem 0; }
+#commands-list [role=option] { padding:.55rem .8rem;cursor:pointer;border-radius:var(--radius-sm); }
+#commands-list [aria-selected=true] { background:var(--signal-ink);color:var(--signal);outline:1px solid currentColor;outline-offset:-1px; }

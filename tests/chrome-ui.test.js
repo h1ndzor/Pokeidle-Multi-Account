@@ -10,9 +10,9 @@ const format = require('../src/format');
 test('a origem concede somente o comando e o valor listados', () => {
   const sections = ['summary', 'activity', 'objectives', 'twitch', 'kick', 'lives', 'dailies', 'settings'];
   for (const origin of ['rail', 'status', 'ui', undefined]) {
-    for (const command of ['open-section', 'rail-collapse', 'close-panels', 'report-toggle', 'report-focus', 'update', 'state', '__proto__']) {
+    for (const command of ['open-section', 'rail-collapse', 'close-panels', 'report-toggle', 'report-focus', 'update', 'state', 'command-overlay', 'focus-collapse', '__proto__']) {
       for (const value of [...sections, null, {}, ['summary'], 1, 'updates', true, false, undefined]) {
-        const expected = origin === 'rail' && (command === 'open-section' && sections.includes(value) ||
+        const expected = origin === 'ui' && (['command-overlay','rail-collapse','focus-collapse'].includes(command) && typeof value === 'boolean' || command === 'report-focus' && Number.isInteger(value) && value >= 0 && value <= 3) || origin === 'rail' && (command === 'open-section' && sections.includes(value) ||
           command === 'rail-collapse' && typeof value === 'boolean' || ['close-panels', 'report-toggle'].includes(command) && value === undefined || command === 'report-focus' && Number.isInteger(value) && value >= 0 && value <= 3) ||
           origin === 'status' && command === 'report-toggle' && value === undefined;
         assert.equal(allowed(origin, command, value), expected);
