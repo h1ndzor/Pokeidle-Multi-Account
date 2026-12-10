@@ -40,7 +40,7 @@ test('Painel mostra valores completos, estados vazios e só cinco avisos', () =>
   const draw = createView(doc, () => {}), s = state(); draw(s);
   const snapshot = JSON.stringify(roots);
   assert.match(snapshot, /01 · Azul/); assert.match(snapshot, /02 · Sol/);
-  assert.match(snapshot, /12,3 mil XP\/h/); assert.match(snapshot, /12\.345 XP\/h/); assert.match(snapshot, /Desativada/);
+  assert.match(snapshot, /12,3 mil/); assert.match(snapshot, /12\.345 XP\/h/); assert.match(snapshot, /Desativada/);
   assert.match(snapshot, /Aguardando as primeiras medidas/); assert.match(snapshot, /próximos avisos/);
   s.game.recent = Array.from({ length: 9 }, (_, at) => ({ at, text: 'Aviso ' + at, token: 'secreto' }));
   draw(s); assert.deepEqual(roots['#home-news'].children.map(e => e.textContent), [8,7,6,5,4].map(i => 'Aviso ' + i));
@@ -50,4 +50,23 @@ test('Trilho diz Painel e a aba diz Início sem alterar o comando nem usar atrib
   assert.equal(railItems({}).find(i => i.id === 'summary').label, 'Painel');
   const html = fs.readFileSync(require.resolve('../src/index.html'), 'utf8');
   assert.match(html, /id="tab-summary"[^\n]+>Início</); assert.doesNotMatch(html, /\s(?:style|onclick)\s*=/i);
+});
+test('Prioriza problema e lentidão, conserva a ordem das saudáveis e ignora desligadas na atenção', () => {
+  const { ordered, attention } = require('../src/home-view');
+  const rows = ['ok','problem','slow','ok','problem'].map((pulse, id) => ({ id, name:'Sol', enabled:id !== 4, pulse, since:60000 }));
+  assert.deepEqual(ordered(rows).map(r => r.id), [1,2,0,3,4]);
+  assert.deepEqual(attention(rows, 180000).map(i => i.text), ['Sol — problema · há 2 min','Sol — ritmo caindo · há 2 min']);
+});
+test('Sem contas a faixa orienta a ativação; em caça respeita singular e plural', () => {
+  const { calmText } = require('../src/home-view');
+  assert.match(calmText([]), /Nenhuma conta ligada.*ative/);
+  const row = { enabled:true, pulse:'ok' };
+  assert.equal(calmText([row]), '1 conta em caça'); assert.equal(calmText([row,row]), '2 contas em caça');
+});
+test('Próximo vencimento descarta concluídos e separa semanais do dia do jogo', () => {
+  const { dueOf } = require('../src/home-view');
+  assert.deepEqual(dueOf(null), { next:undefined, today:0 });
+  const view = { resets:[{id:'passe',at:20},{id:'torre',at:10},{id:'semana',at:60}],
+    diaria:{items:[{own:true,done:true},{id:'torre',text:'Entrar na Torre'}]}, semanal:{items:[{own:true,text:'Capturar'}]} };
+  assert.equal(dueOf(view).today,1); assert.equal(dueOf(view).next.text,'Entrar na Torre');
 });

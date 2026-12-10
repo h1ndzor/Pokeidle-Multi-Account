@@ -88,7 +88,7 @@
       pulse.append(svg('polyline', { points: wave[r.pulse] || '0,14 100,14', fill: 'none', stroke: 'currentColor', 'stroke-width': 2 }));
       const signal = el('div'); signal.className = 'home-signal'; signal.append(pulse, el('small', labels[r.pulse])); box.append(signal);
       for (const [label, n] of [['XP/h', r.xpH], ['Gold/h', r.goldH]]) {
-        const metric = el('strong', (r.measured ? format.compact(n) : '—') + ' ' + label);
+        const metric = el('strong', r.measured ? format.compact(n) : '—'); metric.append(el('small', label));
         metric.className = 'home-metric'; metric.title = (r.measured ? format.full(n) : 'Sem medida') + ' ' + label;
         metric.setAttribute('aria-label', metric.title); box.append(metric);
       }
@@ -114,6 +114,7 @@
         if (due.today) line(due.today === 1 ? '1 objetivo vence hoje' : due.today + ' objetivos vencem hoje', button('Objetivos', 'objectives', null, 'goals'));
         if (ready) line('Atualização pronta', button('Ver atualização', 'settings', null, 'update'));
         if (!lines.length || !rows.some(r => r.enabled)) line(calm, button('Ver contas', 'accounts', null, 'accounts'));
+        if (lines.length && (issues.length || due.today || ready)) lines.unshift(el('small', 'Atenção agora'));
         get('status').className = issues.length ? 'home-alert' : '';
         get('status').replaceChildren(...lines); previousBanner = banner;
       }
@@ -136,9 +137,9 @@
         bar.setAttribute('class', 'home-segments');
         for (const s of segments(rows, usage)) {
           bar.append(svg('rect', { x, width: s.pct, y: 0, height: 24, fill: 'currentColor', stroke: 'var(--ink-900)', 'stroke-width': 1 })); x += s.pct;
-          legend.push(s.name + ': ' + format.full(Math.round(s.mb)) + ' MB');
+          legend.push(el('small', s.name + ': ' + format.full(Math.round(s.mb)) + ' MB'));
         }
-        monitor.replaceChildren(...charts, bar, el('small', legend.join(' · ') || 'Sem contas medidas'));
+        monitor.replaceChildren(...charts, bar, ...(legend.length ? legend : [el('small', 'Sem contas medidas')]));
       }
       const recent = activity.merge(state.game?.recent, state.game?.recentKick).slice(0, 5);
       get('news').replaceChildren(...(recent.length ? recent.map(item => el('p', [rows.find(r => r.id === item.account)?.name, item.text].filter(Boolean).join(': ')))

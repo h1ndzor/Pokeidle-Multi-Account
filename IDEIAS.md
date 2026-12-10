@@ -33,6 +33,8 @@ Pode se inspirar na organização das telas; nunca copiar código, textos, image
 
 ## Feito
 
+- Painel com atenção imediata, pulso das contas, objetivos, monitor local e histórico recente.
+
 - Contas: barra única, coluna recolhível no Foco e recuperação no quadrante com falha.
 - Casca da UI v3: trilho por página, contas numeradas e barra de status.
 - Início: resumo das contas em painel, monitor de recursos e atividade recente.

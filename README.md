@@ -243,6 +243,7 @@ Em Desempenho, escolha a paleta Gelo, Brasa ou Névoa. O número e o nome identi
 ### Navegação da UI v3
 O aplicativo abre em **Contas**. No trilho expandido, clique no nome de uma conta para ampliá-la.
 Painel, Objetivos, Atividade, Farming, Automação e Ajustes abrem as seções correspondentes.
+No Painel, contas com problema vêm primeiro. Passe o mouse ou use Tab para ampliar, recarregar ou silenciar uma conta. Consulte também o próximo objetivo, a memória por conta e os cinco avisos mais recentes.
 Use Esc para voltar aos jogos. O Relatório abre pelo trilho ou pela barra inferior.
 
 ### Controles das contas
