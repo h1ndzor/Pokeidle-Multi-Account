@@ -21,7 +21,10 @@
       return accepted;
     } };
   }
-  const api = { about, confirmation };
+  // Registro de erros: a tela recebe do processo principal só texto (já limpo); qualquer outra coisa vale como vazio.
+  const LOG_EMPTY = 'Nenhum evento registrado ainda.';
+  function logText(value) { return typeof value === 'string' ? value.replace(/\r/g, '').trim() : ''; }
+  const api = { about, confirmation, logText, LOG_EMPTY };
   if (typeof module !== 'undefined') module.exports = api;
   else window.PokeSettings = api;
 })();

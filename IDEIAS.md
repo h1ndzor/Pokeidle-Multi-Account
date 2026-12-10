@@ -9,7 +9,6 @@
 
 ## Fila pós-UI
 
-- Log de erros e relatório de problema para facilitar o diagnóstico.
 - Backup, perfis de desempenho (como Noite e Jogando) e modo Não incomodar.
 - Resumo diário, histórico com gráficos e cálculo de lucro líquido.
 - Medida de RAM comparável à do Gerenciador de Tarefas do Windows.
@@ -83,3 +82,4 @@ Pode se inspirar na organização das telas; nunca copiar código, textos, image
 - **Kick: Daily Reward sozinho:** a aba mais antiga abre o Daily Reward e resgata quando liberar (script 1.2.0).
 - **Kick: pontos parados e recarga:** o aviso de pontos só conta desde que a aba chegou no canal; aba em segundo plano não é mais recarregada em ciclo.
 - **Sniper:** aviso de compra sem "N×" repetido no nome e sem "por 0".
+- **Registro de erros:** arquivo rotativo com o que deu errado no app e nas contas, com senhas, cookies e endereços mascarados; tela em Ajustes → Registro de erros com Atualizar, Copiar, Abrir pasta e Limpar (`src/app-log.js`). Para pedir ajuda, a pessoa copia as últimas linhas e as envia.

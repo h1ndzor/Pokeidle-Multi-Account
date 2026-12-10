@@ -16,10 +16,10 @@ test('CSP permanece exata e não há código inline', () => {
   assert.doesNotMatch(html, /style="|onclick=/i);
 });
 
-test('as 19 abas possuem slots vazios sem emojis e com o mapeamento esperado', () => {
+test('as 20 abas possuem slots vazios sem emojis e com o mapeamento esperado', () => {
   const tabs = [...html.matchAll(/<button[^>]*role="tab"[^>]*>(.*?)<\/button>/g)];
-  assert.equal(tabs.length, 19);
-  const names = 'atividade relogio alvo tarefas engrenagem contas colunas video mira espadas castelo ingresso video tv sino raio video atualizar tarefas'.split(' ');
+  assert.equal(tabs.length, 20);
+  const names = 'atividade relogio alvo tarefas engrenagem contas colunas video mira espadas castelo ingresso video tv sino raio video atualizar tarefas chave'.split(' ');
   tabs.forEach((tab, index) => {
     const slots = [...tab[1].matchAll(/<span class="tab-icon icon-slot" aria-hidden="true" data-icon="([^"]+)">([^<]*)<\/span>/g)];
     assert.equal(slots.length, 1);
@@ -88,7 +88,7 @@ test('grupos preservam todas as abas, sem repetir ids, e apontam aos respectivos
     assert.ok(html.includes('id="' + m[3] + '" class="settings-section" role="tabpanel" aria-labelledby="tab-' + m[2] + '"'));
     return m[2];
   });
-  assert.deepEqual(structure, ['Visão geral','summary','activity','objectives','dailies','Contas','appearance','identity','account','lives','Automação do jogo','sniper','hunt','torre','passe','Farming','twitch','kick','Aplicativo','health','performance','links','updates','about']);
+  assert.deepEqual(structure, ['Visão geral','summary','activity','objectives','dailies','Contas','appearance','identity','account','lives','Automação do jogo','sniper','hunt','torre','passe','Farming','twitch','kick','Aplicativo','health','performance','links','updates','about','log']);
   for (const tag of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
     assert.match(tag[1], /^ src="[\w.-]+\.js"$/);
     assert.equal(tag[2], '');
@@ -110,4 +110,28 @@ test('busca inclui todas as seções de Ajustes e ignora acentos e caixa', () =>
   for (const id of groups.ajustes) assert.ok(searchSettings(describe(id)[0].label,describe).some(hit=>hit.id===id));
   assert.equal(searchSettings('APARENCIA',describe)[0].id,'appearance-panel');
   assert.deepEqual(searchSettings('inexistente',describe),[]);
+});
+
+test('Registro de erros: a aba aponta para a seção, com quatro botões e a área de texto somente leitura', () => {
+  assert.match(html, /id="tab-log" data-panel="log-panel" title="Registro de erros" aria-label="Registro de erros" aria-controls="log-panel"/);
+  assert.match(html, /id="log-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-log" tabindex="-1" hidden/);
+  for (const [id, label] of [['log-refresh', 'Atualizar'], ['log-copy', 'Copiar'], ['log-open', 'Abrir pasta'], ['log-clear', 'Limpar']]) {
+    const button = html.match(new RegExp('<button[^>]*\\bid="' + id + '"[^>]*>([^<]*)</button>'));
+    assert.ok(button, id); assert.equal(button[1], label);
+  }
+  assert.match(html, /<button[^>]*class="action-danger"[^>]*id="log-clear"/, 'Limpar pede a confirmação de dois cliques');
+  const area = html.match(/<pre id="log-view"[^>]*tabindex="0"[^>]*>([^<]*)<\/pre>/);
+  assert.ok(area, 'área somente leitura, sem campo editável');
+  assert.equal(area[1], 'Nenhum evento registrado ainda.');
+  assert.match(html, /<p class="section-desc">O registro fica só neste computador\. Ao pedir ajuda, copie e envie estas linhas; elas não trazem senhas nem endereços completos\.<\/p>/);
+  assert.doesNotMatch(html, /<textarea|contenteditable/i);
+});
+
+test('a tela do registro recebe texto só por textContent e pede as linhas ao abrir a seção', () => {
+  const renderer = fs.readFileSync(require('node:path').join(__dirname, '../src/renderer.js'), 'utf8');
+  assert.match(renderer, /logView\.textContent = /);
+  assert.match(renderer, /if \(id === 'log-panel'\) void refreshLog\(\)/);
+  assert.equal((renderer.match(/innerHTML/g) ?? []).length, 1, 'continua sendo o único innerHTML do renderer');
+  const css = fs.readFileSync(require('node:path').join(__dirname, '../src/styles.css'), 'utf8');
+  assert.match(css, /\.log-view \{[^}]*font: 12px\/1\.6 var\(--font-mono\)/, 'fonte monoespaçada pela folha de estilo, sem estilo inline');
 });

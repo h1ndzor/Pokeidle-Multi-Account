@@ -82,6 +82,7 @@
             <span class="settings-group-label" role="presentation">Aplicativo</span>
             <button type="button" role="tab" id="tab-updates" data-panel="app-updates" title="Atualizações" aria-label="Atualizações" aria-controls="app-updates"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="atualizar"></span><span class="tab-label">Atualizações</span><span class="tab-badge" id="badge-updates"></span></button>
             <button type="button" role="tab" id="tab-about" data-panel="about-panel" title="Sobre" aria-label="Sobre" aria-controls="about-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="tarefas"></span><span class="tab-label">Sobre</span></button>
+            <button type="button" role="tab" id="tab-log" data-panel="log-panel" title="Registro de erros" aria-label="Registro de erros" aria-controls="log-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="chave"></span><span class="tab-label">Registro de erros</span></button>
           </div>
           <div class="settings-hint" aria-hidden="true"><kbd>Esc</kbd> para voltar às contas</div>
         </div>
@@ -458,6 +459,20 @@
               <div class="card">
                 <div class="update-actions"><span id="update-status" role="status"></span><button id="update-check">Verificar</button><button id="update-install" hidden>Reiniciar agora</button><button id="update-cancel" hidden>Cancelar espera</button></div>
                 <small>Pronta, a versão nova instala sem janela quando você fechar o app. "Reiniciar agora" fecha as contas por uns 30 segundos e reabre o app sozinho, do tamanho que estava; se alguma conta estiver na arena do Boss, na Torre, no Místico ou no Safari, o app pergunta antes e pode esperar.</small>
+              </div>
+            </section>
+
+            <section id="log-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-log" tabindex="-1" hidden>
+              <div class="section-head"><h2>Registro de erros</h2></div>
+              <p class="section-desc">O registro fica só neste computador. Ao pedir ajuda, copie e envie estas linhas; elas não trazem senhas nem endereços completos.</p>
+              <div class="card">
+                <h3>Últimas linhas</h3>
+                <div class="settings-actions">
+                  <button type="button" id="log-refresh">Atualizar</button><button type="button" id="log-copy" disabled>Copiar</button><button type="button" id="log-open">Abrir pasta</button><button type="button" class="action-danger" id="log-clear" disabled>Limpar</button>
+                  <span id="log-status" role="status"></span>
+                </div>
+                <pre id="log-view" class="log-view" tabindex="0" aria-label="Últimas linhas do registro de erros">Nenhum evento registrado ainda.</pre>
+                <small>São as últimas 150 linhas do arquivo app.log, na pasta logs dos dados do app (no Windows, %APPDATA%\PokeIdleMulti\logs). Cada linha traz a hora, o nível (info, aviso ou erro), a origem e o evento. O registro não guarda senhas, cookies, nomes das contas nem o conteúdo das páginas.</small>
               </div>
             </section>
 

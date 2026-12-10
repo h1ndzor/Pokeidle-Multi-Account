@@ -11,7 +11,7 @@ O app abre em **Contas**. No trilho, os atalhos das contas ficam agrupados abaix
 - **Objetivos** e **Atividade:** tarefas diárias e semanais, e histórico de avisos da sessão, respectivamente.
 - **Farming:** Twitch (experimental), Kick e Lives e links.
 - **Automação:** Diárias, Torre, Passe, Rotom Sniper e /hunt.
-- **Ajustes:** opções das contas, alertas e recuperação, Desempenho, Atualizações e Sobre. Troque a paleta em **Ajustes → Aparência**: **Gelo**, **Brasa** ou **Névoa**. A seção **Sobre** mostra as versões do app e dos componentes. Use **Esc** para voltar aos jogos.
+- **Ajustes:** opções das contas, alertas e recuperação, Desempenho, Atualizações, Sobre e Registro de erros. Troque a paleta em **Ajustes → Aparência**: **Gelo**, **Brasa** ou **Névoa**. A seção **Sobre** mostra as versões do app e dos componentes; a **Registro de erros** guarda o que aconteceu com o app e com as contas. Use **Esc** para voltar aos jogos.
 
 A barra inferior mostra CPU, RAM do app, contas abertas e versão. Abra ou feche o **Relatório flutuante** pelo trilho ou pela barra inferior. Para deixar o app rodando ao fechar a janela, ligue **Fechar = esconder na bandeja** em **Ajustes → Desempenho**. No ícone perto do relógio, **Abrir** traz a janela de volta e **Sair** encerra o app.
 
@@ -182,7 +182,7 @@ Em **Ajustes → Contas → Nome e cor** (ou em **🧩 Por conta**), escolha um 
 
 Em **Ajustes → Alertas**, ative ou desative notificações do Windows e a recuperação automática. As notificações começam ativadas; a recuperação começa desligada. Clique na notificação para abrir a conta afetada. A exibição depende das configurações de notificações do Windows.
 
-O monitor detecta falhas de carregamento, respostas HTTP de erro, página sem responder, processo interrompido e rede indisponível informada pelo Windows (consulta local a cada 15 segundos). A conta fica destacada e o painel mostra o motivo. **Página carregada não significa caça ativa**: desconexões internas do jogo, login expirado, verificações humanas e caça parada sem erro do navegador ainda precisam de conferência manual.
+O monitor detecta falhas de carregamento, respostas HTTP de erro, página sem responder, processo interrompido e rede indisponível informada pelo Windows (consulta local a cada 15 segundos). A conta fica destacada e o painel mostra o motivo. **Página carregada não significa caça ativa**: desconexões internas do jogo, login expirado, verificações humanas e caça parada sem erro do navegador ainda precisam de conferência manual. O **Registro de erros** anota essas falhas detectadas e a hora em que a conta voltou; o que o app não detecta também não aparece lá.
 
 Com recuperação ativada, falhas recuperáveis permitem até **3 recargas**, com esperas de **15, 30 e 60 segundos**. Não consome tentativas enquanto o Windows informa ausência de rede. Erros de certificado e HTTP 4xx não acionam recarga automática. O orçamento reinicia após 60 segundos sem falha depois de carregar, ou numa recarga manual. Desativar a conta encerra seu monitor. Uma ocorrência gera um aviso, evitando notificações repetidas a cada tentativa.
 
@@ -218,6 +218,23 @@ O app procura versão nova ao abrir e a cada 6 horas e baixa sozinho em segundo 
 - **⬆ Atualizar** (ou **Reiniciar agora** em Ajustes → Atualizações): o app fecha, instala em silêncio e reabre sozinho, do tamanho e na posição em que estava, em uns 30 segundos. As contas voltam logadas e caçando. Se alguma conta estiver na arena do Boss, na Torre, no Místico ou no Safari, o app pergunta antes e pode **esperar** e reiniciar sozinho quando nenhuma estiver nesses lugares (dá para cancelar a espera nas Configurações).
 
 Cookies e dados locais são preservados. Quem está numa versão até a 0.4.0 ainda vê o assistente de instalação uma última vez, porque quem instala é o código da versão antiga; depois disso fica tudo silencioso.
+
+## Registro de erros
+
+O app guarda um **registro de erros e eventos** para ajudar a descobrir o que aconteceu quando algo dá errado. Ele fica em **Ajustes → Registro de erros**: a tela mostra as últimas 150 linhas, e cada linha tem a data e a hora, o nível (**info**, **aviso** ou **erro**), a origem e o evento.
+
+- **Atualizar:** traz as linhas mais recentes.
+- **Copiar:** copia as linhas mostradas. Ao pedir ajuda, cole elas na mensagem.
+- **Abrir pasta:** abre a pasta do registro no Explorador de Arquivos.
+- **Limpar:** apaga o registro. Pede um segundo clique em **Confirmar**, em até cinco segundos.
+
+**Onde fica:** na pasta `logs` dos dados do app, ou seja `%APPDATA%\PokeIdleMulti\logs` (`PokeIdleMulti-Dev` no perfil de desenvolvimento). O arquivo atual é `app.log`. Quando ele chega a 1 MB, vira `app.1.log`, depois `app.2.log`, até `app.5.log`, e a cópia mais antiga é descartada: são cerca de 6 MB no total.
+
+**O que ele grava:** o início e o fim de cada uso do app (com a versão), falhas do próprio app (erros não tratados, páginas e processos interrompidos), falhas das páginas das contas (erro de carregamento com o código, página sem responder, sem rede, página interrompida) e a hora em que cada conta voltou, falhas ao salvar as preferências e falhas de atualização.
+
+**O que ele nunca grava:** senhas, cookies e tokens (são mascarados), endereços completos (fica só o servidor e o começo do caminho), e-mails, a pasta do usuário do Windows, os nomes escolhidos para as contas e o conteúdo das páginas. O registro fica só neste computador: o app não o envia para lugar nenhum. Se a última sessão não termina com a linha `Fim`, o app foi fechado de forma inesperada (queda de energia, encerramento pelo Windows ou travamento).
+
+Desinstalar o app não apaga essa pasta, do mesmo jeito que não apaga os logins. Para apagar, use **Limpar** ou exclua a pasta `logs`.
 
 ## Executar o código
 
