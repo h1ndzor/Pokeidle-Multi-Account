@@ -36,7 +36,7 @@ test('trilho mostra seção ativa, marcadores e atalhos condicionais', () => {
 });
 test('status formata métricas em português e distingue ausência de zero', () => {
   assert.deepEqual(statusLabels({ total: { cpu: 1.23, memory: 1234 }, count: 1, version: '1' }, format),
-    { cpu: 'CPU 1,2%', memory: 'Memória 1.234 MB', count: '1 conta aberta', version: 'v1' });
+    { cpu: 'CPU 1,2%', memory: 'RAM 1.234 MB', count: '1 conta aberta', version: 'v1' });
   assert.equal(statusLabels({ count: 0 }, format).cpu, 'CPU —');
 });
 for (const name of ['rail', 'status']) test(name + ': HTML usa CSP local e scripts externos', () => {

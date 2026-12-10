@@ -3,3 +3,7 @@ body { margin: 0; padding: 0 10px; height: 100vh; display: flex; align-items: ce
 button { margin-left: auto; align-self: stretch; border: 0; background: transparent; color: var(--text); font: 12px var(--font-display); cursor: pointer; }
 button:hover, button[aria-pressed=true] { background: var(--ink-600); }
 button:focus-visible { outline: 2px solid var(--warn); outline-offset: -2px; }
+body { box-sizing: border-box; height: 26px; border-top: 1px solid var(--line); background: var(--ink-900); }
+strong { font: 600 12px var(--font-display); color: var(--text); }
+#cpu, #memory, #count { border-left: 1px solid var(--line); padding-left: var(--space-3); }
+button { color: var(--signal); border-radius: var(--radius-sm); padding: 0 var(--space-2); }
