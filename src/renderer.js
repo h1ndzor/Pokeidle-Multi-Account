@@ -952,7 +952,12 @@ function gameLine(game) {
 // As listas só são refeitas quando algo muda (o painel recebe estado a cada 3 s).
 const drawn = {};
 const changedPart = (name, value) => { const key = JSON.stringify(value); if (drawn[name] === key) return false; drawn[name] = key; return true; };
-const drawHome = window.PokeHome.createView(document, id => command('focus', { id }));
+const drawHome = window.PokeHome.createView(document, (action, id) => {
+  if (action === 'accounts' || (action === 'focus' && id === lastState?.selected)) return closeSettings();
+  if (action === 'settings' || action === 'objectives') return command('open-section', action);
+  return command(action, { id });
+});
+document.querySelector('#home-objectives').onclick = () => command('open-section', 'objectives');
 document.querySelector('#home-all').onclick = () => command('open-section', 'activity');
 function renderGame(state) {
   drawHome(state);

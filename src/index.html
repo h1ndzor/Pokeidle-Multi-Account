@@ -131,12 +131,15 @@
               <div id="activity-list"></div>
             </section>
             <section id="summary-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-summary" tabindex="-1">
-              <div class="section-head"><h2>Início</h2><button type="button" id="report-toggle" aria-pressed="false"><span class="icon-slot" aria-hidden="true" data-icon="atividade"></span>Relatório flutuante</button><span id="next-reset" class="pill"></span></div>
-              <p class="section-desc">Confira as contas abertas e os últimos avisos do jogo.</p>
-              <p id="home-status"></p>
-              <section aria-labelledby="home-accounts"><h3 id="home-accounts">Contas</h3><div id="home-rows"></div></section>
-              <section aria-labelledby="home-monitor"><h3 id="home-monitor">Monitor do app</h3><div id="home-measures"></div></section>
-              <section aria-labelledby="home-activity"><h3 id="home-activity">Atividade recente</h3><div id="home-news"></div><button type="button" id="home-all">Ver tudo</button></section>
+              <div class="section-head"><h2>Painel</h2><button type="button" id="report-toggle" aria-pressed="false"><span class="icon-slot" aria-hidden="true" data-icon="atividade"></span>Relatório flutuante</button><span id="next-reset" class="pill"></span></div>
+              <div id="home-status"></div>
+              <div class="home-layout"><div>
+                <section aria-labelledby="home-accounts"><h3 id="home-accounts">Contas</h3><div id="home-rows"></div></section>
+                <section aria-labelledby="home-activity"><h3 id="home-activity">Atividade recente</h3><div id="home-news"></div><button type="button" id="home-all">Ver histórico</button></section>
+              </div><aside>
+                <section><h3>Próximo vencimento</h3><p id="home-due"></p><button type="button" id="home-objectives">Conferir objetivos</button></section>
+                <section aria-labelledby="home-monitor"><h3 id="home-monitor">Monitor</h3><div id="home-measures"></div></section>
+              </aside></div>
             </section>
 
             <section id="lives-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-lives" tabindex="-1" hidden>
