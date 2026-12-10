@@ -111,7 +111,7 @@
 
             <section id="twitch-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-twitch" tabindex="-1" hidden>
               <div class="section-head"><h2>Twitch (experimental)</h2></div>
-              <p id="twitch-risk">O farming pode violar os termos da Twitch. O risco para a conta é seu. O app não guarda sua senha e a vigia começa desligada.</p>
+              <div class="card twitch-options"><h3>⚠ Ativação e risco</h3><p id="twitch-risk">O farming pode violar os termos da Twitch. O risco para a conta é seu. O app não guarda sua senha e a vigia começa desligada.</p>
               <label><input id="twitch-accept" type="checkbox" aria-describedby="twitch-risk"> Entendo o risco</label>
               <label class="setting"><span class="setting-text"><strong>Ligar a Twitch</strong><small>Ativa a vigia do canal escolhido.</small></span><input id="twitch-enable" type="checkbox" class="switch" role="switch" disabled></label>
               <label class="setting"><span class="setting-text"><strong>Pegar o baú de pontos sozinho</strong><small>Clica no botão de bônus do canal, como você faria. A Twitch pode considerar automação contra os termos.</small></span><input id="twitch-claim" type="checkbox" class="switch" role="switch" disabled></label>
@@ -121,7 +121,7 @@
                 <button class="action-danger" id="twitch-logout" type="button" disabled>Sair da conta</button>
                 <button id="twitch-watch" type="button" disabled>Assistir</button>
               </div>
-              <dl id="twitch-status">
+              </div><div class="card"><h3>Estado da vigia</h3><dl id="twitch-status">
                 <dt>Conectada</dt><dd>—</dd>
                 <dt>Assistindo</dt><dd>—</dd>
                 <dt>Tocando</dt><dd>—</dd>
@@ -131,7 +131,7 @@
                 <dt>Baús pegos</dt><dd>0</dd>
                 <dt>Último baú</dt><dd>—</dd>
               </dl>
-              <p id="twitch-error" role="status"></p>
+              <p id="twitch-error" role="status"></p></div>
             </section>
             <section id="objectives-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-objectives" tabindex="-1" hidden>
               <div class="section-head"><h2>Objetivos</h2></div>
@@ -233,7 +233,7 @@
                 <h3>Instalar no Firefox (uma vez)</h3>
                 <ol class="kick-steps">
                   <li>Instale a extensão <strong>Violentmonkey</strong> no Firefox. <button type="button" id="kick-vm">Abrir a página dela</button></li>
-                  <li>Com o vigia ligado, clique em <button type="button" id="kick-install">Instalar o script</button> e confirme no Violentmonkey.</li>
+                  <li>Com o vigia ligado, clique em <button type="button" class="action-primary" id="kick-install">Instalar o script</button> e confirme no Violentmonkey.</li>
                   <li>Abra (ou recarregue com F5) até 2 lives oficiais na Kick, logado com a conta da Kick vinculada ao treinador. Em até 1 min, "Agora" mostra as abas conectadas.</li>
                 </ol>
                 <small>O script só roda na kick.com e só fala com este PC. Se o Firefox não abrir sozinho: <button type="button" id="kick-copy">Copiar o link do script</button> e cole no Firefox.</small>
@@ -282,7 +282,7 @@
               <div class="card">
                 <h3>Extensão</h3>
                 <p>O app usa a extensão instalada no seu Chrome, Edge, Brave, Opera ou Vivaldi e a carrega nas contas marcadas.</p>
-                <div class="sniper-actions"><button id="sniper-import">Importar do navegador</button><button id="sniper-folder">Escolher pasta…</button><button class="action-danger" id="sniper-remove">Remover</button></div>
+                <div class="sniper-actions"><button class="action-primary" id="sniper-import">Importar do navegador</button><button id="sniper-folder">Escolher pasta…</button><button class="action-danger" id="sniper-remove">Remover</button></div>
                 <label class="setting"><span class="setting-text"><strong>Atualizar pelo navegador ao abrir o app</strong><small>Pega sozinho a versão nova que estiver no navegador.</small></span><input type="checkbox" id="sniper-auto" class="switch"></label>
                 <div id="sniper-status" class="status-box" role="status"></div>
               </div>
@@ -304,7 +304,7 @@
               <div class="card">
                 <h3>Extensão</h3>
                 <p>Como no Rotom Sniper, o app copia a extensão instalada no seu navegador e a carrega nas contas marcadas.</p>
-                <div class="sniper-actions"><button id="hunt-import">Importar do navegador</button><button id="hunt-folder">Escolher pasta…</button><button class="action-danger" id="hunt-remove">Remover</button></div>
+                <div class="sniper-actions"><button class="action-primary" id="hunt-import">Importar do navegador</button><button id="hunt-folder">Escolher pasta…</button><button class="action-danger" id="hunt-remove">Remover</button></div>
                 <label class="setting"><span class="setting-text"><strong>Atualizar pelo navegador ao abrir o app</strong><small>Pega sozinho a versão nova que estiver no navegador.</small></span><input type="checkbox" id="hunt-auto" class="switch"></label>
                 <div id="hunt-status" class="status-box" role="status"></div>
                 <small>Remover recarrega as contas com a /hunt. Você pode importar de novo. Sem a extensão no navegador: instale "/hunt for PokeIdle" pela Chrome Web Store no Chrome, Edge, Brave, Opera ou Vivaldi e clique em Importar.</small>

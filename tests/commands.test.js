@@ -7,3 +7,10 @@ test('Catálogo inclui destinos e ordena rótulos antes das palavras da busca de
   assert.equal(rows.filter(r=>r.action==='page').length,7);
   assert.equal(filter(rows,'conta 03')[0].value,2);
 });
+test('Cada fluxo mantém todas as seções em abas que apontam para o painel correto',()=>{
+  const html=require('node:fs').readFileSync(require.resolve('../src/index.html'),'utf8');
+  for(const [page,sections] of Object.entries({farming:['twitch','kick','lives'],automacao:['dailies','torre','passe','sniper','hunt']})){
+    assert.deepEqual(pages.groups[page],sections.map(id=>id+'-panel'));
+    for(const id of sections) { assert.ok(html.includes('data-panel="'+id+'-panel"')); assert.ok(html.includes('aria-labelledby="tab-'+id+'"')); }
+  }
+});

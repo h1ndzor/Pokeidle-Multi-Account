@@ -470,3 +470,14 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 #commands-list { max-height:48vh;overflow:auto;margin:1rem 0; }
 #commands-list [role=option] { padding:.55rem .8rem;cursor:pointer;border-radius:var(--radius-sm); }
 #commands-list [aria-selected=true] { background:var(--signal-ink);color:var(--signal);outline:1px solid currentColor;outline-offset:-1px; }
+
+:is(#twitch-panel,#kick-panel,#lives-panel,#dailies-panel,#torre-panel,#passe-panel,#sniper-panel,#hunt-panel) > .card { background:var(--ink-850);border:1px solid var(--line);border-radius:var(--radius-md);min-width:0; }
+:is(#twitch-panel,#kick-panel,#lives-panel,#dailies-panel,#torre-panel,#passe-panel,#sniper-panel,#hunt-panel) h3 { color:var(--text);margin-top:0; }
+.twitch-options { border-top:3px solid var(--warn) !important; }
+#twitch-risk { color:var(--warn);line-height:1.55; }
+@media(min-width:1100px) {
+  :is(#twitch-panel,#kick-panel,#lives-panel,#dailies-panel,#torre-panel,#passe-panel,#sniper-panel,#hunt-panel):not([hidden]) { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4);align-items:start; }
+  :is(#twitch-panel,#kick-panel,#lives-panel,#dailies-panel,#torre-panel,#passe-panel,#sniper-panel,#hunt-panel) > :is(.section-head,.section-desc) { grid-column:1/-1; }
+  :is(#twitch-panel,#kick-panel,#lives-panel,#dailies-panel,#torre-panel,#passe-panel,#sniper-panel,#hunt-panel) .card { margin:0; }
+  #dailies-panel:not([hidden]) { grid-template-columns:minmax(0,2fr) minmax(15rem,1fr); }
+}
