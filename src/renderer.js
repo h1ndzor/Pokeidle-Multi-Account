@@ -372,17 +372,19 @@ const activityButtons = Object.entries(activity.FILTERS).map(([id, entry]) => {
   document.querySelector('#activity-filters').append(button);
   return { id, entry, button };
 });
+document.querySelector('#activity-read').onclick = () => renderActivity(activityState);
 function renderActivity(state) {
   if (!state) return;
   activityState = state;
   const items = activity.merge(state.game?.recent, state.game?.recentKick);
   const visible = settingsOpen && currentSection === 'activity-panel';
-  if (visible) {
+  if (visible && items[0]?.at > lastSeenAt) {
     lastSeenAt = Math.max(lastSeenAt, Date.now(), items[0]?.at ?? 0);
     try { localStorage.setItem('activity-last-seen', String(lastSeenAt)); } catch { /* Vale até fechar o app. */ }
   }
   const unseen = activity.newCount(items, lastSeenAt);
   document.querySelector('#badge-activity').textContent = unseen ? String(unseen) : '';
+  document.querySelector('#activity-read').disabled = !unseen;
   publishIndicators(unseen);
   const totals = activity.counts(items);
   for (const { id, entry, button } of activityButtons) {

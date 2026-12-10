@@ -413,3 +413,11 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
   .home-layout section { padding: 10px; }
   .home-row { gap: 6px; }
 }
+
+#activity-filters, #objectives-periods { display:flex; flex-wrap:wrap; width:fit-content; padding:4px; gap:3px; background:var(--ink-700); border-radius:var(--radius-md); }
+.activity-item { grid-template-columns: 6rem minmax(0,1fr) auto; align-items:center; border-top:1px solid var(--line); padding:10px 6px; }
+.activity-marker { align-items:center; color:var(--text-dim); gap:6px; }
+.activity-dot { display:none; }
+.activity-text { min-width:0; display:grid; gap:3px; }
+.activity-account, .objectives-label span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#activity-panel .section-head { display:flex; justify-content:space-between; align-items:center; }

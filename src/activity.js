@@ -2,19 +2,20 @@
 (() => {
   const FILTERS = {
     todos: { label: 'Tudo', types: null },
-    jogo: { label: 'Jogo', types: ['shiny', 'p5', 'drop', 'sniper'] },
+    farming: { label: 'Farming', types: ['lives', 'kick'] },
+    jogo: { label: 'Jogos', types: ['shiny', 'p5', 'drop', 'sniper'] },
     contas: { label: 'Contas', types: ['quedas', 'lenta', 'memoria'] },
-    lembretes: { label: 'Lembretes', types: ['reminders'] },
-    lives: { label: 'Lives e Kick', types: ['lives', 'kick'] }
+    app: { label: 'App', types: [] },
   };
   const ICON_OF = { shiny: 'pokebola', p5: 'pokebola', drop: 'pokebola', sniper: 'mira', quedas: 'sino', lenta: 'atividade', memoria: 'memoria', reminders: 'relogio', lives: 'video', kick: 'video' };
   const merge = (recent = [], recentKick = []) => [...recent, ...recentKick]
     .filter(item => item && Number.isFinite(item.at) && typeof item.text === 'string')
     .sort((a, b) => b.at - a.at).slice(0, 150);
   const filterItems = (items, filterId) => {
-    const types = Object.hasOwn(FILTERS, filterId) ? FILTERS[filterId].types : null;
-    return types ? items.filter(item => types.includes(item.type)) : items;
+    if (!Object.hasOwn(FILTERS, filterId) || filterId === 'todos') return items;
+    return items.filter(item => category(item) === filterId);
   };
+  const category = item => Object.keys(FILTERS).find(id => FILTERS[id].types?.includes(item.type)) || 'app';
   const counts = items => Object.fromEntries(Object.keys(FILTERS).map(id => [id, filterItems(items, id).length]));
   const newCount = (items, lastSeenAt) => items.filter(item => item.at > lastSeenAt).length;
   function groupByDay(items, { now = Date.now(), timeZone } = {}) {
@@ -52,11 +53,12 @@
           marker.append(dot, icons.createIcon({ document, name: Object.hasOwn(ICON_OF, item.type) ? ICON_OF[item.type] : 'sino' }));
           const content = element('span', 'activity-text');
           content.append(element('strong', 'activity-account', item.account == null ? 'Todas' : names[item.account] ?? `Conta ${item.account + 1}`), element('span', 'activity-message', item.text));
-          row.append(time, marker, content); list.append(row);
+          marker.append(element('span', '', FILTERS[category(item)].label));
+          row.append(marker, content, time); list.append(row);
         }
         nodes.push(list);
       }
-      if (!nodes.length) nodes.push(element('p', 'activity-empty', 'Nenhum aviso ainda. Quando algo acontecer nas contas, aparece aqui.'));
+      if (!nodes.length) nodes.push(element('p', 'activity-empty', items.length ? 'Nenhum aviso nesta categoria. Selecione Tudo para ver os demais.' : 'Nenhum aviso ainda. Eles aparecem aqui quando uma conta capturar um shiny, cair ou pegar um drop raro.'));
       root.replaceChildren(...nodes);
     }
     return { render };

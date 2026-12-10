@@ -7,8 +7,8 @@ test('junta em ordem decrescente', () => assert.deepEqual(a.merge([item(1)], [it
 test('descarta entradas inválidas', () => assert.equal(a.merge([null, {}, { at: '1', text: '' }, { at: Infinity, text: '' }, { at: 1 }, item(0)]).length, 1));
 test('limita aos 150 mais novos', () => { const result = a.merge(Array.from({ length: 200 }, (_, i) => item(i))); assert.equal(result.length, 150); assert.equal(result[149].at, 50); });
 const all = ['shiny', 'p5', 'drop', 'sniper', 'quedas', 'lenta', 'memoria', 'reminders', 'lives', 'kick', 'desconhecido'].map((type, i) => item(i, type));
-for (const [id, n] of Object.entries({ todos: 11, jogo: 4, contas: 3, lembretes: 1, lives: 2, desconhecido: 11 })) test(`filtra ${id}`, () => assert.equal(a.filterItems(all, id).length, n));
-test('conta por filtro', () => assert.deepEqual(a.counts(all), { todos: 11, jogo: 4, contas: 3, lembretes: 1, lives: 2 }));
+for (const [id, n] of Object.entries({ todos: 11, jogo: 4, contas: 3, app: 2, farming: 2, desconhecido: 11 })) test(`filtra ${id}`, () => assert.equal(a.filterItems(all, id).length, n));
+test('conta por filtro', () => assert.deepEqual(a.counts(all), { todos: 11, jogo: 4, contas: 3, app: 2, farming: 2 }));
 test('agrupa hoje ontem e data antiga', () => {
   const now = Date.parse('2026-12-09T12:00:00Z');
   assert.deepEqual(a.groupByDay([item(now), item(now - 86400000), item(now - 172800000)], { now, timeZone: 'UTC' }).map(g => g.label), ['Hoje', 'Ontem', '07/12']);
@@ -38,5 +38,7 @@ function setup() {
 test('texto malicioso permanece texto', () => { const v = setup(); const text = '<img src=x onerror=alert(1)>'; v.render({ items: [{ ...item(1), text }] }); assert.ok(v.texts(v.root).includes(text)); });
 test('cor inválida não é aplicada', () => { const v = setup(); v.render({ items: [item(1)], colors: ['red; background:url(x)'] }); assert.deepEqual(v.props, []); });
 test('cor antiga da conta não é aplicada', () => { const v = setup(); v.render({ items: [item(1)], colors: ['#aAbBcC'] }); assert.deepEqual(v.props, []); });
-test('estado vazio orienta o usuário', () => { const v = setup(); v.render({}); assert.deepEqual(v.texts(v.root), ['Nenhum aviso ainda. Quando algo acontecer nas contas, aparece aqui.']); });
+test('estado vazio orienta o usuário', () => { const v = setup(); v.render({}); assert.deepEqual(v.texts(v.root), ['Nenhum aviso ainda. Eles aparecem aqui quando uma conta capturar um shiny, cair ou pegar um drop raro.']); });
 test('conta nula mostra Todas', () => { const v = setup(); v.render({ items: [{ ...item(1), account: null }] }); assert.ok(v.texts(v.root).includes('Todas')); });
+
+test('filtrar uma categoria vazia orienta voltar a Tudo', () => { const v = setup(); v.render({ items: [item(1)], filter: 'app' }); assert.match(v.texts(v.root)[0], /Selecione Tudo/); });
