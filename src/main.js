@@ -150,6 +150,7 @@ let accounts = [];
 let selected = null; // null significa grid; 0 a 3 significa uma conta ampliada.
 const pages = require('./pages');
 let page = 'contas';
+let accountMenu = null;
 let headerHidden = false;
 let uiView; // Barra de cima e Configurações (index.html), acima das contas.
 let uiTransparent = null;
@@ -205,10 +206,11 @@ const extensions = { sniper, hunt };
 const notifications = new Set();
 // Mostrar uma conta (ou o grid) fecha as Configurações, que ficariam por cima dela.
 function openSection(section) {
+  accountMenu = null;
   page = pages.pageOf(pages.panelOf(section));
   sectionRequest = { section, serial: ++sectionSerial };
 }
-function closeSettingsPanel() { if (page === 'contas') return; page = 'contas'; updateMetrics(); }
+function closeSettingsPanel() { accountMenu = null; if (page === 'contas') return; page = 'contas'; updateMetrics(); }
 function focusAccount(i) {
   if (closing || !win || win.isDestroyed()) return;
   if (win.isMinimized()) win.restore();
@@ -564,7 +566,7 @@ function state() {
   const kick = { enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+  return { accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, page, addressOpen: page !== 'contas', headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
@@ -689,7 +691,7 @@ function layout() {
   else if (cardsViews.length) destroyCards();
   const [width, height] = win.getContentSize();
   // As contas sempre começam abaixo da barra: as Configurações abrem por cima delas, sem redimensionar o jogo.
-  const { rail, status, content, ui, overlay } = frame({ width, height, headerHidden, settingsOpen: page !== 'contas', ...config.rail });
+  const { rail, status, content, ui, overlay } = frame({ width, height, headerHidden, settingsOpen: page !== 'contas' || accountMenu !== null, ...config.rail });
   for (const [view, bounds] of [[railView, rail], [statusView, status]]) {
     if (!view) continue;
     view.setVisible(Boolean(bounds));
@@ -1101,13 +1103,23 @@ else {
         event.senderFrame === toggleView.webContents.mainFrame && event.senderFrame.url === pathToFileURL(togglePath).href;
       if (fromToggle) {
         // Ocultar a barra também fecha as Configurações, que ficam nela.
-        if (command === 'toggle-header') { headerHidden = !headerHidden; if (headerHidden) page = 'contas'; layout(); updateMetrics(); publish(); }
+        if (command === 'toggle-header') { headerHidden = !headerHidden; if (headerHidden) { page = 'contas'; accountMenu = null; } layout(); updateMetrics(); publish(); }
         else if (command !== 'state') throw new Error('Comando inválido');
         return { appearance: config.appearance, headerHidden };
       }
       if (!win || !uiView || event.sender !== uiView.webContents ||
           event.senderFrame !== uiView.webContents.mainFrame ||
           event.senderFrame.url !== pathToFileURL(uiPath).href) throw new Error('Origem inválida');
+      if (command === 'account-menu') {
+        if (!allowed('ui', command, value) || (value !== null && !visibleOrder().includes(value))) throw new Error('Conta inválida');
+        accountMenu = value; page = 'contas'; layout(); publish(); return state();
+      }
+      if (command === 'refresh-active') {
+        if (!allowed('ui', command, value)) throw new Error('Comando inválido');
+        const id = selected ?? lastActiveAccount;
+        if (accounts[id]?.view) refreshAccount(id, value);
+        return state();
+      }
       if (command === 'set-palette') { setPalette(config, value, save); publish(); return state(); }
       if (command === 'open-section') {
         if (!allowed('rail', command, value)) throw new Error('Seção inválida');

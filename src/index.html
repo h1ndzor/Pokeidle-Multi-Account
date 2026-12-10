@@ -12,6 +12,7 @@
 <body>
   <header>
     <div class="top">
+      <nav id="accounts" aria-label="Contas e controles individuais"></nav>
       <div id="view-modes" class="segmented" role="group" aria-label="Modo de visão">
         <button type="button" id="grid" data-mode="grid" title="Grade: todas as contas ao mesmo tempo"><span class="icon-slot" data-icon="grade"></span><span class="label view-label"> Grid</span></button>
         <button type="button" id="columns" data-mode="colunas" title="Colunas: as contas lado a lado"><span class="icon-slot" data-icon="colunas"></span><span class="label view-label"> Colunas</span></button>
@@ -22,8 +23,20 @@
       <button id="dailies" title="Diárias de cada conta: voto, Passe e Torre"><span class="icon-slot" data-icon="diarias"></span><span class="label"><span class="dailies-label"> Diárias</span></span></button>
       <button id="lives" hidden title="Lives oficiais do PokeIdle no ar"><span class="icon-slot" data-icon="video"></span><span class="label"> 0</span></button>
       <button id="update-ready" hidden><span class="icon-slot" data-icon="atualizar"></span><span class="label"><span class="update-label"> Atualizar</span></span></button>
-      <nav id="accounts" aria-label="Contas e controles individuais"></nav>
+      <button id="mute-all" aria-label="Silenciar todas" title="Silenciar todas"><span class="icon-slot" data-icon="mudo"></span></button>
+      <button id="refresh-active" aria-label="Recarregar conta ativa" title="Recarregar conta ativa (Shift: sem cache)"><span class="icon-slot" data-icon="recarregar"></span></button>
     </div>
+    <dialog id="account-menu" aria-labelledby="menu-heading">
+      <h2 id="menu-heading">Opções da conta</h2>
+      <label>Nome <input id="menu-name" maxlength="24"></label>
+      <div><button id="menu-left">← Esquerda</button> <button id="menu-right">Direita →</button></div>
+      <div id="menu-tools"></div>
+      <label><input id="menu-light" type="checkbox"> Modo leve</label>
+      <label><input id="menu-pin" type="checkbox"> Manter o jogo aberto</label>
+      <label>Navegador dos links <select id="menu-browser"></select></label>
+      <small id="menu-error" role="alert"></small>
+      <button id="menu-close">Fechar</button>
+    </dialog>
     <span id="mode" class="sr-only" role="status">4 contas · grid 2 × 2</span>
     <!-- Painel que desce por cima das telas: menu à esquerda, uma seção por vez à direita. -->
     <section id="settings-panel" hidden aria-label="Configurações">

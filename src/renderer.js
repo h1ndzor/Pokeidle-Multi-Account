@@ -4,6 +4,7 @@ const reportToggle = document.querySelector('#report-toggle');
 reportToggle.onclick = () => command('report-toggle');
 const container = document.querySelector('#accounts');
 const message = document.querySelector('#message');
+const toolRows = [];
 const browserOptions = document.querySelector('#browser-options');
 let browserChoices = ['default', 'default', 'default', 'default'];
 let savingBrowsers = false;
@@ -64,6 +65,13 @@ for (let id = 0; id < 4; id++) {
   for (const [selector, step] of [['.minus', -1], ['.plus', 1], ['.zoom', 0]]) {
     card.querySelector(selector).onclick = () => command('zoom', { id, step });
   }
+  const tools = document.createElement('div'); tools.hidden = true; tools.className = 'menu-tools';
+  tools.append(...card.querySelectorAll('.minus,.zoom,.plus,.refresh,.sniper,.mute'));
+  toolRows.push(tools); card.append(tools);
+  const more = document.createElement('button'); more.className = 'more';
+  more.append(window.PokeIcons.createIcon({ document, name: 'engrenagem', size: 14 }));
+  more.onclick = () => command('account-menu', id);
+  card.querySelector('.controls').append(more);
   container.append(card);
   const label = document.createElement('label');
   label.textContent = `Conta ${id + 1}`;
@@ -797,7 +805,10 @@ function render(state) {
     const capsule = window.PokeBar.capsuleOf(account);
     for (const pulse of ['off', 'ok', 'slow', 'problem', 'busy', 'waiting']) card.classList.toggle('pulse-' + pulse, capsule.pulse === pulse);
     card.classList.toggle('attention', capsule.attention);
-    card.querySelector('.xph').textContent = capsule.xpText;
+    const warning = { problem: '⚠ Sem sinal', waiting: '◌ Sem sinal', slow: '◷ Lento' }[capsule.pulse];
+    card.querySelector('.xph').textContent = warning || (capsule.xpText && capsule.xpText + '/h');
+    card.querySelector('.more').title = 'Mais opções: ' + account.name;
+    card.querySelector('.more').setAttribute('aria-label', card.querySelector('.more').title);
     card.querySelector('.xph').title = capsule.xpTitle;
     document.querySelectorAll('#account-power label')[account.id].lastChild.textContent = account.name;
     browserOptions.children[account.id].firstChild.textContent = account.name;
@@ -808,14 +819,14 @@ function render(state) {
     document.querySelectorAll('#account-power input')[account.id].checked = account.enabled;
     card.classList.toggle('active', state.selected === account.id);
     card.querySelector('.select').setAttribute('aria-pressed', String(state.selected === account.id));
-    card.querySelector('.zoom').textContent = `${Math.round(account.zoom * 100)}%`;
-    card.querySelector('.zoom').title = `Zoom no modo ${account.zoomMode}. Clique para restaurar 100% somente neste modo.`;
-    const sniperButton = card.querySelector('.sniper');
+    toolRows[account.id].querySelector('.zoom').textContent = `${Math.round(account.zoom * 100)}%`;
+    toolRows[account.id].querySelector('.zoom').title = `Zoom no modo ${account.zoomMode}. Clique para restaurar 100% somente neste modo.`;
+    const sniperButton = toolRows[account.id].querySelector('.sniper');
     sniperButton.hidden = !state.sniper.installed || !account.sniper.enabled;
     sniperButton.classList.toggle('on', account.sniper.loaded);
     sniperButton.title = account.sniper.loaded ? `Abrir o cockpit do Rotom Sniper da ${account.name} (Ctrl+Alt+S)` : `Rotom Sniper ainda não carregou na ${account.name}`;
     sniperButton.setAttribute('aria-label', sniperButton.title);
-    const mute = card.querySelector('.mute');
+    const mute = toolRows[account.id].querySelector('.mute');
     window.PokeIcons.setIcon({ document, slot: mute, name: account.muted ? 'mudo' : 'som' });
     mute.title = `${account.muted ? 'Ativar' : 'Silenciar'} som da Conta ${account.id + 1}`;
     mute.setAttribute('aria-label', mute.title);
@@ -847,6 +858,7 @@ function render(state) {
     });
   }
   renderAccountPage(state);
+  renderMenu(state);
 }
 // Números ao lado de cada item do menu: o que precisa de atenção sem abrir a seção.
 function renderBadges(state) {
@@ -977,6 +989,38 @@ function renderLives(state) {
 document.querySelectorAll('#view-modes [data-mode]').forEach(button => {
   button.onclick = () => command('view-mode', button.dataset.mode);
 });
+const menu = document.querySelector('#account-menu');
+const menuId = () => lastState?.accountMenu;
+function renderMenu(state) {
+  const id = state.accountMenu, a = state.accounts[id];
+  toolRows.forEach((row, i) => {
+    if (i !== id && row.parentNode !== container.children[i]) { row.hidden = true; container.children[i].append(row); }
+  });
+  if (!a) { if (menu.open) menu.close(); return; }
+  pa('#menu-heading').textContent = 'Opções · ' + a.name;
+  if (document.activeElement !== pa('#menu-name')) pa('#menu-name').value = a.name;
+  pa('#menu-tools').append(toolRows[id]); toolRows[id].hidden = false;
+  pa('#menu-left').disabled = state.order.indexOf(id) <= 0;
+  pa('#menu-right').disabled = state.order.indexOf(id) >= state.order.length - 1;
+  pa('#menu-light').checked = state.lightMode; pa('#menu-pin').checked = state.lightPinned[id];
+  const select = pa('#menu-browser');
+  if (!select.options.length) select.replaceChildren(...Array.from(browserOptions.children[id].querySelector('select').options, o => o.cloneNode(true)));
+  select.value = a.browser; pa('#menu-error').textContent = message.textContent;
+  if (!menu.open) menu.showModal();
+}
+menu.oncancel = e => { e.preventDefault(); command('account-menu', null); };
+pa('#menu-close').onclick = () => command('account-menu', null);
+pa('#menu-name').onchange = e => command('identity', { id: menuId(), name: e.target.value, color: lastState.accounts[menuId()].color });
+for (const [side, step] of [['left', -1], ['right', 1]]) pa('#menu-' + side).onclick = () => command('order', { id: menuId(), position: lastState.order.indexOf(menuId()) + step });
+pa('#menu-light').onchange = e => command('light-mode', e.target.checked);
+pa('#menu-pin').onchange = e => command('light-pin', { id: menuId(), pinned: e.target.checked });
+pa('#menu-browser').onchange = e => { const choices = [...browserChoices]; choices[menuId()] = e.target.value; saveBrowsers(choices); };
+pa('#refresh-active').onclick = e => command('refresh-active', e.shiftKey);
+pa('#mute-all').onclick = async event => {
+  const button = event.currentTarget; button.disabled = true;
+  try { for (const a of lastState.accounts.filter(a => a.enabled && !a.muted)) if (!await command('mute', { id: a.id })) break; }
+  finally { button.disabled = false; }
+};
 document.querySelector('#ultra').onclick = event => { const button = event.currentTarget; button.disabled = true; command('ultra').finally(() => { button.disabled = false; }); };
 function renderUltra(state) {
   const { total, on, saved, busy } = state.ultra;

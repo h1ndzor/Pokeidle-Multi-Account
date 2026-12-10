@@ -122,3 +122,6 @@ test('índices inválidos lançam RangeError nos dois modos', () => {
     }
   }
 });
+test('barra mede a largura local incluindo o limite compacto', () => {
+  for (const [right, expected] of [[1099,74],[1100,74],[1101,49]]) assert.equal(frame({width:right+56,height:900,collapsed:true}).bar.height,expected);
+});

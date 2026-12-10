@@ -1,6 +1,6 @@
 /* A página fica numa view acima das contas. Fechada, ela mostra só a barra; com as Configurações
    abertas, cobre a janela com fundo transparente e o painel desce por cima das telas do jogo. */
-:root { color-scheme: dark; font-family: var(--font-body); color: var(--text); --toolbar-height: 44px; }
+:root { color-scheme: dark; font-family: var(--font-body); color: var(--text); --toolbar-height: 49px; }
 html, body { height: 100%; margin: 0; overflow: hidden; background: transparent; }
 * { box-sizing: border-box; }
 header { height: var(--toolbar-height); padding: 4px 44px 4px 8px; overflow: hidden; border-bottom: 2px solid var(--ink-700); background: var(--ink-900); }
@@ -382,3 +382,18 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 .pulse-ok .home-stripe { color: var(--ok); }
 .pulse-problem .home-stripe { color: var(--danger); }
 .pulse-slow .home-stripe { color: var(--warn); }
+/* Contas: a segunda linha é reservada para os comandos, não para mais contas. */
+.top { height:100%; }
+#accounts { grid-template-columns:repeat(var(--account-count,4),minmax(0,1fr)); }
+.controls { align-items:center; }
+.controls .select,.controls .more { background:transparent; border:0; }
+.controls .xph { display:block; font-size:10px; white-space:nowrap; color:var(--text-dim); }
+.account.attention .xph { color:var(--danger-text); }
+#account-menu { position:fixed; margin:0; inset:var(--toolbar-height) auto auto 8px; width:280px; padding:16px; background:var(--ink-850); color:var(--text); border:1px solid var(--control); border-radius:10px; }
+#account-menu[open] { display:grid; gap:10px; }
+#account-menu h2 { margin:0; overflow-wrap:anywhere; }
+#menu-name { width:100%; }
+@media(max-width:1100px) {
+  .top { flex-wrap:wrap; align-content:center; gap:3px; }
+  #accounts { flex-basis:100%; }
+}

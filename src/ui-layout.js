@@ -13,7 +13,7 @@ function frame({ width, height, headerHidden, settingsOpen, collapsed }) {
   const bottom = Math.min(height, 26);
   const status = { x, y: height - bottom, width: right, height: bottom };
   // A media query mede a view local, não a largura externa da janela.
-  const bar = { x, y: 0, width: right, height: Math.min(status.y, right <= COMPACT_WIDTH ? 74 : 44) };
+  const bar = { x, y: 0, width: right, height: Math.min(status.y, right <= COMPACT_WIDTH ? 74 : 49) };
   const content = { x, y: bar.height, width: right, height: status.y - bar.height };
   return { rail, status, bar, content, ui: settingsOpen ? { ...bar, height: status.y } : bar, overlay: Boolean(settingsOpen) };
 }
