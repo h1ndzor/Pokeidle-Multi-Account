@@ -5,11 +5,11 @@
 App Electron para Windows que reúne 3 ou 4 contas do PokeIdle (https://pokeidle.io) na mesma janela, cada uma
 com login, zoom e som próprios. Além disso: resumo e alertas das contas (só lendo o jogo), avisos no celular,
 Diárias, Passe e Torre automáticos, Rotom Sniper e /hunt como extensões, vigia da Kick e atualização silenciosa.
-Em Configurações, **Atividade** reúne avisos e **Objetivos** mostra tarefas diárias e semanais.
+No trilho, **Atividade** reúne avisos e **Objetivos** mostra tarefas diárias e semanais.
 A barra alterna **Grid**, **Colunas** e **Foco**. Também há relatório flutuante, opção de esconder na
 bandeja, modo leve com escolha por conta de manter o jogo visível e recarga agendada de 30 min a 24 h
 (sem recarregar automaticamente a conta ampliada por memória ou horário).
-Grupos das Configurações: Visão geral, Contas, Automação do jogo, Farming e Aplicativo.
+Páginas do trilho: Painel, Contas, Objetivos, Atividade, Farming, Automação e Ajustes. Só Contas mostra as views do jogo.
 Detalhes de uso no [README.md](README.md).
 
 O dono do projeto (Yuri) está aprendendo a trabalhar com agentes: explique o que faz em português simples.
@@ -20,7 +20,7 @@ Processo principal (main):
 - `main.js` — cria a janela e as views (uma por conta), guarda `preferences.json`, trata o IPC `command` e liga todos os módulos.
 - `light-mode.js` — lógica pura do modo leve: quais contas desenham e dados seguros dos cartões.
 - `format.js` — formatação pt-BR de números, usada em Node e na página.
-- `ui-layout.js` — calcula as medidas da barra e das views (puro; `COMPACT_WIDTH` precisa bater com o CSS).
+- `ui-layout.js` — calcula as medidas da barra única e das views, incluindo a divisão entre jogo e coluna direita no Foco (lógica pura).
 - `account-health.js` — saúde de cada conta e recarga automática com espera de 15/30/60 s.
 - `app-updates.js` — máquina de estados da atualização em volta do electron-updater.
 - `browser-links.js` — acha Chrome/Edge/Firefox e abre links no navegador escolhido por conta.
@@ -40,9 +40,11 @@ Processo principal (main):
 
 Preload e interface (renderer):
 - `preload.js` — expõe `window.poke = { command, onState }` para as views da interface.
-- `index.html` + `renderer.js` + `styles.css` — barra de cima e painel de Configurações.
+- `index.html` + `renderer.js` + `styles.css` — barra única de Contas, engrenagem por conta e conteúdo das páginas.
+- `pages.js` — mapeia seções existentes às páginas e aos atalhos do trilho.
+- `tokens.css` e `palette.js` — tokens e aplicação das paletas Gelo, Brasa e Névoa nas superfícies locais; seletor provisório em Ajustes → Desempenho.
 - `rail.*` e `status.*` — superfícies locais isoladas, com apresentação pura em `chrome-ui.js`. O main verifica webContents, frame principal e URL local antes da lista fechada de comandos e valores por origem em `command-guard.js`. Não disponibilize o estado inteiro às views auxiliares.
-- `cards.*` — view isolada dos cartões; só recebe os dados filtrados de `light-mode.js`.
+- `cards.*` — views isoladas do modo leve, do cartão de problema e da coluna do Foco; recebem dados filtrados conforme o modo. A coluna salva a preferência `focusColumn` e alterna por seta ou Ctrl+Alt+J.
 - `toggle.*` — botão que mostra/esconde a barra.
 - `grid-shortcut.*` — botão de voltar ao grid com a barra escondida.
 

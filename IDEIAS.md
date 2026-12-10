@@ -1,7 +1,20 @@
 # Ideias (a fazer)
 
-## A fazer
+## Ainda falta na UI v3
 
+- **T4 — Atividade e Objetivos:** renovar as duas páginas. O histórico da sessão e as tarefas já existem.
+- **T5 — Ajustes:** adicionar busca e uma seção de **Aparência**. Por enquanto, a paleta fica em Desempenho.
+- **T6 — Farming e Automação:** renovar as páginas; a beta 3 reaproveita os controles existentes.
+- **T7 — Paleta de comandos:** abrir ações e páginas com **Ctrl+K**.
+
+## Fila pós-UI
+
+- Log de erros e relatório de problema para facilitar o diagnóstico.
+- Backup, perfis de desempenho (como Noite e Jogando) e modo Não incomodar.
+- Resumo diário, histórico com gráficos e cálculo de lucro líquido.
+- Medida de RAM comparável à do Gerenciador de Tarefas do Windows.
+
+## A fazer
 
 - **Auto hunt (XP):** por conta, olha na extensão /hunt qual é a melhor hunt de XP/h para o pokémon em campo e leva a conta sozinha para lá (o app já volta para uma hunt pelo atalho `?hunt=` do jogo).
 - **Auto farm (Outland):** por conta, leva a conta para o Outland mais alto que ela aguenta, para farmar drops (os degraus de cima multiplicam a chance dos fragmentos). "Aguenta" = continua abatendo sem ficar parada no Centro; se travar (sem abates, desmaios), desce um degrau.
@@ -21,7 +34,6 @@
 - **Histórico de drops e sessões:** registro por conta que não some ao fechar o app, resumo do dia e exportar CSV.
 - **Miniaturas ao vivo:** com uma conta ampliada, mostrar as outras três pequenas, com clique para trocar.
 - **Alerta de preço no mercado:** avisar quando um item ficar abaixo do preço escolhido (depende dos dados do mercado que o jogo manda).
-- **Perfis:** "Noite" (ULTRA e automações ligadas) e "Jogando" (tudo desligado) com um clique.
 - **Painel no celular em tempo real:** ver pelo celular, ao vivo, tudo das 4 contas que hoje só aparece no PC: Resumo (onde está, XP/h, Gold/h, abates, capturas, shinies, drops), últimos avisos, Diárias, Torre, pokémon em campo e equipe (nível, XP/h, inclusive quem sobe com Exp. Share) e anúncios do mercado.
 
 ## Do Hubzy (hubzy.io) — ideias para copiar
@@ -35,8 +47,8 @@ Pode se inspirar na organização das telas; nunca copiar código, textos, image
 
 - Painel com atenção imediata, pulso das contas, objetivos, monitor local e histórico recente.
 
-- Contas: barra única, coluna recolhível no Foco e recuperação no quadrante com falha.
-- Casca da UI v3: trilho por página, contas numeradas e barra de status.
+- Contas: barra única com Grid/Colunas/Foco, engrenagem por conta, coluna direita recolhível no Foco e cartão de recuperação no quadrante com falha.
+- Casca da UI v3: trilho por página, contas numeradas agrupadas, barra de status e paletas Gelo, Brasa e Névoa.
 - Início: resumo das contas em painel, monitor de recursos e atividade recente.
 
 - Trilho lateral recolhível e barra de status com acesso ao relatório flutuante.

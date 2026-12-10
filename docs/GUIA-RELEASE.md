@@ -1,60 +1,50 @@
-# Gerar e distribuir a 1.0.0-beta.2 no Windows
+# Beta 3: gerar, instalar e testar no Windows
 
-Esta beta pode ter bugs. Use uma máquina de teste ou VM Windows x64, com Git, Node.js LTS e npm para gerar o instalador. Quem só vai instalar não precisa de Node.js.
+A **1.0.0-beta.3 é um pré-lançamento**. Pode ter bugs. Teste primeiro no seu PC ou numa máquina de teste.
 
 ## 1. Gerar o instalador
 
-No PowerShell, na pasta de uma cópia do repositório que já tenha a branch e o commit da beta:
+1. No Windows x64, instale o **Node.js LTS** (inclui npm) se ainda não estiver instalado. Esta etapa precisa de internet. Quem só vai usar o instalador não precisa de Node.js nem de Git.
+2. Extraia o ZIP em uma pasta **nova**, por exemplo `C:\beta3`. Abra a pasta interna `pokeidle-multi-1.0.0-beta.3`, onde aparecem `package.json` e `electron-builder.config.cjs`. No Explorador, clique na barra de endereço, digite `powershell` e pressione Enter para abrir nessa pasta.
+3. Rode os comandos abaixo, um por vez. Se o primeiro der erro, não rode o segundo; guarde a mensagem do PowerShell.
 
-```powershell
-git switch release/1.0.0-beta
-git status -sb
-git log -1 --oneline
-npm.cmd ci
-npm.cmd test
-npm.cmd run dist
-```
+   ```powershell
+   npm.cmd ci
+   npm.cmd run dist
+   ```
 
-Antes de rodar o npm, confirme que a branch é a correta, que o commit é o de fechamento da beta e que não há alterações locais. Confirme a versão `1.0.0-beta.2` no `package.json`. Só prossiga se os testes e o build passarem.
+4. Nessa mesma pasta, abra **dist**. O instalador completo é **`PokeIdle Multi Setup 1.0.0-beta.3.exe`**. O comando não publica nada. Não use `PokeIdle-Multi-Install.exe`: ele baixa a estável.
 
-- O script `dist` chama o Electron Builder com `electron-builder.config.cjs`, alvo **NSIS x64** e `--publish never`. Não publica nada.
-- O instalador completo sai em `dist/PokeIdle Multi Setup 1.0.0-beta.2.exe`. Confira que o nome tem o sufixo `-beta.2` e que o arquivo é desta compilação, não sobra de outra versão. O build também gera arquivos para atualização (blockmap e manifesto); não misture esses arquivos com os de outra compilação ou com os da estável.
-- Não há script específico de beta nem de publicação. `npm.cmd run pack` só gera o app descompactado; `npm.cmd run dist:online` gera um instalador que busca a última **estável**, não a beta.
-- O instalador não tem assinatura digital configurada; o Windows pode mostrar um alerta. Valide a origem antes de executar e não desative proteções do sistema.
+## 2. Instalar no PC do amigo
 
-## 2. Testar no Windows
+1. Copie só o instalador completo para um **pendrive**. No PC do amigo, execute o EXE e instale **por cima da estável**, usando o mesmo local e usuário do Windows. O instalador tenta fechar a versão aberta; se pedir, escolha **Sair** no ícone da bandeja e continue. Não apague os dados do app: as contas e os logins ainda válidos são mantidos.
+2. Se o **SmartScreen** avisar, não desative a proteção. Confirme quem gerou o EXE e compare o SHA-256 com o do original. No PowerShell, na pasta do EXE, use:
 
-Instale pelo EXE completo numa máquina de teste ou VM. Use uma instalação estável separada para o último item.
+   ```powershell
+   Get-FileHash -Algorithm SHA256 -LiteralPath '.\PokeIdle Multi Setup 1.0.0-beta.3.exe'
+   ```
 
-- [ ] **Trilho e teclado:** recolha e expanda o trilho; navegue com **Tab** e com as setas para cima e para baixo. Abra um painel e confirme que **Esc** fecha.
-- [ ] **Início:** confira o pulso das contas, o monitor de CPU e memória e os avisos recentes. Clique no nome de uma conta para ampliá-la.
-- [ ] **Configurações:** confira os cinco grupos e as informações em **Aplicativo → Sobre**. Com dados de teste, confira que uma ação de remoção só apaga no segundo clique.
-- [ ] **Barra de status:** confira CPU e memória. Abra o **Relatório flutuante** na barra, confirme que fica por cima de outras janelas e clique numa conta para ampliá-la. Feche o relatório e confira que inicia fechado ao reabrir o app.
-- [ ] **Largura mínima:** com o trilho expandido, reduza a janela até a largura mínima. Confira que o trilho recolhe sozinho, os controles da barra de cima continuam acessíveis e os textos da barra de status continuam legíveis.
-- [ ] **Modo leve:** começa desligado. Ligue em **Configurações → Desempenho** e veja se os cartões têm números legíveis e se um clique muda a conta em foco. Em **Por conta**, marque **Manter o jogo aberto no modo leve** e confira que a conta marcada continua visível fora de foco.
-- [ ] **Grid / Colunas / Foco:** alterne na barra; confira a grade, as contas lado a lado e a conta ampliada. Volte ao Grid e verifique que as contas continuam funcionando.
-- [ ] **Atividade:** confira os avisos separados por dia, teste os filtros e veja se o contador de novidades atualiza ao abrir a tela.
-- [ ] **Objetivos:** alterne entre diários e semanais, crie e marque uma tarefa própria e confira o progresso e a virada semanal de sábado para domingo (00:00 em Brasília). Se puder testar na última hora antes da meia-noite de Brasília, confira o lembrete de uma tarefa própria pendente (semanal na noite de sábado).
-- [ ] **Bandeja:** confirme que **Fechar = esconder na bandeja** começa desligada. Ligue em **Desempenho**; feche a janela e confirme que o app continua rodando. No ícone perto do relógio, teste **Abrir** e depois **Sair**; este último deve encerrar o app.
-- [ ] **Iniciar com o Windows:** confirme que começa desligado; ligue, reinicie e confira (com e sem bandeja). Desligue e confirme que o app não inicia sozinho.
-- [ ] **Notificação de teste:** em **Configurações → Alertas**, clique em **Testar notificação** e confirme que o Windows mostra o aviso.
-- [ ] **Recarga:** em **Desempenho**, confira os intervalos de **30 min** a **24 h** e a opção **nunca** para o agendamento. Teste o agendamento com uma conta ampliada: ela deve esperar sair do foco, sem bloquear as demais contas elegíveis.
-- [ ] **Atualização silenciosa (depois da publicação autorizada):** numa instalação separada da estável, abra **Configurações → Atualizações → Verificar**. A beta não deve ser oferecida, baixada nem instalada ao fechar e reabrir. Se houver uma estável mais nova, ela pode ser oferecida normalmente.
+   Só se a origem for conhecida e o hash inteiro coincidir, e se o Windows permitir, escolha **Mais informações → Executar assim mesmo**. Se o hash não bater, a origem for incerta ou o PC bloquear a execução por política, pare.
+3. Abra o app e vá a **Configurações → Sobre** (na beta, o botão de Configurações no trilho se chama **Ajustes**). Confira **1.0.0-beta.3** e veja se as contas conhecidas continuam lá.
+4. Para voltar, feche a beta e reinstale a **estável 0.4.7** pelo [instalador completo da release oficial](https://github.com/h1ndzor/Pokeidle-Multi-Account/releases/tag/v0.4.7). Se o instalador não aceitar voltar direto, desinstale a beta e rode o instalador da 0.4.7. A desinstalação padrão preserva os dados; não remova a pasta de dados. Confira a versão e os logins ao abrir.
 
-## 3. Publicar manualmente como PRÉ-LANÇAMENTO
+## 3. Checklist de teste manual no Windows
 
-Faça isso só quando a publicação estiver autorizada e os testes locais passarem. O commit exato usado no build precisa já estar disponível no GitHub para a tag apontar para ele. Se o commit ainda estiver só no computador, aguarde o envio autorizado da branch; não use a `main` nem outro commit no lugar.
+- [ ] Abra o app. Confirme a versão em Ajustes → Sobre e confira se os jogos e logins aparecem.
+- [ ] Recolha e expanda o trilho. Se estiver em janela estreita, aumente a largura para poder expandir.
+- [ ] Em Contas, teste **Grid**, **Colunas** e **Foco**. No Foco, recolha e reabra a coluna direita pela seta e por **Ctrl+Alt+J**. Confira se a escolha fica salva ao reabrir o app.
+- [ ] Na engrenagem de **cada conta**, renomeie, ajuste o zoom, ligue e desligue o mudo e recarregue. Confira se só a conta certa muda.
+- [ ] Em Grid ou Colunas, teste o cartão de problema: provoque uma falha da página que mostra o jogo (sem desligar a conta nos Ajustes) ou desligue temporariamente a rede e aguarde a detecção. Confira **Recarregar** e **Abrir no navegador**. Religue a rede e confira o retorno do jogo.
+- [ ] No **Painel**, confira se problemas vêm primeiro, se CPU/RAM, objetivos e avisos aparecem e se as ações por conta funcionam.
+- [ ] Abra cada página do trilho: **Painel, Contas, Objetivos, Atividade, Farming, Automação e Ajustes**. Em cada página fora de Contas, pressione **Esc** para voltar aos jogos.
+- [ ] Troque entre **Gelo, Brasa e Névoa** em **Ajustes → Desempenho → Paleta** (local provisório).
+- [ ] Ligue **Fechar = esconder na bandeja** em Desempenho. Feche a janela, use **Abrir** no ícone perto do relógio e confirme que as contas continuam rodando. Teste **Sair**.
+- [ ] Abra e feche o **Relatório flutuante** pelo trilho e pela barra inferior. Confira que fica por cima e que clicar numa conta a amplia.
+- [ ] Repita com a escala do Windows em **100%** e **150%**. Confira textos, botões e coluna direita em janela grande e estreita.
+- [ ] Em todas as áreas, use **Tab** para chegar aos controles e **Enter** para acioná-los. Confira se o foco fica visível e não fica preso.
 
-1. No repositório [h1ndzor/Pokeidle-Multi-Account](https://github.com/h1ndzor/Pokeidle-Multi-Account/releases), abra **Releases → Draft a new release**.
-2. Use a tag `v1.0.0-beta.2` no commit do build. Se for criar a tag pela tela usando a branch `release/1.0.0-beta` como alvo, confirme que a ponta remota ainda é esse mesmo commit.
-3. Use o título **1.0.0-beta.2** e copie as notas de [ATUALIZACOES.md](../ATUALIZACOES.md). Anexe o instalador **completo** desta compilação. Para a beta manual, basta o EXE: não anexe o instalador online nem use o manifesto ou o blockmap da beta no canal estável.
-4. Marque **Set as a pre-release** antes de clicar em **Publish release**. Não publique como release normal nem substitua os arquivos da estável.
-5. Depois, confirme na página da release o selo **Pre-release**, a tag e o EXE certo. Confira se o [link da última versão estável](https://github.com/h1ndzor/Pokeidle-Multi-Account/releases/latest) continua apontando para uma versão estável e faça o teste de atualização silenciosa do checklist. Compartilhe com os testadores o link da página da beta, não o link do instalador online.
+Se algo falhar, anote a **versão**, a **tela**, a **escala do Windows**, **o que você fez** em ordem, o que esperava e o que aconteceu. Tire um **print da janela inteira** (oculte dados pessoais antes de compartilhar). Se foi erro do instalador ou do PowerShell, inclua a mensagem completa.
 
-A beta é instalada à mão. O atualizador não busca outras prévias (nem a partir da própria beta); ele continua podendo oferecer uma estável mais nova.
+## 4. Se for publicar no GitHub
 
-## Instalar no computador de outra pessoa
-
-1. Copie o instalador completo `PokeIdle Multi Setup 1.0.0-beta.2.exe` pelo meio que preferir. Não use o instalador online para a beta.
-2. O Windows pode alertar porque o EXE não é assinado. Confirme a origem com quem gerou o arquivo e peça o SHA-256 por um canal confiável. No PowerShell, na pasta do EXE, rode `Get-FileHash -Algorithm SHA256 -LiteralPath '.\PokeIdle Multi Setup 1.0.0-beta.2.exe'` e compare o valor inteiro com o recebido. Se não coincidir ou se a origem for incerta, não execute. Não desligue as proteções do Windows: o hash não substitui a assinatura.
-3. As opções novas começam desligadas. Para voltar à versão estável, desinstale a beta e instale a estável pelo canal oficial. A desinstalação preserva os dados e as preferências do app.
+Só publique quando autorizado e depois dos testes. Crie a tag `v1.0.0-beta.3` no commit exato usado para gerar o instalador, já disponível no GitHub. Anexe o EXE completo e use as notas de [ATUALIZACOES.md](../ATUALIZACOES.md). **Marque “Set as a pre-release” (PRÉ-LANÇAMENTO)** e confira o selo depois de publicar. Não substitua os arquivos da estável e não anexe o instalador online, o manifesto ou o blockmap da beta. Confira se o link da última versão e o atualizador da estável não oferecem a beta.
