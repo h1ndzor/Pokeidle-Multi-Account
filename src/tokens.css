@@ -56,3 +56,4 @@
 :root[data-motion="off"] { --pulse-time: 2.4s; --motion-time: .15s; }
 :root[data-density="compact"] { --page-inset: 8px; }
 :root[data-text="large"] { --page-text: 17px; }
+:root[data-motion="on"] *, :root[data-motion="on"] *::before, :root[data-motion="on"] *::after { animation: none !important; transition: none !important; }
