@@ -10,7 +10,24 @@ document.addEventListener('keydown', event => {
   if (!column.hidden && event.ctrlKey && event.altKey && event.key.toLowerCase() === 'j') { event.preventDefault(); fold.click(); }
 });
 const pulseText = { waiting:'◌ Sem sinal', problem:'⚠ Problema', slow:'◷ Lento', busy:'○ Em jogo', ok:'● Caçando' };
-window.poke.onState(({ cards = [], column: data }) => {
+for (const [selector, cmd] of [['#retry', 'recovery-refresh'], ['#external', 'recovery-browser']]) {
+  document.querySelector(selector).onclick = async e => {
+    const b = e.currentTarget; b.disabled = true;
+    try { await window.poke.command(cmd); } catch { document.querySelector('#issue-error').textContent = 'Não foi possível concluir.'; }
+    finally { b.disabled = false; }
+  };
+}
+window.poke.onState(({ cards = [], column: data, issue }) => {
+  document.querySelector('#issue').hidden = !issue;
+  if (issue) {
+    column.hidden = true; document.querySelector('#cards').hidden = true;
+    document.querySelector('#issue-name').textContent = String(issue.id + 1).padStart(2, '0') + ' · ' + issue.name;
+    document.querySelector('#reason').textContent = issue.reason;
+    const min = Math.max(0, Math.floor((Date.now() - issue.since) / 60000));
+    document.querySelector('#elapsed').textContent = min ? 'Há ' + min + ' min' : 'Há menos de 1 min';
+    return;
+  }
+  document.querySelector('#issue-error').textContent = '';
   column.hidden = !data; document.querySelector('#cards').hidden = Boolean(data);
   if (!data) { view.render(cards); return; }
   fold.title = (data.collapsed ? 'Expandir' : 'Recolher') + ' coluna (Ctrl+Alt+J)';

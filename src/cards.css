@@ -39,3 +39,9 @@ button.card:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px;
 .peer strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .peer small { color:var(--text-dim); }
 button:focus-visible { outline:2px solid var(--signal); outline-offset:1px; }
+#issue:not([hidden]) { min-height:100vh; box-sizing:border-box; display:grid; align-content:center; justify-items:center; text-align:center; gap:8px; padding:16px; background:var(--danger-ink); border-left:4px solid var(--danger); }
+#issue h2,#issue p { margin:0; }
+#issue h2 { color:var(--danger-text); }
+#issue-name { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#issue button { color:var(--text); background:var(--ink-800); border:1px solid var(--control); border-radius:6px; padding:6px 10px; cursor:pointer; }
+#issue #retry { background:var(--signal); color:var(--ink-950); }

@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const { browserIds, detectBrowsers, webURL, isTwitchURL, openBrowserLink } = require('./browser-links');
 const { isVoteURL, createVotePopups } = require('./vote-popups');
+const { recoveryOf } = require('./recovery-card');
 const { createHealth } = require('./account-health');
 const { createRotomSniper, isHunt } = require('./rotom-sniper');
 const { createMonitor } = require('./monitor');
@@ -148,6 +149,7 @@ const reportPath = path.join(__dirname, 'report.html');
 let cardsViews = [];
 const cardsPath = path.join(__dirname, 'cards.html');
 let accounts = [];
+let recovery = [];
 let selected = null; // null significa grid; 0 a 3 significa uma conta ampliada.
 const pages = require('./pages');
 let page = 'contas';
@@ -597,6 +599,9 @@ function publishCards() {
   const plan = lightPlan();
   cardsViews.forEach((view, id) => {
     if (closing || view.webContents.isDestroyed()) return;
+    if (selected === null && recovery[id]) {
+      view.webContents.send('state', { appearance: config.appearance, issue: { ...recovery[id], name: config.names[id], id } }); return;
+    }
     if (id === selected && !headerHidden) {
       const rows = config.focusColumn.collapsed ? [] : visibleOrder().filter(i => i !== id && accounts[i]?.view).map(i => {
         const { name, pulse, xpH } = cardOf({ id: i, name: config.names[i], state: monitor.accountState(i) });
@@ -666,6 +671,10 @@ function publishStatus() {
     version: app.getVersion(), reportOpen: Boolean(reportWindow) });
 }
 function publish() {
+  const next = accounts.map((a, id) => a.view ? recoveryOf(a.health?.state(), monitor.problemOf(id), recovery[id], Date.now()) : null);
+  const changed = next.some((r, i) => Boolean(r) !== Boolean(recovery[i])) || next.length !== recovery.length;
+  recovery = next;
+  if (changed && !closing) layout();
   publishReport();
   publishCards();
   if (uiView && !uiView.webContents.isDestroyed() && !closing) {
@@ -707,7 +716,7 @@ function destroyCards() {
 }
 function layout() {
   if (!win || win.isDestroyed()) return;
-  if (config.lightMode || (selected !== null && !headerHidden)) ensureCards();
+  if (recovery.some(Boolean) || config.lightMode || (selected !== null && !headerHidden)) ensureCards();
   else if (cardsViews.length) destroyCards();
   const [width, height] = win.getContentSize();
   // As contas sempre começam abaixo da barra: as Configurações abrem por cima delas, sem redimensionar o jogo.
@@ -739,8 +748,8 @@ function layout() {
     if (view.webContents.getBackgroundThrottling() !== config.economy) view.webContents.setBackgroundThrottling(config.economy);
     const zoom = currentZoom()[id];
     if (view.webContents.getZoomFactor() !== zoom) view.webContents.setZoomFactor(zoom);
-    const card = selected === null && plan.cards.includes(id);
-    const visible = (selected === null && plan.draw.includes(id)) || selected === id;
+    const card = selected === null && (recovery[id] || plan.cards.includes(id));
+    const visible = (selected === null && !card && plan.draw.includes(id)) || selected === id;
     view.setVisible(visible);
     if (card) {
       const target = cardsViews[id];
@@ -1110,13 +1119,21 @@ else {
       const senderCard = cardsViews.findIndex(view => event.sender === view.webContents &&
         event.senderFrame === view.webContents.mainFrame && event.senderFrame.url === pathToFileURL(cardsPath).href);
       if (senderCard !== -1) {
+        if (selected === null && recovery[senderCard] && visibleOrder().includes(senderCard) && accounts[senderCard]?.view && allowed('recovery', command, value)) {
+          if (command === 'recovery-refresh') refreshAccount(senderCard);
+          else {
+            const choice = config.browsers[senderCard];
+            await openBrowserLink(config.url, choice === 'internal' ? 'default' : choice, { browsers, openExternal: url => shell.openExternal(url) });
+          }
+          return null;
+        }
         if (senderCard === selected && !headerHidden && allowed('focus-column', command, value)) {
           if (command === 'focus-collapse') collapseFocus(value);
           else if (value !== selected && !config.focusColumn.collapsed && visibleOrder().includes(value) && accounts[value]?.view) { focusAccount(value); publish(); }
           else throw new Error('Conta inválida');
           return null;
         }
-        if (command !== 'light-focus' || senderCard !== value || !Number.isInteger(value) || !config.lightMode || selected !== null ||
+        if (command !== 'light-focus' || recovery[senderCard] || !lightPlan().cards.includes(senderCard) || senderCard !== value || !Number.isInteger(value) || !config.lightMode || selected !== null ||
             !visibleOrder().includes(value) || !accounts[value]?.view) throw new Error('Comando inválido');
         lastActiveAccount = value;
         layout(); accounts[value].view.webContents.focus(); publish();
