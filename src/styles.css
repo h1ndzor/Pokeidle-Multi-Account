@@ -328,7 +328,7 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 .home-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(220px, 1fr); gap: 12px; align-items: start; }
 .home-layout section { background: var(--ink-900); border: 1px solid var(--ink-600); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
 .home-layout h3 { margin: 0 0 12px; font: 650 19px var(--font-display); }
-.home-row { position: relative; display: grid; grid-template-columns: minmax(65px, 1fr) 65px repeat(2, minmax(75px, auto)) auto; align-items: center; gap: 10px; min-height: 54px; padding: 6px 8px; border-top: 1px solid var(--ink-600); }
+.home-row { position: relative; display: grid; grid-template-columns: minmax(68px, 1.6fr) minmax(60px, .8fr) repeat(2, minmax(80px, 1fr)) minmax(46px, .65fr); align-items: center; gap: 10px; min-height: 54px; padding: 6px 8px; border-top: 1px solid var(--ink-600); }
 .home-row.pulse-problem { background: var(--danger-ink); border-left: 3px solid var(--danger); }
 .home-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-wave { width: 58px; height: 17px; display: block; color: var(--text-dim); }
@@ -345,7 +345,7 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 #home-measures small, #home-news p { border-top: 1px solid var(--ink-600); padding-top: 6px; margin: 4px 0; overflow-wrap: anywhere; }
 #home-all { margin-top: 8px; }
 #summary-panel button:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
-@media (max-width: 980px) { .home-layout { grid-template-columns: 1fr; } .home-layout aside { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } }
+@media (max-width: 810px) { .home-layout { grid-template-columns: 1fr; } .home-layout aside { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } }
 @media (max-width: 660px) { .home-layout aside { display: block; } .home-row { grid-template-columns: minmax(0, 1fr) auto; } .home-actions { position: static; grid-column: 1/-1; flex-wrap: wrap; opacity: 1; pointer-events: auto; } }
 
 /* Folha Pulso: o trilho externo já delimita a área disponível. */
@@ -405,4 +405,11 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 @media(max-width:1100px) {
   #view-modes { margin-right:auto; }
   .controls .select { padding:0 2px; }
+}
+.home-row > small, #home-measures small, .home-signal small, #home-status > small { font-size: 12px; }
+.home-signal small { white-space: nowrap; }
+@media (min-width: 811px) and (max-width: 980px) {
+  .home-layout { grid-template-columns: minmax(0, 1fr) 220px; gap: 8px; }
+  .home-layout section { padding: 10px; }
+  .home-row { gap: 6px; }
 }
