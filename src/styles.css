@@ -431,3 +431,9 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 .objectives-resets li { display:grid; align-content:start; background:var(--ink-800); border-radius:var(--radius-sm); }
 .objectives-resets small { color:var(--text-dim); }
 #objectives-periods button[aria-pressed="true"] { background:var(--signal); color:var(--signal-ink); }
+:is(#activity-panel,#objectives-panel) .section-head h2 { font-size:30px; }
+@media (min-width:850px) {
+  #objectives-panel:not([hidden]) { display:grid; grid-template-columns:minmax(0,2fr) minmax(180px,1fr); column-gap:16px; align-content:start; align-items:start; }
+  #objectives-panel > :is(.section-head,.section-desc,#objectives-periods) { grid-column:1/-1; }
+  #objectives-resets .objectives-resets { grid-template-columns:1fr; }
+}
