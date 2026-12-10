@@ -21,7 +21,7 @@ const { createRemoteAlerts, validSecret, validChat, CHANNELS: REMOTE_CHANNELS, D
 const { createPasse } = require('./passe');
 const { createTorreAuto, TARGETS: TORRE_TARGETS, validHour, ENTRY_HOUR, REMIND_HOUR: TORRE_REMIND_HOUR } = require('./torre-auto');
 const { allowed } = require('./command-guard');
-const { frame, COMPACT_WIDTH, normalizeRail, normalizeViewMode, slotRect } = require('./ui-layout');
+const { focusRects, frame, COMPACT_WIDTH, normalizeRail, normalizeViewMode, slotRect } = require('./ui-layout');
 const { createKickWatch } = require('./kick-watch');
 const { createKickBridge } = require('./kick-bridge');
 const { buildUserscript, KICK_SCRIPT_VERSION } = require('./kick-userscript');
@@ -46,7 +46,7 @@ const uiPath = path.join(__dirname, 'index.html');
 const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
 const { appearanceOf, setPalette } = require('./appearance');
-let config = { appearance: appearanceOf(), rail: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
+let config = { appearance: appearanceOf(), rail: normalizeRail(), focusColumn: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true, objetivos: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null, reportBounds: null,
@@ -68,6 +68,7 @@ try {
   const saved = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   config.appearance = appearanceOf(saved.appearance);
   config.rail = normalizeRail(saved.rail);
+  config.focusColumn = normalizeRail(saved.focusColumn);
   config.twitch = normalizeConfig(saved.twitch);
   config.objectives = { tasks: sanitizeTasks(saved.objectives?.tasks) };
   config.accountCount = saved.accountCount === 3 ? 3 : 4;
@@ -404,9 +405,20 @@ function refreshAccount(id, ignoreCache = false, automatic = false) {
   else if (ignoreCache) wc.reloadIgnoringCache();
   else wc.reload();
 }
+function collapseFocus(collapsed) {
+  const previous = config.focusColumn;
+  config.focusColumn = { collapsed };
+  try { save(); } catch (error) { config.focusColumn = previous; throw error; }
+  layout(); publish();
+}
 function installReloadKeys(wc, accountId) {
   wc.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown' || input.isAutoRepeat) return;
+    if (input.control && input.alt && !input.shift && input.key.toLowerCase() === 'j' && selected !== null && !headerHidden && page === 'contas') {
+      event.preventDefault();
+      try { collapseFocus(!config.focusColumn.collapsed); } catch (error) { console.warn('Coluna não salva:', error.message); }
+      return;
+    }
     if (input.control && input.alt && !input.shift && /^[1-5]$/.test(input.key)) {
       event.preventDefault(); const position = Number(input.key) - 1;
       const id = position === 4 ? 4 : visibleOrder()[position];
@@ -584,7 +596,15 @@ function lightPlan() {
 function publishCards() {
   const plan = lightPlan();
   cardsViews.forEach((view, id) => {
-    if (!closing && !view.webContents.isDestroyed()) view.webContents.send('state', {
+    if (closing || view.webContents.isDestroyed()) return;
+    if (id === selected && !headerHidden) {
+      const rows = config.focusColumn.collapsed ? [] : visibleOrder().filter(i => i !== id && accounts[i]?.view).map(i => {
+        const { name, pulse, xpH } = cardOf({ id: i, name: config.names[i], state: monitor.accountState(i) });
+        return { id: i, name, pulse: accounts[i].health?.state().problem ? 'problem' : pulse, xpH };
+      });
+      view.webContents.send('state', { appearance: config.appearance, column: { ...config.focusColumn, rows } }); return;
+    }
+    view.webContents.send('state', {
       appearance: config.appearance, cards: selected === null && plan.cards.includes(id) ? [cardOf({ id, name: config.names[id], color: config.colors[id], state: monitor.accountState(id) })] : []
     });
   });
@@ -687,7 +707,7 @@ function destroyCards() {
 }
 function layout() {
   if (!win || win.isDestroyed()) return;
-  if (config.lightMode) ensureCards();
+  if (config.lightMode || (selected !== null && !headerHidden)) ensureCards();
   else if (cardsViews.length) destroyCards();
   const [width, height] = win.getContentSize();
   // As contas sempre começam abaixo da barra: as Configurações abrem por cima delas, sem redimensionar o jogo.
@@ -729,7 +749,11 @@ function layout() {
     }
     if (!visible) return; // Ocultar não fecha nem recria a página.
     if (selected !== null) {
-      view.setBounds(content);
+      if (headerHidden) view.setBounds(content);
+      else {
+        const { game, column } = focusRects(content, config.focusColumn.collapsed);
+        view.setBounds(game); cardsViews[id].setBounds(column); cardsViews[id].setVisible(true);
+      }
       return;
     }
     view.setBounds(slotRect({ mode: config.viewMode, count: config.accountCount === 3 ? 3 : 4, index: i, ...slot }));
@@ -1083,10 +1107,16 @@ else {
         focusAccount(value);
         return null;
       }
-      const fromCards = cardsViews.some(view => event.sender === view.webContents &&
+      const senderCard = cardsViews.findIndex(view => event.sender === view.webContents &&
         event.senderFrame === view.webContents.mainFrame && event.senderFrame.url === pathToFileURL(cardsPath).href);
-      if (fromCards) {
-        if (command !== 'light-focus' || !Number.isInteger(value) || !config.lightMode || selected !== null ||
+      if (senderCard !== -1) {
+        if (senderCard === selected && !headerHidden && allowed('focus-column', command, value)) {
+          if (command === 'focus-collapse') collapseFocus(value);
+          else if (value !== selected && !config.focusColumn.collapsed && visibleOrder().includes(value) && accounts[value]?.view) { focusAccount(value); publish(); }
+          else throw new Error('Conta inválida');
+          return null;
+        }
+        if (command !== 'light-focus' || senderCard !== value || !Number.isInteger(value) || !config.lightMode || selected !== null ||
             !visibleOrder().includes(value) || !accounts[value]?.view) throw new Error('Comando inválido');
         lastActiveAccount = value;
         layout(); accounts[value].view.webContents.focus(); publish();

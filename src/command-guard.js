@@ -1,6 +1,7 @@
 // As views auxiliares só podem executar estas ações, com estes valores.
 const sections = ['summary', 'activity', 'objectives', 'twitch', 'kick', 'lives', 'dailies', 'settings'];
 function allowed(origin, command, value) {
+  if (origin === 'focus-column') return command === 'focus-collapse' ? typeof value === 'boolean' : command === 'focus-switch' && Number.isInteger(value) && value >= 0 && value < 4;
   if (origin === 'ui') return command === 'account-menu' ? value === null || (Number.isInteger(value) && value >= 0 && value < 4) : command === 'refresh-active' && typeof value === 'boolean';
   if (origin === 'status') return command === 'report-toggle' && value === undefined;
   if (origin !== 'rail') return false;

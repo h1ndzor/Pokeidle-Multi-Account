@@ -34,4 +34,10 @@ function slotRect({ mode, count, index, width, left: offset = 0, top, height }) 
     width: index % 2 ? width - left : left, height: index > 1 ? height - upper : upper };
 }
 
-module.exports = { frame, normalizeRail, COMPACT_WIDTH, VIEW_MODES, normalizeViewMode, slotRect };
+function focusRects(content, collapsed) {
+  const width = Math.min(content.width, collapsed ? 28 : Math.round(content.width / 5));
+  const game = { ...content, width: content.width - width };
+  return { game, column: { ...content, x: game.x + game.width, width } };
+}
+
+module.exports = { focusRects, frame, normalizeRail, COMPACT_WIDTH, VIEW_MODES, normalizeViewMode, slotRect };

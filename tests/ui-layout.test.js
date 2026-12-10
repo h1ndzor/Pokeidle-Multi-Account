@@ -125,3 +125,14 @@ test('índices inválidos lançam RangeError nos dois modos', () => {
 test('barra mede a largura local incluindo o limite compacto', () => {
   for (const [right, expected] of [[1099,74],[1100,74],[1101,49]]) assert.equal(frame({width:right+56,height:900,collapsed:true}).bar.height,expected);
 });
+test('coluna ocupa um quinto ou 28px e preserva o jogo em dimensões ímpares', () => {
+  const {focusRects}=require('../src/ui-layout');
+  for(const count of [3,4]) for(const width of [901,1441]) for(const collapsed of [true,false]){
+    const {content,bar}=frame({width,height:901,accountCount:count});
+    assert.equal(bar.height,width===901?74:49);
+    const {game,column}=focusRects(content,collapsed);
+    assert.equal(column.width,collapsed?28:Math.round(content.width/5));
+    assert.equal(game.x+game.width,column.x);assert.equal(column.x+column.width,width);
+    assert.equal(game.y,column.y);assert.equal(game.height,content.height);
+  }
+});
