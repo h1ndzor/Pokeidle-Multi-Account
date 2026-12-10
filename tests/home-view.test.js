@@ -39,6 +39,7 @@ test('Painel mostra valores completos, estados vazios e só cinco avisos', () =>
   const roots = {}, doc = { createElement: elem, createElementNS: elem, querySelector: k => roots[k] ??= elem() };
   const draw = createView(doc, () => {}), s = state(); draw(s);
   const snapshot = JSON.stringify(roots);
+  assert.match(snapshot, /01 · Azul/); assert.match(snapshot, /02 · Sol/);
   assert.match(snapshot, /12,3 mil XP\/h/); assert.match(snapshot, /12\.345 XP\/h/); assert.match(snapshot, /Desativada/);
   assert.match(snapshot, /Aguardando as primeiras medidas/); assert.match(snapshot, /próximos avisos/);
   s.game.recent = Array.from({ length: 9 }, (_, at) => ({ at, text: 'Aviso ' + at, token: 'secreto' }));

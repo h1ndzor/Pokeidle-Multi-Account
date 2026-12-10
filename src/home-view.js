@@ -34,8 +34,9 @@
     const max = Math.max(1, ...values);
     return values.map((v, i) => (i * 100 / Math.max(1, values.length - 1)) + ',' + (23 - v / max * 22)).join(' ');
   }
+  const accountLabel = r => String(r.id + 1).padStart(2, '0') + ' · ' + r.name;
   function segments(rows, usage) {
-    const items = rows.filter(r => r.enabled).map(({ name, id, color }) => ({ name, color, mb: usage?.accounts?.[id]?.memory })).filter(s => valid(s.mb));
+    const items = rows.filter(r => r.enabled).map(r => ({ name: accountLabel(r), mb: usage?.accounts?.[r.id]?.memory })).filter(s => valid(s.mb));
     const sum = items.reduce((n, s) => n + s.mb, 0);
     return items.map(s => ({ ...s, pct: sum ? s.mb / sum * 100 : 0 }));
   }
@@ -52,9 +53,9 @@
     function row(r) {
       const box = el('article'); box.className = 'home-row pulse-' + r.pulse;
       const stripe = svg('svg', { class: 'home-stripe', 'aria-hidden': true });
-      stripe.append(svg('rect', { width: '100%', height: '100%', fill: r.color })); box.append(stripe);
-      if (!r.enabled) { box.append(el('small', r.name + ' · Desativada')); return box; }
-      const name = el('button', r.name); name.type = 'button'; name.id = 'home-focus-' + r.id;
+      stripe.append(svg('rect', { width: '100%', height: '100%', fill: 'currentColor' })); box.append(stripe);
+      if (!r.enabled) { box.append(el('small', accountLabel(r) + ' · Desativada')); return box; }
+      const name = el('button', accountLabel(r)); name.type = 'button'; name.id = 'home-focus-' + r.id;
       name.onclick = () => focus(r.id);
       const top = el('div'); top.append(name, el('span', [r.nick, r.placeName || r.place, r.hunt].filter(Boolean).join(' · ')));
       const pulse = el('span', labels[r.pulse]); pulse.className = 'home-pulse'; top.append(pulse);
@@ -96,7 +97,7 @@
         const bar = plot('Distribuição da memória das contas'), legend = []; let x = 0;
         bar.setAttribute('class', 'home-segments');
         for (const s of segments(rows, usage)) {
-          bar.append(svg('rect', { x, width: s.pct, y: 0, height: 24, fill: s.color })); x += s.pct;
+          bar.append(svg('rect', { x, width: s.pct, y: 0, height: 24, fill: 'currentColor', stroke: 'var(--ink-900)', 'stroke-width': 1 })); x += s.pct;
           legend.push(s.name + ': ' + format.full(Math.round(s.mb)) + ' MB');
         }
         monitor.replaceChildren(...charts, bar, el('small', legend.join(' · ') || 'Sem contas medidas'));

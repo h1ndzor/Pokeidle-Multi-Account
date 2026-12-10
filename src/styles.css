@@ -378,3 +378,7 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 }
 .sheet { inset: 0; width: 100%; height: 100%; border-radius: 0; }
 .tab-group { display: none; }
+.home-stripe { color: var(--offline); }
+.pulse-ok .home-stripe { color: var(--ok); }
+.pulse-problem .home-stripe { color: var(--danger); }
+.pulse-slow .home-stripe { color: var(--warn); }
