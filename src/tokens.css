@@ -52,3 +52,7 @@
   --danger-text: #f2f2f5;
   --danger-ink: #333337;
 }
+:root[data-motion="on"] { --pulse-time: 0s; --motion-time: 0s; }
+:root[data-motion="off"] { --pulse-time: 2.4s; --motion-time: .15s; }
+:root[data-density="compact"] { --page-inset: 8px; }
+:root[data-text="large"] { --page-text: 17px; }

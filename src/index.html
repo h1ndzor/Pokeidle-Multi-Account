@@ -51,6 +51,7 @@
             <button type="button" role="tab" id="tab-objectives" data-panel="objectives-panel" title="Objetivos" aria-label="Objetivos" aria-controls="objectives-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="alvo"></span><span class="tab-label">Objetivos</span><span class="tab-badge badge-warn" id="badge-objectives"></span></button>
             <button type="button" role="tab" id="tab-dailies" data-panel="dailies-panel" title="Diárias" aria-label="Diárias" aria-controls="dailies-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="tarefas"></span><span class="tab-label">Diárias</span><span class="tab-badge" id="badge-dailies"></span></button>
             <span class="tab-group" role="presentation">Contas</span>
+            <button type="button" role="tab" id="tab-appearance" data-panel="appearance-panel" title="Aparência" aria-label="Aparência" aria-controls="appearance-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="engrenagem"></span><span class="tab-label">Aparência</span><span class="tab-badge" id="badge-appearance"></span></button>
             <button type="button" role="tab" id="tab-identity" data-panel="identity-panel" title="Contas" aria-label="Contas" aria-controls="identity-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="contas"></span><span class="tab-label">Contas</span><span class="tab-badge" id="badge-identity"></span></button>
             <button type="button" role="tab" id="tab-account" data-panel="account-panel" title="Por conta" aria-label="Por conta" aria-controls="account-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="colunas"></span><span class="tab-label">Por conta</span><span class="tab-badge" id="badge-account"></span></button>
             <button type="button" role="tab" id="tab-lives" data-panel="lives-panel" title="Lives e links" aria-label="Lives e links" aria-controls="lives-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="video"></span><span class="tab-label">Lives e links</span><span class="tab-badge" id="badge-lives"></span></button>
@@ -380,9 +381,13 @@
               </div>
             </section>
 
+            <section id="appearance-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-appearance" tabindex="-1" hidden><div class="section-head"><h2>Aparência</h2></div><p class="section-desc">Escolha como o app aparece neste dispositivo.</p><fieldset class="card appearance-choice"><legend>Paleta</legend><button type="button" data-pref="palette" value="gelo" aria-pressed="false">Gelo</button><button type="button" data-pref="palette" value="brasa" aria-pressed="false">Brasa</button><button type="button" data-pref="palette" value="nevoa" aria-pressed="false">Névoa</button></fieldset>
+<fieldset class="card appearance-choice"><legend>Densidade</legend><button type="button" data-pref="density" value="comfortable" aria-pressed="false">Confortável</button><button type="button" data-pref="density" value="compact" aria-pressed="false">Compacta</button></fieldset>
+<fieldset class="card appearance-choice"><legend>Tamanho do texto</legend><button type="button" data-pref="text" value="standard" aria-pressed="false">Padrão</button><button type="button" data-pref="text" value="large" aria-pressed="false">Grande</button></fieldset>
+<fieldset class="card appearance-choice"><legend>Reduzir movimento</legend><button type="button" data-pref="motion" value="system" aria-pressed="false">Sistema</button><button type="button" data-pref="motion" value="on" aria-pressed="false">Ligado</button><button type="button" data-pref="motion" value="off" aria-pressed="false">Desligado</button></fieldset>
+</section>
             <section id="performance" class="settings-section" role="tabpanel" aria-labelledby="tab-performance" tabindex="-1" hidden>
               <div class="section-head"><h2>⚡ Desempenho</h2></div>
-              <label>Paleta <select id="palette"><option value="gelo">Gelo</option><option value="brasa">Brasa</option><option value="nevoa">Névoa</option></select></label>
               <p class="section-desc">Quanto o app está usando agora e opções para ele pesar menos.</p>
               <div class="card">
                 <h3>Uso agora</h3>

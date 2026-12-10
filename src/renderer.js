@@ -678,10 +678,10 @@ function renderKick(state) {
     row.append(dt, dd); return row;
   }));
 }
-const palette = document.querySelector('#palette');
-palette.onchange = () => command('set-palette', palette.value);
+const preferenceButtons = [...document.querySelectorAll('[data-pref]')];
+for (const button of preferenceButtons) button.onclick = () => command('set-' + button.dataset.pref, button.value);
 function render(state) {
-  palette.value = state.appearance?.palette ?? 'gelo';
+  for (const button of preferenceButtons) button.setAttribute('aria-pressed', String(state.appearance?.[button.dataset.pref] === button.value));
   for (const key of ['appVersion', 'electron', 'chrome', 'node'])
     document.getElementById('about-' + key).textContent = state.about?.[key] || 'indisponível';
   renderActivity(state);

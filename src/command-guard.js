@@ -3,6 +3,7 @@ const sections = ['summary', 'activity', 'objectives', 'twitch', 'kick', 'lives'
 function allowed(origin, command, value) {
   if (origin === 'recovery') return value === undefined && ['recovery-refresh', 'recovery-browser'].includes(command);
   if (origin === 'focus-column') return command === 'focus-collapse' ? typeof value === 'boolean' : command === 'focus-switch' && Number.isInteger(value) && value >= 0 && value < 4;
+  if (origin === 'ui' && typeof command === 'string' && command.startsWith('set-')) return require('./appearance').validAppearance(command.slice(4), value);
   if (origin === 'ui') return command === 'account-menu' ? value === null || (Number.isInteger(value) && value >= 0 && value < 4) : command === 'refresh-active' && typeof value === 'boolean';
   if (origin === 'status') return command === 'report-toggle' && value === undefined;
   if (origin !== 'rail') return false;

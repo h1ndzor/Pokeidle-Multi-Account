@@ -437,3 +437,11 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
   #objectives-panel > :is(.section-head,.section-desc,#objectives-periods) { grid-column:1/-1; }
   #objectives-resets .objectives-resets { grid-template-columns:1fr; }
 }
+.settings-section .card { padding: var(--page-inset, 16px); }
+:root[data-text=large] .settings-section :is(p, label, button, small, strong) { font-size: var(--page-text); }
+.appearance-choice { min-width: 0; margin: 12px 0; }
+.appearance-choice legend { font-weight: 650; color: var(--text); }
+.appearance-choice button { margin: 4px; }
+.appearance-choice [aria-pressed=true] { outline: 2px solid var(--signal); }
+[data-pref=palette]::before { content: ''; display: inline-block; width: 1em; height: 1em; border-radius: 50%; vertical-align: middle; background: var(--sample); margin-right: 8px; }
+[value=gelo] { --sample: #8ab4ff; } [value=brasa] { --sample: #efaf89; } [value=nevoa] { --sample: #d7d7dc; }

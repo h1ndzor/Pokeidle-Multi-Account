@@ -46,7 +46,7 @@ const configPath = path.join(app.getPath('userData'), 'preferences.json');
 const uiPath = path.join(__dirname, 'index.html');
 const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
-const { appearanceOf, setPalette } = require('./appearance');
+const { appearanceOf, setAppearance } = require('./appearance');
 let config = { appearance: appearanceOf(), rail: normalizeRail(), focusColumn: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true, objetivos: true },
@@ -1168,7 +1168,9 @@ else {
         if (accounts[id]?.view) refreshAccount(id, value);
         return state();
       }
-      if (command === 'set-palette') { setPalette(config, value, save); publish(); return state(); }
+      if (['set-palette', 'set-density', 'set-text', 'set-motion'].includes(command)) {
+        if (!allowed('ui', command, value)) throw Error('Aparência inválida');
+        setAppearance(config, command.slice(4), value, save); publish(); return state(); }
       if (command === 'open-section') {
         if (!allowed('rail', command, value)) throw new Error('Seção inválida');
         openSection(value); layout(); updateMetrics(); void monitor.probeAll(); publish(); return state();

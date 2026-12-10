@@ -1,2 +1,5 @@
-// Atualiza o tema desta superfície sem consultar outras views.
-window.poke.onState(state => { document.documentElement.dataset.palette = state.appearance?.palette ?? 'gelo'; });
+window.poke.onState(({ appearance }) => {
+  if (!appearance) return;
+  for (const key of ['palette', 'density', 'text', 'motion'])
+    document.documentElement.dataset[key] = appearance[key];
+});
