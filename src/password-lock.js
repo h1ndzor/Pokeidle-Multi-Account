@@ -7,11 +7,16 @@ function derive(password, salt) {
   return crypto.scryptSync(password, Buffer.from(salt, 'hex'), 32, { ...PARAMS, maxmem: 64 * 1024 * 1024 });
 }
 function passwordLock(file, { now = Date.now, log = () => {} } = {}) {
-  let record = null, failures = 0, next = 0;
+  let record = null;
   try {
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (!/^[0-9a-f]{32}$/.test(data.salt) || !/^[0-9a-f]{64}$/.test(data.hash) ||
       !Object.keys(PARAMS).every(k => data.params?.[k] === PARAMS[k]) || !intervals.includes(data.minutes)) throw Error();
+    if (Object.hasOwn(data, 'failures') || Object.hasOwn(data, 'lastFailure')) {
+      if (!Number.isSafeInteger(data.failures) || data.failures < 0 || data.failures > 7 ||
+          !Number.isSafeInteger(data.lastFailure) || data.lastFailure < 0 ||
+          data.lastFailure > Number.MAX_SAFE_INTEGER - 60000 || (!data.failures && data.lastFailure !== 0)) throw Error();
+    } // Registros anteriores não tinham nenhum dos dois campos.
     record = data;
   } catch (error) { if (error.code !== 'ENOENT') record = {}; }
   let locked = Boolean(record);
@@ -23,14 +28,17 @@ function passwordLock(file, { now = Date.now, log = () => {} } = {}) {
     record = data;
   }
   function verify(value) {
-    if (now() < next) throw Error('Aguarde antes de tentar novamente.');
+    if (!record?.hash) throw Error('Registro de bloqueio indisponível.');
+    const failures = record.failures || 0, time = now();
+    const delay = count => Math.min(60, 2 ** (count - 1));
+    if (failures && time - record.lastFailure < delay(failures) * 1000) throw Error('Aguarde antes de tentar novamente.');
     if (!record?.hash || typeof value !== 'string' || value.length > 256 ||
         !crypto.timingSafeEqual(derive(value, record.salt), Buffer.from(record.hash, 'hex'))) {
-      const seconds = Math.min(60, 2 ** Math.min(failures++, 6));
-      next = now() + seconds * 1000;
+      const count = Math.min(7, failures + 1), seconds = delay(count);
+      save({ ...record, failures: count, lastFailure: time });
       log('tentativa falhou'); throw Error('Senha incorreta. Aguarde ' + seconds + ' s.');
     }
-    next = failures = 0;
+    if (failures) save({ ...record, failures: 0, lastFailure: 0 });
   }
   function lock() {
     if (!record || locked) return false;
@@ -49,7 +57,7 @@ function passwordLock(file, { now = Date.now, log = () => {} } = {}) {
       if (action !== 'save' || typeof password !== 'string' || [...password].length < 6 ||
           password.length > 256 || password !== confirmation) throw Error('Informe e confirme uma senha com pelo menos 6 caracteres.');
       const salt = crypto.randomBytes(16).toString('hex');
-      save({ salt, hash: derive(password, salt).toString('hex'), params: PARAMS, minutes });
+      save({ salt, hash: derive(password, salt).toString('hex'), params: PARAMS, minutes, failures: 0, lastFailure: 0 });
     }
   };
 }

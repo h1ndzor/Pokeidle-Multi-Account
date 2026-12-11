@@ -37,3 +37,17 @@ test('inatividade tem limiar fechado e registro corrompido não libera', t => {
   fs.writeFileSync(file,'{}'); const bad=passwordLock(file); assert.ok(bad.locked);
   assert.throws(()=>bad.update('remove')); assert.throws(()=>bad.unlock('x'));
 });
+test('reinício e relógio atrasado preservam a espera; contador inválido falha fechado', t => {
+  const file = fixture(t); let time = 1000;
+  const open = () => passwordLock(file,{now:()=>time});
+  open().update('save',values);
+  assert.throws(()=>open().unlock('erro'), /1 s/);
+  time = 0; assert.throws(()=>open().unlock(values.password), /Aguarde/);
+  time = 2000; assert.throws(()=>open().unlock('erro'), /2 s/);
+  time = 4000; open().unlock(values.password);
+  const record = JSON.parse(fs.readFileSync(file)); assert.equal(record.failures,0);
+  for (const bad of [{failures:'0'},{lastFailure:-1},{failures:8}]) {
+    fs.writeFileSync(file,JSON.stringify({...record,...bad}));
+    assert.throws(()=>open().unlock(values.password), /indisponível/);
+  }
+});
