@@ -110,6 +110,18 @@ Em **Automação → 🗼 Torre**, ligue as contas que devem trocar o pokémon e
 
 O que aconteceu em cada andar aparece no painel e nos últimos avisos do resumo.
 
+### Escolha automática por andar (opcional)
+
+Ao limpar um andar que não é o último, a Torre pode mostrar uma janela de vantagem. Depois de um chefe o padrão do jogo é **cura**; num andar comum, **mais dano**. A fila de loot pode atrasar essa janela. O prazo não recomeça quando ela aparece.
+
+Em **Automação → Torre → Escolha automática por andar**, ou em **Por conta**, ligue só as contas desejadas **antes de entrar na Torre**. A opção vem desligada nas quatro contas e não exige a troca automática.
+- Depois do chefe: revive um caído (poder, nível e principal para desempatar); se não houver caídos, dá **um AoE 3×3 por subida** ao principal; depois cura. O principal é quem estava em campo na entrada, não quem ficou ativo após uma troca.
+- Andar comum: escolhe **menos dano recebido** abaixo de 35% de vida média; a partir de 35%, **mais dano**. Cada integrante conta igualmente; caídos entram com zero.
+- Espera de 2 a 4 segundos e exige ao menos 3 segundos de folga. Confere o andar, o tipo, o contador e a seleção antes de usar os botões do jogo. Quando basta o padrão, só aperta OK. Não fecha loot, não envia mensagens ao servidor e não tenta de novo.
+- Sem relógio confiável, alvo inequívoco ou painel no topo, deixa a escolha com o jogo. Interação humana cancela a tentativa. Se já marcou e não conseguiu verificar o OK, não desfaz: o jogo pode aplicar a opção marcada ao fim do prazo.
+
+O painel mostra o último evento. **“Escolheu” indica que o clique no OK foi executado**, não é confirmação do servidor. Nos últimos avisos, compare o andar, o tipo e os segundos da janela e do estado do jogo. Sem calibração aparece “?”. O diagnóstico não contém nomes ou IDs. [Checklist de teste no Windows](CHECKLIST-TORRE-ESCOLHA.md).
+
 ### Entrada diária automática e lembrete
 
 A Torre tem uma entrada por dia, renova às **18h** de Brasília, custa Boss Tokens conforme o andar escolhido e a entrada é pelo Centro Pokémon. Em **Automação → 🗼 Torre → Entrada diária automática** (ou em **🧩 Por conta**), ligue as contas e escolha até qual andar subir e a partir de que horas entrar (começa desligada; o horário padrão é 18h05, logo depois da renovação).

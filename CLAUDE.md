@@ -31,6 +31,9 @@ Processo principal (main):
 - `passe.js` — pegar o Passe de Batalha (código injetado na página do jogo).
 - `ultra.js` — liga/desliga o modo ULTRA do jogo em todas as contas.
 - `torre-auto.js` — entrada diária automática na Torre e lembrete.
+- `torre-escolha.js` — política pura para a vantagem de andar.
+- `torre-escolha-run.js` — tentativa única por conta/subida/andar/prazo; congela o principal, espera e relê o estado. `torre-escolha-dom.js` valida a impressão digital, marca e confirma no mesmo script síncrono. Sem mensagens ao servidor.
+- `torre-escolha-sonda.js` — observação DOM com diagnóstico local sem identificadores; `torre-escolha-pref.js` — normalização da preferência por conta e rollback de gravação. A calibração do relógio é privada do game-watch e depende do handshake observado pelo monitor.
 - `torre-swap.js` — troca automática do pokémon em campo a cada andar da Torre.
 - `rotom-sniper.js` — copia as extensões (Rotom Sniper, /hunt) do navegador e carrega nas partições; janela do cockpit.
 - `remote-alerts.js` — fila de avisos para Discord, Telegram e ntfy.

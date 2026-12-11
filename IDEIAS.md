@@ -67,6 +67,7 @@ Pode se inspirar na organização das telas; nunca copiar código, textos, image
 
 - **Recarga automática nunca na conta em foco:** a recarga de memória/agendada pula a conta ampliada e espera sair do foco, sem bloquear as demais (`src/monitor.js`). A recarga agendada oferece intervalos de 30 min a 24 h.
 - **Passe de Batalha: lembrete ou pegar sozinho.** Botão 🎟 Passe, opção "Pegar sozinho" por conta e lembrete às 21h (`src/passe.js`).
+- **Escolha por andar da Torre:** implementada por conta, desligada por padrão, com sondagem local e abstenção quando a decisão não é segura. Validação real no Windows pendente (ver checklist).
 - **Desafio da Torre: lembrete ou entrar sozinho.** Entrada diária automática por conta, com andar escolhido, e lembrete às 16h (`src/torre-auto.js`).
 - **Avisos no celular:** Discord, Telegram ou ntfy, por tipo (`src/remote-alerts.js`).
 - **Conta parada ou lenta:** sem abates na hunt há 8 min e ritmo caindo para menos de 40% da hora anterior (`src/game-watch.js`, `src/monitor.js`).
