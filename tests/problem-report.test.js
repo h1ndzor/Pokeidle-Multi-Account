@@ -1,4 +1,5 @@
-// Relatório de problema: o que entra no texto, o que nunca entra (dados pessoais e segredos) e o que acontece quando algum dado falta.
+// Relatório de problema (Ajustes → Registro de erros): o que entra no texto, o que nunca entra (dados pessoais e segredos), o que acontece
+// quando algum dado falta e como o processo principal entrega o comando. A integração com o main.js fica no fim do arquivo.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -6,6 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { buildProblemReport, MAX_EVENTS } = require('../src/problem-report');
 const { createAppLog, sanitize, localStamp } = require('../src/app-log');
+const { allowed, PROBLEM_COMMANDS } = require('../src/command-guard');
 
 const B = String.fromCharCode(92); // Barra invertida do Windows, sem confundir com o escape do JavaScript.
 const win = (...parts) => parts.join(B);
@@ -284,4 +286,114 @@ test('ponta a ponta com o registro de verdade: as últimas linhas gravadas entra
     'open \'' + PROFILE + win('', 'AppData', 'Roaming', 'PokeIdleMulti', 'preferences.json.tmp') + '\'', 'email: <e-mail>', 'token=<oculto>']) {
     assert.ok(text.includes(kept), 'o que ajuda no diagnóstico continua: ' + kept);
   }
+});
+
+
+// A integração no processo principal (src/main.js), com os trechos rodando como estão e o Electron substituído.
+const mainOf = () => fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+const pathWin = (...parts) => parts.join(B);
+const PROFILE_FOLDER = pathWin('C:', 'Users', 'Yuri Silva');
+// O processo principal de mentira: tudo o que problemReport() procura pelo nome. "handed" é o que chegou ao buildProblemReport.
+// "prepare" roda antes do trecho, para simular janela ou página destruída.
+function mainWorld(prepare = () => {}) {
+  const main = mainOf(), start = main.indexOf('function problemReport() {');
+  assert.ok(start > 0, 'a função existe');
+  const source = main.slice(start, main.indexOf('\n}\n', start) + 3), reads = [];
+  const nickOf = id => 'NickDoJogo' + (id + 1);
+  const accounts = [0, 1, 2, 3].map(id => id === 3 ? { view: null, status: 'Desativada', linkStatus: '' }
+    : { view: { getVisible: () => id !== 1 }, status: 'Pronta', health: { state: () => ({ problem: id === 1, message: 'Página sem responder', attempts: 0, nextRetry: null }) } });
+  const config = { names: ['Principal', 'Farm', 'Conta 3', 'Conta 4'], accountCount: 3, lightMode: false, economy: true, viewMode: 'colunas',
+    remote: { channel: 'discord', secret: 'segredo-remoto', chat: 'chat-secreto' }, kick: { enabled: false, token: 'b'.repeat(32) }, url: 'https://pokeidle.io' };
+  const gameStates = new Map([0, 1, 2].map(id => [id, { probeAge: () => id * 60_000 }]));
+  const monitor = { accountState: id => ({ nick: nickOf(id), place: id === 1 ? 'login' : 'hunt', placeName: 'No jogo', hunt: id === 0 ? 'bulbasaur' : '',
+    summary: id === 2 ? null : { minutes: 30, xpH: 10, goldH: id === 1 ? null : 5, kills: 300 }, vote: false, slow: false,
+    problem: id === 1 ? 'Na tela de login: entre de novo nesta conta.' : null, memory: 100, watching: true }) };
+  let handed;
+  const context = { accounts, config, monitor, gameStates,
+    win: { getBounds: () => ({ x: 10, y: 20, width: 1360, height: 900 }), isMaximized: () => false },
+    os: { release: () => '10.0.26100', totalmem: () => 8 * 2 ** 30 }, process: { platform: 'win32', arch: 'x64', versions: { electron: '44.12.0' } },
+    app: { getVersion: () => '1.0.0-beta.5', getPath: () => PROFILE_FOLDER },
+    appLog: { read: count => { reads.push(count); return ['2026-12-12T01:00:00.000-03:00 [info] [vigia] Conta 1: sessão disponível']; } },
+    REPORT_EVENTS: MAX_EVENTS, // O nome que o main.js dá ao limite de eventos do módulo.
+    buildProblemReport: data => { handed = JSON.parse(JSON.stringify(data)); return 'texto'; } };
+  prepare(context);
+  vm.runInNewContext(source + '\nglobalThis.out = problemReport();', context);
+  return { context, handed, reads, config, nickOf };
+}
+
+test('no processo principal, o relatório reúne só o diagnóstico: números e estados das contas, nunca nome, nick, preferência com segredo nem caminho', () => {
+  const { context, handed, reads, config, nickOf } = mainWorld();
+  assert.equal(context.out, 'texto', 'devolve o texto que o módulo montou');
+  assert.deepEqual(reads, [50], 'pede ao registro só os últimos 50 eventos (o limite é o do módulo)');
+  // O que chega ao módulo: campos de diagnóstico, mais a lista do que apagar e a pasta do perfil.
+  assert.deepEqual(Object.keys(handed).sort(), ['accountCount', 'accounts', 'app', 'home', 'log', 'memory', 'os', 'performance', 'private', 'window']);
+  assert.deepEqual(Object.keys(handed.accounts[0]).sort(), ['game', 'inMode', 'number', 'on', 'pageProblem', 'rates', 'readMs', 'visible'], 'da conta não sai nome, nick, cor nem preferência');
+  assert.deepEqual(handed.accounts[1], { number: 2, inMode: true, on: true, pageProblem: true, game: { problem: 'Na tela de login: entre de novo nesta conta.', slow: false, place: 'login' },
+    readMs: 60_000, rates: [10, null], visible: false });
+  assert.deepEqual([handed.accounts[3].number, handed.accounts[3].inMode, handed.accounts[3].on, handed.accounts[3].game, handed.accounts[3].rates], [4, false, false, null, null],
+    'a quarta conta, fora do modo de 3, é entregue como fora do modo e desligada');
+  assert.deepEqual([handed.accountCount, handed.app, handed.os, handed.memory, handed.performance, handed.window, handed.home, handed.log], [3,
+    { version: '1.0.0-beta.5', electron: '44.12.0' }, { platform: 'win32', release: '10.0.26100', arch: 'x64' }, { total: 8 * 2 ** 30 },
+    { light: false, economy: true, view: 'colunas' }, { width: 1360, height: 900, maximized: false }, PROFILE_FOLDER,
+    ['2026-12-12T01:00:00.000-03:00 [info] [vigia] Conta 1: sessão disponível']]);
+  assert.deepEqual(handed.private, [...config.names, 'NickDoJogo1', 'NickDoJogo2', 'NickDoJogo3', ''], 'nomes e nicks vão só para a lista do que apagar das linhas');
+  // Ponta a ponta com o módulo de verdade: nada disso aparece no texto.
+  const text = buildProblemReport(handed);
+  for (const secret of ['Principal', 'Farm', ...[0, 1, 2].map(nickOf), 'segredo-remoto', 'chat-secreto', 'b'.repeat(32), 'pokeidle.io', 'bulbasaur', 'Yuri', 'Silva', 'No jogo']) {
+    assert.ok(!text.includes(secret), secret + ' vazou');
+  }
+  assert.ok(text.startsWith(TITLE + '\nGerado em: '), 'o cabeçalho é o do módulo');
+  assert.ok(text.endsWith([
+    'Versão do app: 1.0.0-beta.5', 'Electron: 44.12.0', 'Sistema operacional: Windows 10.0.26100', 'Arquitetura: x64', 'RAM total: 8,0 GB',
+    'Contas configuradas: 3 (3 ligadas)', 'Desempenho: modo leve desligado; economia ligada; vista Colunas', 'Janela: 1360 × 900', '', 'Estado das contas',
+    'Conta 1: pulso caçando; última leitura há 0 s; com métricas; visível', 'Conta 2: pulso problema; última leitura há 1 min; com métricas; oculta',
+    'Conta 3: pulso caçando; última leitura há 2 min; sem métricas; visível', '', 'Últimos eventos do Registro de erros (1)',
+    '2026-12-12T01:00:00.000-03:00 [info] [vigia] Conta 1: sessão disponível', '', 'Fim do relatório.'].join('\n')), 'depois do cabeçalho, o relatório é exatamente este');
+  assert.ok(text.includes('Conta 3: pulso caçando'), 'o nome padrão (Conta 3) não é pessoal: a conta aparece pelo número, como no registro');
+  assert.ok(!text.includes('Conta 4:'), 'a quarta conta, fora do modo de 3, não tem linha');
+});
+
+test('no processo principal, janela ou página destruída não impedem o relatório: o que não dá para saber vem como desconhecido', () => {
+  const { handed } = mainWorld(context => {
+    const destroyed = () => { throw new TypeError('Object has been destroyed'); };
+    context.win = { getBounds: destroyed, isMaximized: destroyed };
+    context.app.getPath = destroyed;
+    context.accounts[2].view.getVisible = destroyed;
+    context.gameStates.get(1).probeAge = destroyed;
+  });
+  const text = buildProblemReport(handed);
+  assert.match(text, /Janela: desconhecido\n/);
+  assert.match(text, /Conta 3: pulso caçando; última leitura há 2 min; sem métricas; visibilidade desconhecida\n/);
+  assert.match(text, /Conta 2: pulso problema; nenhuma leitura até agora; com métricas; oculta\n/);
+  assert.deepEqual([handed.home, handed.window], [undefined, { maximized: false }]);
+  assert.ok(!text.includes('destroyed'), 'erro interno não vira texto');
+});
+
+test('no processo principal, o comando do relatório chega só pela interface principal, sem valor, e copia o texto para a área de transferência', async () => {
+  const main = mainOf(), start = main.indexOf('if (PROBLEM_COMMANDS.includes(command)) {');
+  assert.ok(start > 0, 'o bloco do comando existe');
+  assert.ok(main.indexOf("throw new Error('Origem inválida')") < start, 'a origem é conferida antes');
+  const end = main.indexOf('\n      }\n', start) + '\n      }'.length; // Inclui a chave que fecha o bloco.
+  const log = main.indexOf('if (LOG_COMMANDS.includes(command)) {'), backup = main.indexOf('if (BACKUP_COMMANDS.includes(command)) {');
+  assert.ok(log < start && start < backup, 'fica entre o bloco do registro de erros e o do backup');
+  const copied = [];
+  const context = { PROBLEM_COMMANDS, allowed, clipboard: { writeText: text => copied.push(text) }, problemReport: () => 'RELATÓRIO' };
+  vm.runInNewContext('async function run(command, value) {\n' + main.slice(start, end) + '\n}', context);
+  // Com valor (um caminho, um texto), não copia nada.
+  for (const value of ['x', null, 0, false, {}, '', pathWin('C:', 'x.txt'), { texto: 'x' }]) await assert.rejects(context.run('problem-report-copy', value), /Comando inválido$/, String(value));
+  assert.deepEqual(copied, []);
+  // Outro comando não passa por aqui.
+  for (const name of ['state', 'log-read', 'problem-report', 'backup-export', undefined]) assert.equal(await context.run(name), undefined, String(name));
+  assert.deepEqual(copied, []);
+  assert.equal(await context.run('problem-report-copy'), true);
+  assert.deepEqual(copied, ['RELATÓRIO'], 'o texto vai inteiro para a área de transferência; a tela só recebe que deu certo');
+  // Falha ao copiar vira aviso em português para a tela, sem detalhe técnico.
+  context.clipboard.writeText = () => { throw new TypeError('Object has been destroyed'); };
+  await assert.rejects(context.run('problem-report-copy'), /^Error: Não foi possível copiar o relatório para a área de transferência\. Tente de novo\.$/);
+  assert.ok(main.includes("const { allowed, LOG_COMMANDS, BACKUP_COMMANDS, PROBLEM_COMMANDS } = require('./command-guard');"), 'a lista fechada do comando vem do command-guard.js');
+  assert.match(main, /const \{ buildProblemReport, MAX_EVENTS: REPORT_EVENTS \} = require\('\.\/problem-report'\);/, 'o texto vem do módulo puro');
+  assert.match(main, /const os = require\('node:os'\);/);
+  assert.match(main, /log: appLog\.read\(REPORT_EVENTS\)/, 'o processo principal pede ao registro o limite de eventos do módulo');
+  assert.equal((main.match(/problemReport\(\)/g) ?? []).length, 2, 'a função é definida uma vez e chamada em um só lugar');
+  assert.equal((main.match(/clipboard\.writeText\(problemReport\(\)\)/g) ?? []).length, 1);
 });

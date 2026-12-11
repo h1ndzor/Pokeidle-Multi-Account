@@ -1,5 +1,5 @@
 // Valida a origem e os valores dos cartões em foco.
-const test = require("node:test"), assert = require("node:assert/strict"), { allowed, LOG_COMMANDS, BACKUP_COMMANDS } = require("../src/command-guard");
+const test = require("node:test"), assert = require("node:assert/strict"), { allowed, LOG_COMMANDS, BACKUP_COMMANDS, PROBLEM_COMMANDS } = require("../src/command-guard");
 test('coluna de foco não aceita índices ou preferências coercíveis', () => {
   for (const v of [-1,4,'1',{},null]) assert.equal(allowed('focus-column','focus-switch',v),false);
   for (const v of ['false',{},0]) assert.equal(allowed('focus-column','focus-collapse',v),false);
@@ -24,6 +24,17 @@ test('comandos do backup: só a interface principal e sempre sem valor (a tela n
   }
   // Nome parecido não passa: só estes quatro.
   for (const name of ['backup', 'backup-x', 'backup-export-all', 'BACKUP-EXPORT', 'backup-export ', 'backup-export\n', undefined, 7, {}]) {
+    assert.equal(allowed('ui', name, undefined), false, String(name));
+  }
+});
+
+test('comando do relatório de problema: só a interface principal e sempre sem valor (o texto nasce no processo principal e não volta para a tela)', () => {
+  assert.deepEqual(PROBLEM_COMMANDS, ['problem-report-copy']);
+  assert.equal(allowed('ui', 'problem-report-copy', undefined), true);
+  for (const value of [null, 0, '', false, {}, 'x', [], { texto: 'x' }, ['C:x.txt']]) assert.equal(allowed('ui', 'problem-report-copy', value), false, String(value));
+  for (const origin of ['rail', 'status', 'recovery', 'focus-column', 'janela', undefined]) assert.equal(allowed(origin, 'problem-report-copy', undefined), false, String(origin));
+  // Nome parecido não passa: só este.
+  for (const name of ['problem-report', 'problem-report-copy-all', 'PROBLEM-REPORT-COPY', 'problem-report-copy ', 'problem-report-copy\n', undefined, 7, {}]) {
     assert.equal(allowed('ui', name, undefined), false, String(name));
   }
 });

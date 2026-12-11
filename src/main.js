@@ -9,6 +9,7 @@ const { sanitizeTasks, addTask, toggleTask, removeTask, viewOf, autosOf } = requ
 const crypto = require('node:crypto');
 const path = require('node:path');
 const fs = require('node:fs');
+const os = require('node:os');
 const { pathToFileURL } = require('node:url');
 const { browserIds, detectBrowsers, webURL, isTwitchURL, openBrowserLink } = require('./browser-links');
 const { isVoteURL, createVotePopups } = require('./vote-popups');
@@ -24,10 +25,11 @@ const { createUltra } = require('./ultra');
 const { createRemoteAlerts, validSecret, validChat, CHANNELS: REMOTE_CHANNELS, DEFAULT_TYPES: REMOTE_DEFAULT_TYPES } = require('./remote-alerts');
 const { createPasse } = require('./passe');
 const { createTorreAuto, TARGETS: TORRE_TARGETS, validHour, ENTRY_HOUR, REMIND_HOUR: TORRE_REMIND_HOUR } = require('./torre-auto');
-const { allowed, LOG_COMMANDS, BACKUP_COMMANDS } = require('./command-guard');
+const { allowed, LOG_COMMANDS, BACKUP_COMMANDS, PROBLEM_COMMANDS } = require('./command-guard');
 const { createAppLog, createBurstGuard, describe, gone, localStamp } = require('./app-log');
 const { createBackupSession, backupFileName } = require('./backup-session');
 const { createReleaseNotes, seenVersionOf } = require('./release-notes');
+const { buildProblemReport, MAX_EVENTS: REPORT_EVENTS } = require('./problem-report');
 const { focusRects, frame, COMPACT_WIDTH, normalizeRail, normalizeViewMode, slotRect } = require('./ui-layout');
 const { createKickWatch } = require('./kick-watch');
 const { createKickBridge } = require('./kick-bridge');
@@ -685,6 +687,28 @@ function state() {
     torre: { enabled: config.torreSwap.enabled[i], status: torreSwap.status(i) }
   })) };
 }
+// Relatório de problema (Ajustes → Registro de erros): reúne versões, sistema, janela, opções de desempenho, o estado de cada conta pelo
+// número e os últimos eventos do registro; o texto é montado e limpo em problem-report.js. De cada conta sai só o que o relatório usa:
+// o nome escolhido e o nick entram apenas na lista do que apagar das linhas, e nenhuma preferência é passada.
+function problemReport() {
+  const attempt = read => { try { return read(); } catch { return undefined; } }; // Janela ou página destruída não impede o relatório.
+  const states = accounts.map((a, i) => a.view ? attempt(() => monitor.accountState(i)) : null), bounds = attempt(() => win.getBounds());
+  return buildProblemReport({
+    app: { version: app.getVersion(), electron: process.versions.electron },
+    os: { platform: process.platform, release: os.release(), arch: process.arch },
+    memory: { total: os.totalmem() },
+    accountCount: config.accountCount,
+    accounts: accounts.map((a, i) => ({ number: i + 1, inMode: i < config.accountCount, on: Boolean(a.view), pageProblem: a.health?.state().problem === true,
+      game: states[i] ? { problem: states[i].problem, slow: states[i].slow, place: states[i].place } : null,
+      readMs: attempt(() => gameStates.get(i)?.probeAge()), rates: states[i]?.summary ? [states[i].summary.xpH, states[i].summary.goldH] : null,
+      visible: attempt(() => a.view.getVisible()) })),
+    performance: { light: config.lightMode === true, economy: config.economy === true, view: config.viewMode },
+    window: { width: bounds?.width, height: bounds?.height, maximized: Boolean(attempt(() => win.isMaximized())) },
+    log: appLog.read(REPORT_EVENTS),
+    private: [...config.names, ...states.map(state => state?.nick ?? '')],
+    home: attempt(() => app.getPath('home'))
+  });
+}
 function lightPlan() {
   return planGrid({ light: config.lightMode, order: visibleOrder(), enabled: id => Boolean(accounts[id]?.view), focus: lastActiveAccount, pinned: config.lightPinned });
 }
@@ -1330,6 +1354,13 @@ else {
         }
         if (command === 'log-clear' && !appLog.clear()) throw new Error('Não foi possível limpar o registro. Feche o arquivo de log aberto em outro programa e tente de novo.');
         return appLog.read(150).join('\n');
+      }
+      if (PROBLEM_COMMANDS.includes(command)) {
+        // Relatório de problema: sem valor. O processo principal reúne o diagnóstico, problem-report.js monta e limpa o texto, e ele vai
+        // direto para a área de transferência (nunca volta para a tela).
+        if (!allowed('ui', command, value)) throw new Error('Comando inválido');
+        try { clipboard.writeText(problemReport()); } catch { throw new Error('Não foi possível copiar o relatório para a área de transferência. Tente de novo.'); }
+        return true;
       }
       if (BACKUP_COMMANDS.includes(command)) {
         // Backup das configurações: sem valor. Exportar e conferir escolhem o arquivo nos diálogos do sistema; aplicar usa a
