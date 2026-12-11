@@ -48,6 +48,13 @@ function choiceMember(p) {
 const PACE_KEEP_MS = 80 * 60000;
 
 function createGameState({ now = Date.now } = {}) {
+  let handshake = null, calibration = null, welcomed = false;
+  function choiceClock() {
+    if (!socketOpen || !calibration) return null;
+    const age = now() - calibration.at;
+    if (age < 0 || age > 1800000 || Math.abs(performance.now() - calibration.mono - age) > 250) return null;
+    return { offset: calibration.offset, error: calibration.error + 250 };
+  }
   let hasTeam = false;
   const choiceTeam = new Map();
   let fields = null; // os campos do estado que importam aqui, já juntados
@@ -120,7 +127,13 @@ function createGameState({ now = Date.now } = {}) {
     const events = [];
     const nick = String(fields?.nick ?? '').toLowerCase();
     switch (message.t) {
-      case 'welcome':
+      case 'welcome': {
+        const at = now(), server = message.estado?.servidorAgora, span = at - handshake;
+        welcomed = true;
+        calibration = handshake !== null && Number.isSafeInteger(server) && server > 0 && span >= 0 && span <= 2000
+          ? { at, mono: performance.now(), offset: server - (at - span / 2), error: Math.ceil(span / 2) } : null;
+        handshake = null;
+      }
         if (message.tabelaTipos && typeof message.tabelaTipos === 'object') typeChart = message.tabelaTipos;
         if (Number(message.ampliacaoHunt) > 0) amplification = Number(message.ampliacaoHunt);
         merge(message.estado, true);
@@ -164,9 +177,17 @@ function createGameState({ now = Date.now } = {}) {
 
   return {
     onFrame,
-    socketOpened() { socketOpen = true; },
-    socketClosed() { socketOpen = false; socketClosedAt = now(); },
-    reset() { choiceTeam.clear(); hasTeam = false; fields = null; team = new Map(); probe = null; socketOpen = false; socketClosedAt = 0; lastFrameAt = 0; lastPlace = null; placeSince = now(); paceSamples = []; },
+    choiceHandshake(sent) { handshake = Number.isFinite(sent) ? sent : null; },
+    choiceClock,
+    choiceWindow() {
+      const t = fields?.torre;
+      return { online: socketOpen && welcomed, outside: welcomed && fields != null && !t,
+        inside: !!t && fields.noCentro === false && Number.isSafeInteger(t.andar),
+        andar: t?.andar, pending: !!t?.escolha, tipo: t?.escolha?.tipo, ate: t?.escolha?.ate };
+    },
+    socketOpened() { welcomed = false; calibration = handshake = null; socketOpen = true; },
+    socketClosed() { welcomed = false; calibration = handshake = null; socketOpen = false; socketClosedAt = now(); },
+    reset() { welcomed = false; calibration = handshake = null; choiceTeam.clear(); hasTeam = false; fields = null; team = new Map(); probe = null; socketOpen = false; socketClosedAt = 0; lastFrameAt = 0; lastPlace = null; placeSince = now(); paceSamples = []; },
     setProbe(result) {
       if (!result || typeof result !== 'object') return;
       probe = result; probeAt = now();
@@ -246,7 +267,10 @@ function createGameState({ now = Date.now } = {}) {
     },
     choiceFields() {
       const t = fields?.torre;
-      return { andar: Number.isSafeInteger(t?.andar), ate: Number.isSafeInteger(t?.escolha?.ate),
+      const clock = choiceClock();
+      return { andarEstado: t?.andar, tipoEstado: t?.escolha?.tipo,
+        segundosEstado: clock && Number.isSafeInteger(t?.escolha?.ate) ? Math.ceil((t.escolha.ate - now() - clock.offset) / 1000) : null,
+        andar: Number.isSafeInteger(t?.andar), ate: Number.isSafeInteger(t?.escolha?.ate),
         equipe: hasTeam, aoe: Array.isArray(t?.aoe), relogio: Number.isSafeInteger(fields?.servidorAgora) };
     },
     // Para a troca automática da Torre.

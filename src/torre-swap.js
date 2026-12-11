@@ -113,6 +113,7 @@ function scoreScript(data) {
 
 // O clique no pokémon da lista "Equipe" do jogo: o próprio jogo confere nível e espera e manda a troca.
 const clickScript = id => `((id) => {
+  if (document.querySelector?.('#recompensa.rc-torre-escolha[aria-hidden="false"]:not(.hidden)')) return 'bloqueado';
   const el = [...document.querySelectorAll('#time .poke-linha[data-id]')].find((x) => String(x.dataset.id) === id);
   if (!el) return 'sem-linha';
   if (el.classList.contains('pl-bloqueado')) return 'bloqueado';
@@ -126,13 +127,14 @@ const typeNames = { NORMAL: 'Normal', FIRE: 'Fogo', WATER: 'Água', GRASS: 'Plan
 const typesText = list => (list ?? []).map(t => typeNames[t] ?? t).join('/');
 const times = v => `${Number(v).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}×`;
 
-function createTorreSwap({ enabled, run, remember, changed, now = Date.now,
+function createTorreSwap({ enabled, blocked = () => false, run, remember, changed, now = Date.now,
   later = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; } }) {
   const accounts = new Map(); // conta -> { home, floor, lastSwapAt, pending, busy, status, swapped }
   const get = i => { if (!accounts.has(i)) accounts.set(i, { home: null, floor: null, lastSwapAt: -Infinity, pending: null, busy: false, status: '', swapped: null, lastActive: null, pick: null }); return accounts.get(i); };
   const setStatus = (a, text) => { if (a.status !== text) { a.status = text; changed(); } };
 
   async function swap(i, a, target, why) {
+    if (blocked(i) || !enabled(i)) return false;
     if (now() - a.lastSwapAt < MIN_GAP_MS) { setStatus(a, `Esperando o intervalo mínimo para trocar para ${target.nome}.`); return false; }
     let result;
     try { result = await run(i, clickScript(target.id)); } catch { result = 'erro'; }
@@ -174,7 +176,7 @@ function createTorreSwap({ enabled, run, remember, changed, now = Date.now,
   async function evaluate(i, game) {
     const a = get(i);
     const tower = game.tower();
-    if (a.busy || !tower || game.inCenter() || !enabled(i)) return;
+    if (blocked(i) || a.busy || !tower || game.inCenter() || !enabled(i)) return;
     a.busy = true;
     try {
       const team = game.team();
@@ -235,7 +237,7 @@ function createTorreSwap({ enabled, run, remember, changed, now = Date.now,
       }
       if (a.home == null) a.home = activeId;
       if (a.pending && now() - a.pending.at > CONFIRM_MS) { setStatus(a, 'O jogo não confirmou a troca.'); a.pending = null; }
-      if (game.inCenter() || a.floor === tower.andar) return;
+      if (blocked(i) || game.inCenter() || a.floor === tower.andar) return;
       a.floor = tower.andar;
       later(() => { void evaluate(i, game); }, SETTLE_MS);
     },

@@ -41,7 +41,7 @@ const memoryLimit = (limitMb, baseline) => Math.max(limitMb, baseline ? Math.rou
 const PLACE_NAMES = { hunt: 'Caçando', centro: 'Centro Pokémon', casa: 'Casa', arena: 'Arena do Boss', torre: 'Torre Eterna',
   mistico: 'Místico', safari: 'Safari', login: 'Tela de login', outro: 'No jogo' };
 
-function createMonitor({ accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, observe = () => {}, forward = () => {}, now = Date.now,
+function createMonitor({ accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, observe = () => {}, disconnect = () => {}, forward = () => {}, now = Date.now,
   every = (fn, ms) => { const t = setInterval(fn, ms); t.unref?.(); return t; }, stop = clearInterval,
   at = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, cancel = clearTimeout }) {
   const games = new Map(); // conta -> createGameState()
@@ -102,7 +102,7 @@ function createMonitor({ accounts, label, options, focused = () => null, saveVot
         return /(^|\.)pokeidle\.io$/i.test(host) || host === new URL(wc.getURL()).hostname;
       } catch { return false; }
     };
-    const adopt = id => { if (socketId !== id && !ignored.has(id)) { socketId = id; state.socketOpened(); } };
+    const adopt = id => { if (socketId !== id && !ignored.has(id)) { socketId = id; disconnect(i); state.socketOpened(); } };
     const onMessage = (_event, method, params) => {
       if (method === 'Network.webSocketFrameReceived') {
         if (params?.response?.opcode !== 1) return;
@@ -113,14 +113,16 @@ function createMonitor({ accounts, label, options, focused = () => null, saveVot
         try { observe(i, state); } catch { /* Um erro na Torre não pode parar o vigia. */ }
       } else if (method === 'Network.webSocketCreated') {
         if (gameHost(params?.url)) adopt(params.requestId); else ignored.add(params?.requestId);
+      } else if (method === 'Network.webSocketWillSendHandshakeRequest') {
+        if (params.requestId === socketId) state.choiceHandshake(params.wallTime * 1000);
       } else if (method === 'Network.webSocketHandshakeResponseReceived') {
         if (!socketId) adopt(params?.requestId);
       } else if (method === 'Network.webSocketClosed') {
-        if (params?.requestId === socketId) { socketId = null; state.socketClosed(); }
+        if (params?.requestId === socketId) { socketId = null; state.socketClosed(); disconnect(i); }
       }
     };
     dbg.on('message', onMessage);
-    dbg.once('detach', () => { dbg.removeListener('message', onMessage); if (debuggers.get(i) === wc) debuggers.delete(i); });
+    dbg.once('detach', () => { dbg.removeListener('message', onMessage); if (debuggers.get(i) === wc) { debuggers.delete(i); state.socketClosed(); disconnect(i); } });
     // Buffers mínimos: só os frames interessam, não o corpo das respostas HTTP.
     Promise.resolve(dbg.sendCommand('Network.enable', { maxTotalBufferSize: 1048576, maxResourceBufferSize: 262144, maxPostDataSize: 0 })).catch(() => {});
     return true;

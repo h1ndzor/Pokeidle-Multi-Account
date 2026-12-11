@@ -16,7 +16,9 @@ function nextPanel() {
       const prazo = root.querySelector('.trr-esc-prazo')?.textContent ?? '';
       // Nas três traduções do jogo o contador antecede " s;" (antes da opção/nome).
       const match = /^[^;:\d]*(\d{1,2})\s+s;/.exec(prazo);
+      const floor = root.querySelector('#rc-lead')?.textContent?.match(/^(?:Chefe derrotado! |Boss defeated! |¡Jefe derrotado! )?(?:Andar (\d+) limpo|Floor (\d+) cleared|Piso (\d+) limpio)$/i);
       resolve({
+        andar: floor ? Number(floor[1] || floor[2] || floor[3]) : null,
         tipo: art.classList.contains('trr-esc-chefe') ? 'chefe' : art.classList.contains('trr-esc-comum') ? 'comum' : null,
         cartoes: art.querySelectorAll('.trr-esc-op[data-op]').length,
         alvos: art.querySelectorAll('button.trr-esc-pk[data-pk]').length,
@@ -39,7 +41,7 @@ async function probePanels({ read, current, fields, log }) {
     const presentes = ['andar', 'ate', 'equipe', 'aoe', 'relogio'].map(k => k + '=' + (f[k] === true)).join(' ');
     const segundos = count(panel.segundos);
     log('torre-escolha', tipo + '; ' + presentes + '; cartões=' + count(panel.cartoes) + '; alvos=' + count(panel.alvos)
-      + '; segundos=' + segundos + '; omissão=' + (segundos === '?' ? 'prazo ilegível' : 'sondagem somente leitura'));
+      + '; segundos=' + segundos + '; andarDOM=' + count(panel.andar) + '; andarEstado=' + count(f.andarEstado) + '; tipoEstado=' + (['chefe','comum'].includes(f.tipoEstado) ? f.tipoEstado : '?') + '; segundosEstado=' + count(f.segundosEstado) + '; omissão=' + (segundos === '?' ? 'prazo ilegível' : 'sondagem somente leitura'));
   }
 }
 

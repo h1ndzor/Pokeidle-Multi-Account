@@ -16,6 +16,7 @@ const { recoveryOf } = require('./recovery-card');
 const { createHealth } = require('./account-health');
 const { createRotomSniper, isHunt } = require('./rotom-sniper');
 const { createMonitor } = require('./monitor');
+const { createChoiceRunner } = require('./torre-escolha-run');
 const { probePanels } = require('./torre-escolha-sonda');
 const { createTorreSwap } = require('./torre-swap');
 const { createUltra } = require('./ultra');
@@ -246,13 +247,18 @@ function accountMemory() {
   return result;
 }
 // Troca automática na Torre: a conta roda dentro da página do jogo e o clique é o da lista "Equipe" do jogo.
+function runTower(i, code) {
+  const wc = accounts[i]?.view?.webContents;
+  if (!wc || wc.isDestroyed()) return Promise.reject(new Error('conta fechada'));
+  return wc.executeJavaScript(code, false);
+}
+const choiceRunner = createChoiceRunner({
+  enabled: i => !closing && config.torreEscolha?.[i] === true && !!accounts[i]?.view,
+  run: runTower, remember: (i, text) => monitor.note(i, 'torre', text), changed: () => publish()
+});
 const torreSwap = createTorreSwap({
   enabled: i => config.torreSwap.enabled[i] === true && Boolean(accounts[i]?.view) && !closing,
-  run: (i, code) => {
-    const wc = accounts[i]?.view?.webContents;
-    if (!wc || wc.isDestroyed()) return Promise.reject(new Error('conta fechada'));
-    return wc.executeJavaScript(code, false);
-  },
+  blocked: i => choiceRunner.blocked(i), run: runTower,
   remember: (i, text) => monitor.note(i, 'torre', text),
   changed: () => publish()
 });
@@ -288,7 +294,8 @@ const monitor = createMonitor({
   },
   memory: accountMemory,
   changed: () => publish(),
-  observe: (i, game) => { gameStates.set(i, game); torreSwap.observe(i, game); torreAuto.observe(i, game); },
+  observe: (i, game) => { gameStates.set(i, game); choiceRunner.observe(i, game); torreSwap.observe(i, game); torreAuto.observe(i, game); },
+  disconnect: i => choiceRunner.forget(i),
   forward: ({ account, type, text }) => {
     if (Number.isInteger(account) && config.accountAlerts.remote[account] === false) return;
     remote.forward({ type, text, title: account === null || account === undefined ? 'PokeIdle Multi' : `PokeIdle · ${config.names[account]}` });
@@ -865,7 +872,10 @@ function createAccount(i) {
     });
     wc.on('did-start-loading', () => { account.loadFailed = false; account.status = 'Carregando…'; publish(); });
     let probeGeneration = 0;
-    wc.on('did-navigate', () => { probeGeneration++; });
+    wc.on('did-start-navigation', (_event, details, inPlace, mainFrame) => {
+      if ((typeof details === 'object' ? details.isMainFrame : mainFrame) !== false) choiceRunner.forget(i);
+    });
+    wc.on('did-navigate', () => { probeGeneration++; choiceRunner.forget(i); });
     wc.on('did-finish-load', () => {
       // Diagnóstico opt-in: POKEIDLE_TORRE_SONDA=1..4 ativa somente a conta indicada.
       if (process.env.POKEIDLE_TORRE_SONDA === String(i + 1)) {
@@ -909,7 +919,7 @@ async function setAccountEnabled(id, enabled, accountCount = config.accountCount
     for (const view of [...cardsViews, railView, statusView, uiView, toggleView, gridShortcutView]) { win.contentView.removeChildView(view); win.contentView.addChildView(view); }
     void startAccount(accounts[id], id);
   } else {
-    old.health.stop(); sniper.closeCockpit(id); ultra.forget(id); passe.forget(id); monitor.forget(id); torreSwap.forget(id); torreAuto.forget(id);
+    old.health.stop(); sniper.closeCockpit(id); ultra.forget(id); passe.forget(id); monitor.forget(id); torreSwap.forget(id); choiceRunner.forget(id); torreAuto.forget(id);
     old.votePopups.close(); win.contentView.removeChildView(old.view);
     old.view.webContents.close();
     accounts[id] = { view: null, status: 'Desativada', linkStatus: '' };
