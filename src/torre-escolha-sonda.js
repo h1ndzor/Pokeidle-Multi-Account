@@ -7,6 +7,7 @@ function nextPanel() {
   const seen = globalThis.towerProbeSeen ??= new WeakSet();
   return new Promise(resolve => {
     const observer = new MutationObserver(inspect);
+    globalThis.stopTowerProbe = () => { observer.disconnect(); resolve(null); };
     function inspect() {
       if (!root.matches('.rc-torre-escolha[aria-hidden="false"]:not(.hidden)')) return;
       const art = root.querySelector('#rc-arte .trr-esc');

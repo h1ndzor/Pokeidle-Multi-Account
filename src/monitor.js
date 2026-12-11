@@ -63,11 +63,12 @@ function createMonitor({ accounts, label, options, focused = () => null, saveVot
   const game = i => { if (!games.has(i)) games.set(i, createGameState({ now })); return games.get(i); };
   const allowed = type => opt().alerts !== false && opt().notify?.[type] !== false;
 
-  function remember(account, type, text) {
+  function remember(account, type, text, localOnly = false) {
     const list = type === 'kick' ? recentKick : recent;
     list.unshift({ at: now(), account, type, text });
     if (list.length > RECENT_MAX) list.length = RECENT_MAX;
     // Avisos no celular (cada tipo ligado ou não lá): os mesmos de "Últimos avisos".
+    if (localOnly) return;
     try { forward({ account, type, text }); } catch { /* O envio nunca atrapalha o monitor. */ }
   }
   // Notificação já agrupada: até 4 linhas por conta a cada BATCH_MS.
@@ -304,6 +305,7 @@ function createMonitor({ accounts, label, options, focused = () => null, saveVot
     },
     probeAll,
     checkMemory,
+    localNote: (i, type, text) => { remember(i, type, text, true); changed(); },
     note: (i, type, text) => { remember(i, type, text); changed(); },
     // Aviso com notificação (respeita a opção do tipo nos alertas).
     alert: (i, type, text) => { push(i, type, text); changed(); },

@@ -187,6 +187,7 @@
               <div class="card">
                 <h3>🗼 Torre</h3>
                 <label class="setting" for="pa-torre-swap"><span class="setting-text"><strong>Troca automática de pokémon</strong><small>A cada andar, põe em campo quem tem vantagem e, no fim, devolve o seu escolhido.</small></span><input type="checkbox" id="pa-torre-swap" class="switch"></label>
+                <label class="setting" for="pa-torre-escolha"><span class="setting-text"><strong>Escolha automática por andar</strong><small>Depois de um chefe: revive um caído, depois dá o AoE 3×3 ao seu pokémon principal, depois cura. Nos andares comuns: mais dano, ou menos dano recebido se a vida média da equipe estiver abaixo de 35%. Só age pelos botões do jogo e deixa o padrão do jogo se não tiver certeza.</small></span><input type="checkbox" id="pa-torre-escolha" class="switch"></label>
                 <label class="setting" for="pa-torre-auto"><span class="setting-text"><strong>Entrada diária automática</strong><small>Sai da hunt, cura no Centro, entra na Torre e volta para a hunt no fim. Gasta Boss Tokens.</small></span><input type="checkbox" id="pa-torre-auto" class="switch"></label>
                 <label class="setting" for="pa-torre-alvo"><span class="setting-text"><strong>Até o andar</strong><small>Ou o maior que os Boss Tokens pagarem, sem passar dele.</small></span><select id="pa-torre-alvo"></select></label>
                 <label class="setting" for="pa-torre-hour"><span class="setting-text"><strong>Entrar a partir das</strong><small>A Torre renova às 18h; a entrada vai até 17h30.</small></span><select id="pa-torre-hour"></select></label>
@@ -322,6 +323,11 @@
                 <h3>Troca automática</h3>
                 <p class="card-desc">Coloca em campo o pokémon da sua equipe com vantagem real e volta para o seu escolhido quando a vantagem acaba ou a Torre termina.</p>
                 <div id="torre-accounts" class="account-grid torre-accounts"></div>
+              </div>
+              <div class="card">
+                <h3>Escolha automática por andar</h3>
+                <p class="card-desc">Depois de um chefe: revive um caído, depois dá o AoE 3×3 ao seu pokémon principal, depois cura. Nos andares comuns: mais dano, ou menos dano recebido se a vida média da equipe estiver abaixo de 35%. Só age pelos botões do jogo e deixa o padrão do jogo se não tiver certeza.</p>
+                <div id="torre-escolha-accounts" class="account-grid torre-accounts"></div>
               </div>
               <div class="card">
                 <h3>Entrada diária automática</h3>

@@ -16,6 +16,7 @@ const { recoveryOf } = require('./recovery-card');
 const { createHealth } = require('./account-health');
 const { createRotomSniper, isHunt } = require('./rotom-sniper');
 const { createMonitor } = require('./monitor');
+const { choicePrefs, saveChoice } = require('./torre-escolha-pref');
 const { createChoiceRunner } = require('./torre-escolha-run');
 const { probePanels } = require('./torre-escolha-sonda');
 const { createTorreSwap } = require('./torre-swap');
@@ -53,6 +54,7 @@ let config = { appearance: appearanceOf(), rail: normalizeRail(), focusColumn: n
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true, objetivos: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null, reportBounds: null,
+  torreEscolha: [false, false, false, false],
   torreSwap: { enabled: [false, false, false, false] }, passeAuto: [false, false, false, false],
   torreAuto: { enabled: [false, false, false, false], alvo: [10, 10, 10, 10], done: ['', '', '', ''], hour: Array(4).fill(ENTRY_HOUR), remind: [true, true, true, true], remindHour: Array(4).fill(TORRE_REMIND_HOUR) },
   passeRemind: [true, true, true, true],
@@ -105,6 +107,7 @@ try {
   if (bounds && ['x', 'y', 'width', 'height'].every(k => Number.isInteger(bounds[k])) && bounds.width >= 620 && bounds.height >= 480) {
     config.window = { bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }, maximized: saved.window.maximized === true };
   }
+  config.torreEscolha = choicePrefs(saved.torreEscolha);
   if (Array.isArray(saved.torreSwap?.enabled) && saved.torreSwap.enabled.length === 4) config.torreSwap.enabled = saved.torreSwap.enabled.map(v => v === true);
   if (Array.isArray(saved.passeAuto) && saved.passeAuto.length === 4) config.passeAuto = saved.passeAuto.map(v => v === true);
   if (saved.remote && typeof saved.remote === 'object') {
@@ -601,6 +604,7 @@ function state() {
     ultra: ultra.stateOf(i), passe: passe.stateOf(i), passeAuto: config.passeAuto[i], passeRemind: config.passeRemind[i] !== false, daily: dailyOf(i), game: a.view ? monitor.accountState(i) : null,
     torreAuto: { enabled: config.torreAuto.enabled[i], alvo: config.torreAuto.alvo[i], hour: config.torreAuto.hour[i], remind: config.torreAuto.remind[i] !== false, remindHour: config.torreAuto.remindHour[i], status: torreAuto.status(i) },
     alerts: { windows: config.accountAlerts.windows[i] !== false, remote: config.accountAlerts.remote[i] !== false }, position: config.order.indexOf(i),
+    torreEscolha: { enabled: config.torreEscolha[i], status: choiceRunner.status(i) },
     torre: { enabled: config.torreSwap.enabled[i], status: torreSwap.status(i) }
   })) };
 }
@@ -876,17 +880,21 @@ function createAccount(i) {
       if ((typeof details === 'object' ? details.isMainFrame : mainFrame) !== false) choiceRunner.forget(i);
     });
     wc.on('did-navigate', () => { probeGeneration++; choiceRunner.forget(i); });
-    wc.on('did-finish-load', () => {
+    account.choiceProbe = () => {
       // Diagnóstico opt-in: POKEIDLE_TORRE_SONDA=1..4 ativa somente a conta indicada.
-      if (process.env.POKEIDLE_TORRE_SONDA === String(i + 1)) {
-        const generation = ++probeGeneration;
+      const generation = ++probeGeneration;
+      if (!wc.isDestroyed()) void wc.executeJavaScriptInIsolatedWorld(1, [{ code: 'globalThis.stopTowerProbe?.()' }]).catch(() => {});
+      if (config.torreEscolha[i] || process.env.POKEIDLE_TORRE_SONDA === String(i + 1)) {
         void probePanels({
           current: () => generation === probeGeneration && !closing && accounts[i] === account && !wc.isDestroyed(),
           read: code => wc.executeJavaScriptInIsolatedWorld(1, [{ code }]),
           fields: () => gameStates.get(i)?.choiceFields(),
-          log: (origem, texto) => console.info(origem, texto)
+          log: (origem, texto) => monitor.localNote(i, origem, texto)
         }).catch(() => {});
       }
+    };
+    wc.on('did-finish-load', () => {
+      account.choiceProbe();
       if (!wc.getURL() || account.loadFailed) return;
       account.reloadUntil = 0;
       account.health.loaded(); ultra.pageLoaded(i); monitor.pageLoaded(i, wc);
@@ -1275,6 +1283,12 @@ else {
         if (value != null && typeof value !== 'boolean') throw new Error('Valor inválido');
         if (value ?? (page === 'contas')) openSection('settings'); else page = 'contas';
         layout(); updateMetrics(); if (page !== 'contas') void monitor.probeAll(); else railView?.webContents.focus();
+      }
+      else if (command === 'torre-escolha') {
+        if (!allowed('ui', command, value)) throw new Error('Conta ou preferência inválida');
+        saveChoice(config, value, save);
+        if (!value.enabled) choiceRunner.forget(value.id);
+        accounts[value.id]?.choiceProbe?.();
       }
       else if (command === 'torre-swap') {
         if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3 || typeof value.enabled !== 'boolean') throw new Error('Conta inválida');

@@ -151,6 +151,15 @@ for (let id = 0; id < 4; id++) {
   row.append(label, document.createElement('small'));
   document.querySelector('#torre-accounts').append(row);
 }
+for (let id = 0; id < 4; id++) {
+  const row = document.createElement('div'); row.className = 'torre-account torre-escolha-account';
+  const label = document.createElement('label');
+  const input = document.createElement('input'); input.type = 'checkbox';
+  input.onchange = async () => { input.disabled = true; await command('torre-escolha', { id, enabled: input.checked }); input.disabled = false; };
+  label.append(input, document.createElement('span'));
+  row.append(label, document.createElement('small'));
+  document.querySelector('#torre-escolha-accounts').append(row);
+}
 const TORRE_TARGETS = [10, 20, 30, 40, 50, 60, 100];
 // Horários da Torre na ordem do dia dela (renova às 18h): a entrada pode começar logo depois; o lembrete, a partir das 19h.
 const ENTRY_HOURS = [18, 19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
@@ -580,6 +589,7 @@ bind(pa('#pa-position'), () => command('order', { id: paId, position: Number(pa(
 bind(pa('#pa-enabled'), () => command('enabled', { id: paId, enabled: pa('#pa-enabled').checked }));
 bind(pa('#pa-sound'), async () => { if (lastState?.accounts[paId]?.muted === pa('#pa-sound').checked) await command('mute', { id: paId }); });
 bind(pa('#pa-light-pin'), () => command('light-pin', { id: paId, pinned: pa('#pa-light-pin').checked }));
+bind(pa('#pa-torre-escolha'), () => command('torre-escolha', { id: paId, enabled: pa('#pa-torre-escolha').checked }));
 bind(pa('#pa-torre-swap'), () => command('torre-swap', { id: paId, enabled: pa('#pa-torre-swap').checked }));
 bind(pa('#pa-torre-auto'), () => command('torre-auto', { id: paId, enabled: pa('#pa-torre-auto').checked }));
 bind(pa('#pa-torre-alvo'), () => command('torre-auto', { id: paId, alvo: Number(pa('#pa-torre-alvo').value) }));
@@ -618,6 +628,7 @@ function renderAccountPage(state) {
   const off = !a.enabled;
   check('#pa-sound', !a.muted, off);
   check('#pa-light-pin', state.lightPinned[paId], off);
+  check('#pa-torre-escolha', a.torreEscolha.enabled, off);
   check('#pa-torre-swap', a.torre.enabled, off);
   check('#pa-torre-auto', a.torreAuto.enabled, off);
   choose('#pa-torre-alvo', a.torreAuto.alvo, off);
@@ -625,6 +636,7 @@ function renderAccountPage(state) {
   check('#pa-torre-remind', a.torreAuto.remind, off);
   choose('#pa-torre-remind-hour', a.torreAuto.remindHour, off || !a.torreAuto.remind);
   pa('#pa-torre-status').textContent = off ? 'Conta desativada.' : [
+    a.torreEscolha.enabled ? (a.torreEscolha.status || 'Escolha: aguardando nova subida.') : '',
     a.torre.enabled ? `Troca: ${a.torre.status || (a.game?.place === 'torre' ? 'avaliando o andar…' : 'ligada, age quando a conta entrar na Torre')}` : '',
     `Entrada: ${a.torreAuto.status || (a.torreAuto.enabled ? `ligada, entra a partir das ${hourText(a.torreAuto.hour, true)}` : 'desligada')}`
   ].filter(Boolean).join('\n');
@@ -739,7 +751,7 @@ function render(state) {
   renderSniper(state);
   renderHunt(state);
   state.accounts.forEach(account => {
-    const row = document.querySelectorAll('.torre-account')[account.id];
+    const row = document.querySelectorAll('#torre-accounts .torre-account')[account.id];
     row.hidden = account.id >= state.accountCount;
     const input = row.querySelector('input');
     if (document.activeElement !== input) input.checked = account.torre.enabled;
@@ -748,6 +760,18 @@ function render(state) {
     const small = row.querySelector('small');
     small.textContent = !account.enabled ? 'conta desativada' : !account.torre.enabled ? 'desligada'
       : account.torre.status || (account.game?.place === 'torre' ? 'avaliando o andar…' : 'ligada: age quando a conta entrar na Torre');
+    small.title = small.textContent;
+  });
+  state.accounts.forEach(account => {
+    const row = document.querySelectorAll('.torre-escolha-account')[account.id];
+    row.hidden = account.id >= state.accountCount;
+    const input = row.querySelector('input');
+    if (document.activeElement !== input) input.checked = account.torreEscolha.enabled;
+    input.disabled = !account.enabled;
+    row.querySelector('span').textContent = account.name;
+    const small = row.querySelector('small');
+    small.textContent = !account.enabled ? 'conta desativada' : !account.torreEscolha.enabled ? 'desligada'
+      : account.torreEscolha.status || 'aguardando nova subida';
     small.title = small.textContent;
   });
   state.accounts.forEach(account => {
@@ -917,7 +941,7 @@ function renderBadges(state) {
     const name = key === 'sniper' ? 'Rotom Sniper' : '/hunt';
     badge(key, state[key].installed && wanted ? `${loaded}/${wanted}` : '', loaded === wanted ? 'ok' : 'warn', `${name} carregado em ${loaded} de ${wanted} conta${wanted === 1 ? '' : 's'}`);
   }
-  const torre = active.filter(a => a.torre.enabled || a.torreAuto.enabled).length;
+  const torre = active.filter(a => a.torre.enabled || a.torreEscolha.enabled || a.torreAuto.enabled).length;
   badge('torre', torre ? String(torre) : '', 'ok', `Troca ou entrada automática ligada em ${torre} conta${torre === 1 ? '' : 's'}`);
   const dailiesPending = active.reduce((sum, a) => sum + pendingDaily(a.daily), 0);
   badge('dailies', dailiesPending ? String(dailiesPending) : '', 'warn', `${dailiesPending} diária${dailiesPending === 1 ? '' : 's'} para fazer`);
