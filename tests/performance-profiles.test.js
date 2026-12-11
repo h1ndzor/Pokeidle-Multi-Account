@@ -37,7 +37,7 @@ test('Backup só transporta perfil conhecido ou Personalizado', () => {
 test('Uso por PID: privado no Windows, residente quando disponível, sem dupla contagem ou soma parcial', () => {
   const a={pid:1,cpu:{percentCPUUsage:2},memory:{privateBytes:3072,workingSetSize:4096}};
   const b={...a,pid:2};
-  assert.deepEqual(summarize([a,a,b],'win32'),{cpu:4,memory:6});
+  assert.deepEqual(summarize([a,a,b],'win32',{get: m => m.pid === 1 ? 1 : 2}),{cpu:4,memory:3});
   assert.equal(summarize([a,b],'darwin').memory,8);
   assert.equal(summarize([a,{...b,memory:{workingSetSize:1}}],'win32').memory,null);
   assert.equal(summarize([{...a,memory:undefined}],'linux').memory,null);

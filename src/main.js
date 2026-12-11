@@ -70,7 +70,10 @@ const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
 const { appearanceOf, setAppearance } = require('./appearance');
 const profiles = require('./performance-profiles');
-const { summarize } = require('./process-usage');
+const { summarize, memoryMb } = require('./process-usage');
+const windowsMemory = require('./windows-memory');
+const privateSet = windowsMemory.sampler(() => app.getAppMetrics(),
+  () => appLog.warn('memoria', 'Não foi possível ler o working set privado.'));
 let profileUndo = null;
 let config = { appearance: appearanceOf(), performanceProfile: 'Equilibrado', rail: normalizeRail(), focusColumn: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
@@ -293,7 +296,8 @@ function accountMemory() {
   accounts.forEach((a, i) => {
     if (!a.view || a.view.webContents.isDestroyed()) return;
     const metric = byPid.get(a.view.webContents.getOSProcessId());
-    if (Number.isFinite(metric?.memory?.workingSetSize)) result.set(i, metric.memory.workingSetSize / 1024);
+    const mb = metric && memoryMb(metric, process.platform, privateSet);
+    if (mb != null) result.set(i, mb);
   });
   return result;
 }
@@ -646,7 +650,7 @@ let metricsTimer;
 let networkTimer;
 function measureUsage() {
   const metrics = app.getAppMetrics();
-  const sample = items => summarize(items, process.platform);
+  const sample = items => summarize(items, process.platform, privateSet);
   usage = { measuredAt: Date.now(), total: sample(metrics), accounts: accounts.map(a => {
     if (!a.view) return null;
     const pid = a.view.webContents.getOSProcessId();
@@ -1672,6 +1676,12 @@ else {
       publish(); return state();
     });
     void sniper.start(); void hunt.start();
+    if (process.platform === 'win32') {
+      privateSet.refresh();
+      const timer = setInterval(privateSet.refresh, windowsMemory.period);
+      timer.unref();
+      app.once('will-quit', () => clearInterval(timer));
+    }
     try { autostart.apply(config.startWithWindows); } catch (error) { console.warn('Falha ao sincronizar início com o Windows:', error); appLog.warn('windows', 'Falha ao sincronizar início com o Windows: ' + describe(error)); }
     createWindow(autostart.supported && config.trayMode && autostart.startedByWindows(process.argv));
     if (config.twitch.enabled) void twitchRunner.refreshAuth();

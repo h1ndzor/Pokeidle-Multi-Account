@@ -345,3 +345,24 @@ test('uma página pendente não impede novas leituras nas contas 3 e 4', async (
   resume(inGame()); await first;
   for (const id of [2, 3]) assert.equal(monitor.accountState(id).summary?.xpH, id);
 });
+
+test('memória: última leitura alta não recarrega se a atual falhar', async () => {
+  let selected = 0;
+  const pages = [fakePage(inGame())];
+  const memory = new Map(pages.map((_, id) => [id, 300]));
+  const { time, reloads, monitor } = setup({ pages, memory, focused: () => selected,
+    config: { memory: { enabled: true, limitMb: 500, hours: 0 } } });
+  pages.forEach((page, id) => {
+    monitor.attach(id, page); page.open(); monitor.pageLoaded(id);
+    page.frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } });
+  });
+  monitor.start();
+  await time.tick(6 * 60000);
+  memory.set(0, 900);
+  await time.tick(15 * 60000);
+  assert.equal(reloads.length, 0);
+  memory.clear(); selected = null;
+  await time.tick(60000);
+  assert.equal(reloads.length, 0);
+  monitor.stopAll();
+});

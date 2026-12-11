@@ -244,7 +244,7 @@ function createMonitor({ accounts, label, options, focused = () => null, saveVot
     try { sample = memory(); } catch { return; }
     for (const { id } of accounts()) {
       const mb = sample.get(id);
-      if (mb == null) continue;
+      if (!Number.isFinite(mb) || mb < 0) { lastMemory.delete(id); continue; }
       lastMemory.set(id, Math.round(mb));
       if (!baseline.has(id) && now() - (loadedAt.get(id) ?? now()) >= BASELINE_MS) baseline.set(id, Math.round(mb));
     }
@@ -255,6 +255,7 @@ function createMonitor({ accounts, label, options, focused = () => null, saveVot
     for (const { id } of accounts()) {
       if (id === focused()) continue;
       const mb = lastMemory.get(id);
+      if (mb == null) continue;
       const age = now() - (loadedAt.get(id) ?? now());
       const tooBig = mb != null && mb > memoryLimit(settings.limitMb, baseline.get(id));
       const tooOld = settings.hours > 0 && age > settings.hours * 3600000;
