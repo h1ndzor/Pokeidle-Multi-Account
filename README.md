@@ -11,7 +11,7 @@ O app abre em **Contas**. No trilho, os atalhos das contas ficam agrupados abaix
 - **Objetivos** e **Atividade:** tarefas diárias e semanais, e histórico de avisos da sessão, respectivamente.
 - **Farming:** Twitch (experimental), Kick e Lives e links.
 - **Automação:** Diárias, Torre, Passe, Rotom Sniper e /hunt.
-- **Ajustes:** opções das contas, alertas e recuperação, Desempenho, Atualizações, Sobre, Registro de erros e Backup. Troque a paleta em **Ajustes → Aparência**: **Gelo**, **Brasa** ou **Névoa**. A seção **Sobre** mostra as versões do app e dos componentes; a **Registro de erros** guarda o que aconteceu com o app e com as contas; a **Backup** salva as configurações do app num arquivo e devolve elas dele. Use **Esc** para voltar aos jogos.
+- **Ajustes:** opções das contas, alertas e recuperação, Desempenho, Atualizações, Sobre, Registro de erros e Backup. Troque a paleta em **Ajustes → Aparência**: **Gelo**, **Brasa** ou **Névoa**. A seção **Sobre** mostra as versões do app e dos componentes e, depois de cada atualização, as **novidades da versão**; a **Registro de erros** guarda o que aconteceu com o app e com as contas; a **Backup** salva as configurações do app num arquivo e devolve elas dele. Use **Esc** para voltar aos jogos.
 
 A barra inferior mostra CPU, RAM do app, contas abertas e versão. Abra ou feche o **Relatório flutuante** pelo trilho ou pela barra inferior. Para deixar o app rodando ao fechar a janela, ligue **Fechar = esconder na bandeja** em **Ajustes → Desempenho**. No ícone perto do relógio, **Abrir** traz a janela de volta e **Sair** encerra o app.
 
@@ -231,6 +231,17 @@ O app procura versão nova ao abrir e a cada 6 horas e baixa sozinho em segundo 
 
 Cookies e dados locais são preservados. Quem está numa versão até a 0.4.0 ainda vê o assistente de instalação uma última vez, porque quem instala é o código da versão antiga; depois disso fica tudo silencioso.
 
+## Novidades da versão
+
+Depois que o app é atualizado, as novidades da versão que ficou instalada aparecem **uma vez**, em **Ajustes → Sobre**: um cartão **Novidades da versão X.Y.Z** fica acima das versões dos componentes, e a aba **Sobre** ganha o indicador **nova** até você dispensar.
+
+- **Para ler:** abra **Ajustes → Sobre**. O cartão mostra as linhas das novidades em texto simples, na ordem em que foram escritas.
+- **Dispensar:** o botão tira o cartão e o indicador. As novidades só voltam na próxima atualização. Se você voltar para uma versão anterior, valem as novidades da versão que ficou instalada.
+- **Quem está começando:** na primeira execução nada antigo aparece. O app só anota a versão atual.
+- **Versão sem novidades escritas:** nada aparece.
+
+O texto vem da seção da versão no arquivo `ATUALIZACOES.md` do projeto. Das novidades, o app só guarda a **versão que você já viu** nas preferências (`seenVersion`). Esse valor fica de fora do backup das configurações e não muda quando você importa um backup de outro computador.
+
 ## Registro de erros
 
 O app guarda um **registro de erros e eventos** para ajudar a descobrir o que aconteceu quando algo dá errado. Ele fica em **Ajustes → Registro de erros**: a tela mostra as últimas 150 linhas, e cada linha tem a data e a hora, o nível (**info**, **aviso** ou **erro**), a origem e o evento.
@@ -286,6 +297,8 @@ npm.cmd start
 ```
 
 `npm.cmd start` usa os mesmos dados do app instalado e não abre se ele já estiver aberto. Para rodar o código com o app instalado aberto, use `npm.cmd run start:dev`, que usa um perfil separado em `%APPDATA%\PokeIdleMulti-Dev` (com logins próprios). Na primeira execução o Electron baixa o binário automaticamente.
+
+Para quem mantém o app: cada versão publicada precisa de uma seção `## <versão>` no `ATUALIZACOES.md` (a primeira palavra do título é a versão). É dela que **Ajustes → Sobre** tira as novidades, e o `npm.cmd test` confere que a versão do `package.json` tem a sua seção. Rodando o código com `npm.cmd start`, o arquivo é lido da pasta do projeto. No app instalado, ele só aparece se o arquivo for junto no pacote: hoje a lista `files` de `build` no `package.json` leva só `src/**/*` e `package.json`, então acrescente `ATUALIZACOES.md` a ela antes de gerar o instalador.
 
 Use `npm.cmd test` para executar os testes e `npm.cmd run dist` para gerar o instalador Windows na pasta `dist/`. Detalhes de publicação estão em [ATUALIZACOES.md](ATUALIZACOES.md).
 

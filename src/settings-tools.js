@@ -1,4 +1,5 @@
-// Dados de diagnóstico, janela de confirmação e a lógica da tela de backup; sem acesso ao estado do jogo.
+// Dados de diagnóstico, janela de confirmação e a lógica da tela de backup; desenho das novidades da versão em Sobre.
+// Sem acesso ao estado do jogo.
 (() => {
   function about(appVersion, versions = {}) {
     const clean = value => typeof value === 'string' && value.length <= 48 &&
@@ -91,7 +92,61 @@
       }
     };
   }
-  const api = { about, confirmation, logText, LOG_EMPTY, fileNameOf, backupMessage, createBackupPanel, BACKUP_TTL_MS };
+  // Novidades da versão: a tela recebe do processo principal a versão e as linhas, já em texto puro (release-notes.js). Qualquer
+  // outra coisa vale como "nada para mostrar". Os limites são os mesmos do processo principal.
+  const NEWS_MAX_LINES = 80, NEWS_MAX_LINE = 600;
+  function releaseNotes(value) {
+    if (!value || typeof value !== 'object' || about(value.version).appVersion === 'indisponível' || !Array.isArray(value.lines)) return null;
+    const lines = value.lines.slice(0, NEWS_MAX_LINES).flatMap(item => {
+      const text = typeof item?.text === 'string' ? item.text.slice(0, NEWS_MAX_LINE).trim() : '';
+      return text ? [{ bullet: item.bullet === true, text }] : [];
+    });
+    return lines.length ? { version: value.version, lines } : null;
+  }
+  // Desenha as novidades no cartão de Sobre, só com texto (nunca HTML nem estilo inline). O desenho só se repete quando as
+  // novidades mudam: o estado chega a cada poucos segundos, e refazer os nós levaria embora a seleção do texto e o foco no
+  // botão de dispensar. Enquanto o app responde ao dispensar, o botão fica desativado; `onDismiss` recebe antes se o foco estava
+  // no cartão (botão desativado perde o foco), para a tela devolvê-lo a um lugar adequado. Devolve as novidades na tela, ou null.
+  function createReleaseNotesView({ document, onDismiss }) {
+    const el = (tag, className, text) => {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    };
+    let drawn;
+    return {
+      render({ root, notes }) {
+        const news = releaseNotes(notes), signature = JSON.stringify(news);
+        if (signature !== drawn) {
+          drawn = signature;
+          const nodes = [];
+          if (news) {
+            nodes.push(el('h3', '', 'Novidades da versão ' + news.version));
+            let list;
+            for (const { bullet, text } of news.lines) {
+              if (bullet) { if (!list) nodes.push(list = el('ul')); list.append(el('li', '', text)); }
+              else { list = null; nodes.push(el('p', '', text)); }
+            }
+            const dismiss = el('button', '', 'Dispensar');
+            dismiss.type = 'button';
+            dismiss.onclick = () => {
+              const focused = root.contains(document.activeElement);
+              dismiss.disabled = true;
+              Promise.resolve().then(() => onDismiss(focused)).catch(() => {}).finally(() => { dismiss.disabled = false; });
+            };
+            const actions = el('div', 'settings-actions');
+            actions.append(dismiss);
+            nodes.push(actions);
+          }
+          root.replaceChildren(...nodes);
+          root.hidden = !news;
+        }
+        return news;
+      }
+    };
+  }
+  const api = { about, confirmation, logText, LOG_EMPTY, fileNameOf, backupMessage, createBackupPanel, BACKUP_TTL_MS, releaseNotes, createReleaseNotesView };
   if (typeof module !== 'undefined') module.exports = api;
   else window.PokeSettings = api;
 })();

@@ -497,3 +497,10 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 #backup-confirm-text:not(:empty) { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--warn); border-left-width: 4px; border-radius: var(--radius-sm); background: var(--ink-900); color: var(--text); }
 #backup-confirm-buttons { margin-top: 8px; }
 #backup-status:empty { display: block; margin: 0; padding: 0; }
+
+/* Novidades da versão (Sobre): o cartão ocupa a linha inteira, acima das versões. A lista segue o texto do cartão, com a
+   largura de leitura das outras seções, e acompanha o tamanho de texto escolhido em Aparência. */
+#about-news { grid-column: 1/-1; }
+#about-news ul { margin: 0 0 10px; padding-left: 20px; }
+#about-news li { max-width: 78ch; margin: 4px 0; line-height: 1.5; overflow-wrap: anywhere; }
+:root[data-text=large] #about-news li { font-size: var(--page-text); }

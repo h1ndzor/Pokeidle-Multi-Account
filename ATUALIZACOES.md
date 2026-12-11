@@ -70,6 +70,8 @@ Para gerar ou distribuir a beta para instalação manual, siga o [guia de releas
 
 Os testes usam um atualizador simulado para verificar transições, erros, duplicação de comandos e a instalação somente após o download e a gravação de cookies. Execute `npm.cmd test`.
 
+`src/release-notes.js` lê este arquivo: a seção cujo título começa com a versão do app (`## 1.0.0-beta.4`, por exemplo) é o que aparece uma vez em **Ajustes → Sobre** depois de cada atualização, até a pessoa dispensar. Por isso, cada versão publicada precisa da sua seção aqui, com o título `## <versão>` (a primeira palavra é a versão) e as linhas em texto ou em lista; o `npm.cmd test` confere que a versão do `package.json` tem a sua seção. Só a versão que a pessoa já viu fica nas preferências: o texto deste arquivo não é gravado.
+
 ## Antes da distribuição pública
 
 O projeto atual não tem certificado de assinatura Windows configurado. Os hashes de download não substituem a assinatura do editor. Configure e teste a assinatura de código antes de distribuição pública; mantenha a validação de assinatura do atualizador habilitada. A configuração atual usa `signAndEditExecutable: true` e `signExecutable: false`; revise o empacotamento ao configurar o certificado.
