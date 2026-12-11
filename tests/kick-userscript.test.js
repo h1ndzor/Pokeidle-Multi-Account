@@ -143,3 +143,9 @@ test('script: com o app mandando, clica em "Claim Reward" do Daily Reward e cont
   assert.equal(clicked, 1, 'não clica de novo logo depois');
   assert.equal(page.sent.at(-1).body.daily, null);
 });
+test('sem resposta da ponte o Firefox não religa o player', async () => {
+  const page = fakeKick({ paused:true, reply:null });
+  await settle(); page.tick(); await settle();
+  assert.equal(page.video.paused,true);
+  assert.equal(page.reloads,0); assert.deepEqual(page.navigated,[]);
+});

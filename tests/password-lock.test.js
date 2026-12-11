@@ -59,3 +59,11 @@ test('bloqueado só aceita estado e senha da view de desbloqueio', () => {
     assert.equal(allowed(origin,'password-unlock','x',true),origin==='lock');
   }
 });
+test('troca só do tempo preserva a senha, persiste e exige autenticação', t => {
+  const file = fixture(t), lock = passwordLock(file); lock.update('save',values);
+  lock.update('save',{current:values.password,password:'',confirmation:'',minutes:30});
+  const reopened = passwordLock(file); assert.equal(reopened.state().minutes,30);
+  reopened.unlock(values.password);
+  assert.throws(()=>reopened.update('save',{current:'errada',password:'',confirmation:'',minutes:0}));
+  assert.equal(reopened.state().minutes,30);
+});
