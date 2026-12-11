@@ -49,7 +49,8 @@ for (let id = 0; id < 4; id++) {
   const nameButton = card.querySelector('.select');
   const caption = document.createElement('span'); caption.className = 'capsule-name';
   const xph = document.createElement('span'); xph.className = 'xph';
-  nameButton.replaceChildren(ring, caption, xph);
+  const gold = document.createElement('span'); gold.className = 'goldh';
+  nameButton.replaceChildren(ring, caption, xph, gold);
   card.querySelector('.select').onclick = () => command('focus', { id });
   const sniperButton = document.createElement('button');
   sniperButton.className = 'sniper';
@@ -944,10 +945,11 @@ function render(state) {
     for (const pulse of ['off', 'ok', 'slow', 'problem', 'busy', 'waiting']) card.classList.toggle('pulse-' + pulse, capsule.pulse === pulse);
     card.classList.toggle('attention', capsule.attention);
     const warning = { problem: '⚠ Sem sinal', waiting: '◌ Sem sinal', slow: '◷ Lento' }[capsule.pulse];
-    card.querySelector('.xph').textContent = warning || (capsule.xpText && capsule.xpText + ' XP/h');
+    card.querySelector('.xph').textContent = capsule.xpText + ' XP/h';
     card.querySelector('.more').title = 'Mais opções: ' + account.name;
     card.querySelector('.more').setAttribute('aria-label', card.querySelector('.more').title);
-    card.querySelector('.xph').title = capsule.xpTitle;
+    card.querySelector('.goldh').textContent = capsule.goldText + ' Gold/h';
+    card.querySelector('.select').title = [account.name, warning, capsule.title].filter(Boolean).join(' · ');
     document.querySelectorAll('#account-power label')[account.id].lastChild.textContent = account.name;
     browserOptions.children[account.id].firstChild.textContent = account.name;
     const identity = document.querySelectorAll('.identity')[account.id];

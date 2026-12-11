@@ -70,3 +70,35 @@ test('Próximo vencimento descarta concluídos e separa semanais do dia do jogo'
     diaria:{items:[{own:true,done:true},{id:'torre',text:'Entrar na Torre'}]}, semanal:{items:[{own:true,text:'Capturar'}]} };
   assert.equal(dueOf(view).today,1); assert.equal(dueOf(view).next.text,'Entrar na Torre');
 });
+
+test('sessão persistida do jogo → resumo → Painel e chips, com zero e leitura parcial', () => {
+  const { createGameState, PROBE } = require('../src/game-watch');
+  const { capsuleOf } = require('../src/bar');
+  for (const [session, xpH, goldH] of [
+    [{ ms: 1800000, xpTreinador: 120, gold: 0 }, 240, 0],
+    [{ ms: 1800000, gold: 80 }, null, 160],
+    [{ ms: 1800000, xpTreinador: 0 }, 0, null],
+    [{ gold: 80 }, null, null], [null, null, null]
+  ]) {
+    const store = new Map([['nick', 'Teste'], ['sessao-hunt:teste', JSON.stringify(session)]]);
+    const result = require('node:vm').runInNewContext(PROBE, {
+      localStorage: { getItem: key => store.get(key) }, window: { addEventListener() {} },
+      document: { querySelector: key => key === '#app' ? { classList: { contains: () => false } } : null }
+    });
+    const g = createGameState(); g.setProbe(result);
+    const a = { enabled: true, game: { summary: g.summary(), problem: 'Sem sinal' } };
+    const [row] = accountsOf({ order: [0], accountCount: 1, accounts: [a] });
+    assert.deepEqual([row.xpH, row.goldH], [xpH, goldH]);
+    const chip = capsuleOf(a);
+    assert.deepEqual([chip.xpText, chip.goldText], [String(xpH ?? '—'), String(goldH ?? '—')]);
+  }
+});
+
+test('Painel não esconde Gold/h nem inventa zero quando só uma medida é conhecida', () => {
+  const s = state(); s.accounts[0].game.summary = { xpH: null, goldH: 800 };
+  const elem = () => ({ children: [], setAttribute(k,v) { this[k] = v; }, append(...xs) { this.children.push(...xs); }, replaceChildren(...xs) { this.children = xs; } });
+  const roots = {}, doc = { createElement: elem, createElementNS: elem, querySelector: k => roots[k] ??= elem() };
+  createView(doc, () => {})(s);
+  const dom = JSON.stringify(roots);
+  assert.match(dom, /800 Gold\/h/); assert.match(dom, /Sem medida XP\/h/);
+});

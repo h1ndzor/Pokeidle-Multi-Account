@@ -497,3 +497,11 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 #backup-confirm-text:not(:empty) { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--warn); border-left-width: 4px; border-radius: var(--radius-sm); background: var(--ink-900); color: var(--text); }
 #backup-confirm-buttons { margin-top: 8px; }
 #backup-status:empty { display: block; margin: 0; padding: 0; }
+/* Duas taxas independentes: não cortar a segunda quando o trilho está expandido. */
+.controls .select { grid-template-rows: repeat(3, auto); line-height: 1; }
+.controls .pulse-ring { grid-row: 1; }
+.controls :is(.xph,.goldh) { display: block; grid-column: 1 / -1; font: 10px/1 var(--font-mono); color: var(--text-dim); }
+@media (max-width: 1100px) {
+  .account { height: auto; }
+  .controls { height: auto; align-items: center; }
+}

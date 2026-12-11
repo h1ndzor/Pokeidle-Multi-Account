@@ -7,7 +7,10 @@
     const game = account?.game;
     const pulse = !account?.enabled ? 'off' : account.health?.problem === true || Boolean(game?.problem) ? 'problem' : pulses.pulseOf(game);
     const summary = game?.summary;
-    return { pulse, attention: pulse === 'problem', xpText: summary ? format.compact(summary.xpH) : '', xpTitle: summary ? 'XP/h: ' + format.full(summary.xpH) : '' };
+    const metric = (n, formatter) => Number.isFinite(n) && n >= 0 ? formatter(n) : '—';
+    const xpText = metric(summary?.xpH, format.compact), goldText = metric(summary?.goldH, format.compact);
+    return { pulse, attention: pulse === 'problem', xpText, goldText,
+      title: 'XP/h: ' + metric(summary?.xpH, format.full) + ' · Gold/h: ' + metric(summary?.goldH, format.full) };
   }
   function activeMode(state) {
     return Number.isInteger(state?.selected) && state.selected >= 0 ? 'foco' : state?.viewMode === 'colunas' ? 'colunas' : 'grid';

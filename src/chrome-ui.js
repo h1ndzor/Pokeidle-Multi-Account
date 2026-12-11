@@ -6,7 +6,7 @@
     return [
       ['summary', 'Painel', 'painel'], ['accounts', 'Contas', 'contas', accounts.some(a => a.pulse === 'problem') ? '!' : ''],
       ...(!collapsed ? accounts.map(a => ['account-' + a.id, String(a.id + 1).padStart(2, '0') + ' · ' + a.name,
-        null, a.xpText ? a.xpText + '/h' : '—', a.pulse]) : []),
+        null, a.xpText && a.xpText !== '—' ? a.xpText + '/h' : '—', a.pulse]) : []),
       ['objectives', 'Objetivos', 'alvo', s.objectives], ['activity', 'Atividade', 'atividade', s.activity],
       ['twitch', 'Farming', 'video'], ['dailies', 'Automação', 'raio'],
       ['settings', 'Ajustes', 'engrenagem'], ['report', 'Relatório', 'painel'],
