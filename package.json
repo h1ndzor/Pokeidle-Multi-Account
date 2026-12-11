@@ -28,7 +28,8 @@
     },
     "files": [
       "src/**/*",
-      "package.json"
+      "package.json",
+      "ATUALIZACOES.md"
     ],
     "win": {
       "target": "nsis",

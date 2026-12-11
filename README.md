@@ -298,7 +298,7 @@ npm.cmd start
 
 `npm.cmd start` usa os mesmos dados do app instalado e não abre se ele já estiver aberto. Para rodar o código com o app instalado aberto, use `npm.cmd run start:dev`, que usa um perfil separado em `%APPDATA%\PokeIdleMulti-Dev` (com logins próprios). Na primeira execução o Electron baixa o binário automaticamente.
 
-Para quem mantém o app: cada versão publicada precisa de uma seção `## <versão>` no `ATUALIZACOES.md` (a primeira palavra do título é a versão). É dela que **Ajustes → Sobre** tira as novidades, e o `npm.cmd test` confere que a versão do `package.json` tem a sua seção. Rodando o código com `npm.cmd start`, o arquivo é lido da pasta do projeto. No app instalado, ele só aparece se o arquivo for junto no pacote: hoje a lista `files` de `build` no `package.json` leva só `src/**/*` e `package.json`, então acrescente `ATUALIZACOES.md` a ela antes de gerar o instalador.
+Para quem mantém o app: cada versão publicada precisa de uma seção `## <versão>` no `ATUALIZACOES.md` (a primeira palavra do título é a versão). É dela que **Ajustes → Sobre** tira as novidades, e o `npm.cmd test` confere que a versão do `package.json` tem a sua seção. Rodando o código com `npm.cmd start`, o arquivo é lido da pasta do projeto. No app instalado, ele vai junto no pacote: a lista `files` de `build` no `package.json` leva `ATUALIZACOES.md` junto com `src/**/*` e `package.json`, então não é preciso fazer nada antes de gerar o instalador.
 
 Use `npm.cmd test` para executar os testes e `npm.cmd run dist` para gerar o instalador Windows na pasta `dist/`. Detalhes de publicação estão em [ATUALIZACOES.md](ATUALIZACOES.md).
 

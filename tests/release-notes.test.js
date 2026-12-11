@@ -267,6 +267,14 @@ test('ATUALIZACOES.md tem a seção de novidades da versão atual do package.jso
   assert.equal(notes.view(), null);
 });
 
+test('ATUALIZACOES.md vai no pacote instalado: a lista files de build no package.json leva o arquivo, que o main.js lê da raiz', () => {
+  const { build } = require('../package.json');
+  assert.ok(build.files.includes('ATUALIZACOES.md'), 'sem o arquivo no pacote, o cartão não aparece no app instalado');
+  // O empacotador (electron-builder.config.cjs) usa a mesma lista; se ele passar a definir a sua, o arquivo precisa continuar nela.
+  const packer = fs.readFileSync(path.join(__dirname, '../electron-builder.config.cjs'), 'utf8');
+  assert.ok(packer.includes("const { build } = require('./package.json');") && packer.includes('...build'), 'o empacotador recebe a lista files do package.json');
+});
+
 test('a versão já vista fica de fora do backup: não sai, não entra e não muda ao importar', () => {
   const mine = { seenVersion: '2.0.0', names: ['A', 'B', 'C', 'D'] };
   const exported = exportOf(mine);
