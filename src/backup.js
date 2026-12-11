@@ -3,9 +3,13 @@
 // - exportOf escolhe, pela LISTA PERMITIDA de chaves do preferences.json (padrões e carregamento em src/main.js), o que
 //   pode sair. Nunca saem segredos nem dados da máquina ou de outros serviços: `remote` (canal, chat e token cifrado),
 //   a ponte da Kick (`kick`), o consentimento e o canal da Twitch (`twitch`), valores `enc:` (cifrados pelo safeStorage),
-//   posição das janelas (`window`, `reportBounds`), datas de voto (`votedAt`) e qualquer chave desconhecida.
+//   posição das janelas (`window`, `reportBounds`), datas de voto (`votedAt`), regras das extensões (`sniper`, `hunt`) e
+//   qualquer chave desconhecida.
 // - Rede de segurança para cada texto exportado: nenhum pode mudar ao passar por sanitize (de app-log.js). Se muda, é
 //   porque parece senha, token, cookie ou e-mail: o valor é descartado e contado.
+// - O endereço do jogo (`url`) só sai e só volta se for https, sem usuário e senha, na porta padrão e no servidor do jogo
+//   (pokeidle.io) ou em um subdomínio dele. O carregamento normal só confere o https: sem esta regra, um backup de outra
+//   pessoa poderia apontar as contas para um site falso. O que não passa é descartado e contado.
 // - parseBackup lê o texto do arquivo: até 256 KB, JSON com `app` e `formato` certos, só dados simples (sem funções),
 //   sem as chaves perigosas __proto__, constructor e prototype em qualquer nível e com até 6 níveis. O que não está na
 //   lista é descartado e contado. As mensagens de erro são em português e nunca repetem o conteúdo do arquivo.
@@ -30,13 +34,31 @@ const ALLOWED = [
   // bandeja, iniciar com o Windows e objetivos próprios.
   'names', 'colors', 'zoom', 'muted', 'browsers', 'lightMode', 'lightPinned', 'economy', 'memory', 'trayMode', 'startWithWindows', 'objectives',
   // Ordem das contas, Torre e Passe por conta e endereço do jogo.
-  'order', 'torreAuto', 'torreSwap', 'passeAuto', 'passeRemind', 'url'
+  'order', 'torreAuto', 'torreSwap', 'passeAuto', 'passeRemind', 'url',
+  // Contas ligadas, zoom de cada conta ampliada, manter o computador acordado, recuperação automática e avisos de cada
+  // conta: só marcas de ligado e números, sem segredo.
+  'autoRecover', 'enabled', 'zoomFull', 'keepAwake', 'accountAlerts'
 ];
+
+// Servidor do jogo: ele próprio ou um subdomínio (beta.pokeidle.io, por exemplo).
+const GAME_HOST = 'pokeidle.io';
+const isGameHost = host => host === GAME_HOST || host.endsWith('.' + GAME_HOST);
 
 // Texto que não é da pessoa e só precisa de formato válido: o identificador de um objetivo é sorteado pelo app (UUID),
 // e o sanitize o esconderia por parecer código. Sem ele, o app descarta o objetivo ao carregar.
 const IDENTIFIERS = new Set(['objectives.tasks.id']);
 const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(id);
+
+// Endereço do jogo que pode sair e voltar: https, sem usuário e senha, na porta padrão (a 443 some em url.port) e no
+// servidor do jogo. `new URL` é o mesmo leitor de endereços do carregamento (src/main.js) e do Chromium: o que ele não lê
+// como pokeidle.io aqui também não conta. Nunca lança: o que não é texto nem endereço fica fora.
+function gameURL(value) {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password && url.port === '' && isGameHost(url.hostname);
+  } catch { return false; }
+}
 
 // Objeto que veio de um literal ou do JSON (protótipo padrão, sem métodos); container aceita também objeto de classe.
 const plain = value => {
@@ -80,6 +102,8 @@ function pick(source, state, countUnknown = false) {
     for (const key of ALLOWED) {
       if (!keys.includes(key)) continue;
       const deep = state.deep, item = from(source[key], 1, key, state);
+      // O endereço do jogo tem regra própria: se não é do servidor do jogo, a chave fica fora e entra na conta.
+      if (item !== DROP && key === 'url' && !gameURL(item)) { drop(state); continue; }
       if (item !== DROP && state.deep === deep) out[key] = item; // Estrutura funda demais: a chave inteira fica fora.
     }
     for (const key of keys) if (!ALLOWED.includes(key)) { if (FORBIDDEN.has(key)) state.unsafe ||= key; if (countUnknown) state.dropped++; }
@@ -131,4 +155,4 @@ function mergeInto(saved, preferencias) {
   return Object.assign({ ...cloneOf(container(saved) ? saved : {}) }, pick(preferencias, fresh()));
 }
 
-module.exports = { exportOf, parseBackup, mergeInto };
+module.exports = { exportOf, parseBackup, mergeInto, gameURL };

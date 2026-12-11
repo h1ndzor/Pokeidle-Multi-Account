@@ -1,14 +1,16 @@
 // Regras do backup das configurações: o que sai, o que volta e como entra nas preferências, sem Electron e sem disco.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { exportOf, parseBackup, mergeInto } = require('../src/backup');
+const { exportOf, parseBackup, mergeInto, gameURL } = require('../src/backup');
 
 const UUID = '3f2b8a1c-4d5e-4f6a-9b7c-1d2e3f4a5b6c';
 const TOKEN = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
 const CIPHER = 'enc:QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo=';
-const OUTSIDE = ['remote', 'kick', 'twitch', 'window', 'reportBounds', 'votedAt', 'autoRecover', 'keepAwake', 'zoomFull', 'enabled', 'sniper', 'hunt', 'accountAlerts', 'futureOption'];
+// O que nunca vai para o backup: segredos, dados da máquina, datas de voto, regras das extensões e o que o app não conhece.
+const OUTSIDE = ['remote', 'kick', 'twitch', 'window', 'reportBounds', 'votedAt', 'sniper', 'hunt', 'futureOption'];
 const LIST = ['appearance', 'rail', 'focusColumn', 'viewMode', 'accountCount', 'alerts', 'notify', 'names', 'colors', 'zoom', 'muted', 'browsers',
-  'lightMode', 'lightPinned', 'economy', 'memory', 'trayMode', 'startWithWindows', 'objectives', 'order', 'torreAuto', 'torreSwap', 'passeAuto', 'passeRemind', 'url'];
+  'lightMode', 'lightPinned', 'economy', 'memory', 'trayMode', 'startWithWindows', 'objectives', 'order', 'torreAuto', 'torreSwap', 'passeAuto', 'passeRemind', 'url',
+  'autoRecover', 'enabled', 'zoomFull', 'keepAwake', 'accountAlerts'];
 const task = { id: UUID, text: 'Pegar o Passe', period: 'diaria', doneAt: 0 };
 const options = { version: '1.0.0-beta.4', now: Date.parse('2026-12-10T12:00:00Z') };
 
@@ -43,7 +45,10 @@ test('exportOf grava identificação, versão, data e só as chaves da lista, se
   assert.deepEqual(Object.keys(out.preferencias).sort(), LIST.slice().sort(), 'toda a lista e só a lista');
   assert.equal(out.descartadas, 0, 'preferências normais passam inteiras pela rede de segurança');
   const text = JSON.stringify(out);
-  for (const leak of [CIPHER, TOKEN, 'canal-da-twitch', 'chat-secreto-98765', 'reportBounds', 'votedAt', 'futureOption', '"bounds"', '"enabled":[true,true,true,false]']) {
+  // As opções de conta entram inteiras: contas ligadas, zoom ampliado, manter acordado, recuperação automática e avisos por conta.
+  assert.deepEqual([out.preferencias.enabled, out.preferencias.zoomFull, out.preferencias.keepAwake, out.preferencias.autoRecover, out.preferencias.accountAlerts],
+    [[true, true, true, false], [1.5, 1, 1, 1], true, true, { windows: [true, true, true, true], remote: [true, false, true, true] }]);
+  for (const leak of [CIPHER, TOKEN, 'canal-da-twitch', 'chat-secreto-98765', 'reportBounds', 'votedAt', 'futureOption', '"bounds"', '"autoUpdate"', '"futureOption"']) {
     assert.ok(!text.includes(leak), leak);
   }
 });
@@ -139,12 +144,36 @@ test('parseBackup recusa __proto__, constructor e prototype em qualquer nível, 
 
 test('parseBackup descarta e conta as chaves de fora da lista, inclusive as de segredo', () => {
   const outside = { twitch: { enabled: true }, kick: { token: TOKEN }, remote: { secret: CIPHER }, window: null, reportBounds: null, votedAt: [1, 0, 0, 0],
-    autoRecover: true, keepAwake: true, zoomFull: [1, 1, 1, 1], enabled: [true, true, true, true], sniper: {}, hunt: {}, accountAlerts: {}, futureOption: 1 };
+    sniper: { enabled: [true, true, true, true], autoUpdate: true }, hunt: { enabled: [true, true, true, true], autoUpdate: true }, futureOption: 1 };
   assert.deepEqual(Object.keys(outside).sort(), OUTSIDE.slice().sort());
   const back = parseBackup(file({ ...outside, names: ['Novo 1', 'Novo 2', 'Novo 3', 'Novo 4'], alerts: false }));
-  assert.deepEqual(back, { ok: true, preferencias: { names: ['Novo 1', 'Novo 2', 'Novo 3', 'Novo 4'], alerts: false }, descartadas: 14, erro: '' });
+  assert.deepEqual(back, { ok: true, preferencias: { names: ['Novo 1', 'Novo 2', 'Novo 3', 'Novo 4'], alerts: false }, descartadas: 9, erro: '' });
   const text = JSON.stringify(back);
   assert.ok(!text.includes(TOKEN) && !text.includes(CIPHER));
+});
+
+test('gameURL só aceita https, sem credenciais, na porta padrão e no servidor do jogo ou num subdomínio dele', () => {
+  const refused = ['http://pokeidle.io', 'https://pokeidle.io.evil.com', 'https://evil-pokeidle.io', 'https://pokeidleio', 'https://evil.com/.pokeidle.io',
+    'https://evil.com\\.pokeidle.io', 'https://user:senha@pokeidle.io/', 'https://user@sub.pokeidle.io/', 'https://:senha@pokeidle.io/', 'https://sub.pokeidle.io@evil.com/',
+    'https://pokeidle.io:8443/', 'https://pokeidle.io./', 'https:///caminho', 'pokeidle.io', '//pokeidle.io', '', 'https://pokeidle.io eu', 7, null, undefined, {}, () => 'https://pokeidle.io'];
+  for (const url of refused) assert.equal(gameURL(url), false, String(url));
+  const kept = ['https://pokeidle.io', 'https://pokeidle.io/', 'https://pokeidle.io:443/', 'https://POKEIDLE.IO/', 'https://beta.pokeidle.io/', 'https://a.b.pokeidle.io/', 'https://pokeidle.io/pt-br'];
+  for (const url of kept) assert.equal(gameURL(url), true, url);
+});
+
+test('o endereço do jogo sai e volta só quando é do servidor do jogo: fora disso a chave é descartada e contada', () => {
+  const refused = ['https://pokeidle.io.evil.com', 'https://evil-pokeidle.io', 'https://evil.com\\.pokeidle.io', 'http://pokeidle.io', 'https://user:senha@pokeidle.io/',
+    'https://user@sub.pokeidle.io/', 'https://sub.pokeidle.io@evil.com/', 'https://pokeidle.io:8443/', 7, null];
+  for (const url of refused) {
+    const out = exportOf({ url, alerts: false }, options), back = parseBackup(file({ url, alerts: false }));
+    assert.deepEqual([out.preferencias, out.descartadas], [{ alerts: false }, 1], 'export ' + url);
+    assert.deepEqual([back.ok, back.preferencias, back.descartadas, back.erro], [true, { alerts: false }, 1, ''], 'import ' + url);
+    // Importar um backup desses não mexe no endereço que a pessoa já usa.
+    assert.deepEqual(mergeInto({ url: 'https://pokeidle.io' }, back.preferencias), { url: 'https://pokeidle.io', alerts: false });
+  }
+  for (const url of ['https://pokeidle.io', 'https://beta.pokeidle.io/', 'https://pokeidle.io:443/']) {
+    assert.deepEqual([exportOf({ url }, options).preferencias, exportOf({ url }, options).descartadas, parseBackup(file({ url })).preferencias], [{ url }, 0, { url }]);
+  }
 });
 
 test('parseBackup aplica a mesma rede de segurança do exportOf e mantém o identificador dos objetivos', () => {
