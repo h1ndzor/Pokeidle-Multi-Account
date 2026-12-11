@@ -1,0 +1,410 @@
+// Backup das configurações no processo principal, sem Electron: disco falso, relógio, token e registro controlados.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { createBackupSession, backupFileName } = require('../src/backup-session');
+const { parseBackup } = require('../src/backup');
+const { allowed, BACKUP_COMMANDS } = require('../src/command-guard');
+
+const DIR = '/home/pessoa/Documentos';
+const FILE = path.join(DIR, 'preferences.json');
+const BEFORE = path.join(DIR, 'preferences.antes-do-backup.json');
+const NAME = 'pokeidle-multi-backup-2026-12-11.json';
+const TARGET = path.join(DIR, NAME);
+const CIPHER = 'enc:QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo=';
+const NOW = Date.parse('2026-12-11T12:00:00Z');
+const NO_PREVIEW = 'Faça a prévia do backup de novo antes de aplicar: ela vale por 2 minutos e serve uma vez só.';
+const BIG = 'O arquivo é grande demais para ser um backup (o máximo é 256 KB).';
+const UNREADABLE = 'O arquivo do backup não pôde ser lido.';
+const UNREADABLE_PREFERENCES = 'As preferências atuais do app não puderam ser lidas do disco. Nada foi alterado.';
+const UNWRITABLE = 'Não foi possível gravar o arquivo do backup (código EACCES). Escolha outra pasta.';
+const NOT_APPLIED = 'O backup não pôde ser aplicado (código EACCES). As preferências ficaram como estavam.';
+// O que o arquivo de backup traz: duas chaves da lista e uma de fora (segredo da ponte da Kick), que deve ser descartada.
+const IMPORTED = { names: ['Novo 1', 'Novo 2', 'Novo 3', 'Novo 4'], economy: true, kick: { token: 'a1b2c3d4e5f60718293a4b5c6d7e8f90' } };
+
+// Preferências atuais no disco, com um pouco de tudo: o que o backup pode mudar e o que ele nunca toca.
+const current = () => JSON.stringify({ names: ['Principal', 'Farm', 'Conta 3', 'Conta 4'], url: 'https://pokeidle.io', alerts: true, economy: false,
+  votedAt: [1, 0, 0, 0], remote: { channel: 'telegram', secret: CIPHER } }, null, 2);
+const onDisk = () => JSON.parse(current());
+// Texto de um arquivo de backup; extra troca os campos do envelope.
+const backupText = (preferencias, extra = {}) => JSON.stringify({ app: 'pokeidle-multi', formato: 1, versao: '1.0.0-beta.4', criadoEm: '2026-12-10T12:00:00.000Z', preferencias, ...extra }, null, 2);
+
+// Disco em memória: arquivos por caminho, a ordem das chamadas (operação e nome do arquivo) e falhas programadas.
+function fakeDisk(files = {}) {
+  const store = new Map(Object.entries(files)), calls = [], deny = new Set();
+  const check = (op, target) => {
+    calls.push(op + ' ' + path.basename(String(target)));
+    if (deny.has(op)) throw Object.assign(new Error(op + ': Permission denied ' + target), { code: 'EACCES' });
+  };
+  return {
+    store, calls, deny,
+    mkdirSync: () => {},
+    existsSync: target => { check('exists', target); return store.has(target); },
+    statSync: target => { check('stat', target); if (!store.has(target)) throw Object.assign(new Error('ENOENT ' + target), { code: 'ENOENT' }); return { size: Buffer.byteLength(store.get(target)) }; },
+    readFileSync: target => { check('read', target); return store.get(target); },
+    writeFileSync: (target, data) => { check('write', target); store.set(target, String(data)); },
+    copyFileSync: (from, to) => { check('copy', to); store.set(to, store.get(from)); },
+    renameSync: (from, to) => { check('rename', to); store.set(to, store.get(from)); store.delete(from); },
+    rmSync: target => { check('rm', target); store.delete(target); }
+  };
+}
+
+// Sessão sobre o disco falso, com relógio e token controlados e o registro capturado em linhas.
+function setup(files = { [FILE]: current() }) {
+  const disk = fakeDisk(files), lines = [], clock = { time: NOW };
+  let tokens = 0;
+  const session = createBackupSession({ file: FILE, fs: disk, version: '1.0.0-beta.4', now: () => clock.time, token: () => 'token-' + ++tokens,
+    log: { info: text => lines.push('info: ' + text), error: text => lines.push('erro: ' + text) } });
+  return { session, disk, lines, clock };
+}
+// A função lança um erro com exatamente esta mensagem (é o que a tela recebe).
+const says = (fn, message) => assert.throws(fn, error => error instanceof Error && error.message === message);
+
+test('backupFileName sugere pokeidle-multi-backup com a data de hoje do computador; relógio quebrado não derruba o diálogo', () => {
+  assert.equal(backupFileName(new Date(2026, 11, 11, 0, 5).getTime()), NAME);
+  assert.equal(backupFileName(new Date(2026, 0, 3, 23, 59).getTime()), 'pokeidle-multi-backup-2026-01-03.json');
+  assert.equal(backupFileName(NaN), 'pokeidle-multi-backup.json');
+  assert.match(backupFileName(), /^pokeidle-multi-backup-\d{4}-\d{2}-\d{2}\.json$/);
+});
+
+test('exportTo grava as preferências do DISCO num arquivo à parte, com escrita atômica, sem mexer nas preferências do app', () => {
+  const { session, disk, lines } = setup();
+  assert.deepEqual(session.exportTo(TARGET), { descartadas: 0 });
+  const back = parseBackup(disk.store.get(TARGET)), envelope = JSON.parse(disk.store.get(TARGET));
+  assert.deepEqual([back.ok, envelope.app, envelope.formato, envelope.versao, envelope.criadoEm, back.descartadas, back.preferencias],
+    [true, 'pokeidle-multi', 1, '1.0.0-beta.4', '2026-12-11T12:00:00.000Z', 0,
+    { names: ['Principal', 'Farm', 'Conta 3', 'Conta 4'], url: 'https://pokeidle.io', alerts: true, economy: false }]);
+  assert.ok(!disk.store.get(TARGET).includes(CIPHER) && !disk.store.get(TARGET).includes('votedAt'), 'segredo e data de voto não saem');
+  assert.deepEqual(disk.calls, ['exists preferences.json', 'read preferences.json', 'write ' + NAME + '.tmp', 'rename ' + NAME], 'temporário ao lado e troca no fim');
+  assert.deepEqual([...disk.store.keys()].sort(), [FILE, TARGET].sort(), 'não sobra temporário nem outro arquivo');
+  assert.equal(disk.store.get(FILE), current(), 'as preferências do app ficam como estavam');
+  assert.deepEqual(lines, ['info: Backup exportado para ' + NAME + ': 4 preferências.']);
+});
+
+test('exportTo avisa no registro os valores que ficaram fora; o nome suspeito não aparece na linha', () => {
+  const { session, lines } = setup({ [FILE]: JSON.stringify({ names: ['Conta 1', 'meu.token=abc123', 'Conta 3', 'Conta 4'], alerts: false }) });
+  assert.deepEqual(session.exportTo(TARGET), { descartadas: 1 });
+  assert.deepEqual(lines, ['info: Backup exportado para ' + NAME + ': 2 preferências. Descartados por parecerem senha ou token: 1.']);
+});
+
+test('exportTo sem preferences.json exporta preferências vazias e não cria o arquivo do app', () => {
+  const { session, disk } = setup({});
+  assert.deepEqual([session.exportTo(TARGET), parseBackup(disk.store.get(TARGET)).preferencias], [{ descartadas: 0 }, {}]);
+  assert.ok(!disk.store.has(FILE));
+});
+
+test('exportTo com preferences.json ilegível ou travado é erro, e nada é gravado', () => {
+  const broken = setup({ [FILE]: '{quebrado' });
+  says(() => broken.session.exportTo(TARGET), UNREADABLE_PREFERENCES);
+  const locked = setup();
+  locked.disk.deny.add('read');
+  says(() => locked.session.exportTo(TARGET), 'As preferências atuais do app não puderam ser lidas do disco (código EACCES). Nada foi alterado.');
+  for (const { disk, lines } of [broken, locked]) {
+    assert.deepEqual([...disk.store.keys()], [FILE], 'nada é gravado');
+    assert.match(lines[0], /^erro: Falha ao exportar o backup \(pokeidle-multi-backup-2026-12-11\.json\): As preferências atuais do app não puderam ser lidas do disco/);
+    assert.ok(!lines[0].includes(DIR) && !lines[0].includes('quebrado'), 'sem caminho e sem conteúdo');
+  }
+});
+
+test('exportTo que falha ao gravar deixa o destino como estava, limpa o temporário e não repete o caminho', () => {
+  for (const denied of ['write', 'rename']) {
+    const { session, disk, lines } = setup({ [FILE]: current(), [TARGET]: 'backup antigo' });
+    disk.deny.add(denied);
+    says(() => session.exportTo(TARGET), UNWRITABLE);
+    assert.equal(disk.store.get(TARGET), 'backup antigo', denied);
+    assert.ok(!disk.store.has(TARGET + '.tmp'), 'o temporário some');
+    assert.deepEqual(lines, ['erro: Falha ao exportar o backup (' + NAME + '): ' + UNWRITABLE]);
+    assert.ok(!lines[0].includes(DIR) && !lines[0].includes('Permission denied'), 'o registro leva só o código do erro');
+  }
+});
+
+test('exportTo recusa por cima das preferências do app e da cópia de segurança delas, seja como for a maiúscula', () => {
+  for (const target of [FILE, BEFORE, FILE.toUpperCase(), BEFORE.toLowerCase()]) {
+    const { session, disk, lines } = setup({ [FILE]: current(), [BEFORE]: 'cópia antiga' });
+    says(() => session.exportTo(target), 'Escolha outro nome: este arquivo é o das preferências do app.');
+    assert.deepEqual(disk.calls, [], 'nem toca o disco');
+    assert.equal(disk.store.get(FILE), current()); assert.equal(disk.store.get(BEFORE), 'cópia antiga');
+    assert.equal(lines.length, 1); assert.match(lines[0], /^info: Exportação recusada: .* é arquivo do próprio app$/);
+  }
+});
+
+test('previewFrom confere o tamanho antes de ler tudo: arquivo grande nem é lido', () => {
+  const { session, disk, lines } = setup({ [TARGET]: backupText({ names: ['x'.repeat(300 * 1024), '', '', ''] }) });
+  assert.deepEqual(session.previewFrom(TARGET), { ok: false, quantas: 0, descartadas: 0, erro: BIG });
+  assert.deepEqual(disk.calls, ['stat ' + NAME]);
+  assert.deepEqual(lines, ['erro: Backup recusado (' + NAME + '): ' + BIG]);
+});
+
+test('previewFrom devolve só contagens e mensagem; o que passou fica na memória, nunca no disco nem na resposta', () => {
+  const other = path.join(DIR, 'outro.json');
+  const { session, disk, lines } = setup({ [TARGET]: backupText(IMPORTED), [other]: JSON.stringify({ nome: 'segredo-que-nao-pode-aparecer' }) });
+  const snapshot = [...disk.store.entries()];
+  const out = session.previewFrom(TARGET);
+  assert.deepEqual(out, { ok: true, quantas: 2, descartadas: 1, erro: '' });
+  assert.ok(!JSON.stringify(out).includes('Novo 1') && !JSON.stringify(out).includes('a1b2c3d4'));
+  assert.deepEqual([...disk.store.entries()], snapshot, 'nada é gravado');
+  assert.deepEqual(disk.calls, ['stat ' + NAME, 'read ' + NAME]);
+  assert.deepEqual(session.previewFrom(other), { ok: false, quantas: 0, descartadas: 0, erro: 'Este arquivo não é um backup do PokeIdle Multi.' });
+  assert.deepEqual(session.previewFrom(path.join(DIR, 'nao-existe.json')), { ok: false, quantas: 0, descartadas: 0, erro: UNREADABLE });
+  assert.deepEqual(lines, ['info: Prévia do backup ' + NAME + ': 2 preferências. Descartados: 1.',
+    'erro: Backup recusado (outro.json): Este arquivo não é um backup do PokeIdle Multi.', 'erro: Backup recusado (nao-existe.json): ' + UNREADABLE]);
+  // A prévia recusada deixa nenhuma: aplicar depois dela não usa o arquivo válido de antes.
+  says(() => session.apply(), NO_PREVIEW);
+});
+
+test('apply exige prévia: sem prévia, vencida (2 minutos) ou já usada, ele recusa sem tocar o disco', () => {
+  const none = setup();
+  says(() => none.session.apply(), NO_PREVIEW);
+  assert.deepEqual([none.disk.calls, none.lines], [[], ['erro: Backup não aplicado: não há prévia válida (não feita, vencida ou já usada).']]);
+  for (const wait of [2 * 60 * 1000, 2 * 60 * 1000 + 1, 60 * 60 * 1000]) {
+    const { session, disk, clock } = setup({ [TARGET]: backupText(IMPORTED) });
+    session.previewFrom(TARGET); disk.calls.length = 0;
+    clock.time += wait;
+    says(() => session.apply(), NO_PREVIEW);
+    assert.deepEqual(disk.calls, [], 'vencida: o disco nem é tocado');
+  }
+  const almost = setup({ [TARGET]: backupText(IMPORTED) });
+  almost.session.previewFrom(TARGET); almost.clock.time += 2 * 60 * 1000 - 1;
+  assert.deepEqual(almost.session.apply(), { ok: true, reiniciar: true }, 'um milésimo antes do prazo ainda vale');
+  const twice = setup({ [TARGET]: backupText(IMPORTED) });
+  twice.session.previewFrom(TARGET);
+  assert.deepEqual(twice.session.apply(), { ok: true, reiniciar: true });
+  const applied = twice.disk.store.get(FILE);
+  twice.disk.calls.length = 0;
+  says(() => twice.session.apply(), NO_PREVIEW);
+  assert.deepEqual([twice.disk.calls, twice.disk.store.get(FILE)], [[], applied], 'a prévia serve uma vez só');
+});
+
+test('apply guarda a cópia de segurança por cima da anterior e só então grava o backup por cima das preferências, em escrita atômica', () => {
+  const { session, disk, lines } = setup({ [FILE]: current(), [TARGET]: backupText(IMPORTED), [BEFORE]: 'cópia antiga' });
+  const memory = { names: ['Principal', 'Farm', 'Conta 3', 'Conta 4'], economy: false, alerts: true, url: 'https://pokeidle.io' };
+  session.previewFrom(TARGET); disk.calls.length = 0; lines.length = 0;
+  assert.deepEqual(session.apply(memory), { ok: true, reiniciar: true });
+  assert.equal(disk.store.get(BEFORE), current(), 'a cópia de segurança é o preferences.json de antes, por cima da antiga');
+  assert.deepEqual(JSON.parse(disk.store.get(FILE)), { ...onDisk(), names: IMPORTED.names, economy: true }, 'chaves do backup por cima; segredo e votos como estavam');
+  assert.deepEqual(disk.calls, ['exists preferences.json', 'read preferences.json', 'exists preferences.json', 'copy preferences.antes-do-backup.json.tmp',
+    'rename preferences.antes-do-backup.json', 'write preferences.json.tmp', 'rename preferences.json'], 'cópia primeiro, preferências depois, cada uma pelo temporário');
+  assert.deepEqual([...disk.store.keys()].sort(), [FILE, BEFORE, TARGET].sort(), 'nenhum temporário fica');
+  assert.deepEqual([session.applied, memory.names, memory.economy], [{ names: IMPORTED.names, economy: true }, ['Principal', 'Farm', 'Conta 3', 'Conta 4'], false], 'a memória do app não muda');
+  assert.deepEqual(lines, ['info: Backup aplicado: 2 preferências por cima das atuais; cópia de segurança em preferences.antes-do-backup.json. Vale quando o app reiniciar.']);
+});
+
+test('apply sem preferences.json no disco grava só o que veio do backup e não tem cópia de segurança a fazer', () => {
+  const { session, disk } = setup({ [TARGET]: backupText(IMPORTED) });
+  session.previewFrom(TARGET); disk.calls.length = 0;
+  assert.deepEqual(session.apply(), { ok: true, reiniciar: true });
+  assert.deepEqual(JSON.parse(disk.store.get(FILE)), { names: IMPORTED.names, economy: true });
+  assert.equal(disk.calls.includes('copy'), false);
+  assert.equal(disk.store.has(BEFORE), false);
+});
+
+test('apply que falha deixa as preferências como estavam, limpa os temporários e não gasta a prévia; o registro leva o código do erro', () => {
+  const read = ['exists preferences.json', 'read preferences.json', 'exists preferences.json'];
+  const cases = [
+    // Falta na cópia de segurança: nada mais acontece e a cópia antiga fica.
+    ['rename', 'guardar a cópia de segurança', 'cópia antiga', [...read, 'copy preferences.antes-do-backup.json.tmp', 'rename preferences.antes-do-backup.json', 'rm preferences.antes-do-backup.json.tmp']],
+    // Falha ao gravar as preferências: a cópia de segurança já foi feita e fica; as preferências não mudam.
+    ['write', 'gravar as preferências', current(), [...read, 'copy preferences.antes-do-backup.json.tmp', 'rename preferences.antes-do-backup.json', 'write preferences.json.tmp', 'rm preferences.json.tmp']]
+  ];
+  for (const [denied, stage, copy, calls] of cases) {
+    const { session, disk, lines } = setup({ [FILE]: current(), [TARGET]: backupText(IMPORTED), [BEFORE]: 'cópia antiga' });
+    session.previewFrom(TARGET); disk.calls.length = 0; lines.length = 0;
+    disk.deny.add(denied);
+    says(() => session.apply(), NOT_APPLIED);
+    assert.equal(disk.store.get(FILE), current(), denied);
+    assert.equal(disk.store.get(BEFORE), copy);
+    assert.deepEqual(disk.calls, calls);
+    assert.deepEqual(lines, ['erro: Falha ao aplicar o backup, ao ' + stage + ': ' + NOT_APPLIED]);
+    assert.ok(!lines[0].includes(DIR) && !lines[0].includes('Permission denied'));
+    assert.equal(session.applied, null, 'sem backup aplicado');
+    disk.deny.clear();
+    assert.deepEqual(session.apply(), { ok: true, reiniciar: true }, 'a prévia continua valendo para tentar de novo');
+    assert.deepEqual(JSON.parse(disk.store.get(FILE)), { ...onDisk(), names: IMPORTED.names, economy: true });
+    assert.equal(disk.store.get(BEFORE), current());
+  }
+  const unreadable = setup({ [FILE]: '{quebrado', [TARGET]: backupText(IMPORTED) });
+  unreadable.session.previewFrom(TARGET); unreadable.disk.calls.length = 0;
+  says(() => unreadable.session.apply(), UNREADABLE_PREFERENCES);
+  assert.equal(unreadable.disk.store.get(FILE), '{quebrado');
+  assert.deepEqual(unreadable.disk.calls, ['exists preferences.json', 'read preferences.json'], 'não faz cópia nem grava');
+});
+
+test('dois backups aplicados sem reiniciar se somam: o segundo não desfaz o que o primeiro trouxe e ele não tem', () => {
+  const second = path.join(DIR, 'b.json');
+  const { session, disk } = setup({ [FILE]: current(), [TARGET]: backupText(IMPORTED), [second]: backupText({ alerts: false }) });
+  session.previewFrom(TARGET); session.apply();
+  session.previewFrom(second); session.apply();
+  assert.deepEqual(JSON.parse(disk.store.get(FILE)), { ...onDisk(), names: IMPORTED.names, economy: true, alerts: false });
+  assert.deepEqual(session.applied, { names: IMPORTED.names, economy: true, alerts: false });
+  assert.equal(disk.store.get(BEFORE), JSON.stringify({ ...onDisk(), names: IMPORTED.names, economy: true }, null, 2), 'a cópia de segurança é de antes do último backup');
+});
+
+test('pin: depois de aplicar, gravar mantém o backup por cima da memória, menos o que nela mudou depois de aplicar', () => {
+  const memory = { names: ['Principal', 'Farm', 'Conta 3', 'Conta 4'], economy: false, alerts: true, votedAt: [1, 0, 0, 0], remote: { secret: CIPHER }, torreAuto: { done: ['2026-12-10', '', '', ''] } };
+  const { session } = setup({ [TARGET]: backupText({ names: IMPORTED.names, economy: true, torreAuto: { done: ['', '', '', ''] } }) });
+  for (const value of [memory, null, undefined, 'lixo', 7]) assert.equal(session.pin(value), value, 'sem backup aplicado, devolve a própria memória');
+  session.previewFrom(TARGET);
+  assert.deepEqual(session.apply(memory), { ok: true, reiniciar: true });
+  assert.deepEqual(session.pin(memory), { ...memory, names: IMPORTED.names, economy: true, torreAuto: { done: ['', '', '', ''] } }, 'chaves do backup por cima; o resto da memória como está');
+  memory.alerts = false; memory.votedAt[0] = 99; memory.torreAuto.done[0] = '2026-12-11';
+  assert.deepEqual(session.pin(memory), { ...memory, names: IMPORTED.names, economy: true }, 'o que mudou depois de aplicar fica com o valor novo');
+  assert.deepEqual([memory.names, memory.economy], [['Principal', 'Farm', 'Conta 3', 'Conta 4'], false], 'pin não altera a memória');
+  for (const value of [null, undefined, 'lixo', 7]) assert.equal(session.pin(value), value);
+});
+
+test('no processo principal, salvar passa pelo que a sessão do backup decidir: depois de aplicar, o backup fica por cima da memória', () => {
+  const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+  const start = main.indexOf('function save() {');
+  assert.ok(start > 0);
+  const file = '/dados/pokeidle/preferences.json', disk = fakeDisk();
+  const config = { names: ['Na memória', 'B', 'C', 'D'], economy: false, remote: { secret: CIPHER }, window: null };
+  const context = { fs: disk, path, configPath: file, config, appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory } };
+  vm.runInNewContext(main.slice(start, main.indexOf('\n}\n', start) + 3), context);
+  const saved = () => JSON.parse(disk.store.get(file));
+  context.save();
+  assert.deepEqual(saved(), config, 'sem backup aplicado, grava a memória como sempre');
+  const imported = { names: IMPORTED.names, economy: true };
+  context.backup.pin = memory => ({ ...memory, ...imported });
+  config.window = { bounds: { x: 1 } }; // Mudou na memória depois de aplicar.
+  context.save();
+  assert.deepEqual(saved(), { ...config, ...imported });
+  assert.deepEqual([config.names, config.economy], [['Na memória', 'B', 'C', 'D'], false], 'a memória do app não muda');
+  assert.deepEqual(disk.calls, ['write preferences.json.tmp', 'rename preferences.json', 'write preferences.json.tmp', 'rename preferences.json'], 'escrita atômica');
+});
+
+test('no processo principal, os comandos do backup chegam só pela interface principal, sem valor e depois da conferência de origem', () => {
+  const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+  const start = main.indexOf('if (BACKUP_COMMANDS.includes(command)) {');
+  assert.ok(start > 0);
+  assert.ok(main.indexOf("throw new Error('Origem inválida')") < start, 'a origem é conferida antes');
+  const block = main.slice(start, main.indexOf('\n      }\n', start));
+  assert.match(block, /if \(!allowed\('ui', command, value\)\) throw new Error\('Comando inválido'\);\s+if \(command === 'backup-export'\)/, 'valida antes de executar');
+  assert.equal((block.match(/\bvalue\b/g) || []).length, 1, 'o valor do comando só serve para a conferência: nunca vira caminho nem conteúdo');
+  assert.match(block, /dialog\.showSaveDialog\(win, \{[^\n]*defaultPath: path\.join\(downloadsFolder\(\), backupFileName\(\)\),\s+filters: \[\{ name: '[^']+', extensions: \['json'\] \}\] \}\)/);
+  assert.match(block, /return 'cancelado'; \}\s+backup\.exportTo\(choice\.filePath\);\s+return choice\.filePath;/);
+  assert.match(block, /dialog\.showOpenDialog\(win, \{[^\n]*properties: \['openFile'\],\s+filters: \[\{ name: '[^']+', extensions: \['json'\] \}\] \}\)/);
+  assert.match(block, /erro: 'cancelado' \}; \}\s+return backup\.previewFrom\(choice\.filePaths\[0\]\);/);
+  assert.match(block, /if \(command === 'backup-apply'\) return backup\.apply\(config\);\s+await restartForBackup\(\);\s+return null;/);
+  assert.match(main, /await Promise\.allSettled\(flushes\);\s+app\.relaunch\(\);\s+app\.exit\(0\);/, 'reinicia sem passar pelo fechamento comum');
+  assert.ok(main.includes("createBackupSession({ file: configPath, fs, version: app.getVersion(), log: { info: text => appLog.info('backup', text), error: text => appLog.error('backup', text) } })"),
+    'o registro do backup é o do app');
+});
+
+test('no processo principal, os comandos do backup: com valor nem abrem diálogo; cancelar não toca em nada; aplicar e reiniciar não recebem caminho', async () => {
+  const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+  const start = main.indexOf('if (BACKUP_COMMANDS.includes(command)) {');
+  const end = main.indexOf('\n      }\n', start) + '\n      }'.length; // Inclui a chave que fecha o bloco.
+  const block = main.slice(start, end);
+  const calls = [], lines = [], config = { names: ['Na memória', 'B', 'C', 'D'] };
+  const answers = { save: { canceled: false, filePath: '/pessoa/Downloads/x.json' }, open: { canceled: false, filePaths: ['/pessoa/Downloads/y.json'] } };
+  // O trecho do processo principal roda de verdade, com os diálogos e a sessão substituídos.
+  const context = {
+    BACKUP_COMMANDS, allowed, path, config, win: {}, downloadsFolder: () => '/pessoa/Downloads', backupFileName: () => NAME,
+    restartForBackup: async () => { calls.push(['restart']); },
+    dialog: {
+      showSaveDialog: async (...args) => { calls.push(['dialog-save', ...args.slice(1)]); return answers.save; },
+      showOpenDialog: async (...args) => { calls.push(['dialog-open', ...args.slice(1)]); return answers.open; }
+    },
+    appLog: { info: (origin, text) => lines.push([origin, text]) },
+    backup: {
+      exportTo: target => { calls.push(['export', target]); },
+      previewFrom: source => { calls.push(['preview', source]); return { ok: true, quantas: 3, descartadas: 0, erro: '' }; },
+      apply: memory => { calls.push(['apply', memory]); return { ok: true, reiniciar: true }; }
+    }
+  };
+  vm.runInNewContext('async function run(command, value) {\n' + block + '\n}', context);
+  // Com valor (um caminho, por exemplo), nenhum dos quatro chega a abrir diálogo ou a tocar no backup.
+  for (const name of BACKUP_COMMANDS) await assert.rejects(context.run(name, '/etc/passwd'), /Comando inválido$/);
+  assert.deepEqual(calls, []);
+  assert.equal(await context.run('state'), undefined, 'outro comando segue o caminho de sempre');
+  assert.deepEqual([await context.run('backup-export'), JSON.stringify(await context.run('backup-preview'))], ['/pessoa/Downloads/x.json', '{"ok":true,"quantas":3,"descartadas":0,"erro":""}']);
+  const filter = [{ name: 'Backup do PokeIdle Multi', extensions: ['json'] }];
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)), [ // Por JSON: as opções do diálogo nascem dentro do trecho executado.
+    ['dialog-save', { title: 'Salvar backup das configurações', defaultPath: '/pessoa/Downloads/' + NAME, filters: filter }], ['export', '/pessoa/Downloads/x.json'],
+    ['dialog-open', { title: 'Abrir backup das configurações', properties: ['openFile'], filters: filter }], ['preview', '/pessoa/Downloads/y.json']
+  ]);
+  calls.length = 0;
+  assert.deepEqual([await context.run('backup-apply'), await context.run('backup-restart')], [{ ok: true, reiniciar: true }, null]);
+  assert.deepEqual(calls, [['apply', config], ['restart']], 'aplicar recebe a memória do app para a conta do que mudou depois; reiniciar não recebe nada');
+  // Cancelar nos diálogos não exporta nem confere nenhum arquivo.
+  calls.length = 0;
+  answers.save = { canceled: true, filePath: undefined }; answers.open = { canceled: true, filePaths: [] };
+  assert.deepEqual([await context.run('backup-export'), JSON.stringify(await context.run('backup-preview'))], ['cancelado', '{"ok":false,"quantas":0,"descartadas":0,"erro":"cancelado"}']);
+  assert.ok(calls.every(call => call[0] === 'dialog-save' || call[0] === 'dialog-open'), 'nenhuma exportação nem prévia');
+  assert.deepEqual(lines.slice(-2), [['backup', 'Exportação cancelada'], ['backup', 'Prévia cancelada']]);
+});
+
+test('"Reiniciar agora" do backup manda os cookies das contas para o disco antes de relançar; pedido repetido não relança duas vezes', async () => {
+  const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+  const start = main.indexOf('async function restartForBackup() {');
+  assert.ok(start > 0);
+  const calls = [], lines = [];
+  const account = (who, mode) => ({
+    view: { webContents: mode === 'destroyed' ? { get session() { throw new Error('Object has been destroyed'); } }
+      : { session: { cookies: { flushStore: () => { calls.push('flush ' + who); return mode === 'fails' ? Promise.reject(new Error('disco')) : Promise.resolve(); } } } } }
+  });
+  const context = {
+    accounts: [{ view: null }, account(1), account(2, 'destroyed'), account(3, 'fails')], restartingForBackup: false,
+    appLog: { info: (origin, text) => lines.push([origin, text]) },
+    app: { relaunch: () => calls.push('relaunch'), exit: code => calls.push('exit ' + code) }
+  };
+  vm.runInNewContext(main.slice(start, main.indexOf('\n}\n', start) + 3), context);
+  await Promise.all([context.restartForBackup(), context.restartForBackup()]);
+  assert.deepEqual(calls, ['flush 1', 'flush 3', 'relaunch', 'exit 0'], 'conta fechada e conta cuja gravação falha não impedem o reinício');
+  assert.deepEqual(lines, [['backup', 'Reinício para valer o backup aplicado']]);
+});
+
+// O carregamento das preferências do src/main.js (valores padrão e leitura do preferences.json), rodado como está sobre o disco
+// falso: é o que acontece quando o app reinicia. Devolve a configuração carregada.
+function loadMain(disk) {
+  const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+  const start = main.indexOf('let config = { appearance: appearanceOf()'), tail = 'if (config.accountCount === 3) config.enabled[3] = false;';
+  const end = main.indexOf(tail, start);
+  assert.ok(start > 0 && end > start, 'o carregamento das preferências está onde se espera');
+  const layout = require('../src/ui-layout'), torre = require('../src/torre-auto');
+  const context = { fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
+    normalizeViewMode: layout.normalizeViewMode, normalizeConfig: require('../src/twitch-farm').normalizeConfig, normalizeLight: require('../src/light-mode').normalizeLight,
+    normalizePinned: require('../src/light-mode').normalizePinned, sanitizeTasks: require('../src/objectives').sanitizeTasks, browserIds: require('../src/browser-links').browserIds,
+    TORRE_TARGETS: torre.TARGETS, validHour: torre.validHour, ENTRY_HOUR: torre.ENTRY_HOUR, TORRE_REMIND_HOUR: torre.REMIND_HOUR,
+    REMOTE_DEFAULT_TYPES: require('../src/remote-alerts').DEFAULT_TYPES, REMOTE_CHANNELS: require('../src/remote-alerts').CHANNELS };
+  vm.runInNewContext(main.slice(start, end + tail.length) + '\nglobalThis.loaded = config;', context); // \`let\` no topo do script não vira propriedade do contexto.
+  return JSON.parse(JSON.stringify(context.loaded));
+}
+
+test('ponta a ponta: o que o backup exporta e aplica passa pelo carregamento real das preferências (src/main.js) quando o app reinicia', () => {
+  // Duas máquinas: a que exporta (A) e a que recebe o backup (B). Cada uma com os próprios segredos e dados.
+  const A = { appearance: { palette: 'brasa', density: 'compact' }, rail: { collapsed: true }, names: ['Principal', 'Farm', 'Conta 3', 'Conta 4'], url: 'https://beta.pokeidle.io/',
+    alerts: false, autoRecover: true, economy: true, keepAwake: true, enabled: [true, false, true, true], accountCount: 3, zoom: [1, 1.25, 1, 1], zoomFull: [1.5, 1, 1, 1],
+    accountAlerts: { windows: [true, true, false, true], remote: [false, true, true, true] }, order: [2, 0, 1, 3],
+    remote: { channel: 'discord', secret: CIPHER, chat: 'chat-da-maquina-A' }, kick: { enabled: true, token: 'a'.repeat(32) }, votedAt: [5, 0, 0, 0], window: { bounds: { x: 1 } } };
+  const B = { appearance: { palette: 'gelo' }, names: ['Da máquina B', 'B2', 'B3', 'B4'], url: 'https://pokeidle.io', alerts: true, autoRecover: false, economy: false, keepAwake: false,
+    enabled: [true, true, true, true], accountCount: 4, zoomFull: [1, 1, 1, 1], accountAlerts: { windows: [false, false, false, false], remote: [true, true, true, true] }, order: [0, 1, 2, 3],
+    remote: { channel: 'telegram', secret: 'enc:' + 'Y'.repeat(24), chat: 'chat-da-maquina-B' }, kick: { enabled: false, token: 'b'.repeat(32) }, votedAt: [9, 0, 0, 0], window: null };
+  const origin = setup({ [FILE]: JSON.stringify(A) });
+  origin.session.exportTo(TARGET);
+  const text = origin.disk.store.get(TARGET);
+  assert.ok(!text.includes(CIPHER) && !text.includes('chat-da-maquina-A') && !text.includes('a'.repeat(32)), 'nada de A que é segredo ou da máquina vai no arquivo');
+  // 1. Backup intacto: B reinicia com as opções de A e continua com os próprios segredos e dados.
+  const { session, disk } = setup({ [FILE]: JSON.stringify(B), [TARGET]: text });
+  assert.deepEqual(session.previewFrom(TARGET), { ok: true, quantas: 14, descartadas: 0, erro: '' }, '14 chaves da lista; segredos, votos e janela de A nem entram no arquivo');
+  const memory = structuredClone(B);
+  assert.deepEqual(session.apply(memory), { ok: true, reiniciar: true });
+  assert.deepEqual(memory, B, 'nada é aplicado na memória: só o arquivo muda');
+  const loaded = loadMain(disk);
+  assert.deepEqual([loaded.appearance.palette, loaded.appearance.density, loaded.rail.collapsed, loaded.url, loaded.alerts, loaded.autoRecover, loaded.economy, loaded.keepAwake],
+    ['brasa', 'compact', true, 'https://beta.pokeidle.io/', false, true, true, true]);
+  assert.deepEqual([loaded.names, loaded.accountCount, loaded.enabled, loaded.zoom, loaded.zoomFull, loaded.accountAlerts, loaded.order],
+    [A.names, 3, [true, false, true, false], A.zoom, A.zoomFull, A.accountAlerts, A.order], 'com 3 contas, a quarta fica desligada como o carregamento sempre fez');
+  assert.deepEqual([loaded.remote.channel, loaded.remote.secret, loaded.remote.chat, loaded.kick.token, loaded.kick.enabled, loaded.votedAt, loaded.window],
+    ['telegram', B.remote.secret, 'chat-da-maquina-B', B.kick.token, false, B.votedAt, null], 'segredos e dados de B continuam sendo de B');
+  assert.ok(!JSON.stringify(loaded).includes(CIPHER) && !JSON.stringify(loaded).includes('a'.repeat(32)));
+  // 2. Backup adulterado para apontar as contas para outro site: o endereço fica de fora e B segue no jogo.
+  const evil = setup({ [FILE]: JSON.stringify(B), [TARGET]: text.replace('https://beta.pokeidle.io/', 'https://pokeidle.io.evil.com/') });
+  assert.deepEqual(evil.session.previewFrom(TARGET), { ok: true, quantas: 13, descartadas: 1, erro: '' }, 'o endereço adulterado é descartado e contado');
+  evil.session.apply();
+  assert.equal(loadMain(evil.disk).url, 'https://pokeidle.io');
+});
+
+

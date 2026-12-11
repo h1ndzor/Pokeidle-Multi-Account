@@ -155,4 +155,4 @@ function mergeInto(saved, preferencias) {
   return Object.assign({ ...cloneOf(container(saved) ? saved : {}) }, pick(preferencias, fresh()));
 }
 
-module.exports = { exportOf, parseBackup, mergeInto, gameURL };
+module.exports = { exportOf, parseBackup, mergeInto, gameURL, MAX_BYTES };

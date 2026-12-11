@@ -21,8 +21,9 @@ const { createUltra } = require('./ultra');
 const { createRemoteAlerts, validSecret, validChat, CHANNELS: REMOTE_CHANNELS, DEFAULT_TYPES: REMOTE_DEFAULT_TYPES } = require('./remote-alerts');
 const { createPasse } = require('./passe');
 const { createTorreAuto, TARGETS: TORRE_TARGETS, validHour, ENTRY_HOUR, REMIND_HOUR: TORRE_REMIND_HOUR } = require('./torre-auto');
-const { allowed, LOG_COMMANDS } = require('./command-guard');
+const { allowed, LOG_COMMANDS, BACKUP_COMMANDS } = require('./command-guard');
 const { createAppLog, createBurstGuard, describe, gone, localStamp } = require('./app-log');
+const { createBackupSession, backupFileName } = require('./backup-session');
 const { focusRects, frame, COMPACT_WIDTH, normalizeRail, normalizeViewMode, slotRect } = require('./ui-layout');
 const { createKickWatch } = require('./kick-watch');
 const { createKickBridge } = require('./kick-bridge');
@@ -58,6 +59,9 @@ process.on('uncaughtException', error => {
 });
 process.on('unhandledRejection', reason => appLog.error('processo', 'Promessa rejeitada sem tratamento: ' + describe(reason)));
 process.on('exit', () => appLog.info('app', 'Fim'));
+// Backup das configurações (Ajustes): lê e grava o preferences.json do disco; a memória do app só muda quando ele reinicia.
+// O registro do backup leva só nome de arquivo, contagens e código de erro.
+const backup = createBackupSession({ file: configPath, fs, version: app.getVersion(), log: { info: text => appLog.info('backup', text), error: text => appLog.error('backup', text) } });
 const uiPath = path.join(__dirname, 'index.html');
 const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
@@ -583,13 +587,31 @@ async function twitchCommand(command, value) {
   }
 }
 
+// Depois de aplicar um backup, o preferences.json é o do backup e tem de continuar sendo: cada gravação põe de novo o backup
+// por cima da memória (backup.pin). Sem isto, um salvar comum daqui até o reinício (voto, posição da janela, opção mudada)
+// gravaria a memória, que ainda não tem o backup, e o desfaria.
 function save() {
   try {
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
     const temporary = `${configPath}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(config, null, 2));
+    fs.writeFileSync(temporary, JSON.stringify(backup.pin(config), null, 2));
     fs.renameSync(temporary, configPath);
   } catch (error) { appLog.error('preferencias', 'Não foi possível salvar as preferências: ' + describe(error)); throw error; }
+}
+// Pasta de Downloads para o diálogo de salvar o backup; se o sistema não a informa, o diálogo recebe só o nome do arquivo.
+function downloadsFolder() { try { return app.getPath('downloads'); } catch { return ''; } }
+// "Reiniciar agora" depois de aplicar um backup: o app abre de novo e carrega as preferências do disco. Não passa pelo
+// fechamento comum; como nele e na atualização, os cookies pendentes das contas vão para o disco antes de sair. Um segundo
+// pedido enquanto isso acontece não relança o app de novo.
+let restartingForBackup = false;
+async function restartForBackup() {
+  if (restartingForBackup) return;
+  restartingForBackup = true;
+  appLog.info('backup', 'Reinício para valer o backup aplicado');
+  const flushes = accounts.flatMap(account => { try { return account.view ? [account.view.webContents.session.cookies.flushStore()] : []; } catch { return []; } });
+  await Promise.allSettled(flushes);
+  app.relaunch();
+  app.exit(0);
 }
 // Contas na ordem em que aparecem na grade (no modo de 3 contas, só as três primeiras contas).
 function visibleOrder() { return config.order.filter(id => id < config.accountCount); }
@@ -1259,6 +1281,27 @@ else {
         }
         if (command === 'log-clear' && !appLog.clear()) throw new Error('Não foi possível limpar o registro. Feche o arquivo de log aberto em outro programa e tente de novo.');
         return appLog.read(150).join('\n');
+      }
+      if (BACKUP_COMMANDS.includes(command)) {
+        // Backup das configurações: sem valor. Exportar e conferir escolhem o arquivo nos diálogos do sistema; aplicar usa a
+        // prévia validada que ficou na memória do processo principal; reiniciar fecha o app, que abre de novo com o backup.
+        if (!allowed('ui', command, value)) throw new Error('Comando inválido');
+        if (command === 'backup-export') {
+          const choice = await dialog.showSaveDialog(win, { title: 'Salvar backup das configurações', defaultPath: path.join(downloadsFolder(), backupFileName()),
+            filters: [{ name: 'Backup do PokeIdle Multi', extensions: ['json'] }] });
+          if (choice.canceled || !choice.filePath) { appLog.info('backup', 'Exportação cancelada'); return 'cancelado'; }
+          backup.exportTo(choice.filePath);
+          return choice.filePath;
+        }
+        if (command === 'backup-preview') {
+          const choice = await dialog.showOpenDialog(win, { title: 'Abrir backup das configurações', properties: ['openFile'],
+            filters: [{ name: 'Backup do PokeIdle Multi', extensions: ['json'] }] });
+          if (choice.canceled || !choice.filePaths[0]) { appLog.info('backup', 'Prévia cancelada'); return { ok: false, quantas: 0, descartadas: 0, erro: 'cancelado' }; }
+          return backup.previewFrom(choice.filePaths[0]);
+        }
+        if (command === 'backup-apply') return backup.apply(config);
+        await restartForBackup();
+        return null;
       }
       if (command === 'state') return state();
       if (command === 'report-toggle') {
