@@ -147,3 +147,19 @@ test('o clique usa a lista "Equipe" do jogo e respeita o bloqueio de nível', ()
   assert.equal(vm.runInContext(clickScript(7), context), 'sem-linha');
   assert.deepEqual(clicked, [1]);
 });
+
+test('selo aumenta a nota só em andar múltiplo; ganho mínimo continua 50%', async () => {
+  const { scoreScript } = require('../src/torre-swap');
+  const especie = { nome:'X', tipos:['FIRE'], golpes:[] };
+  for (const [quantidade, selo, nota] of [[1,true,132],[2,false,132],[2,true,152]]) {
+    const info = { tipo:'comum', especies:Array(quantidade).fill(1) };
+    const linha = { dataset:{id:'2'}, classList:{contains:()=>false}, querySelector:q => selo && q === '.trr-selo-aoe' };
+    const code = scoreScript({ andar:1, rotacao:1, equipe:[{id:2,speciesId:1,tipos:['FIRE'],level:2,poder:132,hp:1}] })
+      .replaceAll('await import(', 'await modulo(');
+    const r = await vm.runInNewContext(code, { window:{__pokeMultiCatalogo:new Map([[1,especie]])},
+      document:{querySelectorAll:()=>[linha]}, modulo:async () => ({rotacaoTorreValida:()=>true,
+        infoDoAndar:()=>info, efetividade:()=>1, podeUsarPokemon:()=>true}) });
+    assert.equal(r.notas[0].nota, nota);
+    assert.equal(Boolean(choose({notes:[n(1,100),r.notas[0]],activeId:1,homeId:1})), nota >= 150);
+  }
+});

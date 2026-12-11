@@ -84,3 +84,5 @@ Pode se inspirar na organização das telas; nunca copiar código, textos, image
 - **Kick: Daily Reward sozinho:** a aba mais antiga abre o Daily Reward e resgata quando liberar (script 1.2.0).
 - **Kick: pontos parados e recarga:** o aviso de pontos só conta desde que a aba chegou no canal; aba em segundo plano não é mais recarregada em ciclo.
 - **Sniper:** aviso de compra sem "N×" repetido no nome e sem "por 0".
+
+- Torre: implementada distribuição do AoE por chefe, com prioridade de resgate quando restam menos de três vivos e bônus de 15% na troca contra múltiplos oponentes.

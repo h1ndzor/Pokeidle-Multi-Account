@@ -271,7 +271,6 @@ function createGameState({ now = Date.now } = {}) {
         || !Number.isSafeInteger(t.escolha?.ate) || t.escolha.ate <= 0) return null;
       const aoe = Array.isArray(t.aoe) && t.aoe.every(id => Number.isSafeInteger(id) && id > 0) ? t.aoe : null;
       return { andar: t.andar, ate: t.escolha.ate, tipoAndar: t.escolha.tipo, principalId,
-        aoeJaDado: aoe ? aoe.length > 0 : null,
         equipe: [...choiceTeam.values()].map(m => ({ ...m, temAoE: aoe ? aoe.includes(m.id) : null })) };
     },
     choiceFields() {

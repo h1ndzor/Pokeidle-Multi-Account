@@ -11,8 +11,7 @@ function simulation() {
   const timers = [], events = [], actions = [], states = [], flags = [true,true,false,false];
   for (let i = 0; i < 4; i++) states.push({ online: true, inside: false, outside: true, active: 11, clock: { offset: 0, error: 100 } });
   const games = states.map(s => ({ choiceWindow: () => s, activeId: () => s.active, choiceClock: () => s.clock,
-    choicePolicyInput: principalId => ({ principalId, tipoAndar: s.tipo, equipe: [{ id: 11, hp: 100, hpMax: 100, caido: false, temAoE: false }],
-      aoeJaDado: false }) }));
+    choicePolicyInput: principalId => ({ principalId, tipoAndar: s.tipo, equipe: [11,12].map(id => ({ id, hp: 100, hpMax: 100, caido: false, temAoE: s.seloAusente ? null : false })) }) }));
   const runner = createChoiceRunner({ enabled: i => flags[i], now: () => time, random: () => 0, later: (fn, ms) => timers.push({ fn, ms }),
     changed() {}, remember: (i,t) => events.push([i,t]), run: async (i, code) => {
       const pos = code.lastIndexOf(')(');
@@ -36,7 +35,8 @@ test('duas contas, principal congelado, uma tentativa e trava até o novo andar'
   assert.equal(a.runner.blocked(0), true);
   a.update(0, { pending:false }); assert.equal(a.runner.blocked(0),true);
   a.update(0, { andar:11 }); assert.equal(a.runner.blocked(0),false);
-  a.choice(0,{ andar:20, ate:24000 }); await flush(); await a.tick(); assert.equal(a.actions.at(-1)[1],'cura');
+  a.choice(0,{ andar:20, ate:24000 }); await flush(); await a.tick(); assert.deepEqual(a.actions.at(-1),[0,'aoe',12]);
+  a.choice(0,{andar:30, ate:32000, seloAusente:true}); await flush(); await a.tick(); assert.equal(a.actions.length,3);
 });
 
 test('sem folga ou relógio, saída, reconexão, navegação e desativação não clicam', async () => {

@@ -1,6 +1,6 @@
 const { decidir } = require('./torre-escolha');
 const { script } = require('./torre-escolha-dom');
-const labels = { aoe: 'AoE no principal', cura: 'cura da equipe', reviver: 'reviver um caído', dano: 'mais dano', defesa: 'menos dano recebido' };
+const labels = { aoe: 'AoE 3×3', cura: 'cura da equipe', reviver: 'reviver um caído', dano: 'mais dano', defesa: 'menos dano recebido' };
 const reasons = new Set(['origem','documento','painel','interação humana','fila de recompensas','interação ou documento alterado',
   'painel trocado','painel fora do topo','andar divergente','tipo divergente','prazo divergente','seleção inicial alterada',
   'opção inválida','opção ambígua','alvo inválido','alvo ausente ou coberto']);
@@ -8,7 +8,7 @@ function createChoiceRunner({ enabled, run, remember, changed, now = Date.now, r
   later = (fn, ms) => setTimeout(fn, ms) }) {
   const slots = new Map();
   let serial = 0;
-  const fresh = () => ({ outside: false, floor: null, principal: null, lock: null, seen: new Set(), token: null, status: '', aoe: false });
+  const fresh = () => ({ outside: false, floor: null, principal: null, lock: null, seen: new Set(), token: null, status: '', aoe: new Set() });
   const get = i => { if (!slots.has(i)) slots.set(i, fresh()); return slots.get(i); };
   const report = (i, a, text) => { a.status = text; remember(i, text); changed(); };
   function observe(i, g) {
@@ -43,7 +43,8 @@ function createChoiceRunner({ enabled, run, remember, changed, now = Date.now, r
     const skip = reason => { if (current()) report(i, a, 'Deixou o padrão: ' + reason); };
     const input = () => {
       const data = g.choicePolicyInput(a.principal);
-      if (data && a.aoe) data.aoeJaDado = true;
+      if (Array.isArray(data?.equipe)) return { ...data, equipe: data.equipe.map(p =>
+        p?.temAoE === false && a.aoe.has(p.id) ? { ...p, temAoE: true } : p) };
       return data;
     };
     const left = clock => clock ? s.ate - now() - clock.offset - clock.error : -Infinity;
@@ -70,7 +71,7 @@ function createChoiceRunner({ enabled, run, remember, changed, now = Date.now, r
           ...clock, sent: now(), op: decision.opcao, id: decision.alvoId })); } catch { result = 'incerta'; }
         if (slots.get(i) !== a) return;
         if (result === 'incerta' || result === 'ok') {
-          if (decision.opcao === 'aoe') a.aoe = true;
+          if (decision.opcao === 'aoe') a.aoe.add(decision.alvoId);
           report(i, a, result === 'ok' ? 'Escolheu: ' + labels[decision.opcao] : 'Seleção marcada; confirmação não verificada');
         } else skip(reasons.has(result) ? result : 'janela não confirmada');
       }, delay);

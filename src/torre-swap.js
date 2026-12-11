@@ -12,6 +12,7 @@
 // vantagem nas hunts do "welcome", os golpes e tipos das espécies do catálogo que o cliente usa. A conta roda dentro
 // da página do jogo (executeJavaScript), com os módulos do próprio jogo.
 
+const BONUS_AOE = 1.15;
 const GAIN = 1.5; // quanto a nota precisa crescer para valer a troca
 const MIN_GAP_MS = 45000; // entre duas trocas da mesma conta
 const SETTLE_MS = 3000; // espera o andar novo começar antes de avaliar
@@ -99,7 +100,7 @@ function scoreScript(data) {
     const linha = linhas.get(String(p.id));
     return {
       id: p.id, nome: p.nome, ataque: Math.round(ataque * 100) / 100, defesa: Math.round(defesa * 100) / 100,
-      nota: Math.round(p.poder * ataque / Math.sqrt(Math.max(0.25, defesa))),
+      nota: Math.round(p.poder * (oponentes.length >= 2 && linha?.querySelector('.trr-selo-aoe') ? ${BONUS_AOE} : 1) * ataque / Math.sqrt(Math.max(0.25, defesa))),
       usavel: p.hp > 0 && podeUsar(dados.nivelTreinador, p) && Boolean(linha) && !linha.classList.contains('pl-bloqueado'),
     };
   });

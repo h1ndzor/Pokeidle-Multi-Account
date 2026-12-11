@@ -1,10 +1,10 @@
 // Decide sem agir no jogo. "padrao" significa não tocar na janela, nem confirmar.
-const politicaPadrao = Object.freeze({ limiarDefesaPct: 35 });
+const politicaPadrao = Object.freeze({ limiarDefesaPct: 35, vivosMinimosParaAoE: 3 });
 const padrao = motivo => ({ opcao: 'padrao', motivo });
 const numero = Number.isFinite;
 const idValido = id => Number.isSafeInteger(id) && id > 0;
 
-function alvoReviver(candidatos, principalId) {
+function escolherAlvo(candidatos, principalId) {
   // Só comparar métricas conhecidas para todos os empatados; nunca usar a ordem da lista.
   for (const campo of ['poder', 'nivel']) {
     if (candidatos.length === 1) break;
@@ -12,10 +12,11 @@ function alvoReviver(candidatos, principalId) {
     const maior = candidatos.reduce((n, p) => Math.max(n, p[campo]), 0);
     candidatos = candidatos.filter(p => p[campo] === maior);
   }
-  return candidatos.length === 1 ? candidatos[0] : candidatos.find(p => p.id === principalId);
+  return candidatos.length === 1 ? candidatos[0] : candidatos.find(p => p.id === principalId)
+    ?? candidatos.reduce((a, b) => a.id < b.id ? a : b);
 }
 
-function avaliar({ tipoAndar, equipe, principalId, aoeJaDado, politica = politicaPadrao }) {
+function avaliar({ tipoAndar, equipe, principalId, politica = politicaPadrao }) {
   if (!['chefe', 'comum'].includes(tipoAndar) || !Array.isArray(equipe) || !equipe.length)
     return padrao('Andar ou equipe desconhecidos.');
   const ids = new Set();
@@ -32,17 +33,17 @@ function avaliar({ tipoAndar, equipe, principalId, aoeJaDado, politica = politic
     return media < limiar ? { opcao: 'defesa', motivo: 'Vida média abaixo do limite.' }
       : { opcao: 'dano', motivo: 'Vida média no limite ou acima.' };
   }
+  const minimo = politica.vivosMinimosParaAoE;
+  if (!Number.isSafeInteger(minimo) || minimo < 1 || equipe.some(p => typeof p.temAoE !== 'boolean'))
+    return padrao('Política ou estado do AoE desconhecido.');
+  const vivos = equipe.filter(p => !p.caido);
   const caidos = equipe.filter(p => p.caido);
-  if (caidos.length) {
-    const alvo = alvoReviver(caidos, principalId);
-    return alvo ? { opcao: 'reviver', alvoId: alvo.id, motivo: 'Recuperar um integrante caído.' }
-      : padrao('Não há desempate seguro para reviver.');
-  }
-  if (typeof aoeJaDado !== 'boolean' || equipe.some(p => typeof p.temAoE !== 'boolean')
-    || (!aoeJaDado && equipe.some(p => p.temAoE))) return padrao('Estado do AoE desconhecido ou conflitante.');
-  if (aoeJaDado) return { opcao: 'cura', motivo: 'O AoE já foi concedido nesta subida.' };
-  if (!ids.has(principalId)) return padrao('Principal não identificado na equipe.');
-  return { opcao: 'aoe', alvoId: principalId, motivo: 'Primeiro AoE da subida para o principal.' };
+  const candidatos = vivos.filter(p => !p.temAoE);
+  if (caidos.length && (vivos.length < minimo || !candidatos.length))
+    return { opcao: 'reviver', alvoId: escolherAlvo(caidos, principalId).id, motivo: 'Recuperar um integrante caído.' };
+  if (candidatos.length)
+    return { opcao: 'aoe', alvoId: escolherAlvo(candidatos, principalId).id, motivo: 'Ampliar a cobertura de AoE.' };
+  return { opcao: 'cura', motivo: 'Toda a equipe já tem AoE.' };
 }
 
 function decidir(dados) {

@@ -2,7 +2,7 @@
 
 1. Nas quatro contas, confira que a opção começa desligada. Em **Automação → Torre**, ligue **uma só** antes da subida. Em **Por conta**, confira a mesma conta. Anote qual Pokémon está em campo na entrada. Não compre uma entrada extra só para testar.
 2. No primeiro andar comum disponível, deixe a janela aparecer e não clique. Nos **últimos avisos**, compare tipo, andar e segundos do DOM/estado (tolerância de 2 s). Em **Por conta**, veja “Escolheu” ou “Deixou o padrão: motivo”. Confira no próprio jogo o bônus do andar seguinte; o texto do app não basta.
-3. Se houver janela depois do chefe, confira a ordem revive → primeiro AoE no principal → cura. Para AoE, procure o selo **3×3** no principal. Não deve haver escolha no último andar, nem clique da troca enquanto aguarda subir.
+3. Confira um novo selo 3×3 por chefe até cobrir a equipe, sem repetir. Com caídos e até dois vivos deve reviver antes; sem candidatos deve reviver ou curar. No último andar não escolhe; enquanto aguarda subir não troca.
 4. Em outra oportunidade, escolha manualmente antes da espera terminar ou deixe o loot aberto até faltar tempo. O app não deve fechar loot, sobrescrever sua seleção nem tentar novamente. Nas outras contas não deve haver tentativa automática.
 5. Se divergir, desligue nessa conta. Capture **só** a janela de vantagem (andar, contador e seleção) e a linha de diagnóstico/último evento, mais o bônus ou selo observado. Recorte ou cubra nomes, IDs, retratos da conta e chat; não envie os arquivos do perfil.
 
