@@ -36,10 +36,20 @@ function teamMember(p) {
     tmElemental: p.tmElemental ? text(p.tmElemental, 12).toUpperCase() : null };
 }
 
+// Fonte da política de escolha, independente dos defaults históricos de teamMember.
+// Não publica a equipe. Valores ausentes/inválidos não viram HP zero.
+const choiceNumber = n => Number.isFinite(n) ? n : null;
+function choiceMember(p) {
+  return { id: p.id, hp: choiceNumber(p.hp), hpMax: choiceNumber(p.maxHp),
+    caido: Number.isFinite(p.hp) ? p.hp === 0 : null,
+    nivel: choiceNumber(p.level), poder: choiceNumber(p.poder) };
+}
+
 const PACE_KEEP_MS = 80 * 60000;
 
 function createGameState({ now = Date.now } = {}) {
   let hasTeam = false;
+  const choiceTeam = new Map();
   let fields = null; // os campos do estado que importam aqui, já juntados
   let team = new Map(); // equipe (pokémon com slot), atualizada como o jogo junta: lista inteira, pkMud e pkFora
   let typeChart = null, amplification = 1.5, towerRotation = null;
@@ -63,6 +73,21 @@ function createGameState({ now = Date.now } = {}) {
     const { pokemons, pkMud, pkFora, dexMud: _dm, dexFora: _df, pokedex: _px, cheio, ...rest } = partial;
     const restart = full || cheio || !fields;
     if (restart || Array.isArray(pokemons)) hasTeam = Array.isArray(pokemons);
+    if (restart || Array.isArray(pokemons)) choiceTeam.clear();
+    const updateChoice = p => {
+      if (!p || !Number.isSafeInteger(p.id) || p.id <= 0 || !Object.hasOwn(p, 'slot')) { hasTeam = false; return; }
+      if (p.slot === null) choiceTeam.delete(p.id);
+      else choiceTeam.set(p.id, choiceMember(p));
+    };
+    if (Array.isArray(pokemons)) {
+      const ids = new Set();
+      for (const p of pokemons) {
+        if (ids.has(p?.id)) hasTeam = false;
+        ids.add(p?.id); updateChoice(p);
+      }
+    }
+    if (Array.isArray(pkMud)) for (const p of pkMud) updateChoice(p);
+    if (Array.isArray(pkFora)) for (const id of pkFora) choiceTeam.delete(id);
     fields = restart ? rest : Object.assign(fields, rest);
     if (restart || Array.isArray(pokemons)) team = new Map((Array.isArray(pokemons) ? pokemons : []).map(teamMember).filter(Boolean).map(m => [m.id, m]));
     for (const p of Array.isArray(pkMud) ? pkMud : []) { const m = teamMember(p); if (m) team.set(m.id, m); else if (p?.id != null) team.delete(p.id); }
@@ -141,7 +166,7 @@ function createGameState({ now = Date.now } = {}) {
     onFrame,
     socketOpened() { socketOpen = true; },
     socketClosed() { socketOpen = false; socketClosedAt = now(); },
-    reset() { hasTeam = false; fields = null; team = new Map(); probe = null; socketOpen = false; socketClosedAt = 0; lastFrameAt = 0; lastPlace = null; placeSince = now(); paceSamples = []; },
+    reset() { choiceTeam.clear(); hasTeam = false; fields = null; team = new Map(); probe = null; socketOpen = false; socketClosedAt = 0; lastFrameAt = 0; lastPlace = null; placeSince = now(); paceSamples = []; },
     setProbe(result) {
       if (!result || typeof result !== 'object') return;
       probe = result; probeAt = now();
@@ -209,6 +234,16 @@ function createGameState({ now = Date.now } = {}) {
     },
     vote: () => Boolean(probe?.vote),
     stats: () => ({ ...stats }),
+    choicePolicyInput(principalId) {
+      const t = fields?.torre;
+      if (!socketOpen || fields?.noCentro !== false || !hasTeam || !choiceTeam.has(principalId)
+        || !Number.isSafeInteger(t?.andar) || t.andar < 1 || !Number.isSafeInteger(t.alvo) || t.andar >= t.alvo
+        || !Number.isSafeInteger(t.escolha?.ate) || t.escolha.ate <= 0) return null;
+      const aoe = Array.isArray(t.aoe) && t.aoe.every(id => Number.isSafeInteger(id) && id > 0) ? t.aoe : null;
+      return { andar: t.andar, ate: t.escolha.ate, tipoAndar: t.escolha.tipo, principalId,
+        aoeJaDado: aoe ? aoe.length > 0 : null,
+        equipe: [...choiceTeam.values()].map(m => ({ ...m, temAoE: aoe ? aoe.includes(m.id) : null })) };
+    },
     choiceFields() {
       const t = fields?.torre;
       return { andar: Number.isSafeInteger(t?.andar), ate: Number.isSafeInteger(t?.escolha?.ate),
