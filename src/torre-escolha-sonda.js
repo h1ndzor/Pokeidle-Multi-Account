@@ -1,0 +1,46 @@
+// Só lê a janela do jogo, no mundo isolado da conta. Nunca devolve texto livre,
+// IDs ou o conteúdo do painel. A raiz é reutilizada pelo jogo; a arte é nova.
+function nextPanel() {
+  if (location.origin !== 'https://pokeidle.io') return null;
+  const root = document.querySelector('#recompensa');
+  if (!root) return null;
+  const seen = globalThis.towerProbeSeen ??= new WeakSet();
+  return new Promise(resolve => {
+    const observer = new MutationObserver(inspect);
+    function inspect() {
+      if (!root.matches('.rc-torre-escolha[aria-hidden="false"]:not(.hidden)')) return;
+      const art = root.querySelector('#rc-arte .trr-esc');
+      if (!art || seen.has(art)) return;
+      seen.add(art);
+      observer.disconnect();
+      const prazo = root.querySelector('.trr-esc-prazo')?.textContent ?? '';
+      // Nas três traduções do jogo o contador antecede " s;" (antes da opção/nome).
+      const match = /^[^;:\d]*(\d{1,2})\s+s;/.exec(prazo);
+      resolve({
+        tipo: art.classList.contains('trr-esc-chefe') ? 'chefe' : art.classList.contains('trr-esc-comum') ? 'comum' : null,
+        cartoes: art.querySelectorAll('.trr-esc-op[data-op]').length,
+        alvos: art.querySelectorAll('button.trr-esc-pk[data-pk]').length,
+        segundos: match ? Number(match[1]) : null
+      });
+    }
+    observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'aria-hidden'] });
+    inspect();
+  });
+}
+
+async function probePanels({ read, current, fields, log }) {
+  while (current()) {
+    let panel;
+    try { panel = await read('(' + nextPanel.toString() + ')()'); } catch { return; }
+    if (!current() || !panel) return;
+    const tipo = ['chefe', 'comum'].includes(panel.tipo) ? panel.tipo : 'desconhecido';
+    const count = n => Number.isSafeInteger(n) && n >= 0 && n <= 100 ? n : '?';
+    const f = fields() ?? {};
+    const presentes = ['andar', 'ate', 'equipe', 'aoe', 'relogio'].map(k => k + '=' + (f[k] === true)).join(' ');
+    const segundos = count(panel.segundos);
+    log('torre-escolha', tipo + '; ' + presentes + '; cartões=' + count(panel.cartoes) + '; alvos=' + count(panel.alvos)
+      + '; segundos=' + segundos + '; omissão=' + (segundos === '?' ? 'prazo ilegível' : 'sondagem somente leitura'));
+  }
+}
+
+module.exports = { nextPanel, probePanels };
