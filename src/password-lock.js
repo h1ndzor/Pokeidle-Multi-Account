@@ -10,7 +10,11 @@ function passwordLock(file, { now = Date.now, log = () => {} } = {}) {
   let record = null;
   try {
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (!/^[0-9a-f]{32}$/.test(data.salt) || !/^[0-9a-f]{64}$/.test(data.hash) ||
+    if (!data || typeof data !== 'object' || Array.isArray(data) ||
+      Object.keys(data).some(k => !['salt','hash','params','minutes','failures','lastFailure'].includes(k)) ||
+      typeof data.salt !== 'string' || typeof data.hash !== 'string' ||
+      !data.params || Object.keys(data.params).length !== 3 ||
+      !/^[0-9a-f]{32}$/.test(data.salt) || !/^[0-9a-f]{64}$/.test(data.hash) ||
       !Object.keys(PARAMS).every(k => data.params?.[k] === PARAMS[k]) || !intervals.includes(data.minutes)) throw Error();
     if (Object.hasOwn(data, 'failures') || Object.hasOwn(data, 'lastFailure')) {
       if (!Number.isSafeInteger(data.failures) || data.failures < 0 || data.failures > 7 ||
@@ -54,6 +58,7 @@ function passwordLock(file, { now = Date.now, log = () => {} } = {}) {
       if (record) verify(current);
       if (action === 'remove' && record) { fs.unlinkSync(file); record = null; return; }
       if (!intervals.includes(minutes)) throw Error('Tempo inválido.');
+      if (record && action === 'save' && password === '' && confirmation === '') { save({ ...record, minutes }); return; }
       if (action !== 'save' || typeof password !== 'string' || [...password].length < 6 ||
           password.length > 256 || password !== confirmation) throw Error('Informe e confirme uma senha com pelo menos 6 caracteres.');
       const salt = crypto.randomBytes(16).toString('hex');

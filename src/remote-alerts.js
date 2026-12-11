@@ -39,6 +39,7 @@ function buildRequest({ channel, secret, chat }, title, body) {
 // settings(): { channel, secret, chat, types } com o segredo já aberto. changed(): atualiza a tela.
 function createRemoteAlerts({ settings, fetch = globalThis.fetch, now = Date.now, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), changed = () => {} }) {
   const queue = [];
+  const pending = new Set();
   let sending = false;
   let status = { at: 0, ok: null, text: '' };
 
@@ -46,14 +47,14 @@ function createRemoteAlerts({ settings, fetch = globalThis.fetch, now = Date.now
     const s = settings();
     if (!ready(s)) return { ok: false, text: 'canal não configurado' };
     const { url, init } = buildRequest(s, title, body);
-    const controller = new AbortController();
+    const controller = new AbortController(); pending.add(controller);
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
       const response = await fetch(url, { ...init, signal: controller.signal });
       return response.ok ? { ok: true, text: 'enviado' } : { ok: false, text: `o ${CHANNEL_NAMES[s.channel]} recusou (${response.status})` };
     } catch (error) {
       return { ok: false, text: error?.name === 'AbortError' ? 'sem resposta em 10 s' : 'sem conexão' };
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer); pending.delete(controller); }
   }
   function record(result) { status = { at: now(), ok: result.ok, text: result.text }; changed(); }
   async function pump() {
@@ -69,6 +70,7 @@ function createRemoteAlerts({ settings, fetch = globalThis.fetch, now = Date.now
   }
 
   return {
+    pause() { queue.length = 0; for (const controller of pending) controller.abort(); },
     // Um aviso de "Últimos avisos". Devolve se entrou na fila.
     forward({ type, title, text }) {
       const s = settings();
@@ -83,7 +85,7 @@ function createRemoteAlerts({ settings, fetch = globalThis.fetch, now = Date.now
     async discoverChat() {
       const s = settings();
       if (s.channel !== 'telegram' || !validSecret('telegram', s.secret)) throw new Error('Cole o token do bot e clique em Salvar primeiro.');
-      const controller = new AbortController();
+      const controller = new AbortController(); pending.add(controller);
       const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
       let data;
       try {
@@ -93,7 +95,7 @@ function createRemoteAlerts({ settings, fetch = globalThis.fetch, now = Date.now
       } catch (error) {
         if (error?.name === 'AbortError') throw new Error('O Telegram não respondeu em 10 s.');
         throw error instanceof TypeError ? new Error('Sem conexão com o Telegram.') : error;
-      } finally { clearTimeout(timer); }
+      } finally { clearTimeout(timer); pending.delete(controller); }
       const chats = (Array.isArray(data?.result) ? data.result : [])
         .map(u => (u?.message ?? u?.edited_message ?? u?.channel_post ?? u?.my_chat_member)?.chat)
         .filter(c => c && (typeof c.id === 'number' || typeof c.id === 'string'));

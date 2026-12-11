@@ -5,7 +5,16 @@ const LOG_COMMANDS = ['log-read', 'log-clear', 'log-open-folder'];
 // Backup das configurações: só a interface principal exporta, confere, aplica e reinicia, e sempre sem valor (o caminho e o
 // conteúdo do arquivo ficam nos diálogos e na memória do processo principal, nunca vindos da tela).
 const BACKUP_COMMANDS = ['backup-export', 'backup-preview', 'backup-apply', 'backup-restart'];
-function allowed(origin, command, value) {
+function allowed(origin, command, value, locked = false) {
+  if (locked) return origin === 'lock' && (command === 'state' && value === undefined ||
+    command === 'password-unlock' && typeof value === 'string' && value.length <= 256);
+  if (command === 'password-now') return origin === 'ui' && value === undefined;
+  if (command === 'password-save' || command === 'password-remove') {
+    if (origin !== 'ui' || !value || typeof value !== 'object' || Array.isArray(value)) return false;
+    const keys = command === 'password-save' ? ['current','password','confirmation','minutes'] : ['current'];
+    return Object.keys(value).length === keys.length && keys.every(k => k === 'minutes'
+      ? [0,5,15,30,60].includes(value[k]) : typeof value[k] === 'string' && value[k].length <= 256);
+  }
   if (command === 'release-notes-dismiss') return origin === 'ui' && value === undefined;
   if (command === 'profile-apply') return origin === 'ui' && require('./performance-profiles').valid(value);
   if (command === 'profile-undo') return origin === 'ui' && value === undefined;

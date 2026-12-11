@@ -1,5 +1,5 @@
 // Processo principal: cria as janelas e mantém as quatro sessões vivas.
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, Tray, nativeImage, shell, dialog, Notification, net, session, powerSaveBlocker, screen, safeStorage, clipboard } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, Menu, Tray, nativeImage, shell, dialog: nativeDialog, Notification, net, session, powerSaveBlocker, screen, safeStorage, clipboard } = require('electron');
 const { createAutostart } = require('./autostart');
 const { createTrayControl } = require('./tray');
 const { reportOf, normalizeBounds } = require('./report');
@@ -186,7 +186,49 @@ if (config.accountCount === 3) config.enabled[3] = false;
 const releaseNotes = createReleaseNotes({ version: app.getVersion(), seen: config.seenVersion,
   read: () => fs.readFileSync(path.join(__dirname, '..', 'ATUALIZACOES.md'), 'utf8'),
   persist: version => { const previous = config.seenVersion; config.seenVersion = version; try { save(); } catch (error) { config.seenVersion = previous; throw error; } } });
-let win, reportWindow;
+const gate = require('./password-lock').passwordLock(path.join(app.getPath('userData'), 'password-lock.json'), {
+  log: event => appLog.info('bloqueio', event)
+});
+let win, reportWindow, lockView;
+let lockEpoch = 0;
+// O Windows associa diálogos de arquivo à janela dona. Use uma dona descartável
+// para encerrá-los no bloqueio sem destruir a janela que contém as sessões.
+const dialogOwners = new Set();
+let activeMenu;
+async function ownedDialog(method, parent, options) {
+  if (gate.locked) throw Error('Aplicativo bloqueado.');
+  const owner = new BrowserWindow({ parent, show:false, skipTaskbar:true, title:'PokeIdle Multi',
+    webPreferences:{ sandbox:true, nodeIntegration:false, contextIsolation:true } });
+  const epoch = lockEpoch;
+  dialogOwners.add(owner);
+  try {
+    const result = await nativeDialog[method](owner,options);
+    if (epoch !== lockEpoch) throw Error('Aplicativo bloqueado.');
+    return result;
+  } finally { dialogOwners.delete(owner); if (!owner.isDestroyed()) owner.destroy(); }
+}
+const dialog = {
+  showSaveDialog: (...args) => ownedDialog('showSaveDialog',...args),
+  showOpenDialog: (...args) => ownedDialog('showOpenDialog',...args),
+  showMessageBox: (...args) => ownedDialog('showMessageBox',...args),
+  showMessageBoxSync: (...args) => nativeDialog.showMessageBoxSync(...args)
+};
+function enterLock() {
+  lockEpoch++;
+  activeMenu?.closePopup(win);
+  for (const owner of dialogOwners) if (!owner.isDestroyed()) owner.destroy();
+  stopWaitingRestart();
+  layout();
+  lockView?.webContents.focus();
+  uiView?.webContents.send('clear-passwords');
+  lockView?.webContents.send("clear-passwords");
+  reportWindow?.destroy(); loginWindow?.destroy();
+  sniper.closeAll(); hunt.closeAll();
+  accounts.forEach(a => { a.votePopups?.close(); a.view?.webContents.setAudioMuted(true); });
+  for (const n of notifications) n.close();
+  remote.pause();
+  void applyKick();
+}
 const reportPath = path.join(__dirname, 'report.html');
 let cardsViews = [];
 const cardsPath = path.join(__dirname, 'cards.html');
@@ -284,18 +326,20 @@ function focusAccount(i) {
   if (closing || !win || win.isDestroyed()) return;
   if (win.isMinimized()) win.restore();
   win.show(); win.focus();
+  if (gate.locked) { lockView?.webContents.focus(); return; }
   if (Number.isInteger(i) && accounts[i]?.view) { selected = i; closeSettingsPanel(); layout(); accounts[i].view.webContents.focus(); }
   publish();
 }
 function showNotification(title, body, account = null) {
   if (closing || !Notification.isSupported()) return;
   if (Number.isInteger(account) && config.accountAlerts.windows[account] === false) return;
+  if (gate.locked) { title = 'PokeIdle Multi'; body = 'Há uma atualização de atividade no aplicativo.'; account = null; }
   const notification = new Notification({ title, body });
   notifications.add(notification);
   const done = () => notifications.delete(notification);
   notification.on('click', () => { done(); focusAccount(account); });
   notification.on('close', done);
-  setTimeout(done, 10 * 60000).unref();
+  setTimeout(() => { if (notifications.has(notification)) notification.close(); done(); }, 10 * 60000).unref();
   notification.show();
 }
 // Memória de cada conta (processo da página), em MB.
@@ -338,7 +382,7 @@ function openSecret(value) {
   try { return safeStorage.decryptString(Buffer.from(value.slice(4), 'base64')); } catch { return ''; }
 }
 const remote = createRemoteAlerts({
-  settings: () => ({ channel: config.remote.channel, secret: openSecret(config.remote.secret), chat: config.remote.chat, types: config.remote.types }),
+  settings: () => ({ channel: gate.locked ? 'off' : config.remote.channel, secret: openSecret(config.remote.secret), chat: config.remote.chat, types: config.remote.types }),
   fetch: (url, init) => net.fetch(url, init),
   changed: () => publish()
 });
@@ -384,10 +428,12 @@ const kickWatch = createKickWatch({
 const kickBridge = createKickBridge({
   port: KICK_PORT, token: () => config.kick.token,
   script: port => buildUserscript({ port, token: config.kick.token }),
-  onReport: body => kickWatch.report(body)
+  onReport: body => { if (gate.locked) throw Error('Pausado'); return kickWatch.report(body); }
 });
+let kickPending = Promise.resolve();
 async function applyKick() {
-  if (config.kick.enabled && !closing) await kickBridge.start(); else await kickBridge.stop();
+  kickPending = kickPending.then(() => config.kick.enabled && !gate.locked && !closing ? kickBridge.start() : kickBridge.stop());
+  await kickPending;
   publish();
 }
 // Impede a suspensão do Windows (a tela ainda pode apagar) enquanto a opção estiver ligada.
@@ -466,6 +512,7 @@ function claimPasse() {
   passe.claimAll().catch(error => { const account = accounts[selected ?? lastActiveAccount]; if (account) account.linkStatus = error.message; publish(); });
 }
 function openCockpit(id) {
+  if (gate.locked) return;
   const account = accounts[id];
   try { sniper.openCockpit(id); if (account) account.linkStatus = ''; }
   catch (error) { if (account) account.linkStatus = error.message; else throw error; }
@@ -494,6 +541,10 @@ function collapseFocus(collapsed) {
 }
 function installReloadKeys(wc, accountId) {
   wc.on('before-input-event', (event, input) => {
+    if (gate.locked) {
+      if (wc !== lockView?.webContents || (input.control && !['v','a','z'].includes(input.key.toLowerCase())) || input.alt || input.meta || /^F\d+$/.test(input.key)) event.preventDefault();
+      return;
+    }
     if (input.type !== 'keyDown' || input.isAutoRepeat) return;
     if (!headerHidden && wc !== uiView?.webContents && input.control && !input.alt && !input.shift && !input.meta && input.key.toLowerCase() === 'k') {
       event.preventDefault(); shortcutOrigin = wc; uiView?.webContents.focus(); uiView?.webContents.send('command-shortcut'); return;
@@ -679,11 +730,12 @@ function updateMetrics() {
 }
 const { about } = require('./settings-tools');
 function state() {
+  if (gate.locked) return { locked: true };
   const kickAccount = config.kick.account, kickGame = kickInfo(kickAccount);
   const kick = { enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+  return { passwordLock: gate.state(), performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, page, addressOpen: page !== 'contas', headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
@@ -700,6 +752,7 @@ function lightPlan() {
   return planGrid({ light: config.lightMode, order: visibleOrder(), enabled: id => Boolean(accounts[id]?.view), focus: lastActiveAccount, pinned: config.lightPinned });
 }
 function publishCards() {
+  if (gate.locked) return;
   const plan = lightPlan();
   cardsViews.forEach((view, id) => {
     if (closing || view.webContents.isDestroyed()) return;
@@ -723,6 +776,7 @@ function reportBounds(saved) {
   return normalizeBounds(saved, [primary, ...screen.getAllDisplays().filter(d => d.id !== primary.id)]);
 }
 function publishReport() {
+  if (gate.locked) return;
   if (closing || !reportWindow?.isVisible()) return;
   const rows = visibleOrder().map(id => ({
     id, enabled: Boolean(accounts[id]?.view), inMode: true,
@@ -731,6 +785,7 @@ function publishReport() {
   reportWindow.webContents.send('state', { appearance: config.appearance, ...reportOf({ accounts: rows, usage }) });
 }
 function toggleReport() {
+  if (gate.locked) return;
   if (closing) return;
   if (reportWindow) { reportWindow.close(); return; }
   const popup = new BrowserWindow({
@@ -763,6 +818,7 @@ function toggleReport() {
 const { dueToday } = require('./objectives');
 const { railAccounts } = require('./rail-accounts');
 function publishRail(data) {
+  if (gate.locked) return;
   if (closing || !railView || railView.webContents.isDestroyed()) return;
   const due = dueToday(data.objectives);
   railView.webContents.send('state', { appearance: config.appearance, ...config.rail, active: pages.rail[page],
@@ -770,11 +826,13 @@ function publishRail(data) {
     accounts: railAccounts(data), compact: win.getContentSize()[0] < COMPACT_WIDTH });
 }
 function publishStatus() {
+  if (gate.locked) return;
   if (closing || !statusView || statusView.webContents.isDestroyed()) return;
   statusView.webContents.send('state', { appearance: config.appearance, total: usage?.total, count: accounts.filter(a => a.view).length,
     version: app.getVersion(), reportOpen: Boolean(reportWindow) });
 }
 function publish() {
+  if (gate.locked) return;
   const next = accounts.map((a, id) => a.view && id < config.accountCount ? recoveryOf(a.health?.state(), monitor.problemOf(id), recovery[id], Date.now()) : null);
   const changed = next.some((r, i) => Boolean(r) !== Boolean(recovery[i])) || next.length !== recovery.length;
   recovery = next;
@@ -820,6 +878,14 @@ function destroyCards() {
 }
 function layout() {
   if (!win || win.isDestroyed()) return;
+  if (lockView) lockView.setVisible(gate.locked);
+  if (gate.locked) {
+    for (const view of win.contentView.children) if (view !== lockView) view.setVisible(false);
+    const [width,height] = win.getContentSize();
+    lockView?.setBounds({ x:0, y:0, width, height });
+    return;
+  }
+  toggleView?.setVisible(true);
   if (recovery.some(Boolean) || config.lightMode || (selected !== null && !headerHidden)) ensureCards();
   else if (cardsViews.length) destroyCards();
   const [width, height] = win.getContentSize();
@@ -893,6 +959,7 @@ function isWebURL(url) {
 }
 
 async function openAccountLink(id, url) {
+  if (gate.locked) return;
   const account = accounts[id];
   if (!account?.view || closing) return;
   try {
@@ -907,6 +974,7 @@ async function openAccountLink(id, url) {
 
 function createAccount(i) {
     const view = new WebContentsView({ webPreferences: {
+      disableDialogs:true,
       partition: partitionOf(i),
       nodeIntegration: false, contextIsolation: true, sandbox: true, spellcheck: false,
       backgroundThrottling: config.economy
@@ -925,11 +993,14 @@ function createAccount(i) {
     wc.on('responsive', () => { if (account.health.state().message === 'Página sem responder') account.health.loaded(); });
     account.votePopups = createVotePopups({ parent: win, session: wc.session, accountId: i });
     wc.on('did-create-window', account.votePopups.register);
-    wc.setAudioMuted(config.muted[i]);
+    wc.setAudioMuted(gate.locked || config.muted[i]);
     installReloadKeys(wc, i);
     wc.on('focus', () => { lastActiveAccount = i; if (config.lightMode) { layout(); publish(); } });
     wc.on('will-prevent-unload', event => {
       if (closing || account.reloadUntil > Date.now()) { event.preventDefault(); return; }
+      // Um diálogo síncrono bloquearia o timer de inatividade: com proteção,
+      // fique na página em vez de exibir uma pergunta nativa com a conta.
+      if (gate.state().enabled) return;
       const answer = dialog.showMessageBoxSync(win, {
         type: 'question', title: `Conta ${i + 1}`,
         message: 'O jogo pediu confirmação para recarregar ou sair desta página.',
@@ -941,7 +1012,7 @@ function createAccount(i) {
     wc.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
     wc.session.setPermissionCheckHandler(() => false);
     wc.on('will-navigate', (event, url) => {
-      if (!isWebURL(url)) event.preventDefault();
+      if (gate.locked || !isWebURL(url)) event.preventDefault();
       else if (i > 0 && isVoteURL(url)) { event.preventDefault(); account.votePopups.open(url); }
       else if (config.browsers[i] !== 'internal' && isTwitchURL(url)) {
         event.preventDefault(); void openAccountLink(i, url);
@@ -950,11 +1021,13 @@ function createAccount(i) {
     wc.on('will-redirect', (event, url) => { if (!isWebURL(url)) event.preventDefault(); });
     // Links de nova aba/janela usam a escolha da conta; o jogo permanece aberto.
     wc.setWindowOpenHandler(({ url }) => {
+      if (gate.locked) return { action: 'deny' };
       if (i > 0 && isVoteURL(url)) return account.votePopups.response();
       void openAccountLink(i, url);
       return { action: 'deny' };
     });
     wc.on('context-menu', (_event, params) => {
+      if (gate.locked) return;
       const items = [
         { label: 'Recarregar esta conta (F5)', click: () => refreshAccount(i) },
         { label: 'Buscar versão nova sem cache (Ctrl+F5)', click: () => refreshAccount(i, true) }
@@ -962,7 +1035,8 @@ function createAccount(i) {
       if (isWebURL(params.linkURL)) items.push({ type: 'separator' }, {
         label: 'Abrir link conforme Configurações', click: () => void openAccountLink(i, params.linkURL)
       });
-      Menu.buildFromTemplate(items).popup({ window: win });
+      const menu = activeMenu = Menu.buildFromTemplate(items);
+      menu.popup({ window: win, callback: () => { if (activeMenu === menu) activeMenu = null; } });
     });
     wc.on('did-start-loading', () => { account.loadFailed = false; account.status = 'Carregando…'; publish(); });
     let probeGeneration = 0, probeStarted = false;
@@ -1102,7 +1176,9 @@ function createWindow(startHidden) {
   installReloadKeys(gridShortcutView.webContents);
   gridShortcutView.webContents.on('did-finish-load', publish);
   gridShortcutView.webContents.loadFile(gridShortcutPath);
+  lockView = chromeView('unlock');
   layout();
+  if (gate.locked) lockView.webContents.focus();
   accounts.forEach((account, i) => void startAccount(account, i));
   applyKeepAwake();
   networkTimer = setInterval(() => { if (!closing && !net.isOnline()) accounts.forEach(a => a.health?.fail('Rede indisponível no Windows')); }, 15000);
@@ -1144,7 +1220,7 @@ function createWindow(startHidden) {
     if (uiView && !uiView.webContents.isDestroyed()) uiView.webContents.close();
     if (toggleView && !toggleView.webContents.isDestroyed()) toggleView.webContents.close();
     if (gridShortcutView && !gridShortcutView.webContents.isDestroyed()) gridShortcutView.webContents.close();
-    for (const view of [railView, statusView]) if (view && !view.webContents.isDestroyed()) view.webContents.close();
+    for (const view of [lockView, railView, statusView]) if (view && !view.webContents.isDestroyed()) view.webContents.close();
     railView = statusView = null;
     destroyCards();
     gridShortcutView = null;
@@ -1214,6 +1290,18 @@ else {
     require('electron').autoUpdater.on('before-quit-for-update', () => { trayControl.markQuitting(); closing = true; closeTwitch(); });
     // Apenas a interface local recebe acesso a estes comandos.
     ipcMain.handle('command', async (event, command, value) => {
+      const epoch = lockEpoch;
+      const ensureActive = () => { if (gate.locked || epoch !== lockEpoch) throw Error('Aplicativo bloqueado.'); };
+      if (gate.locked) {
+        const trusted = !closing && lockView && event.sender === lockView.webContents &&
+          event.senderFrame === event.sender.mainFrame && event.senderFrame.url === pathToFileURL(path.join(__dirname,'unlock.html')).href;
+        if (!trusted || !allowed('lock', command, value, true)) throw Error('Aplicativo bloqueado.');
+        if (command === 'state') return { locked: true };
+        gate.unlock(value);
+        accounts.forEach((a,i) => a.view?.webContents.setAudioMuted(config.muted[i]));
+        layout(); publish(); uiView.webContents.focus(); void applyKick();
+        return null;
+      }
       for (const [origin, view] of [['rail', railView], ['status', statusView]]) {
         if (!view || event.sender !== view.webContents) continue;
         if (closing || !win || event.senderFrame !== view.webContents.mainFrame ||
@@ -1288,6 +1376,12 @@ else {
       if (!win || !uiView || event.sender !== uiView.webContents ||
           event.senderFrame !== uiView.webContents.mainFrame ||
           event.senderFrame.url !== pathToFileURL(uiPath).href) throw new Error('Origem inválida');
+      if (['password-save','password-remove','password-now'].includes(command)) {
+        if (!allowed('ui',command,value)) throw Error('Valor inválido');
+        if (command === 'password-now') { if (gate.lock()) enterLock(); }
+        else { gate.update(command === 'password-save' ? 'save' : 'remove', value); appLog.info('bloqueio', command === 'password-save' ? 'Proteção configurada' : 'Proteção removida'); publish(); }
+        return gate.state();
+      }
       if (['command-overlay','rail-collapse','focus-collapse','report-focus'].includes(command)) {
         if (!allowed('ui', command, value)) throw Error('Valor inválido');
         if (command === 'command-overlay') {
@@ -1349,6 +1443,7 @@ else {
         if (command === 'backup-export') {
           const choice = await dialog.showSaveDialog(win, { title: 'Salvar backup das configurações', defaultPath: path.join(downloadsFolder(), backupFileName()),
             filters: [{ name: 'Backup do PokeIdle Multi', extensions: ['json'] }] });
+          ensureActive();
           if (choice.canceled || !choice.filePath) { appLog.info('backup', 'Exportação cancelada'); return 'cancelado'; }
           backup.exportTo(choice.filePath);
           return choice.filePath;
@@ -1356,6 +1451,7 @@ else {
         if (command === 'backup-preview') {
           const choice = await dialog.showOpenDialog(win, { title: 'Abrir backup das configurações', properties: ['openFile'],
             filters: [{ name: 'Backup do PokeIdle Multi', extensions: ['json'] }] });
+          ensureActive();
           if (choice.canceled || !choice.filePaths[0]) { appLog.info('backup', 'Prévia cancelada'); return { ok: false, quantas: 0, descartadas: 0, erro: 'cancelado' }; }
           return backup.previewFrom(choice.filePaths[0]);
         }
@@ -1610,7 +1706,7 @@ else {
         }
       }
       else if (command === 'remote-discover') {
-        const found = await remote.discoverChat();
+        const found = await remote.discoverChat(); ensureActive();
         if (!validChat(found.id)) throw new Error('O Telegram mandou um chat que o app não reconhece.');
         const previous = config.remote; config.remote = { ...config.remote, types: { ...config.remote.types }, chat: found.id };
         try { save(); } catch (error) { config.remote = previous; throw error; }
@@ -1622,6 +1718,7 @@ else {
         if (action === 'import') await extension.importFromBrowser();
         else if (action === 'folder') {
           const choice = await dialog.showOpenDialog(win, { title: `Pasta da extensão ${name} (com manifest.json)`, properties: ['openDirectory'] });
+          ensureActive();
           if (!choice.canceled && choice.filePaths[0]) await extension.importFromFolder(choice.filePaths[0]);
         }
         else if (action === 'auto-update') {
@@ -1700,6 +1797,10 @@ else {
     try { autostart.apply(config.startWithWindows); } catch (error) { console.warn('Falha ao sincronizar início com o Windows:', error); appLog.warn('windows', 'Falha ao sincronizar início com o Windows: ' + describe(error)); }
     createWindow(autostart.supported && config.trayMode && autostart.startedByWindows(process.argv));
     if (config.twitch.enabled) void twitchRunner.refreshAuth();
+    const idleTimer = setInterval(() => {
+      if (!closing && !gate.locked && gate.idle(require('electron').powerMonitor.getSystemIdleTime())) enterLock();
+    }, 1000);
+    idleTimer.unref(); app.once('will-quit', () => clearInterval(idleTimer));
     trayControl.sync();
     monitor.start();
     // Chave do vigia da Kick: criada uma vez e guardada (o script instalado no Firefox usa a mesma).

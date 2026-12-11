@@ -828,7 +828,33 @@ function renderKick(state) {
 }
 const preferenceButtons = [...document.querySelectorAll('[data-pref]')];
 for (const button of preferenceButtons) button.onclick = () => command('set-' + button.dataset.pref, button.value);
+const passwordForm = document.querySelector('#password-settings');
+const pw = id => document.getElementById(id);
+let passwordSnapshot;
+function clearPasswords() {
+  for (const id of ['pw-current','pw-new','pw-confirm']) pw(id).value = '';
+  pw('pw-result').textContent = '';
+}
+window.poke.onClearPasswords?.(clearPasswords);
+async function passwordAction(name) {
+  const current = pw('pw-current').value;
+  const value = name === 'password-now' ? undefined : name === 'password-remove' ? {current} :
+    { current, password:pw('pw-new').value, confirmation:pw('pw-confirm').value, minutes:Number(pw('pw-idle').value) };
+  clearPasswords();
+  try { await window.poke.command(name,value); pw('pw-result').textContent = name === 'password-now' ? '' : 'Proteção atualizada.'; }
+  catch (error) { pw('pw-result').textContent = errorText(error); }
+}
+passwordForm.onsubmit = e => { e.preventDefault(); void passwordAction('password-save'); };
+pw('pw-lock').onclick = () => passwordAction('password-now');
+pw('pw-remove').onclick = () => passwordAction('password-remove');
 function render(state) {
+  if (!state || state.locked) return;
+  const privacy = state.passwordLock || {enabled:false, minutes:0};
+  if (JSON.stringify(privacy) !== passwordSnapshot) {
+    passwordSnapshot = JSON.stringify(privacy);
+    pw('current-label').hidden = pw('pw-lock').hidden = pw('pw-remove').hidden = !privacy.enabled;
+    pw('pw-idle').value = String(privacy.minutes);
+  }
   for (const button of preferenceButtons) button.setAttribute('aria-pressed', String(state.appearance?.[button.dataset.pref] === button.value));
   for (const key of ['appVersion', 'electron', 'chrome', 'node'])
     document.getElementById('about-' + key).textContent = state.about?.[key] || 'indisponível';

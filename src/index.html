@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="fonts.css">
   <link rel="stylesheet" href="tokens.css">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="password.css">
 </head>
 <body>
   <header>
@@ -83,6 +84,7 @@
             <button type="button" role="tab" id="tab-updates" data-panel="app-updates" title="Atualizações" aria-label="Atualizações" aria-controls="app-updates"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="atualizar"></span><span class="tab-label">Atualizações</span><span class="tab-badge" id="badge-updates"></span></button>
             <button type="button" role="tab" id="tab-about" data-panel="about-panel" title="Sobre" aria-label="Sobre" aria-controls="about-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="tarefas"></span><span class="tab-label">Sobre</span><span class="tab-badge" id="badge-about"></span></button>
             <button type="button" role="tab" id="tab-log" data-panel="log-panel" title="Registro de erros" aria-label="Registro de erros" aria-controls="log-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="chave"></span><span class="tab-label">Registro de erros</span></button>
+            <button type="button" role="tab" id="tab-password" data-panel="password-panel" title="Bloqueio" aria-label="Bloqueio" aria-controls="password-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="escudo"></span><span class="tab-label">Bloqueio</span></button>
             <button type="button" role="tab" id="tab-backup" data-panel="backup-panel" title="Backup" aria-label="Backup" aria-controls="backup-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="escudo"></span><span class="tab-label">Backup</span></button>
           </div>
           <div class="settings-hint" aria-hidden="true"><kbd>Esc</kbd> para voltar às contas</div>
@@ -492,6 +494,19 @@
               </div>
             </section>
 
+            <section id="password-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-password" tabindex="-1" hidden>
+              <div class="section-head"><h2>Bloqueio por senha</h2></div>
+              <p class="section-desc">Oculte suas contas sem sair do jogo. Com uma senha definida, o aplicativo sempre abre bloqueado.</p>
+              <form class="card password-form" id="password-settings" autocomplete="off">
+                <label id="current-label">Senha atual<input id="pw-current" type="password" maxlength="256" autocomplete="current-password"></label>
+                <label>Nova senha · mínimo de 6 caracteres<input id="pw-new" type="password" maxlength="256" autocomplete="new-password"></label>
+                <label>Confirme a nova senha<input id="pw-confirm" type="password" maxlength="256" autocomplete="new-password"></label>
+                <label>Bloquear após inatividade no computador<select id="pw-idle"><option value="0">Desligado</option><option value="5">5 minutos</option><option value="15">15 minutos</option><option value="30">30 minutos</option><option value="60">60 minutos</option></select></label>
+                <p class="section-desc">Para alterar apenas o tempo, informe a senha atual e deixe a nova senha em branco.</p>
+                <div class="settings-actions"><button class="action-primary">Salvar</button><button type="button" id="pw-lock">Bloquear agora</button><button type="button" id="pw-remove">Remover senha</button></div>
+                <output id="pw-result" role="status"></output>
+              </form><p class="password-warning">Se esquecer a senha, será preciso apagar os dados locais do app. Você perderá as sessões conectadas, configurações e registros. O bloqueio não protege os arquivos de quem acessa o Windows com o app fechado.</p>
+            </section>
             <section id="backup-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-backup" tabindex="-1" hidden>
               <div class="section-head"><h2>Backup</h2></div>
               <p class="section-desc">O backup guarda só as configurações do app. Não leva senhas, logins das contas, avisos do celular nem a Twitch/Kick.</p>

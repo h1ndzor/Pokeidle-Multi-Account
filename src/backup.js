@@ -27,6 +27,7 @@ const DROP = Symbol('descartado');
 
 // Chaves que vão para o backup. O que não está aqui fica fora de propósito: antes de acrescentar aqui a chave de uma
 // opção nova do app, confira se ela pode sair do computador da pessoa.
+// O registro password-lock.json (hash, salt, tentativas e inatividade) nunca integra esta lista.
 const ALLOWED = [
   // Aparência, trilho, coluna do foco, modo de visão, número de contas, alertas gerais e avisos por tipo (notify).
   'appearance', 'rail', 'focusColumn', 'performanceProfile', 'viewMode', 'accountCount', 'alerts', 'notify',

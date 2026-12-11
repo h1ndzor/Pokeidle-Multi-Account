@@ -301,7 +301,7 @@ test('no processo principal, os comandos do backup: com valor nem abrem diálogo
   const answers = { save: { canceled: false, filePath: '/pessoa/Downloads/x.json' }, open: { canceled: false, filePaths: ['/pessoa/Downloads/y.json'] } };
   // O trecho do processo principal roda de verdade, com os diálogos e a sessão substituídos.
   const context = {
-    BACKUP_COMMANDS, allowed, path, config, win: {}, downloadsFolder: () => '/pessoa/Downloads', backupFileName: () => NAME,
+    BACKUP_COMMANDS, allowed, ensureActive: () => {}, path, config, win: {}, downloadsFolder: () => '/pessoa/Downloads', backupFileName: () => NAME,
     restartForBackup: async () => { calls.push(['restart']); },
     dialog: {
       showSaveDialog: async (...args) => { calls.push(['dialog-save', ...args.slice(1)]); return answers.save; },

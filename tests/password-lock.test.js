@@ -51,3 +51,11 @@ test('reinício e relógio atrasado preservam a espera; contador inválido falha
     assert.throws(()=>open().unlock(values.password), /indisponível/);
   }
 });
+test('bloqueado só aceita estado e senha da view de desbloqueio', () => {
+  const {allowed} = require('../src/command-guard');
+  for(const origin of ['lock','ui','rail','status','focus-column','report','toggle','recovery']) {
+    for(const [cmd,value] of [['password-now'],['backup-apply'],['report-focus',0],['rail-collapse',true],['password-remove',{current:'x'}]]) assert.equal(allowed(origin,cmd,value,true),false);
+    assert.equal(allowed(origin,'state',undefined,true),origin==='lock');
+    assert.equal(allowed(origin,'password-unlock','x',true),origin==='lock');
+  }
+});

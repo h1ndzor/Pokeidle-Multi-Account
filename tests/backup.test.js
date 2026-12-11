@@ -227,3 +227,9 @@ test('mergeInto sem nada para importar devolve uma cópia fiel, sem lançar nem 
   assert.equal(JSON.stringify(merged), text, 'copia a chave __proto__ como dado, sem tocar no protótipo');
   assert.equal(Object.getPrototypeOf(merged), Object.prototype); assert.equal(Object.prototype.poluido, undefined);
 });
+test('registro de bloqueio fica fora da exportação, importação e mescla', () => {
+  const injected = { passwordLock: {salt:'x',hash:'x',failures:2}, 'password-lock.json': {} };
+  assert.deepEqual(exportOf(injected).preferencias,{});
+  assert.deepEqual(parseBackup(file(injected)).preferencias,{});
+  assert.deepEqual(mergeInto({passwordLock:'local'},injected),{passwordLock:'local'});
+});

@@ -315,3 +315,8 @@ Em Farming → Twitch (experimental), leia o aviso: o farming pode violar os ter
 A vigia fica escondida e muda: por padrão, só lê se o vídeo está tocando, os pontos e se há baú disponível. **Pegar o baú de pontos sozinho** começa desligado. Se você ligar, a vigia pode clicar no botão de bônus do canal. A Twitch pode considerar isso automação contra os termos. O contador vale para a sessão atual e não confirma crédito de pontos. O app não guarda sua senha nem resgata bônus do PokeIdle. Use **Parar** para interromper a vigia ou **Sair da conta** e confirme para limpar a sessão.
 
 **Ctrl+K** abre ou fecha a busca de comandos. Use ↑/↓ e Enter ou Esc. Nos campos editáveis da interface, o atalho é preservado; use o botão Buscar comandos.
+
+### Bloqueio por senha
+Em **Ajustes → Bloqueio**, defina uma senha local. O app passará a abrir bloqueado. Use **Bloquear agora** ou escolha 5, 15, 30 ou 60 minutos de inatividade do computador (padrão: desligado). O bloqueio oculta e silencia as contas sem encerrar suas sessões. A ponte da Kick e os avisos para o celular pausam; notificações do Windows não identificam contas. O Firefox continua aberto: suas abas e notificações anteriores não ficam protegidas.
+
+**Não há recuperação de senha.** Esquecer a senha exige apagar os dados locais do aplicativo: sessões conectadas, configurações e registros serão perdidos. O backup de configurações não contém a senha, não remove o bloqueio nem recupera logins. Isto é um bloqueio de interface, não criptografia: não protege contra alguém com acesso ao Windows e ao app fechado. Bloqueie o próprio Windows para proteger o computador.
