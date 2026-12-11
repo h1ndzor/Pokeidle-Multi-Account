@@ -598,6 +598,14 @@ document.querySelector('#backup-apply').onclick = () => { drawBackup(); if (back
 document.querySelector('#backup-cancel').onclick = () => { backupPanel.cancel(); drawBackup(); };
 // "Reiniciar agora" é destrutivo: o primeiro clique arma a confirmação de cinco segundos, como nas outras .action-danger.
 document.querySelector('#backup-restart').onclick = () => { void backupStep('restart'); };
+// Novidades da versão: depois de uma atualização, a seção da versão atual do ATUALIZACOES.md aparece uma vez em Sobre, com um
+// botão para dispensar. O texto vem pronto do processo principal; PokeSettings.createReleaseNotesView só o transforma em texto.
+const newsBox = document.querySelector('#about-news');
+let newsShown = null; // As novidades na tela no momento ({ version, lines }), ou nada: é o que acende o indicador da aba Sobre.
+const newsView = window.PokeSettings.createReleaseNotesView({ document, onDismiss: async focused => {
+  // O foco estava no cartão (no botão de dispensar) e o cartão vai sumir: depois de dispensar, ele volta para a aba Sobre.
+  if (await command('release-notes-dismiss') && focused) document.querySelector('#tab-about').focus();
+} });
 function showSection(id, focusTab = false) {
   if (!hasSection(id)) id = 'summary-panel';
   if (id !== currentSection) document.querySelector('#settings-scroll').scrollTop = 0;
@@ -824,6 +832,7 @@ function render(state) {
   for (const button of preferenceButtons) button.setAttribute('aria-pressed', String(state.appearance?.[button.dataset.pref] === button.value));
   for (const key of ['appVersion', 'electron', 'chrome', 'node'])
     document.getElementById('about-' + key).textContent = state.about?.[key] || 'indisponível';
+  newsShown = newsView.render({ root: newsBox, notes: state.releaseNotes });
   renderActivity(state);
   renderTwitch(state.twitch);
   renderObjectives(state);
@@ -1047,6 +1056,7 @@ function renderBadges(state) {
   badge('passe', passeReady ? String(passeReady) : '', 'warn', `Prêmio do Passe para pegar em ${passeReady} conta${passeReady === 1 ? '' : 's'}`);
   const phase = state.update?.phase;
   badge('updates', ['available', 'downloading', 'ready', 'installing'].includes(phase) ? 'nova' : '', 'ok', state.update?.nextVersion ? `Versão ${state.update.nextVersion}` : 'Versão nova');
+  badge('about', newsShown ? 'nova' : '', 'ok', newsShown ? 'Novidades da versão ' + newsShown.version : '');
 }
 function renderSniper(state) {
   const sniper = state.sniper;

@@ -81,7 +81,7 @@
             <button type="button" role="tab" id="tab-links" data-panel="links-panel" title="Links e navegadores" aria-label="Links e navegadores" aria-controls="links-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="video"></span><span class="tab-label">Links e navegadores</span><span class="tab-badge" id="badge-links"></span></button>
             <span class="settings-group-label" role="presentation">Aplicativo</span>
             <button type="button" role="tab" id="tab-updates" data-panel="app-updates" title="Atualizações" aria-label="Atualizações" aria-controls="app-updates"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="atualizar"></span><span class="tab-label">Atualizações</span><span class="tab-badge" id="badge-updates"></span></button>
-            <button type="button" role="tab" id="tab-about" data-panel="about-panel" title="Sobre" aria-label="Sobre" aria-controls="about-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="tarefas"></span><span class="tab-label">Sobre</span></button>
+            <button type="button" role="tab" id="tab-about" data-panel="about-panel" title="Sobre" aria-label="Sobre" aria-controls="about-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="tarefas"></span><span class="tab-label">Sobre</span><span class="tab-badge" id="badge-about"></span></button>
             <button type="button" role="tab" id="tab-log" data-panel="log-panel" title="Registro de erros" aria-label="Registro de erros" aria-controls="log-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="chave"></span><span class="tab-label">Registro de erros</span></button>
             <button type="button" role="tab" id="tab-backup" data-panel="backup-panel" title="Backup" aria-label="Backup" aria-controls="backup-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="escudo"></span><span class="tab-label">Backup</span></button>
           </div>
@@ -459,6 +459,8 @@
             <section id="about-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-about" tabindex="-1" hidden>
               <div class="section-head"><h2>Sobre</h2></div>
               <p class="section-desc">Esta é uma versão beta. Consulte as versões ao relatar um problema.</p>
+              <!-- Novidades da versão (release-notes.js): o renderer.js só preenche este cartão quando há novidades da versão atual ainda não dispensadas. -->
+              <div id="about-news" class="card" hidden></div>
               <dl class="card versions">
                 <div><dt>PokeIdle Multi</dt><dd id="about-appVersion">—</dd></div>
                 <div><dt>Electron</dt><dd id="about-electron">—</dd></div>

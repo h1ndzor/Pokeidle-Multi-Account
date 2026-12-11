@@ -1,11 +1,11 @@
-# Beta 5: gerar, instalar e testar no Windows
+# Beta 6: gerar, instalar e testar no Windows
 
-A **1.0.0-beta.5 é um pré-lançamento**. Pode ter bugs. Teste primeiro no seu PC ou numa máquina de teste.
+A **1.0.0-beta.6 é um pré-lançamento**. Pode ter bugs. Teste primeiro no seu PC ou numa máquina de teste.
 
 ## 1. Gerar o instalador
 
 1. No Windows x64, instale o **Node.js LTS** (inclui npm) se ainda não estiver instalado. Esta etapa precisa de internet. Quem só vai usar o instalador não precisa de Node.js nem de Git.
-2. Extraia o ZIP em uma pasta **nova**, por exemplo `C:\beta5`. Abra a pasta interna `pokeidle-multi-1.0.0-beta.5`, onde aparecem `package.json` e `electron-builder.config.cjs`. No Explorador, clique na barra de endereço, digite `powershell` e pressione Enter para abrir nessa pasta.
+2. Extraia o ZIP em uma pasta **nova**, por exemplo `C:\beta6`. Abra a pasta interna `pokeidle-multi-1.0.0-beta.6`, onde aparecem `package.json` e `electron-builder.config.cjs`. No Explorador, clique na barra de endereço, digite `powershell` e pressione Enter para abrir nessa pasta.
 3. Rode os comandos abaixo, um por vez. Se o primeiro der erro, não rode o segundo; guarde a mensagem do PowerShell.
 
    ```powershell
@@ -13,31 +13,34 @@ A **1.0.0-beta.5 é um pré-lançamento**. Pode ter bugs. Teste primeiro no seu 
    npm.cmd run dist
    ```
 
-4. Nessa mesma pasta, abra **dist**. O instalador completo é **`PokeIdle Multi Setup 1.0.0-beta.5.exe`**. O comando não publica nada. Não use `PokeIdle-Multi-Install.exe`: ele baixa a estável.
+4. Nessa mesma pasta, abra **dist**. O instalador completo é **`PokeIdle Multi Setup 1.0.0-beta.6.exe`**. O comando não publica nada. Não use `PokeIdle-Multi-Install.exe`: ele baixa a estável.
 
 ## 2. Instalar no PC do amigo
 
-1. Copie só o instalador completo para um **pendrive**. No PC do amigo, execute o EXE e instale **por cima da beta 4**, usando o mesmo local e usuário do Windows. O instalador tenta fechar a versão aberta; se pedir, escolha **Sair** no ícone da bandeja e continue. Não apague os dados do app: as contas e os logins ainda válidos são mantidos.
+1. Copie só o instalador completo para um **pendrive**. No PC do amigo, execute o EXE e instale **por cima da beta 5 ou 4**, usando o mesmo local e usuário do Windows. O instalador tenta fechar a versão aberta; se pedir, escolha **Sair** no ícone da bandeja e continue. Não apague os dados do app: as contas e os logins ainda válidos são mantidos.
 2. Se o **SmartScreen** avisar, não desative a proteção. Confirme quem gerou o EXE e compare o SHA-256 com o do original. No PowerShell, na pasta do EXE, use:
 
    ```powershell
-   Get-FileHash -Algorithm SHA256 -LiteralPath '.\PokeIdle Multi Setup 1.0.0-beta.5.exe'
+   Get-FileHash -Algorithm SHA256 -LiteralPath '.\PokeIdle Multi Setup 1.0.0-beta.6.exe'
    ```
 
    Só se a origem for conhecida e o hash inteiro coincidir, e se o Windows permitir, escolha **Mais informações → Executar assim mesmo**. Se o hash não bater, a origem for incerta ou o PC bloquear a execução por política, pare.
-3. Abra o app e vá a **Configurações → Sobre** (na beta, o botão de Configurações no trilho se chama **Ajustes**). Confira **1.0.0-beta.5** e veja se as contas conhecidas continuam lá.
+3. Abra o app e vá a **Configurações → Sobre** (na beta, o botão de Configurações no trilho se chama **Ajustes**). Confira **1.0.0-beta.6** e veja se as contas conhecidas continuam lá.
 4. Para voltar, feche a beta e reinstale a **estável 0.4.7** pelo [instalador completo da release oficial](https://github.com/h1ndzor/Pokeidle-Multi-Account/releases/tag/v0.4.7). Se o instalador não aceitar voltar direto, desinstale a beta e rode o instalador da 0.4.7. A desinstalação padrão preserva os dados; não remova a pasta de dados. Confira a versão e os logins ao abrir.
 
 ## 3. Checklist de teste manual no Windows
 
-- [ ] Confira **1.0.0-beta.5** em Ajustes → Sobre, os quatro logins e o modo de quatro contas.
+- [ ] Confira **1.0.0-beta.6** em Ajustes → Sobre, os quatro logins e o modo de quatro contas.
 - [ ] Com quatro contas em caça, compare os jogos e as taxas após duas consultas (cerca de 40 s). Abra as contas **3 e 4** em Foco, volte à grade, mude a ordem e recolha o trilho: a conta certa deve continuar progredindo.
 - [ ] No topo e no **Painel**, confira XP/h e Gold/h de cada conta: zero é **0**, sem leitura é **—**. Confira de novo com modo leve e economia, se usados.
 - [ ] Em um perfil sem preferências anteriores, confira que a automação da **Torre começa desligada**. Não a ligue para testar sincronização.
 - [ ] Em Ajustes → **Backup**, exporte as configurações; em **Registro de erros**, confira as linhas de origem “vigia” por número de conta. Se falhar, anote a hora, o modo e se o jogo parou ou só os números pararam.
 
+- [ ] No Gerenciador de Tarefas → Detalhes, selecione “Working set (privado)” (não commit nem working set total). Some os KiB dos PIDs do app, inclusive GPU e utilitários, uma vez cada; divida por 1024. Com o jogo parado, compare ao total em MB da barra e do monitor após 20 segundos. Os instantes de coleta podem diferir.
+- [ ] Em Ajustes → Desempenho, aplique um perfil e use Desfazer. Em Sobre, confira a versão e dispense Novidades se aparecer. Sem versão vista anterior, a primeira execução apenas marca a versão atual.
+
 Se algo falhar, anote a **versão**, a **tela**, a **escala do Windows**, **o que você fez** em ordem, o que esperava e o que aconteceu. Tire um **print da janela inteira** (oculte dados pessoais antes de compartilhar). Se foi erro do instalador ou do PowerShell, inclua a mensagem completa.
 
 ## 4. Se for publicar no GitHub
 
-Só publique quando autorizado e depois dos testes. Crie a tag `v1.0.0-beta.5` no commit exato usado para gerar o instalador, já disponível no GitHub. Anexe o EXE completo e use as notas de [ATUALIZACOES.md](../ATUALIZACOES.md). **Marque “Set as a pre-release” (PRÉ-LANÇAMENTO)** e confira o selo depois de publicar. Não substitua os arquivos da estável e não anexe o instalador online, o manifesto ou o blockmap da beta. Confira se o link da última versão e o atualizador da estável não oferecem a beta.
+Só publique quando autorizado e depois dos testes. Crie a tag `v1.0.0-beta.6` no commit exato usado para gerar o instalador, já disponível no GitHub. Anexe o EXE completo e use as notas de [ATUALIZACOES.md](../ATUALIZACOES.md). **Marque “Set as a pre-release” (PRÉ-LANÇAMENTO)** e confira o selo depois de publicar. Não substitua os arquivos da estável e não anexe o instalador online, o manifesto ou o blockmap da beta. Confira se o link da última versão e o atualizador da estável não oferecem a beta.

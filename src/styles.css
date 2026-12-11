@@ -509,3 +509,10 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 #profile-list { display: grid; gap: .5rem; margin-block: .75rem; }
 #profile-list > div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); align-items: center; gap: .75rem; }
 #profile-list span { overflow-wrap: anywhere; }
+
+/* Novidades da versão (Sobre): o cartão ocupa a linha inteira, acima das versões. A lista segue o texto do cartão, com a
+   largura de leitura das outras seções, e acompanha o tamanho de texto escolhido em Aparência. */
+#about-news { grid-column: 1/-1; }
+#about-news ul { margin: 0 0 10px; padding-left: 20px; }
+#about-news li { max-width: 78ch; margin: 4px 0; line-height: 1.5; overflow-wrap: anywhere; }
+:root[data-text=large] #about-news li { font-size: var(--page-text); }

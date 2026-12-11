@@ -366,6 +366,7 @@ function loadMain(disk) {
   const layout = require('../src/ui-layout'), torre = require('../src/torre-auto');
   const context = { profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
     choicePrefs: require("../src/torre-escolha-pref").choicePrefs,
+    seenVersionOf: require('../src/release-notes').seenVersionOf, // A versão já vista das novidades (release-notes.js).
     normalizeViewMode: layout.normalizeViewMode, normalizeConfig: require('../src/twitch-farm').normalizeConfig, normalizeLight: require('../src/light-mode').normalizeLight,
     normalizePinned: require('../src/light-mode').normalizePinned, sanitizeTasks: require('../src/objectives').sanitizeTasks, browserIds: require('../src/browser-links').browserIds,
     TORRE_TARGETS: torre.TARGETS, validHour: torre.validHour, ENTRY_HOUR: torre.ENTRY_HOUR, TORRE_REMIND_HOUR: torre.REMIND_HOUR,
@@ -414,4 +415,16 @@ test('Carregamento não aplica presets ao migrar e rejeita identificadores invá
     assert.equal(c.performanceProfile,expected);
     assert.equal(c.economy,prefs.economy===true); assert.equal(c.keepAwake,false);
   }
+});
+
+test('o carregamento real das preferências (src/main.js) guarda a versão já vista só no formato de versão, e o backup não a troca', () => {
+  const loaded = seenVersion => loadMain(fakeDisk({ [FILE]: JSON.stringify({ ...onDisk(), seenVersion }) })).seenVersion;
+  assert.equal(loaded('1.0.0-beta.4'), '1.0.0-beta.4');
+  for (const value of ['lixo', '1.0', 7, null, ['1.0.0-beta.4'], 'x'.repeat(49)]) assert.equal(loaded(value), '', String(value));
+  assert.equal(loadMain(fakeDisk()).seenVersion, '', 'sem arquivo (primeira execução), fica sem versão vista');
+  // Um backup que trouxesse a chave não a traz para cá: a versão já vista deste computador continua no arquivo.
+  const { session, disk } = setup({ [FILE]: JSON.stringify({ ...onDisk(), seenVersion: '1.0.0-beta.4' }), [TARGET]: backupText({ names: IMPORTED.names, seenVersion: '9.9.9' }) });
+  assert.deepEqual(session.previewFrom(TARGET), { ok: true, quantas: 1, descartadas: 1, erro: '' }, 'a chave é descartada e contada');
+  session.apply(onDisk());
+  assert.equal(loadMain(disk).seenVersion, '1.0.0-beta.4');
 });

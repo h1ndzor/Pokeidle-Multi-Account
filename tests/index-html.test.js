@@ -166,3 +166,24 @@ test('a tela do backup chama os comandos como o registro (fora de command) e des
   assert.match(renderer, /if \(id === 'backup-panel'\) drawBackup\(\)/, 'ao abrir a seção, confere se a pergunta venceu');
   assert.equal((renderer.match(/innerHTML/g) ?? []).length, 1, 'continua sendo o único innerHTML do renderer');
 });
+
+test('Novidades da versão: a aba Sobre tem o espaço do indicador e a seção, o cartão vazio e escondido antes das versões', () => {
+  assert.match(html, /<span class="tab-label">Sobre<\/span><span class="tab-badge" id="badge-about"><\/span><\/button>/);
+  assert.match(html, /<p class="section-desc">Esta é uma versão beta\. Consulte as versões ao relatar um problema\.<\/p>\s*<!--[^\n]*-->\s*<div id="about-news" class="card" hidden><\/div>\s*<dl class="card versions">/,
+    'o cartão nasce vazio e escondido: só o renderer o preenche, e só enquanto houver novidades');
+  // O renderer.js procura estes ids ao desenhar as novidades e o indicador da aba.
+  for (const id of ['about-news', 'badge-about', 'tab-about']) assert.equal(html.split('id="' + id + '"').length - 1, 1, id + ' aparece uma única vez');
+});
+
+test('a tela das novidades usa o desenho de PokeSettings, dispensa pela interface e continua sem innerHTML nem estilo inline', () => {
+  const read = name => fs.readFileSync(require('node:path').join(__dirname, '../src/' + name), 'utf8');
+  const renderer = read('renderer.js'), tools = read('settings-tools.js'), css = read('styles.css');
+  assert.match(renderer, /window\.PokeSettings\.createReleaseNotesView\(/);
+  assert.match(renderer, /newsShown = newsView\.render\(\{ root: newsBox, notes: state\.releaseNotes \}\);/, 'as novidades vêm do estado, já em texto');
+  assert.match(renderer, /command\('release-notes-dismiss'\)/, 'dispensar passa pelo processo principal, que grava a versão já vista');
+  assert.match(renderer, /badge\('about', newsShown \? 'nova' : ''/, 'o indicador da aba Sobre acende enquanto há novidades');
+  assert.equal((renderer.match(/innerHTML/g) ?? []).length, 1, 'continua sendo o único innerHTML do renderer');
+  assert.doesNotMatch(tools, /innerHTML|outerHTML|insertAdjacentHTML|\.style\b|setAttribute\('style'/, 'as novidades entram só por textContent, sem HTML nem estilo inline');
+  assert.match(css, /#about-news \{ grid-column: 1\/-1; \}/, 'o cartão ocupa a linha inteira, pela folha de estilo');
+  assert.match(css, /:root\[data-text=large\] #about-news li \{ font-size: var\(--page-text\); \}/, 'acompanha o tamanho de texto escolhido em Aparência');
+});

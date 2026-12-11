@@ -2,6 +2,12 @@
 
 **Esta é uma beta e pode ter bugs.** As opções novas começam desligadas; o relatório flutuante começa fechado.
 
+## 1.0.0-beta.6 — pré-lançamento
+
+- A barra e o monitor mostram a RAM privada residente no Windows. A recarga avalia a mesma medida por conta; uma leitura ausente não dispara a recarga.
+- Em Ajustes → Desempenho, escolha um perfil e desfaça a mudança se precisar.
+- Ajustes → Sobre mostra as novidades ao atualizar de uma versão já registrada.
+
 ## 1.0.0-beta.5 — pré-lançamento
 
 - O topo e o Painel separam XP/h e Gold/h. Uma taxa ausente aparece como —; uma taxa medida em zero continua 0.
@@ -76,6 +82,8 @@ Para gerar ou distribuir a beta para instalação manual, siga o [guia de releas
 `src/app-updates.js` controla os estados: verificando, disponível, baixando, pronta e erro. A biblioteca `electron-updater` consulta o canal e verifica o download contra os metadados da release. O processo principal aceita comandos de atualização somente da interface local; as páginas do jogo não recebem essa ponte. A escolha do repositório fica na compilação e não pode ser alterada pelas páginas remotas.
 
 Os testes usam um atualizador simulado para verificar transições, erros, duplicação de comandos e a instalação somente após o download e a gravação de cookies. Execute `npm.cmd test`.
+
+`src/release-notes.js` lê este arquivo: a seção cujo título começa com a versão do app (`## 1.0.0-beta.4`, por exemplo) é o que aparece uma vez em **Ajustes → Sobre** depois de cada atualização, até a pessoa dispensar. Por isso, cada versão publicada precisa da sua seção aqui, com o título `## <versão>` (a primeira palavra é a versão) e as linhas em texto ou em lista; o `npm.cmd test` confere que a versão do `package.json` tem a sua seção. Só a versão que a pessoa já viu fica nas preferências: o texto deste arquivo não é gravado.
 
 ## Antes da distribuição pública
 

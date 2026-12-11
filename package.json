@@ -1,7 +1,7 @@
 {
   "name": "pokeidle-multi",
   "productName": "PokeIdle Multi",
-  "version": "1.0.0-beta.5",
+  "version": "1.0.0-beta.6",
   "private": true,
   "description": "Quatro sessões independentes do PokeIdle",
   "author": "Local",
@@ -28,7 +28,8 @@
     },
     "files": [
       "src/**/*",
-      "package.json"
+      "package.json",
+      "ATUALIZACOES.md"
     ],
     "win": {
       "target": "nsis",

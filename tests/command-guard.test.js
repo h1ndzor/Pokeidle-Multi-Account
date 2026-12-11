@@ -27,3 +27,9 @@ test('comandos do backup: só a interface principal e sempre sem valor (a tela n
     assert.equal(allowed('ui', name, undefined), false, String(name));
   }
 });
+
+test('novidades: apenas a interface principal e sem argumentos', () => {
+  assert.equal(allowed('ui','release-notes-dismiss'), true);
+  assert.equal(allowed('ui','release-notes-dismiss',{}), false);
+  for (const origin of ['rail','status','recovery','focus-column','card']) assert.equal(allowed(origin,'release-notes-dismiss'), false);
+});

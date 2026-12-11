@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const tools = require('../src/settings-tools');
-const { about, confirmation, logText, LOG_EMPTY, fileNameOf, backupMessage, createBackupPanel, BACKUP_TTL_MS } = tools;
+const { about, confirmation, logText, LOG_EMPTY, fileNameOf, backupMessage, createBackupPanel, BACKUP_TTL_MS, releaseNotes, createReleaseNotesView } = tools;
 const EXPIRED = 'A prévia venceu. Escolha o arquivo de novo.';
 const FAILED = 'O app não conseguiu concluir esta etapa do backup. Tente de novo.';
 const answer = value => ({ ok: true, value }), refused = error => ({ ok: false, error });
@@ -152,4 +152,104 @@ test('tela do backup: aplicar tira a pergunta e deixa o pedido de reinício, que
   assert.deepEqual(panel.receive('apply', answer({ ok: true, reiniciar: true })), { status: applied, question: null, applied: true });
   assert.deepEqual(panel.receive('restart', answer(null)), { status: applied, question: null, applied: true });
   assert.deepEqual(panel.receive('export', answer('C:\\Users\\Yuri\\Downloads\\b.json')), { status: { text: 'Backup salvo: b.json.', error: false }, question: null, applied: true });
+});
+
+// Documento de mentira que recusa HTML e estilo inline, como no teste da página de Objetivos.
+function fakeNews(onDismiss = () => {}) {
+  class Element {
+    constructor(tag) { this.tag = tag; this.children = []; this.hidden = false; this.disabled = false; this.style = { setProperty() { throw Error('proibido'); } }; }
+    set innerHTML(_) { throw Error('proibido'); }
+    set outerHTML(_) { throw Error('proibido'); }
+    insertAdjacentHTML() { throw Error('proibido'); }
+    setAttribute(key, value) { if (key === 'style') throw Error('proibido'); this[key] = value; }
+    contains(node) { return this === node || this.children.some(child => child.contains(node)); }
+    append(...nodes) { this.children.push(...nodes); }
+    replaceChildren(...nodes) { this.children = nodes; }
+  }
+  const document = { activeElement: null, createElement: tag => new Element(tag) }, root = document.createElement('div');
+  const view = createReleaseNotesView({ document, onDismiss });
+  const all = node => [node, ...node.children.flatMap(all)];
+  return { document, root, view, nodes: () => all(root), text: tag => all(root).filter(node => node.tag === tag).map(node => node.textContent) };
+}
+const NEWS = { version: '2.0.0', lines: [
+  { bullet: false, text: 'O que mudou desde a 1.0:' },
+  { bullet: true, text: 'Atividade: página redesenhada.' },
+  { bullet: true, text: 'Objetivos: página redesenhada.' },
+  { bullet: false, text: 'Aviso no meio.' },
+  { bullet: true, text: 'Visual: tema Pulso.' }
+] };
+
+test('novidades da versão: a tela aceita só versão no formato certo e linhas de texto; o resto vale como nada para mostrar', () => {
+  assert.deepEqual(releaseNotes(NEWS), NEWS);
+  assert.deepEqual(releaseNotes({ ...NEWS, extra: 'ignorado', lines: NEWS.lines.map(line => ({ ...line, extra: 1 })) }), NEWS, 'campos a mais ficam de fora');
+  assert.equal(releaseNotes({ version: '2.0.0', lines: Array.from({ length: 100 }, (_, i) => ({ bullet: true, text: 'linha ' + i })) }).lines.length, 80);
+  assert.equal(releaseNotes({ version: '2.0.0', lines: [{ bullet: true, text: 'x'.repeat(700) }] }).lines[0].text.length, 600);
+  assert.deepEqual(releaseNotes({ version: '2.0.0', lines: [
+    { bullet: true, text: '  com espaços  ' }, { bullet: 'sim', text: 'só true é item de lista' }, { bullet: 1, text: 'número não é item' }, null, 'texto', 7,
+    { bullet: true }, { bullet: true, text: '   ' }, { text: 'sem bullet é texto' }
+  ] }), { version: '2.0.0', lines: [
+    { bullet: true, text: 'com espaços' }, { bullet: false, text: 'só true é item de lista' }, { bullet: false, text: 'número não é item' }, { bullet: false, text: 'sem bullet é texto' }
+  ] });
+  for (const value of [null, undefined, '2.0.0', 42, [], {}, { ...NEWS, version: 'lixo' }, { ...NEWS, version: undefined }, { version: '2.0.0' },
+    { version: '2.0.0', lines: 'texto' }, { version: '2.0.0', lines: [] }, { version: '2.0.0', lines: [{ bullet: true, text: ' ' }] }]) {
+    assert.equal(releaseNotes(value), null, JSON.stringify(value));
+  }
+});
+
+test('novidades da versão: o cartão traz o título com a versão, texto em parágrafos, itens em lista e o botão Dispensar; sem HTML nem estilo inline', () => {
+  const { root, view, text } = fakeNews();
+  assert.deepEqual([view.render({ root, notes: null }), root.children.length, root.hidden], [null, 0, true], 'sem novidades, o cartão fica vazio e escondido');
+  assert.deepEqual(view.render({ root, notes: NEWS }), NEWS);
+  assert.equal(root.hidden, false);
+  assert.deepEqual(text('h3'), ['Novidades da versão 2.0.0']);
+  assert.deepEqual(text('p'), ['O que mudou desde a 1.0:', 'Aviso no meio.']);
+  assert.deepEqual(text('li'), ['Atividade: página redesenhada.', 'Objetivos: página redesenhada.', 'Visual: tema Pulso.']);
+  assert.deepEqual(root.children.map(node => node.tag), ['h3', 'p', 'ul', 'p', 'ul', 'div'], 'cada trecho de itens vira uma lista, na ordem do arquivo');
+  assert.deepEqual(root.children.filter(node => node.tag === 'ul').map(list => list.children.length), [2, 1]);
+  const button = root.children.at(-1).children[0];
+  assert.deepEqual([root.children.at(-1).className, button.tag, button.textContent, button.type, button.disabled], ['settings-actions', 'button', 'Dispensar', 'button', false]);
+});
+
+test('novidades da versão: texto que parece código continua sendo texto', () => {
+  const evil = '<img src=x onerror=alert(1)>';
+  const { root, view, nodes } = fakeNews();
+  view.render({ root, notes: { version: '2.0.0', lines: [{ bullet: true, text: evil }, { bullet: false, text: '<script>1</script>' }] } });
+  assert.deepEqual(nodes().filter(node => node.textContent === evil).map(node => node.tag), ['li']);
+  assert.ok(!nodes().some(node => ['img', 'script'].includes(node.tag)));
+});
+
+test('novidades da versão: o cartão só é refeito quando as novidades mudam, e volta a ficar vazio quando é dispensado', () => {
+  const { root, view } = fakeNews();
+  view.render({ root, notes: NEWS });
+  const first = root.children;
+  view.render({ root, notes: JSON.parse(JSON.stringify(NEWS)) });
+  assert.equal(root.children, first, 'estado repetido não refaz os nós: a seleção do texto e o foco no botão continuam');
+  assert.deepEqual(view.render({ root, notes: { ...NEWS, version: '2.0.1' } }), { ...NEWS, version: '2.0.1' });
+  assert.notEqual(root.children, first);
+  assert.equal(root.children[0].textContent, 'Novidades da versão 2.0.1');
+  assert.equal(view.render({ root, notes: null }), null);
+  assert.deepEqual([root.children.length, root.hidden], [0, true]);
+  assert.equal(view.render({ root, notes: { ...NEWS, lines: [] } }), null, 'sem linhas, é como não ter novidades');
+});
+
+test('novidades da versão: Dispensar avisa a tela uma vez, dizendo se o foco estava no cartão, e o botão espera a resposta do app', async () => {
+  const calls = [];
+  let answer;
+  const { document, root, view } = fakeNews(focused => { calls.push(focused); return new Promise(resolve => { answer = resolve; }); });
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  view.render({ root, notes: NEWS });
+  const button = root.children.at(-1).children[0];
+  document.activeElement = button;
+  button.onclick();
+  assert.equal(button.disabled, true, 'desativado, o botão não recebe outro clique enquanto o app responde');
+  await tick();
+  assert.deepEqual(calls, [true], 'o pedido vai para a tela uma vez, com a notícia de que o foco estava no cartão');
+  assert.equal(button.disabled, true, 'e o botão espera a resposta');
+  answer();
+  await tick();
+  assert.equal(button.disabled, false, 'com a resposta, o botão volta: se a gravação falhou, a pessoa pode tentar de novo');
+  document.activeElement = null; // O foco foi para outro lugar (botão desativado perde o foco).
+  button.onclick();
+  await tick();
+  assert.deepEqual(calls, [true, false], 'depois da resposta, um novo clique faz um novo pedido');
 });
