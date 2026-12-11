@@ -1186,7 +1186,7 @@ function createWindow(startHidden) {
   // Estado do ULTRA de cada conta (a pessoa também pode ligar ou sair pelo próprio jogo) e prêmio do Passe disponível.
   ultraTimer = setInterval(() => { if (!closing && win && !win.isMinimized()) void ultra.refreshAll(); }, 20000);
   // Passe e Torre diária continuam com o app minimizado (pegar sozinho e lembretes).
-  dailyTimer = setInterval(() => { if (!closing) { void passe.refreshAll(); void torreAuto.tick(); kickWatch.tick(); objectiveAlerts.tick(); } }, 20000);
+  dailyTimer = setInterval(() => { if (!closing) { void passe.refreshAll(); void torreAuto.tick(); if (!gate.locked) kickWatch.tick(); objectiveAlerts.tick(); } }, 20000);
   ultraTimer.unref();
   let compactRail = win.getContentSize()[0] < COMPACT_WIDTH;
   win.on('resize', () => {

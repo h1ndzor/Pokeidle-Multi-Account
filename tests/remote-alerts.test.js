@@ -93,3 +93,17 @@ test('objetivos vencendo começam ligados no celular', () => {
   assert.equal(REMOTE_TYPES.objetivos, 'Objetivos vencendo');
   assert.equal(DEFAULT_TYPES.objetivos, true);
 });
+test('pausa cancela envio em andamento e descarta mensagens na fila', async () => {
+  let locked = false; const signals = [];
+  const remote = createRemoteAlerts({
+    settings: () => ({channel:locked ? 'off' : 'discord',secret:DISCORD,types:DEFAULT_TYPES}),
+    fetch: (_url,{signal}) => new Promise((_,reject) => {
+      signals.push(signal); signal.addEventListener('abort', () => reject(Error('abortado')));
+    })
+  });
+  const message = {type:'shiny',title:'conta',text:'evento'};
+  remote.forward(message); remote.forward(message);
+  locked = true; remote.pause();
+  assert.equal(remote.forward(message),false); assert.ok(signals[0].aborted);
+  locked = false; await new Promise(r=>setImmediate(r)); assert.equal(signals.length,1);
+});
