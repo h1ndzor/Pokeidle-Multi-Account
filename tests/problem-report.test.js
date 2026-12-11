@@ -289,6 +289,34 @@ test('ponta a ponta com o registro de verdade: as últimas linhas gravadas entra
 });
 
 
+
+// Sorteio determinístico (semente fixa): a mesma sequência em toda execução, para o teste ser reproduzível.
+function lottery(seed) {
+  let state = seed;
+  const next = () => (state = (state * 1103515245 + 12345) % 2147483648) / 2147483648;
+  return { next, pick: list => list[Math.floor(next() * list.length)] };
+}
+test('com entradas aleatórias, misturadas e hostis, o relatório nunca lança, nunca fica sem saída e toda linha já saiu do filtro do registro', () => {
+  const { next, pick } = lottery(20261211);
+  const hostile = () => new Proxy(function () {}, { get(target, key) { if (key === Symbol.toPrimitive || key === 'then') return undefined; throw new Error('quebrou'); }, ownKeys() { throw new Error('quebrou'); } });
+  const atoms = [undefined, null, true, false, 0, -1, 1.5, NaN, Infinity, '', '  ', 'x', 'Conta 1', 'Yuri Silva', 'TreinadorX', '1.0.0-beta.5', 'win32', 'x64', 'foco', 'hunt', 'a@b.cc',
+    'token=abc12345678', 'https://pokeidle.io/?token=abc', 'Cookie: sid=abc', '<usuario>', win('C:', 'Users', 'Yuri Silva'), 'C+d', 'a.b', String.fromCharCode(0xD83D), 'a'.repeat(300),
+    4000, 60000, 2 ** 53, hostile(), { get game() { throw new Error('quebrou'); } }, () => { throw new Error('quebrou'); }, [], [null]];
+  const keys = ['app', 'os', 'memory', 'accountCount', 'accounts', 'number', 'inMode', 'on', 'pageProblem', 'game', 'problem', 'slow', 'place', 'readMs', 'rates', 'visible', 'performance',
+    'light', 'economy', 'view', 'window', 'width', 'height', 'maximized', 'log', 'private', 'home', 'now', 'version', 'electron', 'platform', 'release', 'arch', 'total', 'name', 'nick'];
+  function value(depth) {
+    const roll = next();
+    if (depth <= 0 || roll < 0.45) return pick(atoms);
+    if (roll < 0.75) return Array.from({ length: Math.floor(next() * 5) }, () => value(depth - 1));
+    return Object.fromEntries(keys.filter(() => next() < 0.25).map(key => [key, value(depth - 1)]));
+  }
+  for (let round = 0; round < 400; round++) {
+    const out = buildProblemReport(value(3));
+    assert.ok(out.startsWith(TITLE + '\nGerado em: ') && out.endsWith('\nFim do relatório.'), 'rodada ' + round + ': ' + JSON.stringify(out.slice(0, 80)));
+    for (const line of out.split('\n')) if (line) assert.equal(sanitize(line, 2200), line, 'rodada ' + round + ': linha que o filtro mudaria');
+  }
+});
+
 // A integração no processo principal (src/main.js), com os trechos rodando como estão e o Electron substituído.
 const mainOf = () => fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
 const pathWin = (...parts) => parts.join(B);
