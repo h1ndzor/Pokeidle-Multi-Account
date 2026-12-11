@@ -481,3 +481,19 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
   :is(#twitch-panel,#kick-panel,#lives-panel,#dailies-panel,#torre-panel,#passe-panel,#sniper-panel,#hunt-panel) .card { margin:0; }
   #dailies-panel:not([hidden]) { grid-template-columns:minmax(0,2fr) minmax(15rem,1fr); }
 }
+
+/* Registro de erros: área somente leitura, em fonte monoespaçada, com rolagem própria. */
+.log-view { margin: 12px 0 0; padding: 10px 12px; max-height: 46vh; overflow: auto; background: var(--ink-950); border: 1px solid var(--ink-700); border-radius: var(--radius-sm); color: var(--text); font: 12px/1.6 var(--font-mono); white-space: pre; overflow-wrap: normal; user-select: text; }
+.log-view.is-empty { color: var(--text-dim); font: 13px/1.5 var(--font-body); white-space: normal; }
+.log-view:focus-visible { outline: 2px solid var(--warn); outline-offset: -2px; }
+#log-panel > .card { grid-column: 1/-1; }
+:root[data-text=large] .log-view { font-size: 14px; }
+
+/* Backup: a pergunta da importação é um quadro à parte, com Confirmar e Cancelar logo abaixo. Vazios, a pergunta e a mensagem
+   não ocupam lugar, mas continuam na árvore de acessibilidade: a leitura de tela avisa numa região de status que já existia
+   e pode ficar calada numa que nasce no mesmo instante do texto. */
+#backup-panel > .card { grid-column: 1/-1; }
+#backup-confirm-text { margin: 0; } /* Acima do margin-bottom que .card p põe em todo parágrafo. */
+#backup-confirm-text:not(:empty) { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--warn); border-left-width: 4px; border-radius: var(--radius-sm); background: var(--ink-900); color: var(--text); }
+#backup-confirm-buttons { margin-top: 8px; }
+#backup-status:empty { display: block; margin: 0; padding: 0; }

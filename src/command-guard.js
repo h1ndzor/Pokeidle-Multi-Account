@@ -1,5 +1,10 @@
 // As views auxiliares só podem executar estas ações, com estes valores.
 const sections = ['summary', 'activity', 'objectives', 'twitch', 'kick', 'lives', 'dailies', 'settings'];
+// Registro de erros: só a interface principal lê, limpa e abre a pasta, e sempre sem valor.
+const LOG_COMMANDS = ['log-read', 'log-clear', 'log-open-folder'];
+// Backup das configurações: só a interface principal exporta, confere, aplica e reinicia, e sempre sem valor (o caminho e o
+// conteúdo do arquivo ficam nos diálogos e na memória do processo principal, nunca vindos da tela).
+const BACKUP_COMMANDS = ['backup-export', 'backup-preview', 'backup-apply', 'backup-restart'];
 function allowed(origin, command, value) {
   if (command === 'torre-escolha') return origin === 'ui' && Number.isInteger(value?.id) && value.id >= 0 && value.id < 4 && typeof value.enabled === 'boolean';
   if (origin === 'recovery') return value === undefined && ['recovery-refresh', 'recovery-browser'].includes(command);
@@ -7,6 +12,8 @@ function allowed(origin, command, value) {
   if (origin === 'ui' && ['command-overlay','focus-collapse','rail-collapse'].includes(command)) return typeof value === 'boolean';
   if (origin === 'ui' && command === 'report-focus') return Number.isInteger(value) && value >= 0 && value < 4;
   if (origin === 'ui' && typeof command === 'string' && command.startsWith('set-')) return require('./appearance').validAppearance(command.slice(4), value);
+  if (origin === 'ui' && LOG_COMMANDS.includes(command)) return value === undefined;
+  if (origin === 'ui' && BACKUP_COMMANDS.includes(command)) return value === undefined;
   if (origin === 'ui') return command === 'account-menu' ? value === null || (Number.isInteger(value) && value >= 0 && value < 4) : command === 'refresh-active' && typeof value === 'boolean';
   if (origin === 'status') return command === 'report-toggle' && value === undefined;
   if (origin !== 'rail') return false;
@@ -16,4 +23,4 @@ function allowed(origin, command, value) {
   if (command === 'rail-collapse') return typeof value === 'boolean';
   return command === 'close-panels' && value === undefined;
 }
-module.exports = { allowed };
+module.exports = { allowed, LOG_COMMANDS, BACKUP_COMMANDS };

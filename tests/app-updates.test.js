@@ -4,7 +4,7 @@ const { EventEmitter } = require('node:events');
 const { createUpdates, CHECK_EVERY_MS } = require('../src/app-updates');
 
 // Atualizador falso: com autoDownload, a versão encontrada já começa a baixar sozinha.
-function fixture(enabled = true) {
+function fixture(enabled = true, onError = () => {}) {
   const updater = new EventEmitter(), calls = [], announced = [], timers = [];
   updater.checkForUpdates = async () => {
     calls.push('check');
@@ -13,7 +13,7 @@ function fixture(enabled = true) {
   };
   updater.quitAndInstall = (silent, runAfter) => calls.push(`install silent=${silent} runAfter=${runAfter}`);
   const control = createUpdates({ updater, enabled, version: '0.4.0', disabledReason: 'disabled', notify() {},
-    prepareInstall: async () => calls.push('flush'), announce: version => announced.push(version), every: (fn, ms) => timers.push({ fn, ms }) });
+    prepareInstall: async () => calls.push('flush'), announce: version => announced.push(version), onError, every: (fn, ms) => timers.push({ fn, ms }) });
   return { updater, calls, control, announced, timers };
 }
 
@@ -70,4 +70,16 @@ test('falha de rede pode ser tentada novamente, inclusive no meio do download', 
   updater.checkForUpdates = async () => { updater.emit('update-available', { version: '0.5.0' }); updater.emit('error', new Error('caiu')); };
   await control.action('check'); assert.equal(control.getState().phase, 'error');
   updater.checkForUpdates = original; await control.action('check'); assert.equal(control.getState().phase, 'ready');
+});
+
+test('cada falha da atualização vai para o registro com o erro original', async () => {
+  const reported = [], { updater, control } = fixture(true, error => reported.push(error.message));
+  updater.checkForUpdates = async () => { throw Error('offline'); };
+  await control.action('check');
+  updater.emit('error', new Error('404'));
+  assert.equal(control.getState().phase, 'error');
+  await control.action('install');
+  assert.deepEqual(reported, ['offline', '404'], 'instalar sem versão pronta não é falha');
+  updater.emit('error', new Error('caiu'));
+  assert.deepEqual(reported, ['offline', '404', 'caiu']);
 });

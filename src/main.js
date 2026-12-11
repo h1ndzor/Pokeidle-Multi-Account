@@ -24,7 +24,9 @@ const { createUltra } = require('./ultra');
 const { createRemoteAlerts, validSecret, validChat, CHANNELS: REMOTE_CHANNELS, DEFAULT_TYPES: REMOTE_DEFAULT_TYPES } = require('./remote-alerts');
 const { createPasse } = require('./passe');
 const { createTorreAuto, TARGETS: TORRE_TARGETS, validHour, ENTRY_HOUR, REMIND_HOUR: TORRE_REMIND_HOUR } = require('./torre-auto');
-const { allowed } = require('./command-guard');
+const { allowed, LOG_COMMANDS, BACKUP_COMMANDS } = require('./command-guard');
+const { createAppLog, createBurstGuard, describe, gone, localStamp } = require('./app-log');
+const { createBackupSession, backupFileName } = require('./backup-session');
 const { focusRects, frame, COMPACT_WIDTH, normalizeRail, normalizeViewMode, slotRect } = require('./ui-layout');
 const { createKickWatch } = require('./kick-watch');
 const { createKickBridge } = require('./kick-bridge');
@@ -46,6 +48,23 @@ let updates;
 const devProfile = !app.isPackaged && process.argv.includes('--dev-profile');
 app.setPath('userData', path.join(app.getPath('appData'), devProfile ? 'PokeIdleMulti-Dev' : 'PokeIdleMulti'));
 const configPath = path.join(app.getPath('userData'), 'preferences.json');
+// Registro de erros e eventos (Ajustes → Registro de erros): fica em <dados do app>\logs e nunca guarda senhas.
+const appLog = createAppLog({ dir: path.join(app.getPath('userData'), 'logs'), fs, now: Date.now, stamp: localStamp });
+appLog.info('app', 'Início do PokeIdle Multi ' + app.getVersion() + ' (Electron ' + process.versions.electron + ', Node ' + process.versions.node + ', ' + process.platform + ' ' + process.arch + (app.isPackaged ? ')' : ', desenvolvimento)'));
+// Falhas do processo principal: só registram, e o app segue rodando (nada aqui o encerra). Com este ouvinte próprio em
+// uncaughtException, o Electron deixa de mostrar o diálogo padrão de erro no processo principal; e uma promessa rejeitada
+// sem tratamento só é anotada, sem virar exceção. Exceções repetidas (3 em 60 segundos) geram o aviso de instabilidade,
+// no máximo uma vez por minuto.
+const repeatedFailures = createBurstGuard({ now: Date.now });
+process.on('uncaughtException', error => {
+  appLog.error('processo', 'Exceção não capturada: ' + describe(error));
+  if (repeatedFailures()) appLog.error('processo', 'Falhas repetidas: o app pode estar instável. Reinicie o app.');
+});
+process.on('unhandledRejection', reason => appLog.error('processo', 'Promessa rejeitada sem tratamento: ' + describe(reason)));
+process.on('exit', () => appLog.info('app', 'Fim'));
+// Backup das configurações (Ajustes): lê e grava o preferences.json do disco; a memória do app só muda quando ele reinicia.
+// O registro do backup leva só nome de arquivo, contagens e código de erro.
+const backup = createBackupSession({ file: configPath, fs, version: app.getVersion(), log: { info: text => appLog.info('backup', text), error: text => appLog.error('backup', text) } });
 const uiPath = path.join(__dirname, 'index.html');
 const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
@@ -213,6 +232,29 @@ const hunt = createRotomSniper({
 const extensions = { sniper, hunt };
 // Notificações do Windows. Guardadas até fechar: sem referência, o clique pode se perder.
 const notifications = new Set();
+// Nome curto da página interna interrompida, para o registro. As contas entram pelo número, em createAccount.
+function viewName(webContents) {
+  const same = view => view?.webContents === webContents;
+  if (same(uiView)) return 'interface';
+  if (same(railView)) return 'trilho';
+  if (same(statusView)) return 'barra de status';
+  if (same(reportWindow)) return 'relatório flutuante';
+  if (same(toggleView)) return 'botão de mostrar a barra';
+  if (same(gridShortcutView)) return 'atalho de voltar ao grid';
+  if (cardsViews.some(same)) return 'cartões do modo leve';
+  return 'janela auxiliar';
+}
+// Página de uma janela interna interrompida (as contas registram a própria linha, com o motivo) e processo auxiliar que terminou.
+// Chega só o motivo e o código: nenhum caminho, endereço ou conteúdo de página.
+const CRASHED = new Set(['crashed', 'oom', 'launch-failed', 'integrity-failure']);
+app.on('render-process-gone', (_event, webContents, details) => {
+  if (closing || accounts.some(a => a.view?.webContents === webContents)) return;
+  appLog.error('janela', 'Página interrompida (' + viewName(webContents) + '; ' + gone(details) + ')');
+});
+app.on('child-process-gone', (_event, details) => {
+  if (details?.reason === 'clean-exit') return; // Saída normal (canais de áudio, por exemplo) não é evento.
+  appLog[CRASHED.has(details?.reason) ? 'error' : 'warn']('processo', 'Processo auxiliar encerrado (' + gone(details) + ')');
+});
 // Mostrar uma conta (ou o grid) fecha as Configurações, que ficariam por cima dela.
 function openSection(section) {
   accountMenu = null;
@@ -556,11 +598,31 @@ async function twitchCommand(command, value) {
   }
 }
 
+// Depois de aplicar um backup, o preferences.json é o do backup e tem de continuar sendo: cada gravação põe de novo o backup
+// por cima da memória (backup.pin). Sem isto, um salvar comum daqui até o reinício (voto, posição da janela, opção mudada)
+// gravaria a memória, que ainda não tem o backup, e o desfaria.
 function save() {
-  fs.mkdirSync(path.dirname(configPath), { recursive: true });
-  const temporary = `${configPath}.tmp`;
-  fs.writeFileSync(temporary, JSON.stringify(config, null, 2));
-  fs.renameSync(temporary, configPath);
+  try {
+    fs.mkdirSync(path.dirname(configPath), { recursive: true });
+    const temporary = `${configPath}.tmp`;
+    fs.writeFileSync(temporary, JSON.stringify(backup.pin(config), null, 2));
+    fs.renameSync(temporary, configPath);
+  } catch (error) { appLog.error('preferencias', 'Não foi possível salvar as preferências: ' + describe(error)); throw error; }
+}
+// Pasta de Downloads para o diálogo de salvar o backup; se o sistema não a informa, o diálogo recebe só o nome do arquivo.
+function downloadsFolder() { try { return app.getPath('downloads'); } catch { return ''; } }
+// "Reiniciar agora" depois de aplicar um backup: o app abre de novo e carrega as preferências do disco. Não passa pelo
+// fechamento comum; como nele e na atualização, os cookies pendentes das contas vão para o disco antes de sair. Um segundo
+// pedido enquanto isso acontece não relança o app de novo.
+let restartingForBackup = false;
+async function restartForBackup() {
+  if (restartingForBackup) return;
+  restartingForBackup = true;
+  appLog.info('backup', 'Reinício para valer o backup aplicado');
+  const flushes = accounts.flatMap(account => { try { return account.view ? [account.view.webContents.session.cookies.flushStore()] : []; } catch { return []; } });
+  await Promise.allSettled(flushes);
+  app.relaunch();
+  app.exit(0);
 }
 // Contas na ordem em que aparecem na grade (no modo de 3 contas, só as três primeiras contas).
 function visibleOrder() { return config.order.filter(id => id < config.accountCount); }
@@ -824,10 +886,12 @@ function createAccount(i) {
       backgroundThrottling: config.economy
     } });
     const account = { view, status: 'Carregando…', linkStatus: '' };
+    const number = 'Conta ' + String(i + 1).padStart(2, '0'); // No registro de erros a conta aparece pelo número, nunca pelo nome.
     const wc = view.webContents;
     account.health = createHealth({ options: () => config, online: () => net.isOnline(),
       reload: () => { if (!closing && accounts[i] === account) refreshAccount(i, false, true); },
       notify: message => { if (accounts[i] === account) showNotification(config.names[i] + ' precisa de atenção', message, i); },
+      log: (kind, text, detail) => appLog[kind === 'falha' ? 'error' : 'info']('conta', number + (kind === 'falha' ? ': ' + text + (detail ? ' (' + detail + ')' : '') : ' voltou: ' + text)),
       changed: publish });
     // Vigia do jogo: ligado antes de a página carregar, para ler o "welcome" do servidor desde o início.
     monitor.attach(i, wc);
@@ -904,9 +968,9 @@ function createAccount(i) {
     });
     wc.on('did-navigate', (_event, _url, status) => { if (status >= 400) { account.loadFailed = true; account.health.fail('Servidor respondeu HTTP ' + status, status >= 500); } });
     wc.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
-      if (isMainFrame && code !== -3) { account.loadFailed = true; account.status = `Erro: ${description}`; account.health.fail(account.status, code > -200); publish(); }
+      if (isMainFrame && code !== -3) { account.loadFailed = true; account.status = `Erro: ${description}`; account.health.fail(account.status, code > -200, 'código ' + code); publish(); }
     });
-    wc.on('render-process-gone', () => { if (closing) return; account.health.fail('Página interrompida'); account.status = 'Página interrompida. Use ↻.'; publish(); });
+    wc.on('render-process-gone', (_event, details) => { if (closing) return; account.health.fail('Página interrompida', true, gone(details)); account.status = 'Página interrompida. Use ↻.'; publish(); });
     win.contentView.addChildView(view);
     return account;
 }
@@ -1100,6 +1164,7 @@ async function installUpdate() {
 
 if (!app.requestSingleInstanceLock()) {
   if (!app.isPackaged) console.error('PokeIdle Multi já está aberto com estes dados (o app instalado, por exemplo). Feche-o ou use "npm run start:dev" para um perfil separado.');
+  appLog.warn('app', 'Outra cópia do PokeIdle Multi já está aberta com estes dados; esta cópia fecha.');
   app.quit();
 }
 else {
@@ -1111,7 +1176,8 @@ else {
       updater: applicationUpdater, enabled: app.isPackaged && configured, version: app.getVersion(),
       disabledReason: !app.isPackaged ? 'Disponível no aplicativo instalado. Você está no modo de desenvolvimento.' : 'Canal de atualizações ainda não configurado nesta versão.',
       notify: publish,
-      announce: next => { if (config.alerts) showNotification('PokeIdle Multi', `Versão ${next} baixada. Ela instala sozinha quando você fechar o app, ou clique em "⬆ Atualizar" para reiniciar agora (uns 30 segundos).`); },
+      onError: error => appLog.error('atualizacao', 'Falha na atualização: ' + describe(error)),
+      announce: next => { appLog.info('atualizacao', 'Versão ' + next + ' baixada: instala quando o app fechar'); if (config.alerts) showNotification('PokeIdle Multi', `Versão ${next} baixada. Ela instala sozinha quando você fechar o app, ou clique em "⬆ Atualizar" para reiniciar agora (uns 30 segundos).`); },
       prepareInstall: async () => {
         saveWindowState();
         await Promise.all(accounts.filter(a => a.view).map(a => a.view.webContents.session.cookies.flushStore()));
@@ -1238,6 +1304,38 @@ else {
         activityBadge = value.activity;
         publishRail(state()); return null;
       }
+      if (LOG_COMMANDS.includes(command)) {
+        // Registro de erros: a tela pede as linhas quando abre (o estado público não as carrega). Não aceita valor.
+        if (!allowed('ui', command, value)) throw new Error('Comando inválido');
+        if (command === 'log-open-folder') {
+          const problem = await shell.openPath(appLog.folder);
+          if (problem) throw new Error('Não foi possível abrir a pasta do registro: ' + problem);
+          return true;
+        }
+        if (command === 'log-clear' && !appLog.clear()) throw new Error('Não foi possível limpar o registro. Feche o arquivo de log aberto em outro programa e tente de novo.');
+        return appLog.read(150).join('\n');
+      }
+      if (BACKUP_COMMANDS.includes(command)) {
+        // Backup das configurações: sem valor. Exportar e conferir escolhem o arquivo nos diálogos do sistema; aplicar usa a
+        // prévia validada que ficou na memória do processo principal; reiniciar fecha o app, que abre de novo com o backup.
+        if (!allowed('ui', command, value)) throw new Error('Comando inválido');
+        if (command === 'backup-export') {
+          const choice = await dialog.showSaveDialog(win, { title: 'Salvar backup das configurações', defaultPath: path.join(downloadsFolder(), backupFileName()),
+            filters: [{ name: 'Backup do PokeIdle Multi', extensions: ['json'] }] });
+          if (choice.canceled || !choice.filePath) { appLog.info('backup', 'Exportação cancelada'); return 'cancelado'; }
+          backup.exportTo(choice.filePath);
+          return choice.filePath;
+        }
+        if (command === 'backup-preview') {
+          const choice = await dialog.showOpenDialog(win, { title: 'Abrir backup das configurações', properties: ['openFile'],
+            filters: [{ name: 'Backup do PokeIdle Multi', extensions: ['json'] }] });
+          if (choice.canceled || !choice.filePaths[0]) { appLog.info('backup', 'Prévia cancelada'); return { ok: false, quantas: 0, descartadas: 0, erro: 'cancelado' }; }
+          return backup.previewFrom(choice.filePaths[0]);
+        }
+        if (command === 'backup-apply') return backup.apply(config);
+        await restartForBackup();
+        return null;
+      }
       if (command === 'state') return state();
       if (command === 'report-toggle') {
         if (value !== undefined) throw new Error('Comando inválido');
@@ -1342,7 +1440,7 @@ else {
           save();
         } catch (error) {
           config.startWithWindows = previous;
-          try { autostart.apply(previous); } catch (rollbackError) { console.warn('Falha ao restaurar início com o Windows:', rollbackError); }
+          try { autostart.apply(previous); } catch (rollbackError) { console.warn('Falha ao restaurar início com o Windows:', rollbackError); appLog.warn('windows', 'Falha ao restaurar início com o Windows: ' + describe(rollbackError)); }
           throw error;
         }
       }
@@ -1549,7 +1647,7 @@ else {
       publish(); return state();
     });
     void sniper.start(); void hunt.start();
-    try { autostart.apply(config.startWithWindows); } catch (error) { console.warn('Falha ao sincronizar início com o Windows:', error); }
+    try { autostart.apply(config.startWithWindows); } catch (error) { console.warn('Falha ao sincronizar início com o Windows:', error); appLog.warn('windows', 'Falha ao sincronizar início com o Windows: ' + describe(error)); }
     createWindow(autostart.supported && config.trayMode && autostart.startedByWindows(process.argv));
     if (config.twitch.enabled) void twitchRunner.refreshAuth();
     trayControl.sync();

@@ -1,0 +1,158 @@
+// Backup das configurações: o que vai para o arquivo de backup e o que volta dele. Sem Electron e sem disco: funções puras.
+//
+// - exportOf escolhe, pela LISTA PERMITIDA de chaves do preferences.json (padrões e carregamento em src/main.js), o que
+//   pode sair. Nunca saem segredos nem dados da máquina ou de outros serviços: `remote` (canal, chat e token cifrado),
+//   a ponte da Kick (`kick`), o consentimento e o canal da Twitch (`twitch`), valores `enc:` (cifrados pelo safeStorage),
+//   posição das janelas (`window`, `reportBounds`), datas de voto (`votedAt`), regras das extensões (`sniper`, `hunt`) e
+//   qualquer chave desconhecida.
+// - Rede de segurança para cada texto exportado: nenhum pode mudar ao passar por sanitize (de app-log.js). Se muda, é
+//   porque parece senha, token, cookie ou e-mail: o valor é descartado e contado.
+// - O endereço do jogo (`url`) só sai e só volta se for https, sem usuário e senha, na porta padrão e no servidor do jogo
+//   (pokeidle.io) ou em um subdomínio dele. O carregamento normal só confere o https: sem esta regra, um backup de outra
+//   pessoa poderia apontar as contas para um site falso. O que não passa é descartado e contado.
+// - parseBackup lê o texto do arquivo: até 256 KB, JSON com `app` e `formato` certos, só dados simples (sem funções),
+//   sem as chaves perigosas __proto__, constructor e prototype em qualquer nível e com até 6 níveis. O que não está na
+//   lista é descartado e contado. As mensagens de erro são em português e nunca repetem o conteúdo do arquivo.
+// - mergeInto devolve uma cópia das preferências atuais com as chaves importadas por cima. Tudo o que não está na lista
+//   (inclusive os segredos) fica como estava, e nenhum objeto recebido é alterado.
+// - As três funções nunca lançam: entrada estranha vira resultado vazio ou erro.
+const { sanitize } = require('./app-log');
+
+const APP = 'pokeidle-multi';
+const FORMAT = 1;
+const MAX_BYTES = 256 * 1024; // Tamanho máximo do arquivo de backup.
+const MAX_DEPTH = 6; // Níveis de listas e objetos abaixo de preferencias; o valor de uma chave de primeiro nível está no nível 1.
+const FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype']);
+const DROP = Symbol('descartado');
+
+// Chaves que vão para o backup. O que não está aqui fica fora de propósito: antes de acrescentar aqui a chave de uma
+// opção nova do app, confira se ela pode sair do computador da pessoa.
+const ALLOWED = [
+  // Aparência, trilho, coluna do foco, modo de visão, número de contas, alertas gerais e avisos por tipo (notify).
+  'appearance', 'rail', 'focusColumn', 'viewMode', 'accountCount', 'alerts', 'notify',
+  // Contas: nome, cor, zoom, som e navegador dos links. Depois modo leve (e fixadas), economia, recarga por memória,
+  // bandeja, iniciar com o Windows e objetivos próprios.
+  'names', 'colors', 'zoom', 'muted', 'browsers', 'lightMode', 'lightPinned', 'economy', 'memory', 'trayMode', 'startWithWindows', 'objectives',
+  // Ordem das contas, Torre e Passe por conta e endereço do jogo.
+  'order', 'torreAuto', 'torreSwap', 'passeAuto', 'passeRemind', 'url',
+  // Contas ligadas, zoom de cada conta ampliada, manter o computador acordado, recuperação automática e avisos de cada
+  // conta: só marcas de ligado e números, sem segredo.
+  'autoRecover', 'enabled', 'zoomFull', 'keepAwake', 'accountAlerts'
+];
+
+// Servidor do jogo: ele próprio ou um subdomínio (beta.pokeidle.io, por exemplo).
+const GAME_HOST = 'pokeidle.io';
+const isGameHost = host => host === GAME_HOST || host.endsWith('.' + GAME_HOST);
+
+// Texto que não é da pessoa e só precisa de formato válido: o identificador de um objetivo é sorteado pelo app (UUID),
+// e o sanitize o esconderia por parecer código. Sem ele, o app descarta o objetivo ao carregar.
+const IDENTIFIERS = new Set(['objectives.tasks.id']);
+const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(id);
+
+// Endereço do jogo que pode sair e voltar: https, sem usuário e senha, na porta padrão (a 443 some em url.port) e no
+// servidor do jogo. `new URL` é o mesmo leitor de endereços do carregamento (src/main.js) e do Chromium: o que ele não lê
+// como pokeidle.io aqui também não conta. Nunca lança: o que não é texto nem endereço fica fora.
+function gameURL(value) {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password && url.port === '' && isGameHost(url.hostname);
+  } catch { return false; }
+}
+
+// Objeto que veio de um literal ou do JSON (protótipo padrão, sem métodos); container aceita também objeto de classe.
+const plain = value => {
+  const proto = value && typeof value === 'object' && !Array.isArray(value) ? Object.getPrototypeOf(value) : undefined;
+  return proto === Object.prototype || proto === null;
+};
+const container = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const fresh = () => ({ dropped: 0, deep: 0, unsafe: '' });
+const drop = (state, deep) => { state.dropped++; if (deep) state.deep++; return DROP; };
+const shown = value => { try { return String(value ?? ''); } catch { return ''; } };
+
+// Cópia limpa de um valor: só dados de JSON. Texto que muda no sanitize, valor `enc:`, função e nível profundo demais
+// são descartados. Em uma lista, o item que perdeu algo vira null, para as outras posições continuarem no lugar.
+function from(value, depth, path, state) {
+  if (value === null || typeof value === 'boolean') return value;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : drop(state);
+  if (typeof value === 'string') {
+    if (IDENTIFIERS.has(path) && validId(value)) return value;
+    return !value.startsWith('enc:') && sanitize(value) === value ? value : drop(state);
+  }
+  if (depth > MAX_DEPTH) return drop(state, true);
+  if (Array.isArray(value)) {
+    return value.map(item => { const before = state.dropped, copy = from(item, depth + 1, path, state); return copy === DROP || state.dropped > before ? null : copy; });
+  }
+  if (!plain(value)) return drop(state);
+  const out = {};
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN.has(key)) { state.unsafe ||= key; state.dropped++; continue; }
+    const item = from(value[key], depth + 1, path + '.' + key, state);
+    if (item !== DROP) out[key] = item;
+  }
+  return out;
+}
+
+// Copia da fonte só as chaves da lista, já limpas. Com countUnknown, as chaves de fora da lista também entram na conta.
+function pick(source, state, countUnknown = false) {
+  const out = {};
+  if (!container(source)) return out;
+  try {
+    const keys = Object.keys(source);
+    for (const key of ALLOWED) {
+      if (!keys.includes(key)) continue;
+      const deep = state.deep, item = from(source[key], 1, key, state);
+      // O endereço do jogo tem regra própria: se não é do servidor do jogo, a chave fica fora e entra na conta.
+      if (item !== DROP && key === 'url' && !gameURL(item)) { drop(state); continue; }
+      if (item !== DROP && state.deep === deep) out[key] = item; // Estrutura funda demais: a chave inteira fica fora.
+    }
+    for (const key of keys) if (!ALLOWED.includes(key)) { if (FORBIDDEN.has(key)) state.unsafe ||= key; if (countUnknown) state.dropped++; }
+  } catch { for (const key of Object.keys(out)) delete out[key]; state.dropped++; } // Objeto hostil: nada sai.
+  return out;
+}
+
+// Data no formato ISO 8601 (UTC); relógio quebrado não derruba o backup.
+function iso(now) {
+  try { const date = new Date(typeof now === 'function' ? now() : now); return Number.isNaN(date.getTime()) ? 'data-inválida' : date.toISOString(); } catch { return 'data-inválida'; }
+}
+
+// Backup pronto para gravar: identificação, versão do app, data e as preferências permitidas. A quantidade de valores
+// descartados pela rede de segurança fica em `descartadas`, fora do arquivo (propriedade não enumerável), para a
+// integração poder avisar a pessoa.
+function exportOf(saved, options) {
+  const { version = '', now = Date.now } = options || {};
+  const state = fresh();
+  return Object.defineProperty({ app: APP, formato: FORMAT, versao: shown(version), criadoEm: iso(now), preferencias: pick(saved, state) }, 'descartadas', { value: state.dropped });
+}
+
+// Lê o texto do arquivo. Nunca repete o conteúdo do arquivo nas mensagens, que a interface mostra para a pessoa.
+function parseBackup(text) {
+  const fail = erro => ({ ok: false, preferencias: {}, descartadas: 0, erro });
+  if (typeof text !== 'string') return fail('O arquivo do backup não pôde ser lido.');
+  const body = text.replace(/^\uFEFF/, ''); // Arquivo salvo com a marca de UTF-8 (BOM): o JSON não a aceita.
+  if (!body.trim()) return fail('O arquivo do backup está vazio.');
+  if (Buffer.byteLength(body, 'utf8') > MAX_BYTES) return fail('O arquivo é grande demais para ser um backup (o máximo é 256 KB).');
+  let parsed;
+  try { parsed = JSON.parse(body); } catch { return fail('O arquivo do backup está corrompido ou não é um backup.'); }
+  if (!container(parsed) || parsed.app !== APP) return fail('Este arquivo não é um backup do PokeIdle Multi.');
+  if (parsed.formato !== FORMAT) return fail('Este backup usa um formato que esta versão do app não conhece. Atualize o app e tente de novo.');
+  if (!container(parsed.preferencias)) return fail('O backup não tem a lista de preferências no formato esperado.');
+  const state = fresh();
+  const preferencias = pick(parsed.preferencias, state, true);
+  if (state.unsafe) return fail(`Backup recusado: ele traz a chave proibida "${state.unsafe}".`);
+  if (state.deep) return fail('Backup recusado: a estrutura é profunda demais.');
+  return { ok: true, preferencias, descartadas: state.dropped, erro: '' };
+}
+
+// Cópia profunda de dados de JSON (listas e objetos simples); valor de outro tipo vai como veio.
+function cloneOf(value) {
+  if (Array.isArray(value)) return value.map(cloneOf);
+  return plain(value) ? Object.fromEntries(Object.keys(value).map(key => [key, cloneOf(value[key])])) : value;
+}
+
+// Preferências atuais com as chaves da lista que vêm do backup por cima; o resto (inclusive os segredos) é copiado como está.
+function mergeInto(saved, preferencias) {
+  return Object.assign({ ...cloneOf(container(saved) ? saved : {}) }, pick(preferencias, fresh()));
+}
+
+module.exports = { exportOf, parseBackup, mergeInto, gameURL, MAX_BYTES };

@@ -511,6 +511,74 @@ function search() {
   }
 }
 query.oninput = search;
+// Registro de erros: as linhas vêm do processo principal quando a seção abre ou em "Atualizar"; o estado da interface não as carrega.
+const logView = document.querySelector('#log-view'), logStatus = document.querySelector('#log-status');
+let logLines = '';
+function showLog(value) {
+  logLines = window.PokeSettings.logText(value);
+  logView.textContent = logLines || window.PokeSettings.LOG_EMPTY;
+  logView.classList.toggle('is-empty', !logLines);
+  for (const id of ['log-copy', 'log-clear']) document.getElementById(id).disabled = !logLines;
+}
+// Estes comandos devolvem texto, não o estado da interface: por isso não passam por command().
+async function logCommand(name) {
+  try { return { ok: true, value: await window.poke.command(name) }; }
+  catch (error) { logStatus.textContent = errorText(error); return { ok: false }; }
+}
+async function refreshLog() {
+  const result = await logCommand('log-read');
+  if (result.ok) { showLog(result.value); logStatus.textContent = ''; }
+}
+document.querySelector('#log-refresh').onclick = refreshLog;
+document.querySelector('#log-copy').onclick = async () => {
+  if (!logLines) return;
+  try { await navigator.clipboard.writeText(logLines); logStatus.textContent = 'Copiado. Cole as linhas onde for pedir ajuda.'; }
+  catch { logStatus.textContent = 'Não foi possível copiar. Selecione as linhas e use Ctrl+C.'; }
+};
+document.querySelector('#log-open').onclick = async () => { if ((await logCommand('log-open-folder')).ok) logStatus.textContent = 'Abri a pasta do registro.'; };
+// "Limpar" é destrutivo: o primeiro clique arma a confirmação de cinco segundos, como nas outras ações com .action-danger.
+document.querySelector('#log-clear').onclick = async () => { const result = await logCommand('log-clear'); if (result.ok) { showLog(result.value); logStatus.textContent = 'Registro limpo.'; } };
+// Backup das configurações: como no registro, os comandos devolvem texto ou objeto (não o estado da interface) e por isso não
+// passam por command(). O que mostrar vem de PokeSettings.createBackupPanel; aqui só se chama o comando e se desenha.
+// Quando a pergunta vence sozinha (temporizador), a lógica pura chama drawBackup para tirá-la da tela na hora.
+const backupPanel = window.PokeSettings.createBackupPanel({ onExpire: drawBackup });
+const backupStatus = document.querySelector('#backup-status'), backupText = document.querySelector('#backup-confirm-text');
+const backupConfirm = document.querySelector('#backup-confirm-buttons'), backupImport = document.querySelector('#backup-import');
+const backupRestart = document.querySelector('#backup-restart-row');
+const backupButtons = [...document.querySelectorAll('#backup-panel button')];
+let backupBusy = false;
+async function backupCommand(name) {
+  try { return { ok: true, value: await window.poke.command(name) }; }
+  catch (error) { return { ok: false, error: errorText(error) }; }
+}
+// O texto só muda quando é outro, para a leitura de tela não repetir a mesma mensagem.
+const putText = (element, text) => { if (element.textContent !== text) element.textContent = text; };
+function drawBackup() {
+  const { status, question, applied } = backupPanel.check();
+  putText(backupStatus, status.text);
+  backupStatus.classList.toggle('error', status.error);
+  putText(backupText, question ?? '');
+  backupRestart.hidden = !applied;
+  if (question) backupConfirm.hidden = false;
+  // A pergunta sumindo leva o foco junto, se ele estava em Confirmar ou Cancelar: ele volta para Importar configurações.
+  else if (!backupConfirm.hidden) { const inside = backupConfirm.contains(document.activeElement); backupConfirm.hidden = true; if (inside) backupImport.focus(); }
+}
+// Uma etapa: os botões ficam desativados enquanto o comando responde, para um segundo clique não repetir a ação.
+async function backupStep(step) {
+  if (backupBusy) return;
+  backupBusy = true;
+  for (const button of backupButtons) button.disabled = true;
+  try { backupPanel.receive(step, await backupCommand('backup-' + step)); }
+  finally { backupBusy = false; for (const button of backupButtons) button.disabled = false; }
+  drawBackup();
+}
+document.querySelector('#backup-export').onclick = () => { void backupStep('export'); };
+document.querySelector('#backup-import').onclick = () => { void backupStep('preview'); };
+// "Confirmar" só aplica com a pergunta ainda valendo: drawBackup tira da tela a que venceu.
+document.querySelector('#backup-apply').onclick = () => { drawBackup(); if (backupPanel.view().question) void backupStep('apply'); };
+document.querySelector('#backup-cancel').onclick = () => { backupPanel.cancel(); drawBackup(); };
+// "Reiniciar agora" é destrutivo: o primeiro clique arma a confirmação de cinco segundos, como nas outras .action-danger.
+document.querySelector('#backup-restart').onclick = () => { void backupStep('restart'); };
 function showSection(id, focusTab = false) {
   if (!hasSection(id)) id = 'summary-panel';
   if (id !== currentSection) document.querySelector('#settings-scroll').scrollTop = 0;
@@ -531,6 +599,8 @@ function showSection(id, focusTab = false) {
     document.getElementById(tab.dataset.panel).hidden = !active;
     if (active && focusTab) tab.focus();
   }
+  if (id === 'log-panel') void refreshLog(); // A tela pede as linhas ao abrir a seção.
+  if (id === 'backup-panel') drawBackup(); // Confere na hora se a pergunta da importação já venceu.
 }
 settingsTabs.forEach(tab => {
   tab.onclick = () => showSection(tab.dataset.panel);

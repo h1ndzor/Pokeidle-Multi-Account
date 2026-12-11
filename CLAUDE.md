@@ -23,6 +23,7 @@ Processo principal (main):
 - `ui-layout.js` — calcula as medidas da barra única e das views, incluindo a divisão entre jogo e coluna direita no Foco (lógica pura).
 - `account-health.js` — saúde de cada conta e recarga automática com espera de 15/30/60 s.
 - `app-updates.js` — máquina de estados da atualização em volta do electron-updater.
+- `app-log.js` — registro de erros e eventos em `logs`, dentro da pasta de dados do app: rodízio de arquivos, texto limpo antes de gravar (sem senhas, cookies nem endereços completos) e as últimas linhas na memória. Consultado em Ajustes → Registro de erros.
 - `browser-links.js` — acha Chrome/Edge/Firefox e abre links no navegador escolhido por conta.
 - `vote-popups.js` — popups de votação (IdleHub/TopIdle) na sessão da conta.
 - `game-clock.js` — horas de Brasília: dia do jogo, virada da Torre às 18h.

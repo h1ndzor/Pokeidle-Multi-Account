@@ -9,8 +9,7 @@
 
 ## Fila pós-UI
 
-- Log de erros e relatório de problema para facilitar o diagnóstico.
-- Backup, perfis de desempenho (como Noite e Jogando) e modo Não incomodar.
+- Perfis de desempenho (como Noite e Jogando) e modo Não incomodar.
 - Resumo diário, histórico com gráficos e cálculo de lucro líquido.
 - Medida de RAM comparável à do Gerenciador de Tarefas do Windows.
 
@@ -86,3 +85,5 @@ Pode se inspirar na organização das telas; nunca copiar código, textos, image
 - **Sniper:** aviso de compra sem "N×" repetido no nome e sem "por 0".
 
 - Torre: implementada distribuição do AoE por chefe, com prioridade de resgate quando restam menos de três vivos e bônus de 15% na troca contra múltiplos oponentes.
+- **Registro de erros:** arquivo rotativo com o que deu errado no app e nas contas, com senhas, cookies e endereços mascarados; tela em Ajustes → Registro de erros com Atualizar, Copiar, Abrir pasta e Limpar (`src/app-log.js`). Para pedir ajuda, a pessoa copia as últimas linhas e as envia.
+- **Backup das configurações:** exporta as configurações para um arquivo JSON e importa de volta, sem senhas, logins das contas nem avisos do celular; tela em Ajustes → Backup com confirmação, cópia `preferences.antes-do-backup.json` para desfazer e reinício para valer (`src/backup.js`, `src/backup-session.js`).
