@@ -473,7 +473,13 @@
 
             <section id="log-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-log" tabindex="-1" hidden>
               <div class="section-head"><h2>Registro de erros</h2></div>
-              <p class="section-desc">O registro fica só neste computador. Ao pedir ajuda, copie e envie estas linhas; elas não trazem senhas nem endereços completos.</p>
+              <p class="section-desc">O registro fica só neste computador. Ao pedir ajuda, copie o relatório de problema (ou só estas linhas) e cole na mensagem; nenhum dos dois traz senhas nem endereços completos.</p>
+              <!-- Relatório de problema (problem-report.js): o botão pede o texto ao processo principal, que também o copia; aqui só entra o aviso do resultado. -->
+              <div class="card">
+                <h3>Relatório de problema</h3>
+                <p>Copia um texto pronto para colar quando for pedir ajuda: a versão do app, o sistema, o tamanho da janela, as opções de desempenho, o estado de cada conta (pelo número) e os últimos 50 eventos do registro. Não traz senhas, cookies, e-mails, o nome ou o nick das contas nem a pasta do usuário do Windows.</p>
+                <div class="settings-actions"><button type="button" id="problem-report-copy">Copiar relatório de problema</button><span id="problem-report-status" role="status" aria-live="polite"></span></div>
+              </div>
               <div class="card">
                 <h3>Últimas linhas</h3>
                 <div class="settings-actions">

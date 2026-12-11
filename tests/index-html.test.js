@@ -123,7 +123,7 @@ test('Registro de erros: a aba aponta para a seção, com quatro botões e a ár
   const area = html.match(/<pre id="log-view"[^>]*tabindex="0"[^>]*>([^<]*)<\/pre>/);
   assert.ok(area, 'área somente leitura, sem campo editável');
   assert.equal(area[1], 'Nenhum evento registrado ainda.');
-  assert.match(html, /<p class="section-desc">O registro fica só neste computador\. Ao pedir ajuda, copie e envie estas linhas; elas não trazem senhas nem endereços completos\.<\/p>/);
+  assert.match(html, /<p class="section-desc">O registro fica só neste computador\. Ao pedir ajuda, copie o relatório de problema \(ou só estas linhas\) e cole na mensagem; nenhum dos dois traz senhas nem endereços completos\.<\/p>/);
   assert.doesNotMatch(html, /<textarea|contenteditable/i);
 });
 
@@ -186,4 +186,34 @@ test('a tela das novidades usa o desenho de PokeSettings, dispensa pela interfac
   assert.doesNotMatch(tools, /innerHTML|outerHTML|insertAdjacentHTML|\.style\b|setAttribute\('style'/, 'as novidades entram só por textContent, sem HTML nem estilo inline');
   assert.match(css, /#about-news \{ grid-column: 1\/-1; \}/, 'o cartão ocupa a linha inteira, pela folha de estilo');
   assert.match(css, /:root\[data-text=large\] #about-news li \{ font-size: var\(--page-text\); \}/, 'acompanha o tamanho de texto escolhido em Aparência');
+});
+
+test('Relatório de problema: cartão dentro do Registro de erros, antes das linhas, com o botão que copia e a região de status do resultado', () => {
+  const panel = html.match(/<section id="log-panel"[^>]*>([\s\S]*?)<\/section>/)[1];
+  const card = panel.match(/<div class="card">\s*<h3>Relatório de problema<\/h3>([\s\S]*?)<\/div>\s*<div class="card">\s*<h3>Últimas linhas<\/h3>/);
+  assert.ok(card, 'o cartão vem antes do de Últimas linhas, na mesma seção');
+  const button = card[1].match(/<button[^>]*\bid="problem-report-copy"[^>]*>([^<]*)<\/button>/);
+  assert.ok(button); assert.equal(button[1], 'Copiar relatório de problema'); assert.match(button[0], /type="button"/);
+  assert.doesNotMatch(card[1], /action-danger/, 'copiar não apaga nada: não pede confirmação');
+  assert.match(card[1], /<div class="settings-actions"><button[^>]*>[^<]*<\/button><span id="problem-report-status" role="status" aria-live="polite"><\/span><\/div>/,
+    'o resultado é avisado numa região de status, ao lado do botão');
+  assert.match(card[1], /<p>Copia um texto pronto[^<]*últimos 50 eventos do registro\. Não traz senhas, cookies, e-mails, o nome ou o nick das contas nem a pasta do usuário do Windows\.<\/p>/,
+    'diz o que copia e o que nunca copia');
+  assert.doesNotMatch(panel, /<textarea|contenteditable|\s(?:style|onclick)\s*=/i);
+  for (const id of ['problem-report-copy', 'problem-report-status']) assert.equal(html.split('id="' + id + '"').length - 1, 1, id + ' aparece uma única vez');
+  const css = fs.readFileSync(require('node:path').join(__dirname, '../src/styles.css'), 'utf8');
+  assert.match(css, /#log-panel > \.card \{ grid-column: 1\/-1; \}/, 'os dois cartões da seção ocupam a linha inteira, pela folha de estilo');
+});
+
+test('a tela do relatório de problema pede o comando sem valor, desativa o botão enquanto ele responde e só escreve o resultado por textContent', () => {
+  const renderer = fs.readFileSync(require('node:path').join(__dirname, '../src/renderer.js'), 'utf8');
+  const start = renderer.indexOf('// Relatório de problema:'), block = renderer.slice(start, renderer.indexOf('\n};\n', start) + 4);
+  assert.ok(start > 0 && block.includes("problemButton.onclick = async () => {"), 'o bloco do relatório existe');
+  assert.match(block, /await window\.poke\.command\('problem-report-copy'\)/, 'pede o relatório ao processo principal, sem valor');
+  assert.doesNotMatch(block, /[^.\w]command\('problem-report-copy/, 'não passa pelo command() que redesenha o estado');
+  assert.match(block, /problemButton\.disabled = true;[^\n]*\n\s+try \{ await window\.poke\.command\('problem-report-copy'\); problemStatus\.textContent = 'Copiado\. Cole o relatório onde for pedir ajuda\.'; \}\n\s+catch \(error\) \{ problemStatus\.textContent = errorText\(error\); \}\n\s+finally \{ problemButton\.disabled = false;/,
+    'desativa antes de pedir, avisa Copiado. ou o erro e reativa no fim');
+  assert.match(block, /if \(focused && document\.activeElement === document\.body\) problemButton\.focus\(\);/, 'quem usou o teclado não perde o foco quando o botão desativa');
+  assert.doesNotMatch(block, /innerHTML|outerHTML|insertAdjacentHTML|\.style\b|setAttribute\('style'/, 'o resultado entra só por textContent, sem HTML nem estilo inline');
+  assert.equal((renderer.match(/innerHTML/g) ?? []).length, 1, 'continua sendo o único innerHTML do renderer');
 });

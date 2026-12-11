@@ -539,6 +539,16 @@ document.querySelector('#log-copy').onclick = async () => {
 document.querySelector('#log-open').onclick = async () => { if ((await logCommand('log-open-folder')).ok) logStatus.textContent = 'Abri a pasta do registro.'; };
 // "Limpar" é destrutivo: o primeiro clique arma a confirmação de cinco segundos, como nas outras ações com .action-danger.
 document.querySelector('#log-clear').onclick = async () => { const result = await logCommand('log-clear'); if (result.ok) { showLog(result.value); logStatus.textContent = 'Registro limpo.'; } };
+// Relatório de problema: o processo principal monta o texto e o copia para a área de transferência; nada dele passa por aqui. O botão fica
+// desativado enquanto o comando responde e o resultado vai para a região de status (mensagem nova a cada clique).
+const problemButton = document.querySelector('#problem-report-copy'), problemStatus = document.querySelector('#problem-report-status');
+problemButton.onclick = async () => {
+  const focused = document.activeElement === problemButton;
+  problemButton.disabled = true; // Um segundo clique (ou Enter preso) não repete o comando enquanto ele responde.
+  try { await window.poke.command('problem-report-copy'); problemStatus.textContent = 'Copiado. Cole o relatório onde for pedir ajuda.'; }
+  catch (error) { problemStatus.textContent = errorText(error); }
+  finally { problemButton.disabled = false; if (focused && document.activeElement === document.body) problemButton.focus(); } // Botão desativado perde o foco: ele volta para quem usou o teclado.
+};
 // Backup das configurações: como no registro, os comandos devolvem texto ou objeto (não o estado da interface) e por isso não
 // passam por command(). O que mostrar vem de PokeSettings.createBackupPanel; aqui só se chama o comando e se desenha.
 // Quando a pergunta vence sozinha (temporizador), a lógica pura chama drawBackup para tirá-la da tela na hora.

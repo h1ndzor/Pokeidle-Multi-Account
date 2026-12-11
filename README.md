@@ -249,13 +249,13 @@ O texto vem da seção da versão no arquivo `ATUALIZACOES.md` do projeto. Das n
 O app guarda um **registro de erros e eventos** para ajudar a descobrir o que aconteceu quando algo dá errado. Ele fica em **Ajustes → Registro de erros**: a tela mostra as últimas 150 linhas, e cada linha tem a data e a hora, o nível (**info**, **aviso** ou **erro**), a origem e o evento.
 
 - **Atualizar:** traz as linhas mais recentes.
-- **Copiar:** copia as linhas mostradas. Ao pedir ajuda, cole elas na mensagem.
+- **Copiar:** copia só as linhas mostradas, sem o resto do diagnóstico.
 - **Abrir pasta:** abre a pasta do registro no Explorador de Arquivos.
 - **Limpar:** apaga o registro. Pede um segundo clique em **Confirmar**, em até cinco segundos.
 
 **Onde fica (Windows):** `%APPDATA%\PokeIdleMulti\logs`, a pasta `logs` dos dados do app (`PokeIdleMulti-Dev` no perfil de desenvolvimento). O arquivo atual é `app.log`. Quando ele chega a 1 MB, vira `app.1.log`, depois `app.2.log`, até `app.5.log`, e a cópia mais antiga é descartada: são cerca de 6 MB no total.
 
-**Ao reportar um problema:** copie as linhas mostradas na tela (**Copiar**) e cole na mensagem. Não é preciso procurar o arquivo.
+**Ao reportar um problema:** use o botão **Copiar relatório de problema** (veja **Relatório de problema** abaixo) e cole o texto na mensagem. Não é preciso procurar o arquivo.
 
 **O que ele grava:** o início e o fim de cada uso do app (com a versão), falhas do próprio app (erros não tratados, páginas e processos interrompidos), falhas das páginas das contas (erro de carregamento com o código, página sem responder, sem rede, página interrompida) e a hora em que cada conta voltou, falhas ao salvar as preferências e falhas de atualização.
 
@@ -264,6 +264,22 @@ O app guarda um **registro de erros e eventos** para ajudar a descobrir o que ac
 **O que ele nunca grava:** senhas, cookies e tokens (são mascarados), endereços completos (fica só o servidor e o começo do caminho), e-mails, a pasta do usuário do Windows, os nomes escolhidos para as contas e o conteúdo das páginas. O registro fica só neste computador: o app não o envia para lugar nenhum. Se a última sessão não termina com a linha `Fim`, o app foi fechado de forma inesperada (queda de energia, encerramento pelo Windows ou travamento).
 
 Desinstalar o app não apaga essa pasta, do mesmo jeito que não apaga os logins. Para apagar, use **Limpar** ou exclua a pasta `logs`.
+
+### Relatório de problema
+
+Acima das linhas, o cartão **Relatório de problema** tem o botão **Copiar relatório de problema**. Ele gera um texto de diagnóstico e copia para a área de transferência. Enquanto o app monta o texto, o botão fica desativado; depois ele avisa **Copiado.** ou o erro.
+
+**O que vai no relatório:**
+
+- A versão do app e a do Electron.
+- O sistema operacional e a versão, a arquitetura e a RAM total do computador.
+- Quantas contas estão configuradas e quantas estão ligadas.
+- O estado de cada conta, **só pelo número** (Conta 1, Conta 2…): o pulso, há quanto tempo foi a última leitura do jogo, se há métricas (XP/h ou Gold/h medido) e se o jogo está visível ou oculto.
+- As opções de desempenho: modo leve, economia e a vista (Grid, Colunas ou Foco).
+- O tamanho da janela.
+- Os últimos 50 eventos do registro de erros.
+
+**O que nunca vai:** senhas, cookies, tokens e e-mails; o nome escolhido ou o nick de qualquer conta; a parte depois de `?` dos endereços; a pasta do usuário do Windows (aparece como `%USERPROFILE%`); e qualquer preferência com segredo, como os avisos no celular e a chave da Kick. O texto inteiro passa pelo mesmo filtro do registro. O app não envia o relatório para lugar nenhum: ele vai só para a área de transferência e sai do computador somente se você colar em alguma mensagem.
 
 ## Backup das configurações
 
