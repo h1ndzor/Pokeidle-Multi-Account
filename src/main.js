@@ -16,6 +16,7 @@ const { recoveryOf } = require('./recovery-card');
 const { createHealth } = require('./account-health');
 const { createRotomSniper, isHunt } = require('./rotom-sniper');
 const { createMonitor } = require('./monitor');
+const { probePanels } = require('./torre-escolha-sonda');
 const { createTorreSwap } = require('./torre-swap');
 const { createUltra } = require('./ultra');
 const { createRemoteAlerts, validSecret, validChat, CHANNELS: REMOTE_CHANNELS, DEFAULT_TYPES: REMOTE_DEFAULT_TYPES } = require('./remote-alerts');
@@ -863,7 +864,19 @@ function createAccount(i) {
       Menu.buildFromTemplate(items).popup({ window: win });
     });
     wc.on('did-start-loading', () => { account.loadFailed = false; account.status = 'Carregando…'; publish(); });
+    let probeGeneration = 0;
+    wc.on('did-navigate', () => { probeGeneration++; });
     wc.on('did-finish-load', () => {
+      // Diagnóstico opt-in: POKEIDLE_TORRE_SONDA=1..4 ativa somente a conta indicada.
+      if (process.env.POKEIDLE_TORRE_SONDA === String(i + 1)) {
+        const generation = ++probeGeneration;
+        void probePanels({
+          current: () => generation === probeGeneration && !closing && accounts[i] === account && !wc.isDestroyed(),
+          read: code => wc.executeJavaScriptInIsolatedWorld(1, [{ code }]),
+          fields: () => gameStates.get(i)?.choiceFields(),
+          log: (origem, texto) => console.info(origem, texto)
+        }).catch(() => {});
+      }
       if (!wc.getURL() || account.loadFailed) return;
       account.reloadUntil = 0;
       account.health.loaded(); ultra.pageLoaded(i); monitor.pageLoaded(i, wc);

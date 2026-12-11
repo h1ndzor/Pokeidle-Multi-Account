@@ -39,6 +39,7 @@ function teamMember(p) {
 const PACE_KEEP_MS = 80 * 60000;
 
 function createGameState({ now = Date.now } = {}) {
+  let hasTeam = false;
   let fields = null; // os campos do estado que importam aqui, já juntados
   let team = new Map(); // equipe (pokémon com slot), atualizada como o jogo junta: lista inteira, pkMud e pkFora
   let typeChart = null, amplification = 1.5, towerRotation = null;
@@ -61,6 +62,7 @@ function createGameState({ now = Date.now } = {}) {
     if (!partial || typeof partial !== 'object') return;
     const { pokemons, pkMud, pkFora, dexMud: _dm, dexFora: _df, pokedex: _px, cheio, ...rest } = partial;
     const restart = full || cheio || !fields;
+    if (restart || Array.isArray(pokemons)) hasTeam = Array.isArray(pokemons);
     fields = restart ? rest : Object.assign(fields, rest);
     if (restart || Array.isArray(pokemons)) team = new Map((Array.isArray(pokemons) ? pokemons : []).map(teamMember).filter(Boolean).map(m => [m.id, m]));
     for (const p of Array.isArray(pkMud) ? pkMud : []) { const m = teamMember(p); if (m) team.set(m.id, m); else if (p?.id != null) team.delete(p.id); }
@@ -139,7 +141,7 @@ function createGameState({ now = Date.now } = {}) {
     onFrame,
     socketOpened() { socketOpen = true; },
     socketClosed() { socketOpen = false; socketClosedAt = now(); },
-    reset() { fields = null; team = new Map(); probe = null; socketOpen = false; socketClosedAt = 0; lastFrameAt = 0; lastPlace = null; placeSince = now(); paceSamples = []; },
+    reset() { hasTeam = false; fields = null; team = new Map(); probe = null; socketOpen = false; socketClosedAt = 0; lastFrameAt = 0; lastPlace = null; placeSince = now(); paceSamples = []; },
     setProbe(result) {
       if (!result || typeof result !== 'object') return;
       probe = result; probeAt = now();
@@ -207,6 +209,11 @@ function createGameState({ now = Date.now } = {}) {
     },
     vote: () => Boolean(probe?.vote),
     stats: () => ({ ...stats }),
+    choiceFields() {
+      const t = fields?.torre;
+      return { andar: Number.isSafeInteger(t?.andar), ate: Number.isSafeInteger(t?.escolha?.ate),
+        equipe: hasTeam, aoe: Array.isArray(t?.aoe), relogio: Number.isSafeInteger(fields?.servidorAgora) };
+    },
     // Para a troca automática da Torre.
     tower: () => {
       const t = fields?.torre;
