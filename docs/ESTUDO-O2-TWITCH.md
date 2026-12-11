@@ -1,0 +1,11 @@
+# O2 — o resgate ocorre na Twitch, não no jogo
+
+Leitura estática em 11/12/2026: https://pokeidle.io/app serviu app.js?v=1.540.10. Sem login, execução do cliente ou chamada a API. A fonte mais direta é https://pokeidle.io/i18n.mjs (chaves twitch.passo1–4): vincular uma Twitch por treinador, assistir ao canal oficial logado com o vídeo rodando, **abrir os pontos na live e escolher a recompensa lá**. Segundo o jogo, o bônus aparece em segundos. O baú periódico da Twitch só dá pontos; não escolhe nem compra a recompensa.
+
+Em app.js, montarTwitch (linha 44761) desenha cartões informativos com tipo, custo e duração. Os controles vinculam a conta, conectam o canal do streamer, abrem links ou expandem a lista offline. Nenhum cartão tem ação de resgate. O evento twitchBonus (33814) informa o resultado; não é um comando. Não há clique verificável para implementar no painel. Não inferir sucesso de um clique, comprar recompensa na Twitch, repetir a tentativa ou vincular contas automaticamente.
+
+**Versões lidas (SHA-256):** app.js 421aff6dc251e81f0a0a885be3a0fafe482a790140760e4dc7b6e16cc1f3ede6; i18n.mjs f5934fe9477f9483dd35ab1d2a53ebb3d5c03154d8649dc14506e6097ac94e27.
+
+**Paralelismo proposto, não ativado:** reutilizar o runner existente; no máximo dois canais distintos em todo o app, selecionados explicitamente. A sessão Twitch é única: abrir duas lives não equivale a autenticar dois treinadores, nem garante pontos simultâneos. Uma janela/vídeo por canal eleva RAM, CPU e tráfego; janela oculta não elimina decodificação. Escalonar leituras de 15 s, não sobrepor sondagens, destruir janelas/timers ao parar, não abrir outras quando houver pressão de memória. Não alterar qualidade nem armazenamento. Se integrado, registrar apenas categorias de erro e índice local da conta, sem texto de página, URL ou nick.
+
+**Checklist Windows antes de qualquer integração:** identificar manualmente em conta já vinculada onde ocorre a troca; comparar CPU, memória privada e tráfego com zero, uma e duas lives; verificar reprodução/pontos por canal e liberação ao parar. Sem medição, o teto de dois é uma precaução, não promessa de consumo. Não há novas opções nem telas para capturar nesta entrega bloqueada.
