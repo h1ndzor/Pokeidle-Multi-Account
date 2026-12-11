@@ -254,10 +254,12 @@ function createGameState({ now = Date.now } = {}) {
     summary() {
       const s = probe?.session;
       if (!s || typeof s !== 'object') return null;
-      const hours = Math.max(count(s.ms), 60000) / 3600000;
+      const valid = n => Number.isFinite(n) && n >= 0;
+      const hours = valid(s.ms) ? Math.max(s.ms, 60000) / 3600000 : null;
+      const rate = n => hours && valid(n) ? Math.round(n / hours) : null;
       return {
         minutes: Math.round(count(s.ms) / 60000),
-        xpH: Math.round(count(s.xpTreinador) / hours), goldH: Math.round(count(s.gold) / hours),
+        xpH: rate(s.xpTreinador), goldH: rate(s.gold),
         kills: count(s.abates), captures: count(s.capturas), shinies: count(s.shinies), seen: count(s.shiniesVistos),
         drops: SESSION_DROPS.reduce((sum, key) => sum + count(s[key]), 0)
       };

@@ -334,6 +334,12 @@ const remote = createRemoteAlerts({
 });
 const gameStates = new Map(); // conta -> estado do jogo (game-watch.js)
 const monitor = createMonitor({
+  diagnose: (id, status) => {
+    const view = accounts[id]?.view;
+    if (!view || closing) return;
+    const { width, height } = view.getBounds();
+    appLog.info('vigia', `Conta ${id + 1}: ${status}; visível=${view.getVisible()} área=${width}x${height} leve=${config.lightMode} economia=${config.economy} vigia=${monitor.watching(id)}`);
+  },
   focused: () => selected,
   accounts: () => closing ? [] : accounts.map((a, i) => ({ id: i, wc: a.view?.webContents })).filter(p => p.wc && !p.wc.isDestroyed()),
   label: i => config.names[i],

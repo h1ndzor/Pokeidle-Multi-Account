@@ -41,7 +41,7 @@ const memoryLimit = (limitMb, baseline) => Math.max(limitMb, baseline ? Math.rou
 const PLACE_NAMES = { hunt: 'Caçando', centro: 'Centro Pokémon', casa: 'Casa', arena: 'Arena do Boss', torre: 'Torre Eterna',
   mistico: 'Místico', safari: 'Safari', login: 'Tela de login', outro: 'No jogo' };
 
-function createMonitor({ accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, observe = () => {}, disconnect = () => {}, forward = () => {}, now = Date.now,
+function createMonitor({ accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, diagnose = () => {}, observe = () => {}, disconnect = () => {}, forward = () => {}, now = Date.now,
   every = (fn, ms) => { const t = setInterval(fn, ms); t.unref?.(); return t; }, stop = clearInterval,
   at = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, cancel = clearTimeout }) {
   const games = new Map(); // conta -> createGameState()
@@ -57,7 +57,8 @@ function createMonitor({ accounts, label, options, focused = () => null, saveVot
   let votesPending = null; // { accounts: Set, timer }: votos disponíveis de várias contas viram um aviso só
   // Últimos avisos: os do jogo e os da Kick em listas separadas, para um não empurrar o outro para fora.
   const recent = [], recentKick = [];
-  let lives = [], livesKnown = null, lastReloadAt = -Infinity, timers = [], dailyTimer = null, probing = false;
+  let lives = [], livesKnown = null, lastReloadAt = -Infinity, timers = [], dailyTimer = null;
+  const probing = new Map(), readings = new Map();
 
   const opt = () => options();
   const game = i => { if (!games.has(i)) games.set(i, createGameState({ now })); return games.get(i); };
@@ -194,12 +195,17 @@ function createMonitor({ accounts, label, options, focused = () => null, saveVot
   }
 
   async function probeAll() {
-    if (probing) return;
-    probing = true;
-    try {
-      await Promise.all(accounts().map(async ({ id, wc }) => {
-        let result;
-        try { result = await wc.executeJavaScript(PROBE, false); } catch { return; }
+    function report(id, status) {
+      if (readings.get(id) !== status) { readings.set(id, status); diagnose(id, status); }
+    }
+    await Promise.all(accounts().map(async ({ id, wc }) => {
+      if (probing.get(id) === wc) { report(id, 'consulta pendente'); return; }
+      probing.set(id, wc);
+      const current = () => probing.get(id) === wc;
+      try {
+        const result = await wc.executeJavaScript(PROBE, false);
+        if (!current()) return;
+        report(id, !result?.inGame ? 'fora do jogo' : !result.session ? 'sem sessão de caça' : 'sessão disponível');
         const state = game(id);
         state.setProbe(result);
         for (const p of Array.isArray(result?.purchases) ? result.purchases.slice(0, 20) : []) push(id, 'sniper', purchaseText(p));
@@ -207,10 +213,11 @@ function createMonitor({ accounts, label, options, focused = () => null, saveVot
         checkPace(id, state);
         checkVote(id, state);
         checkReload(id, state);
-      }));
-      updateLives();
-    } finally { probing = false; }
-    changed();
+        updateLives();
+        changed();
+      } catch { if (current()) report(id, 'consulta falhou'); }
+      finally { if (current()) probing.delete(id); }
+    }));
   }
 
   function updateLives() {
@@ -280,6 +287,7 @@ function createMonitor({ accounts, label, options, focused = () => null, saveVot
       scheduleDaily();
     },
     stopAll() {
+      probing.clear(); readings.clear();
       timers.forEach(stop); timers = [];
       if (dailyTimer) cancel(dailyTimer);
       dailyTimer = null;
@@ -297,6 +305,7 @@ function createMonitor({ accounts, label, options, focused = () => null, saveVot
       if (wc && !debuggers.has(i)) attach(i, wc); // o depurador cai junto com um processo interrompido
     },
     forget(i) {
+      probing.delete(i); readings.delete(i);
       paceAlerted.delete(i);
       detach(i);
       for (const map of [games, pending, active, voteShown, lastVote, loadedAt, baseline, lastMemory, reloads]) map.delete(i);

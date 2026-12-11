@@ -332,3 +332,16 @@ test('memória: recarga de meia hora espera o intervalo e informa 30 min', async
   assert.deepEqual(reloads, [{ id: 0, reason: 'Recarregada após 30 min aberta, para liberar memória.' }]);
   monitor.stopAll();
 });
+
+test('uma página pendente não impede novas leituras nas contas 3 e 4', async () => {
+  let resume;
+  const pages = Array.from({ length: 4 }, () => fakePage(inGame()));
+  pages[1].probe = () => new Promise(resolve => { resume = resolve; });
+  const { monitor } = setup({ pages });
+  const first = monitor.probeAll();
+  await new Promise(resolve => setImmediate(resolve));
+  for (const id of [2, 3]) pages[id].probe = inGame({ session: { ms: 3600000, xpTreinador: id, gold: 0 } });
+  await monitor.probeAll();
+  resume(inGame()); await first;
+  for (const id of [2, 3]) assert.equal(monitor.accountState(id).summary?.xpH, id);
+});

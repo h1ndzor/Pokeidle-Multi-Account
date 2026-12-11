@@ -51,7 +51,7 @@ for (const name of ['rail', 'status']) test(name + ': HTML usa CSP local e scrip
 test('trilho filtra campos e só expande as contas disponíveis', () => {
   const { railAccounts } = require('../src/rail-accounts');
   const accounts = railAccounts({ order: [1, 0, 2], accountCount: 2, accounts: [{ enabled: false }, { enabled: true, name: 'Sol', game: { problem: 'texto privado' } }] });
-  assert.deepEqual(accounts, [{ id: 1, name: 'Sol', xpText: '', pulse: 'problem' }]);
+  assert.deepEqual(accounts, [{ id: 1, name: 'Sol', xpText: '—', pulse: 'problem' }]);
   assert.ok(railItems({ accounts }).find(i => i.id === 'account-1'));
   assert.equal(railItems({ accounts }).find(i => i.id === 'accounts').badge, '!');
   assert.ok(!railItems({ accounts, compact: true }).find(i => i.id === 'account-1'));

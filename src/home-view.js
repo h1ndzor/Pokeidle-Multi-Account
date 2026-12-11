@@ -10,7 +10,8 @@
     return state.order.filter(id => Number.isInteger(id) && id >= 0 && id < state.accountCount && state.accounts[id]).map(id => {
       const { name, color, enabled, game, recovery, muted } = state.accounts[id];
       const card = cardOf({ id, name, color, state: (game || recovery) && { ...game, problem: recovery?.reason || game?.problem, memoryLimit: state.memory?.limitMb } });
-      return { ...card, since: recovery?.since, muted, enabled: enabled === true, measured: valid(game?.summary?.xpH),
+      return { ...card, since: recovery?.since, muted, enabled: enabled === true, xpH: valid(game?.summary?.xpH) ? game.summary.xpH : null,
+        goldH: valid(game?.summary?.goldH) ? game.summary.goldH : null,
         minutes: valid(game?.summary?.minutes) ? Math.floor(game.summary.minutes) : null };
     });
   }
@@ -88,8 +89,8 @@
       pulse.append(svg('polyline', { points: wave[r.pulse] || '0,14 100,14', fill: 'none', stroke: 'currentColor', 'stroke-width': 2 }));
       const signal = el('div'); signal.className = 'home-signal'; signal.append(pulse, el('small', labels[r.pulse])); box.append(signal);
       for (const [label, n] of [['XP/h', r.xpH], ['Gold/h', r.goldH]]) {
-        const metric = el('strong', r.measured ? format.compact(n) : '—'); metric.append(el('small', label));
-        metric.className = 'home-metric'; metric.title = (r.measured ? format.full(n) : 'Sem medida') + ' ' + label;
+        const metric = el('strong', valid(n) ? format.compact(n) : '—'); metric.append(el('small', label));
+        metric.className = 'home-metric'; metric.title = (valid(n) ? format.full(n) : 'Sem medida') + ' ' + label;
         metric.setAttribute('aria-label', metric.title); box.append(metric);
       }
       box.append(el('small', r.memoryMb === null ? '— MB' : format.full(r.memoryMb) + ' MB'));

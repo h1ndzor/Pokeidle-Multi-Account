@@ -17,6 +17,8 @@ A barra inferior mostra CPU, RAM do app, contas abertas e versão. Abra ou feche
 
 ## Instalar
 
+**Teste da 1.0.0-beta.5 sobre a beta 4:** use o instalador completo `PokeIdle Multi Setup 1.0.0-beta.5.exe`. O [guia de release](docs/GUIA-RELEASE.md) explica como gerá-lo e conferir as quatro contas. O topo e o Painel mostram XP/h e Gold/h; “—” significa que a taxa ainda não foi medida.
+
 Baixe o [instalador online](https://github.com/h1ndzor/Pokeidle-Multi-Account/releases/latest/download/PokeIdle-Multi-Install.exe), execute e clique em **Baixar e instalar**. Ele busca a última versão estável. Depois abra o app e faça login em cada conta que deseja usar.
 
 Disponível para Windows x64. Não precisa de Node.js para usar. O instalador ainda não possui assinatura digital.
