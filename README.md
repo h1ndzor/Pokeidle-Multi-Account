@@ -11,7 +11,7 @@ O app abre em **Contas**. No trilho, os atalhos das contas ficam agrupados abaix
 - **Objetivos** e **Atividade:** tarefas diárias e semanais, e histórico de avisos da sessão, respectivamente.
 - **Farming:** Twitch (experimental), Kick e Lives e links.
 - **Automação:** Diárias, Torre, Passe, Rotom Sniper e /hunt.
-- **Ajustes:** opções das contas, alertas e recuperação, Desempenho, Atualizações, Sobre e Registro de erros. Troque a paleta em **Ajustes → Aparência**: **Gelo**, **Brasa** ou **Névoa**. A seção **Sobre** mostra as versões do app e dos componentes; a **Registro de erros** guarda o que aconteceu com o app e com as contas. Use **Esc** para voltar aos jogos.
+- **Ajustes:** opções das contas, alertas e recuperação, Desempenho, Atualizações, Sobre, Registro de erros e Backup. Troque a paleta em **Ajustes → Aparência**: **Gelo**, **Brasa** ou **Névoa**. A seção **Sobre** mostra as versões do app e dos componentes; a **Registro de erros** guarda o que aconteceu com o app e com as contas; a **Backup** salva as configurações do app num arquivo e devolve elas dele. Use **Esc** para voltar aos jogos.
 
 A barra inferior mostra CPU, RAM do app, contas abertas e versão. Abra ou feche o **Relatório flutuante** pelo trilho ou pela barra inferior. Para deixar o app rodando ao fechar a janela, ligue **Fechar = esconder na bandeja** em **Ajustes → Desempenho**. No ícone perto do relógio, **Abrir** traz a janela de volta e **Sair** encerra o app.
 
@@ -239,6 +239,30 @@ O app guarda um **registro de erros e eventos** para ajudar a descobrir o que ac
 **O que ele nunca grava:** senhas, cookies e tokens (são mascarados), endereços completos (fica só o servidor e o começo do caminho), e-mails, a pasta do usuário do Windows, os nomes escolhidos para as contas e o conteúdo das páginas. O registro fica só neste computador: o app não o envia para lugar nenhum. Se a última sessão não termina com a linha `Fim`, o app foi fechado de forma inesperada (queda de energia, encerramento pelo Windows ou travamento).
 
 Desinstalar o app não apaga essa pasta, do mesmo jeito que não apaga os logins. Para apagar, use **Limpar** ou exclua a pasta `logs`.
+
+## Backup das configurações
+
+Em **Ajustes → Backup** você salva as configurações do app num arquivo `.json` e pode devolvê-las depois, no mesmo computador ou em outro. O backup guarda só as configurações do app: não leva senhas, logins das contas, avisos do celular nem a Twitch/Kick.
+
+- **Exportar configurações:** abre a janela de salvar, já na pasta Downloads e com o nome `pokeidle-multi-backup-AAAA-MM-DD.json`. Depois de salvar, a seção mostra **Backup salvo:** e o nome do arquivo (só o nome, nunca a pasta). Se você fechar a janela sem salvar, mostra “Exportação cancelada.”.
+- **Importar configurações:** abre a janela de abrir. Depois de escolher o arquivo, o app o confere e pergunta **Importar N configurações (M ignoradas)? O app vai reiniciar para valer.**, com **Confirmar** e **Cancelar**. **Ignoradas** é o que estava no arquivo e o app deixou de fora: chave que não é configuração dele ou valor que parece senha ou token.
+- **A pergunta vale 2 minutos.** Passou esse tempo, ela some e a seção mostra “A prévia venceu. Escolha o arquivo de novo.”. **Cancelar** também fecha a pergunta, com “Importação cancelada.”.
+- **Depois de confirmar:** aparece “Backup aplicado. Reinicie o app para ele valer.” e o botão **Reiniciar agora**. Nada muda na hora: as opções ficam como estão até reiniciar. Se você mudar antes disso alguma opção coberta pelo backup, vale a sua mudança. Se preferir não reiniciar naquele momento, feche e abra o app quando puder: o backup vale a partir do próximo início.
+- **Reiniciar agora pede dois cliques:** o primeiro troca o botão por **Confirmar** (por cinco segundos) e o segundo reinicia. Reinicie com nenhuma conta na arena do Boss, na Torre, no Místico ou no Safari: nesses lugares, a conta pode perder a partida.
+
+**O que vai no backup:** a aparência (paleta, densidade, tamanho do texto e movimento), o modo de visão e os painéis recolhidos, a quantidade de contas e quais estão ligadas, o nome, a cor, o zoom, o som e o navegador dos links de cada conta, o lugar na grade, o modo leve, o modo econômico, a liberação de memória, a bandeja, iniciar com o Windows, impedir o PC de suspender, a recuperação automática, os alertas do Windows e de cada conta (inclusive por tipo), os objetivos próprios, a Torre (troca, entrada e lembrete) e o Passe de cada conta, e o endereço do jogo.
+
+**O que NÃO vai:** senhas e logins das contas (ficam em arquivos próprios, fora das preferências), os avisos no celular (canal, chat e token do Discord, do Telegram ou do ntfy), a Twitch e a Kick (login, canal e a chave da ponte), o Rotom Sniper e a /hunt (quais contas usam cada um; as regras ficam com a extensão), o tamanho e a posição das janelas e as datas de voto. O que está fora da lista fica fora de propósito.
+
+**Arquivo recusado:** o app não importa arquivo vazio ou corrompido, que não é um backup do PokeIdle Multi, que usa um formato mais novo ou que passa de 256 KB. Nada é alterado e a seção mostra o motivo. O endereço do jogo só volta se for o do servidor do jogo (`https`, em `pokeidle.io` ou num subdomínio dele); se não for, ele é ignorado e o endereço das contas não muda. Na exportação, o app também não deixa salvar por cima do `preferences.json` dele. O backup fica no arquivo que você escolheu: o app não o envia para lugar nenhum.
+
+**Para desfazer uma importação:** antes de aplicar, o app guarda uma cópia das preferências do momento em `preferences.antes-do-backup.json`, ao lado do `preferences.json` (no Windows, `%APPDATA%\PokeIdleMulti`; `PokeIdleMulti-Dev` no perfil de desenvolvimento). Cada importação nova substitui essa cópia, então ela tem sempre o estado de antes da última importação. Para voltar:
+
+1. Feche o app (com a bandeja ligada, use **Sair** no ícone perto do relógio).
+2. Nessa pasta, renomeie `preferences.json` para `preferences.teste.json` e `preferences.antes-do-backup.json` para `preferences.json`.
+3. Abra o app: as configurações voltam ao que estavam antes da importação.
+
+Os logins das contas não mudam, nem ao importar nem ao desfazer. A cópia tem as preferências inteiras, inclusive os tokens dos avisos: não compartilhe. O arquivo do backup não leva segredo nenhum.
 
 ## Executar o código
 
