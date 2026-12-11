@@ -75,11 +75,14 @@ function sanitize(text, limit = MAX_MESSAGE) {
 }
 
 // Texto de um erro para o registro: a pilha de chamadas quando existe (os caminhos são mascarados depois).
+// Nunca lança: um objeto cujo `stack` (ou `message`) lança ao ser lido, ou um Proxy hostil, não pode derrubar o
+// ouvinte de exceções do processo principal.
 function describe(error) {
   if (typeof error === 'string') return error;
-  const text = error?.stack ?? error?.message;
-  if (typeof text === 'string' && text.trim()) return text.trim();
   if (error == null) return 'sem detalhes';
+  const read = key => { try { const value = error?.[key]; return typeof value === 'string' && value.trim() ? value.trim() : ''; } catch { return ''; } };
+  const text = read('stack') || read('message');
+  if (text) return text;
   try { return JSON.stringify(error) ?? String(error); } catch { return 'valor não legível'; }
 }
 

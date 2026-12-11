@@ -247,6 +247,20 @@ test('describe usa a pilha do erro, o próprio texto ou um JSON curto, sem lanç
   assert.equal(describe(() => 1), '() => 1');
 });
 
+test('describe nunca lança quando o próprio erro trava a leitura: pilha que lança, Proxy hostil, conversão quebrada', () => {
+  const throwing = () => { throw new Error('leitura quebrada'); };
+  const broken = Object.defineProperty({ message: 'a mensagem que sobra' }, 'stack', { get: throwing });
+  assert.equal(describe(broken), 'a mensagem que sobra', 'quando a pilha lança, usa a mensagem');
+  const both = Object.defineProperty({}, 'stack', { get: throwing });
+  Object.defineProperty(both, 'message', { get: throwing });
+  assert.equal(describe(both), '{}', 'sem pilha e sem mensagem legíveis, resta o JSON do objeto');
+  const hostile = new Proxy({}, { get: throwing, ownKeys: throwing, getOwnPropertyDescriptor: throwing });
+  assert.equal(describe(hostile), 'valor não legível');
+  assert.equal(describe(new Proxy(() => 1, { get: throwing })), 'valor não legível', 'função envolvida por Proxy: nem a pilha nem a conversão para texto funcionam');
+  assert.equal(describe({ [Symbol.toPrimitive]: throwing }), '{}');
+  for (const value of [null, undefined, 0, '', false, Symbol('x')]) assert.doesNotThrow(() => describe(value), String(String(value)));
+});
+
 test('gone resume o motivo e o código de um processo que terminou, sem texto estranho', () => {
   assert.equal(gone({ reason: 'crashed', exitCode: 5 }), 'motivo: crashed, código: 5');
   assert.equal(gone({ type: 'Utility', reason: 'clean-exit', exitCode: 0 }), 'tipo: Utility, motivo: clean-exit, código: 0');
@@ -324,6 +338,11 @@ test('no processo principal, exceção e rejeição só geram linhas no registro
   time = 61_000;
   fake.emit('uncaughtException', error);
   assert.deepEqual(written.slice(5), [exception], 'um minuto depois, uma exceção isolada volta a só registrar');
+  // Um erro cuja pilha lança ao ser lida: o ouvinte continua de pé e ainda registra a falha.
+  const hostile = Object.defineProperty({}, 'stack', { get() { throw new Error('stack quebrado'); } });
+  assert.doesNotThrow(() => fake.emit('uncaughtException', hostile));
+  assert.doesNotThrow(() => fake.emit('unhandledRejection', hostile));
+  assert.deepEqual(written.slice(6), ['[processo] Exceção não capturada: {}', '[processo] Promessa rejeitada sem tratamento: {}']);
 });
 
 test('o processo principal registra início, fim e as falhas do app, das contas e das atualizações', () => {
