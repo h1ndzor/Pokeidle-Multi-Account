@@ -278,3 +278,61 @@ test('a versão já vista fica de fora do backup: não sai, não entra e não mu
   const merged = mergeInto(mine, back.preferencias);
   assert.deepEqual([merged.seenVersion, merged.names], ['2.0.0', ['De outro computador', 'B', 'C', 'D']], 'a versão já vista deste computador continua como está');
 });
+
+// A integração no processo principal (src/main.js), com os trechos rodando como estão e o Electron substituído.
+const mainOf = () => fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+// Trecho que vai de `start` (inclusive) até o fim de `end` (inclusive).
+function between(main, start, end) {
+  const at = main.indexOf(start);
+  assert.ok(at > 0, 'falta ' + start);
+  const stop = main.indexOf(end, at);
+  assert.ok(stop > at, 'falta ' + end);
+  return main.slice(at, stop + end.length);
+}
+
+test('no processo principal, as novidades nascem da versão do app e da versão já vista nas preferências, leem o ATUALIZACOES.md da raiz e gravam por save()', () => {
+  const wiring = between(mainOf(), 'const releaseNotes = createReleaseNotes({', '});');
+  for (const part of ["version: app.getVersion(), seen: config.seenVersion", "fs.readFileSync(path.join(__dirname, '..', 'ATUALIZACOES.md'), 'utf8')"]) assert.ok(wiring.includes(part), part);
+  // O trecho roda de verdade, com o arquivo e o save substituídos: [versão já vista, o save falha?].
+  for (const [seen, fails] of [['1.9.0', false], ['1.9.0', true], ['', false], ['', true]]) {
+    const saved = [], read = [], config = { seenVersion: seen };
+    const context = { createReleaseNotes, app: { getVersion: () => '2.0.0' }, config, path, __dirname: '/app/src',
+      fs: { readFileSync: file => { read.push(file); return FILE; } },
+      save: () => { if (fails) throw new Error('disco cheio'); saved.push(config.seenVersion); } };
+    vm.runInNewContext(wiring + '\nglobalThis.notes = releaseNotes;', context);
+    assert.deepEqual(read, ['/app/ATUALIZACOES.md'], 'lê o arquivo que fica na raiz do projeto, ao lado de src');
+    const updated = seen === '1.9.0';
+    assert.equal(Boolean(context.notes.view()), updated, 'só quem já tinha visto outra versão tem novidades para ver');
+    assert.doesNotThrow(() => context.notes.start());
+    assert.deepEqual(saved, updated || fails ? [] : ['2.0.0'], 'sem novidades para mostrar, start grava a versão atual; com elas, espera o dispensar');
+    let failure = null;
+    try { context.notes.dismiss(); } catch (error) { failure = error.message; }
+    assert.equal(failure, updated && fails ? 'disco cheio' : null, 'só a falha ao dispensar chega à tela');
+    assert.equal(config.seenVersion, fails ? seen : '2.0.0', 'quando o save falha, a preferência volta ao que era');
+    assert.equal(Boolean(context.notes.view()), updated && fails, 'sem gravar, as novidades continuam');
+  }
+});
+
+test('no processo principal, dispensar as novidades chega só pela interface principal, sem valor, e publica o estado novo', () => {
+  const main = mainOf(), start = main.indexOf("if (command === 'release-notes-dismiss') {");
+  assert.ok(start > 0);
+  assert.ok(main.indexOf("throw new Error('Origem inválida')") < start, 'a origem é conferida antes');
+  const block = main.slice(start, main.indexOf('\n      }\n', start) + '\n      }'.length);
+  const calls = [];
+  const context = { releaseNotes: { dismiss: () => calls.push('dismiss') }, publish: () => calls.push('publish'), state: () => 'estado' };
+  vm.runInNewContext('function run(command, value) {\n' + block + '\n}', context);
+  for (const value of ['2.0.0', null, 0, false]) assert.throws(() => context.run('release-notes-dismiss', value), /Comando inválido$/, String(value));
+  assert.deepEqual(calls, [], 'com valor, não dispensa nada');
+  assert.equal(context.run('release-notes-dismiss'), 'estado');
+  assert.deepEqual(calls, ['dismiss', 'publish']);
+});
+
+test('o estado da interface leva as novidades pendentes (ou null), e a versão atual só é gravada quando o app abre, depois da conferência de instância única', () => {
+  const main = mainOf();
+  assert.match(main.match(/function state\(\) \{[\s\S]*?\n\}\n/)[0], /appVersion: app\.getVersion\(\), releaseNotes: releaseNotes\.view\(\), /);
+  assert.match(main, / {2}seenVersion: '',\n/, 'a preferência começa vazia');
+  assert.match(main, /  config\.seenVersion = seenVersionOf\(saved\.seenVersion\);\n/, 'o carregamento das preferências passa a versão já vista pelo filtro');
+  assert.equal((main.match(/releaseNotes\.start\(\);/g) ?? []).length, 1);
+  const at = main.indexOf('releaseNotes.start();');
+  assert.ok(main.indexOf('if (!app.requestSingleInstanceLock()) {') < at && main.indexOf('app.whenReady().then(() => {') < at, 'só a cópia do app que ficou aberta grava');
+});

@@ -27,6 +27,7 @@ const { createTorreAuto, TARGETS: TORRE_TARGETS, validHour, ENTRY_HOUR, REMIND_H
 const { allowed, LOG_COMMANDS, BACKUP_COMMANDS } = require('./command-guard');
 const { createAppLog, createBurstGuard, describe, gone, localStamp } = require('./app-log');
 const { createBackupSession, backupFileName } = require('./backup-session');
+const { createReleaseNotes, seenVersionOf } = require('./release-notes');
 const { focusRects, frame, COMPACT_WIDTH, normalizeRail, normalizeViewMode, slotRect } = require('./ui-layout');
 const { createKickWatch } = require('./kick-watch');
 const { createKickBridge } = require('./kick-bridge');
@@ -81,6 +82,8 @@ let config = { appearance: appearanceOf(), rail: normalizeRail(), focusColumn: n
   accountAlerts: { windows: [true, true, true, true], remote: [true, true, true, true] },
   // Posição de cada conta na grade e na barra: order[posição] = conta. Login e dados continuam presos à conta.
   order: [0, 1, 2, 3],
+  // Última versão cujas novidades a pessoa já viu (Ajustes → Sobre). Vazia na primeira execução; fica de fora do backup.
+  seenVersion: '',
   // Vigia da live da Kick (script no Firefox): só para a conta que usa os bônus da Kick.
   kick: { enabled: false, account: 3, autoSwitch: true, autoReload: true, dailyReward: true, token: '' },
   remote: { channel: 'off', secret: '', chat: '', types: { ...REMOTE_DEFAULT_TYPES } } };
@@ -163,11 +166,17 @@ try {
   if (Array.isArray(saved.zoom) && saved.zoom.length === 4) {
     config.zoom = saved.zoom.map(z => Number.isFinite(z) ? Math.min(2, Math.max(0.5, z)) : 1);
   }
+  config.seenVersion = seenVersionOf(saved.seenVersion);
   // Opções de versões mais novas do app: ficam guardadas como estão, para uma versão antiga não apagá-las ao salvar.
   for (const [key, value] of Object.entries(saved)) if (!(key in config)) config[key] = value;
   if (saved.notify && typeof saved.notify === 'object') for (const [key, value] of Object.entries(saved.notify)) if (!(key in config.notify) && typeof value === 'boolean') config.notify[key] = value;
 } catch { /* Primeira execução: usamos os valores padrão. */ }
 if (config.accountCount === 3) config.enabled[3] = false;
+// Novidades da versão (Ajustes → Sobre): a seção da versão atual do ATUALIZACOES.md, que acompanha o código, mostrada uma vez
+// depois de cada atualização. Nas preferências vai só a versão já vista (chave `seenVersion`); o texto das novidades nunca é gravado.
+const releaseNotes = createReleaseNotes({ version: app.getVersion(), seen: config.seenVersion,
+  read: () => fs.readFileSync(path.join(__dirname, '..', 'ATUALIZACOES.md'), 'utf8'),
+  persist: version => { const previous = config.seenVersion; config.seenVersion = version; try { save(); } catch (error) { config.seenVersion = previous; throw error; } } });
 let win, reportWindow;
 const reportPath = path.join(__dirname, 'report.html');
 let cardsViews = [];
@@ -657,7 +666,7 @@ function state() {
   const kick = { enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+  return { focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, page, addressOpen: page !== 'contas', headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
@@ -1183,6 +1192,7 @@ else {
         await Promise.all(accounts.filter(a => a.view).map(a => a.view.webContents.session.cookies.flushStore()));
       }
     });
+    releaseNotes.start(); // Primeira execução, ou versão sem novidades no arquivo: grava a versão atual, sem mostrar nada.
     // Permite ao instalador encerrar o app sem o fluxo normal de fechamento interceptar.
     require('electron').autoUpdater.on('before-quit-for-update', () => { trayControl.markQuitting(); closing = true; closeTwitch(); });
     // Apenas a interface local recebe acesso a estes comandos.
@@ -1335,6 +1345,11 @@ else {
         if (command === 'backup-apply') return backup.apply(config);
         await restartForBackup();
         return null;
+      }
+      if (command === 'release-notes-dismiss') {
+        // Novidades da versão: dispensar grava a versão atual nas preferências. Só chega aqui pela interface principal, e sem valor.
+        if (value !== undefined) throw new Error('Comando inválido');
+        releaseNotes.dismiss(); publish(); return state();
       }
       if (command === 'state') return state();
       if (command === 'report-toggle') {
