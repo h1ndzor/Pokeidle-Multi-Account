@@ -16,10 +16,10 @@ test('CSP permanece exata e não há código inline', () => {
   assert.doesNotMatch(html, /style="|onclick=/i);
 });
 
-test('as 20 abas possuem slots vazios sem emojis e com o mapeamento esperado', () => {
+test('as 21 abas possuem slots vazios sem emojis e com o mapeamento esperado', () => {
   const tabs = [...html.matchAll(/<button[^>]*role="tab"[^>]*>(.*?)<\/button>/g)];
-  assert.equal(tabs.length, 20);
-  const names = 'atividade relogio alvo tarefas engrenagem contas colunas video mira espadas castelo ingresso video tv sino raio video atualizar tarefas chave'.split(' ');
+  assert.equal(tabs.length, 21);
+  const names = 'atividade relogio alvo tarefas engrenagem contas colunas video mira espadas castelo ingresso video tv sino raio video atualizar tarefas chave escudo'.split(' ');
   tabs.forEach((tab, index) => {
     const slots = [...tab[1].matchAll(/<span class="tab-icon icon-slot" aria-hidden="true" data-icon="([^"]+)">([^<]*)<\/span>/g)];
     assert.equal(slots.length, 1);
@@ -88,7 +88,7 @@ test('grupos preservam todas as abas, sem repetir ids, e apontam aos respectivos
     assert.ok(html.includes('id="' + m[3] + '" class="settings-section" role="tabpanel" aria-labelledby="tab-' + m[2] + '"'));
     return m[2];
   });
-  assert.deepEqual(structure, ['Visão geral','summary','activity','objectives','dailies','Contas','appearance','identity','account','lives','Automação do jogo','sniper','hunt','torre','passe','Farming','twitch','kick','Aplicativo','health','performance','links','updates','about','log']);
+  assert.deepEqual(structure, ['Visão geral','summary','activity','objectives','dailies','Contas','appearance','identity','account','lives','Automação do jogo','sniper','hunt','torre','passe','Farming','twitch','kick','Aplicativo','health','performance','links','updates','about','log','backup']);
   for (const tag of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
     assert.match(tag[1], /^ src="[\w.-]+\.js"$/);
     assert.equal(tag[2], '');
@@ -134,4 +134,35 @@ test('a tela do registro recebe texto só por textContent e pede as linhas ao ab
   assert.equal((renderer.match(/innerHTML/g) ?? []).length, 1, 'continua sendo o único innerHTML do renderer');
   const css = fs.readFileSync(require('node:path').join(__dirname, '../src/styles.css'), 'utf8');
   assert.match(css, /\.log-view \{[^}]*font: 12px\/1\.6 var\(--font-mono\)/, 'fonte monoespaçada pela folha de estilo, sem estilo inline');
+});
+
+test('Backup: a aba aponta para a seção, com exportar, importar, a confirmação da importação e o reinício que pede dois cliques', () => {
+  assert.match(html, /id="tab-backup" data-panel="backup-panel" title="Backup" aria-label="Backup" aria-controls="backup-panel"/);
+  assert.match(html, /id="backup-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-backup" tabindex="-1" hidden/);
+  for (const [id, label] of [['backup-export', 'Exportar configurações'], ['backup-import', 'Importar configurações'], ['backup-apply', 'Confirmar'], ['backup-cancel', 'Cancelar'], ['backup-restart', 'Reiniciar agora']]) {
+    const button = html.match(new RegExp('<button[^>]*\\bid="' + id + '"[^>]*>([^<]*)</button>'));
+    assert.ok(button, id); assert.equal(button[1], label); assert.match(button[0], /type="button"/);
+  }
+  assert.match(html, /<button[^>]*class="action-danger"[^>]*id="backup-restart"[^>]*aria-describedby="backup-restart-note"/, 'Reiniciar pede a confirmação de dois cliques e explica o risco');
+  assert.match(html, /<span id="backup-restart-note">Contas na arena do Boss, na Torre, no Místico ou no Safari podem perder a partida\. Reinicie quando nenhuma estiver lá\.<\/span>/);
+  assert.doesNotMatch(html, /class="action-danger"[^>]*id="backup-(?:export|import|apply|cancel)"/, 'Confirmar já é a segunda etapa da importação: não pede outro clique');
+  assert.match(html, /<p class="section-desc">O backup guarda só as configurações do app\. Não leva senhas, logins das contas, avisos do celular nem a Twitch\/Kick\.<\/p>/);
+  // As duas regiões de status nascem vazias e sem caixa, mas sempre na árvore de acessibilidade.
+  assert.match(html, /<p id="backup-confirm-text" role="status" aria-live="polite"><\/p>/);
+  assert.match(html, /<div id="backup-status" class="status-box" role="status" aria-live="polite"><\/div>/);
+  assert.match(html, /id="backup-confirm-buttons" class="settings-actions" role="group" aria-labelledby="backup-confirm-text" hidden/);
+  const css = fs.readFileSync(require('node:path').join(__dirname, '../src/styles.css'), 'utf8');
+  assert.match(css, /#backup-confirm-text:not\(:empty\) \{[^}]*var\(--warn\)/, 'a pergunta é um quadro com os tokens da paleta');
+  assert.match(css, /#backup-status:empty \{ display: block; margin: 0; padding: 0; \}/);
+  assert.doesNotMatch(html, /\s(?:style|onclick)\s*=/i);
+});
+
+test('a tela do backup chama os comandos como o registro (fora de command) e desativa os botões enquanto respondem', () => {
+  const renderer = fs.readFileSync(require('node:path').join(__dirname, '../src/renderer.js'), 'utf8');
+  assert.match(renderer, /window\.PokeSettings\.createBackupPanel\(\{ onExpire: drawBackup \}\)/, 'a pergunta que vence sozinha sai da tela na hora');
+  for (const step of ['export', 'preview', 'apply', 'restart']) assert.match(renderer, new RegExp("backupStep\\('" + step + "'\\)"), step);
+  assert.doesNotMatch(renderer, /command\('backup-/, 'os comandos do backup devolvem valor: não passam pelo command() que redesenha o estado');
+  assert.match(renderer, /for \(const button of backupButtons\) button\.disabled = true;/);
+  assert.match(renderer, /if \(id === 'backup-panel'\) drawBackup\(\)/, 'ao abrir a seção, confere se a pergunta venceu');
+  assert.equal((renderer.match(/innerHTML/g) ?? []).length, 1, 'continua sendo o único innerHTML do renderer');
 });
