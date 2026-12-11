@@ -90,6 +90,24 @@ for (let id = 0; id < 4; id++) {
   label.append(input, document.createTextNode('Conta ' + (id + 1)));
   document.querySelector('#account-power').append(label);
 }
+document.querySelector('#profile-undo').onclick = () => command('profile-undo');
+function renderProfiles(state) {
+  const list = document.querySelector('#profile-list');
+  document.querySelector('#profile-current').textContent = 'Perfil ativo: ' + (state.profile || 'Personalizado');
+  document.querySelector('#profile-undo').disabled = !state.canUndoProfile;
+  for (const {id, changes} of state.performanceProfiles || []) {
+    let row = [...list.children].find(el => el.dataset.profile === id);
+    if (!row) {
+      row = document.createElement('div'); row.dataset.profile = id;
+      const button = document.createElement('button'), detail = document.createElement('span');
+      detail.id = 'preview-' + id; button.setAttribute('aria-describedby', detail.id);
+      button.textContent = id; button.onclick = () => command('profile-apply', id);
+      row.append(button, detail); list.append(row);
+    }
+    row.firstChild.disabled = state.profile === id;
+    row.lastChild.textContent = changes.join(' · ') || 'Nenhuma opção muda.';
+  }
+}
 document.querySelector('#light-mode').onchange = event => command('light-mode', event.target.checked);
 document.querySelector('#start-with-windows').onchange = event => command('start-with-windows', event.target.checked);
 document.querySelector('#tray-mode').onchange = event => command('tray-mode', event.target.checked);
@@ -815,6 +833,7 @@ function render(state) {
   document.querySelector('#health-alerts').checked = state.alerts;
   document.querySelector('#health-recover').checked = state.autoRecover;
   document.querySelector('#health-status').textContent = state.accounts.map(a => a.name + ': ' + (a.health ? a.health.message + (a.health.nextRetry ? ' · próxima tentativa às ' + new Date(a.health.nextRetry).toLocaleTimeString() : '') + (a.health.attempts ? ' · tentativas: ' + a.health.attempts + '/3' : '') : 'Desativada')).join('\n');
+  renderProfiles(state);
   document.querySelector('#light-mode').checked = state.lightMode;
   const startWithWindows = document.querySelector('#start-with-windows');
   startWithWindows.checked = state.startWithWindows;
@@ -890,7 +909,7 @@ function render(state) {
   document.querySelector('#memory-enabled').checked = state.memory.enabled;
   document.querySelector('#memory-limit').value = String(state.memory.limitMb);
   document.querySelector('#memory-hours').value = String(state.memory.hours);
-  const format = value => value ? value.cpu.toFixed(1) + '% CPU · ' + value.memory.toFixed(0) + ' MB RAM' : 'Sem processo ativo';
+  const format = value => value ? value.cpu.toFixed(1) + '% CPU · ' + (Number.isFinite(value.memory) ? value.memory.toFixed(0) + ' MB RAM' : 'RAM indisponível') : 'Sem processo ativo';
   document.querySelector('#usage').textContent = state.usage ? 'Total do app: ' + format(state.usage.total) + '\n' + state.usage.accounts.map((a, i) => state.accounts[i].name + ': ' + format(a)).join('\n') : 'Aguardando medição…';
   if (state.update) {
     const update = state.update;
@@ -1235,6 +1254,14 @@ async function toggleCommands() {
 async function runCommand(row) {
   if (!row || !await toggleCommands()) return;
   if (row.action==='page') return row.value==='contas'?command('address',false):command('open-section',pages.rail[row.value]);
+  if (row.action==='profile-preview') {
+    if (await command('open-section','settings')) {
+      showSection('performance',true);
+      const item = [...document.querySelector('#profile-list').children].find(el => el.dataset.profile === row.value);
+      if (item) { item.scrollIntoView({block:'nearest'}); item.firstChild.focus(); }
+    }
+    return;
+  }
   if (row.action==='settings') { if(await command('open-section','settings')) showSection(row.value,true); return; }
   if (row.action==='button') return document.getElementById(row.value).click();
   return command(row.action,row.value);

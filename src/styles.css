@@ -505,3 +505,7 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
   .account { height: auto; }
   .controls { height: auto; align-items: center; }
 }
+
+#profile-list { display: grid; gap: .5rem; margin-block: .75rem; }
+#profile-list > div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); align-items: center; gap: .75rem; }
+#profile-list span { overflow-wrap: anywhere; }

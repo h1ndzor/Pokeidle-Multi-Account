@@ -6,6 +6,8 @@ const LOG_COMMANDS = ['log-read', 'log-clear', 'log-open-folder'];
 // conteúdo do arquivo ficam nos diálogos e na memória do processo principal, nunca vindos da tela).
 const BACKUP_COMMANDS = ['backup-export', 'backup-preview', 'backup-apply', 'backup-restart'];
 function allowed(origin, command, value) {
+  if (command === 'profile-apply') return origin === 'ui' && require('./performance-profiles').valid(value);
+  if (command === 'profile-undo') return origin === 'ui' && value === undefined;
   if (command === 'torre-escolha') return origin === 'ui' && Number.isInteger(value?.id) && value.id >= 0 && value.id < 4 && typeof value.enabled === 'boolean';
   if (origin === 'recovery') return value === undefined && ['recovery-refresh', 'recovery-browser'].includes(command);
   if (origin === 'focus-column') return command === 'focus-collapse' ? typeof value === 'boolean' : command === 'focus-switch' && Number.isInteger(value) && value >= 0 && value < 4;

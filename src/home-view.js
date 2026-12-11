@@ -126,7 +126,8 @@
       get('due').textContent = due.next ? due.next.text + ' · ' + new Date(due.next.at).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) + ' (Brasília)' : 'Nenhum objetivo pendente.';
       const { usage } = state, monitor = get('measures');
       if (usage && usage.measuredAt !== lastTime) { history = appendSample(history, usage.total); lastTime = usage.measuredAt; }
-      if (!usage || !history.length) monitor.textContent = 'Aguardando as primeiras medidas';
+      if (usage && !Number.isFinite(usage.total?.memory)) monitor.textContent = 'CPU: ' + format.full(usage.total.cpu) + '% · Memória indisponível';
+      else if (!usage || !history.length) monitor.textContent = 'Aguardando as primeiras medidas';
       else {
         const charts = Object.entries({ cpu: 'CPU', memory: 'Memória' }).map(([k, label]) => {
           const box = el('div', label + ': ' + format.full(Math.round(usage.total[k] * 10) / 10) + (k === 'cpu' ? '%' : ' MB'));

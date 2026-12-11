@@ -15,6 +15,7 @@
     for (const [name,key,action] of [['trilho','rail','rail-collapse'],['coluna do Foco','focusColumn','focus-collapse']])
       add((state[key]?.collapsed?'Expandir ':'Recolher ')+name,action,!state[key]?.collapsed);
     for (const [key,label] of [['gelo','Gelo'],['brasa','Brasa'],['nevoa','Névoa']]) add('Paleta · '+label,'set-palette',key);
+    for (const {id} of state.performanceProfiles || []) add('Perfil · '+id,'profile-preview',id,'desempenho');
     return rows;
   }
   function filter(rows, query) {

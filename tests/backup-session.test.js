@@ -260,7 +260,7 @@ test('no processo principal, salvar passa pelo que a sessão do backup decidir: 
   assert.ok(start > 0);
   const file = '/dados/pokeidle/preferences.json', disk = fakeDisk();
   const config = { names: ['Na memória', 'B', 'C', 'D'], economy: false, remote: { secret: CIPHER }, window: null };
-  const context = { fs: disk, path, configPath: file, config, appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory } };
+  const context = { profiles: require('../src/performance-profiles'), fs: disk, path, configPath: file, config, appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory } };
   vm.runInNewContext(main.slice(start, main.indexOf('\n}\n', start) + 3), context);
   const saved = () => JSON.parse(disk.store.get(file));
   context.save();
@@ -364,7 +364,7 @@ function loadMain(disk) {
   const end = main.indexOf(tail, start);
   assert.ok(start > 0 && end > start, 'o carregamento das preferências está onde se espera');
   const layout = require('../src/ui-layout'), torre = require('../src/torre-auto');
-  const context = { fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
+  const context = { profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
     choicePrefs: require("../src/torre-escolha-pref").choicePrefs,
     normalizeViewMode: layout.normalizeViewMode, normalizeConfig: require('../src/twitch-farm').normalizeConfig, normalizeLight: require('../src/light-mode').normalizeLight,
     normalizePinned: require('../src/light-mode').normalizePinned, sanitizeTasks: require('../src/objectives').sanitizeTasks, browserIds: require('../src/browser-links').browserIds,
@@ -406,4 +406,12 @@ test('ponta a ponta: o que o backup exporta e aplica passa pelo carregamento rea
   assert.deepEqual(evil.session.previewFrom(TARGET), { ok: true, quantas: 13, descartadas: 1, erro: '' }, 'o endereço adulterado é descartado e contado');
   evil.session.apply();
   assert.equal(loadMain(evil.disk).url, 'https://pokeidle.io');
+});
+
+test('Carregamento não aplica presets ao migrar e rejeita identificadores inválidos ou incompatíveis', () => {
+  for (const [prefs, expected] of [[{},'Equilibrado'],[{performanceProfile:'Noite'},null],[{performanceProfile:'constructor'},null],[{economy:true},null]]) {
+    const c=loadMain(setup({[FILE]:JSON.stringify(prefs)}).disk);
+    assert.equal(c.performanceProfile,expected);
+    assert.equal(c.economy,prefs.economy===true); assert.equal(c.keepAwake,false);
+  }
 });

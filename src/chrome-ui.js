@@ -16,7 +16,7 @@
   function statusLabels({ count, total, version }, format) {
     return { count: count === 1 ? '1 conta aberta' : format.full(count) + ' contas abertas',
       cpu: 'CPU ' + (total ? format.full(Math.round(total.cpu * 10) / 10) + '%' : '—'),
-      memory: 'RAM ' + (total ? format.full(Math.round(total.memory)) + ' MB' : '—'), version: 'v' + version };
+      memory: 'RAM ' + (Number.isFinite(total?.memory) ? format.full(Math.round(total.memory)) + ' MB' : '—'), version: 'v' + version };
   }
   const api = { railItems, statusLabels };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

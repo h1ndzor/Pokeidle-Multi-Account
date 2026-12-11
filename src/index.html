@@ -416,9 +416,16 @@
               <div class="section-head"><h2>⚡ Desempenho</h2></div>
               <p class="section-desc">Quanto o app está usando agora e opções para ele pesar menos.</p>
               <div class="card">
+                <h3>Perfis de desempenho</h3>
+                <p>Confira o que muda e clique no perfil para aplicar. ULTRA e os limites de recarga não mudam.</p>
+                <p id="profile-current" role="status"></p>
+                <div id="profile-list"></div>
+                <button id="profile-undo" type="button" disabled>Desfazer último perfil</button>
+              </div>
+              <div class="card">
                 <h3>Uso agora</h3>
                 <div id="usage" role="status">Aguardando medição…</div>
-                <small>Leitura a cada 3 segundos com este painel aberto. Por conta: processo principal da página; GPU, popups e outros processos entram no total. Memória compartilhada pode ser contada mais de uma vez. CPU: 100% equivale a um núcleo.</small>
+                <small>Leitura a cada 3 segundos com este painel aberto. Por conta: processo principal da página; GPU, popups e outros processos entram no total. No Windows: memória privada comprometida, não apenas a residente em RAM. Nos demais sistemas: memória residente quando disponível. CPU: 100% equivale a um núcleo.</small>
               </div>
               <div class="card">
                 <h3>⚡ ULTRA</h3>

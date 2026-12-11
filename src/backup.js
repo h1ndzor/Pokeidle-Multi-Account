@@ -29,7 +29,7 @@ const DROP = Symbol('descartado');
 // opção nova do app, confira se ela pode sair do computador da pessoa.
 const ALLOWED = [
   // Aparência, trilho, coluna do foco, modo de visão, número de contas, alertas gerais e avisos por tipo (notify).
-  'appearance', 'rail', 'focusColumn', 'viewMode', 'accountCount', 'alerts', 'notify',
+  'appearance', 'rail', 'focusColumn', 'performanceProfile', 'viewMode', 'accountCount', 'alerts', 'notify',
   // Contas: nome, cor, zoom, som e navegador dos links. Depois modo leve (e fixadas), economia, recarga por memória,
   // bandeja, iniciar com o Windows e objetivos próprios.
   'names', 'colors', 'zoom', 'muted', 'browsers', 'lightMode', 'lightPinned', 'economy', 'memory', 'trayMode', 'startWithWindows', 'objectives',
@@ -103,6 +103,7 @@ function pick(source, state, countUnknown = false) {
       if (!keys.includes(key)) continue;
       const deep = state.deep, item = from(source[key], 1, key, state);
       // O endereço do jogo tem regra própria: se não é do servidor do jogo, a chave fica fora e entra na conta.
+      if (key === 'performanceProfile' && item !== null && !require('./performance-profiles').valid(item)) { drop(state); continue; }
       if (item !== DROP && key === 'url' && !gameURL(item)) { drop(state); continue; }
       if (item !== DROP && state.deep === deep) out[key] = item; // Estrutura funda demais: a chave inteira fica fora.
     }

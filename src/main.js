@@ -69,7 +69,10 @@ const uiPath = path.join(__dirname, 'index.html');
 const togglePath = path.join(__dirname, 'toggle.html');
 const gridShortcutPath = path.join(__dirname, 'grid-shortcut.html');
 const { appearanceOf, setAppearance } = require('./appearance');
-let config = { appearance: appearanceOf(), rail: normalizeRail(), focusColumn: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
+const profiles = require('./performance-profiles');
+const { summarize } = require('./process-usage');
+let profileUndo = null;
+let config = { appearance: appearanceOf(), performanceProfile: 'Equilibrado', rail: normalizeRail(), focusColumn: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true, objetivos: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null, reportBounds: null,
@@ -120,6 +123,9 @@ try {
     if (MEMORY_LIMITS.includes(saved.memory.limitMb)) config.memory.limitMb = saved.memory.limitMb;
     if (MEMORY_HOURS.includes(saved.memory.hours)) config.memory.hours = saved.memory.hours;
   }
+  config.performanceProfile = Object.hasOwn(saved, 'performanceProfile') ? saved.performanceProfile :
+    profiles.describe(config).find(p => !p.changes.length)?.id;
+  config.performanceProfile = profiles.active(config);
   // Tamanho, posição e maximizada: o app reabre como estava (inclusive depois de atualizar).
   config.reportBounds = saved.reportBounds ?? null;
   const bounds = saved.window?.bounds;
@@ -287,7 +293,7 @@ function accountMemory() {
   accounts.forEach((a, i) => {
     if (!a.view || a.view.webContents.isDestroyed()) return;
     const metric = byPid.get(a.view.webContents.getOSProcessId());
-    if (metric) result.set(i, metric.memory.workingSetSize / 1024);
+    if (Number.isFinite(metric?.memory?.workingSetSize)) result.set(i, metric.memory.workingSetSize / 1024);
   });
   return result;
 }
@@ -611,8 +617,9 @@ function save() {
   try {
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
     const temporary = `${configPath}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(backup.pin(config), null, 2));
+    fs.writeFileSync(temporary, JSON.stringify(backup.pin({ ...config, performanceProfile: profiles.active(config) }), null, 2));
     fs.renameSync(temporary, configPath);
+    config.performanceProfile = profiles.active(config);
   } catch (error) { appLog.error('preferencias', 'Não foi possível salvar as preferências: ' + describe(error)); throw error; }
 }
 // Pasta de Downloads para o diálogo de salvar o backup; se o sistema não a informa, o diálogo recebe só o nome do arquivo.
@@ -639,11 +646,11 @@ let metricsTimer;
 let networkTimer;
 function measureUsage() {
   const metrics = app.getAppMetrics();
-  const summarize = items => ({ cpu: items.reduce((n, p) => n + p.cpu.percentCPUUsage, 0), memory: items.reduce((n, p) => n + p.memory.workingSetSize / 1024, 0) });
-  usage = { measuredAt: Date.now(), total: summarize(metrics), accounts: accounts.map(a => {
+  const sample = items => summarize(items, process.platform);
+  usage = { measuredAt: Date.now(), total: sample(metrics), accounts: accounts.map(a => {
     if (!a.view) return null;
     const pid = a.view.webContents.getOSProcessId();
-    return metrics.find(p => p.pid === pid) ? summarize(metrics.filter(p => p.pid === pid)) : null;
+    return metrics.find(p => p.pid === pid) ? sample(metrics.filter(p => p.pid === pid)) : null;
   }) };
 }
 function updateMetrics() {
@@ -663,7 +670,7 @@ function state() {
   const kick = { enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+  return { performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, page, addressOpen: page !== 'contas', headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
@@ -1419,6 +1426,18 @@ else {
         // "No aplicativo" trocaria o jogo da conta pela live: nesse caso abre no navegador padrão.
         const choice = config.browsers[id] === 'internal' ? 'default' : config.browsers[id];
         await openBrowserLink(url, choice, { browsers, openExternal: shell.openExternal });
+      }
+      else if (command === 'profile-apply' || command === 'profile-undo') {
+        if (!allowed('ui', command, value)) throw Error('Perfil inválido');
+        const before = profiles.snapshot(config);
+        if (command === 'profile-apply') profiles.apply(config, value);
+        else {
+          if (!profileUndo) throw Error('Nenhum perfil para desfazer');
+          profiles.restore(config, profileUndo);
+        }
+        try { save(); } catch (error) { profiles.restore(config, before); throw error; }
+        profileUndo = command === 'profile-apply' ? before : null;
+        applyKeepAwake(); layout();
       }
       else if (command === 'light-mode') {
         if (typeof value !== 'boolean') throw new Error('Valor inválido');
