@@ -2,6 +2,13 @@
 
 **Esta é uma beta e pode ter bugs.** As opções novas começam desligadas; o relatório flutuante começa fechado.
 
+## 1.0.0-beta.5 — pré-lançamento
+
+- O topo e o Painel separam XP/h e Gold/h. Uma taxa ausente aparece como —; uma taxa medida em zero continua 0.
+- Uma conta que demora a responder não bloqueia as próximas consultas das demais. O Registro de erros identifica o estado da consulta por número de conta.
+- Inclui as opções de Torre, Backup e Registro de erros integradas nesta beta. A Torre não é ativada pela atualização.
+- Para testar sobre a beta 4, gere o instalador completo seguindo o [guia de release](docs/GUIA-RELEASE.md).
+
 ## 1.0.0-beta.4 — pré-lançamento
 
 O que mudou desde a beta 3:
