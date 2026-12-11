@@ -155,7 +155,7 @@ for (let id = 0; id < 4; id++) {
   const row = document.createElement('div'); row.className = 'torre-account torre-escolha-account';
   const label = document.createElement('label');
   const input = document.createElement('input'); input.type = 'checkbox';
-  input.onchange = async () => { input.disabled = true; await command('torre-escolha', { id, enabled: input.checked }); input.disabled = false; };
+  bind(input, () => toggleChoice(id, input));
   label.append(input, document.createElement('span'));
   row.append(label, document.createElement('small'));
   document.querySelector('#torre-escolha-accounts').append(row);
@@ -170,6 +170,10 @@ function fillTargets(select) {
 }
 function fillHours(select, hours, entry, short = false) {
   for (const hour of hours) { const option = document.createElement('option'); option.value = String(hour); option.textContent = hourText(hour, entry, short); select.append(option); }
+}
+async function toggleChoice(id, input) {
+  const wanted = input.checked;
+  if (!await command('torre-escolha', { id, enabled: wanted })) input.checked = !wanted;
 }
 // Liga um controle a um comando: desativa enquanto salva.
 function bind(element, send) {
@@ -589,7 +593,7 @@ bind(pa('#pa-position'), () => command('order', { id: paId, position: Number(pa(
 bind(pa('#pa-enabled'), () => command('enabled', { id: paId, enabled: pa('#pa-enabled').checked }));
 bind(pa('#pa-sound'), async () => { if (lastState?.accounts[paId]?.muted === pa('#pa-sound').checked) await command('mute', { id: paId }); });
 bind(pa('#pa-light-pin'), () => command('light-pin', { id: paId, pinned: pa('#pa-light-pin').checked }));
-bind(pa('#pa-torre-escolha'), () => command('torre-escolha', { id: paId, enabled: pa('#pa-torre-escolha').checked }));
+bind(pa('#pa-torre-escolha'), () => toggleChoice(paId, pa('#pa-torre-escolha')));
 bind(pa('#pa-torre-swap'), () => command('torre-swap', { id: paId, enabled: pa('#pa-torre-swap').checked }));
 bind(pa('#pa-torre-auto'), () => command('torre-auto', { id: paId, enabled: pa('#pa-torre-auto').checked }));
 bind(pa('#pa-torre-alvo'), () => command('torre-auto', { id: paId, alvo: Number(pa('#pa-torre-alvo').value) }));

@@ -55,6 +55,7 @@ function createGameState({ now = Date.now } = {}) {
     if (age < 0 || age > 1800000 || Math.abs(performance.now() - calibration.mono - age) > 250) return null;
     return { offset: calibration.offset, error: calibration.error + 250 };
   }
+  let rewardFloor = null;
   let hasTeam = false;
   const choiceTeam = new Map();
   let fields = null; // os campos do estado que importam aqui, já juntados
@@ -79,6 +80,9 @@ function createGameState({ now = Date.now } = {}) {
     if (!partial || typeof partial !== 'object') return;
     const { pokemons, pkMud, pkFora, dexMud: _dm, dexFora: _df, pokedex: _px, cheio, ...rest } = partial;
     const restart = full || cheio || !fields;
+    // Um carimbo NOVO e incompatível invalida a calibração (não recalibrar com um delta sem limite de trânsito).
+    if (calibration && Number.isFinite(partial.servidorAgora) &&
+      Math.abs(partial.servidorAgora - now() - calibration.offset) > calibration.error + 1500) calibration = null;
     if (restart || Array.isArray(pokemons)) hasTeam = Array.isArray(pokemons);
     if (restart || Array.isArray(pokemons)) choiceTeam.clear();
     const updateChoice = p => {
@@ -99,6 +103,8 @@ function createGameState({ now = Date.now } = {}) {
     if (restart || Array.isArray(pokemons)) team = new Map((Array.isArray(pokemons) ? pokemons : []).map(teamMember).filter(Boolean).map(m => [m.id, m]));
     for (const p of Array.isArray(pkMud) ? pkMud : []) { const m = teamMember(p); if (m) team.set(m.id, m); else if (p?.id != null) team.delete(p.id); }
     for (const id of Array.isArray(pkFora) ? pkFora : []) team.delete(id);
+    if (!fields.torre || fields.noCentro === true || fields.torre.andar > rewardFloor) rewardFloor = null;
+    if (fields.torre?.escolha && Number.isSafeInteger(fields.torre.andar)) rewardFloor = fields.torre.andar;
     const current = place();
     if (current !== lastPlace) { lastPlace = current; placeSince = now(); }
   }
@@ -144,6 +150,8 @@ function createGameState({ now = Date.now } = {}) {
       case 'estado': merge(message.estado, false); break;
       case 'batalha':
         for (const e of Array.isArray(message.ev) ? message.ev : []) {
+          if (e?.k === 'torreLimpo' && !e.ultimo && e.escolha && Number.isSafeInteger(e.andar) &&
+              fields?.torre?.andar === e.andar) rewardFloor = e.andar;
           if (e?.k === 'capturado' && e.pokemon) {
             stats.captures++;
             const p = e.pokemon, what = `${text(p.nome, 30)} Nv ${count(p.level)}`;
@@ -179,6 +187,7 @@ function createGameState({ now = Date.now } = {}) {
     onFrame,
     choiceHandshake(sent) { handshake = Number.isFinite(sent) ? sent : null; },
     choiceClock,
+    choiceBlocksSwap: () => rewardFloor !== null,
     choiceWindow() {
       const t = fields?.torre;
       return { online: socketOpen && welcomed, outside: welcomed && fields != null && !t,
@@ -187,7 +196,7 @@ function createGameState({ now = Date.now } = {}) {
     },
     socketOpened() { welcomed = false; calibration = handshake = null; socketOpen = true; },
     socketClosed() { welcomed = false; calibration = handshake = null; socketOpen = false; socketClosedAt = now(); },
-    reset() { welcomed = false; calibration = handshake = null; choiceTeam.clear(); hasTeam = false; fields = null; team = new Map(); probe = null; socketOpen = false; socketClosedAt = 0; lastFrameAt = 0; lastPlace = null; placeSince = now(); paceSamples = []; },
+    reset() { rewardFloor = null; welcomed = false; calibration = handshake = null; choiceTeam.clear(); hasTeam = false; fields = null; team = new Map(); probe = null; socketOpen = false; socketClosedAt = 0; lastFrameAt = 0; lastPlace = null; placeSince = now(); paceSamples = []; },
     setProbe(result) {
       if (!result || typeof result !== 'object') return;
       probe = result; probeAt = now();

@@ -1,6 +1,6 @@
 // Serializado no documento do jogo. Somente "esperar" retorna Promise; agir é síncrono.
 function pageChoice(mode, p) {
-  if (location.origin !== 'https://pokeidle.io' || location.pathname !== '/app') return 'origem';
+  if (location.origin !== 'https://pokeidle.io' || !['/app', '/app/'].includes(location.pathname)) return 'origem';
   const selector = '#recompensa.rc-torre-escolha[aria-hidden="false"]:not(.hidden)';
   const artSelector = '#rc-arte .trr-esc';
   const key = Symbol.for('pokeidle.multi.choice.v1');
@@ -8,7 +8,9 @@ function pageChoice(mode, p) {
   if (mode === 'instalar') {
     if (state) return 'ok';
     state = window[key] = { touched: new WeakSet(), held: null };
+    state.interactions = 0;
     const touch = () => {
+      state.interactions++;
       const art = document.querySelector(selector)?.querySelector(artSelector);
       if (art) state.touched.add(art);
       if (state.held) state.held.cancelled = true;
@@ -23,12 +25,13 @@ function pageChoice(mode, p) {
     const root = document.querySelector('#recompensa');
     if (!root) return 'painel';
     return new Promise(resolve => {
+      const initialInteractions = state.interactions;
       const done = v => { obs.disconnect(); clearTimeout(timer); resolve(v); };
       const check = () => {
         if (!root.matches(selector)) return;
         const art = root.querySelector(artSelector);
         if (!art) return;
-        state.held = { token: p.token, art, cancelled: state.touched.has(art) };
+        state.held = { token: p.token, art, cancelled: state.touched.has(art) || state.interactions !== initialInteractions };
         done(state.held.cancelled ? 'interação humana' : 'ok');
       };
       const obs = new MutationObserver(check);

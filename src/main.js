@@ -261,7 +261,7 @@ const choiceRunner = createChoiceRunner({
 });
 const torreSwap = createTorreSwap({
   enabled: i => config.torreSwap.enabled[i] === true && Boolean(accounts[i]?.view) && !closing,
-  blocked: i => choiceRunner.blocked(i), run: runTower,
+  blocked: i => choiceRunner.blocked(i) || !!gameStates.get(i)?.choiceBlocksSwap(), run: runTower,
   remember: (i, text) => monitor.note(i, 'torre', text),
   changed: () => publish()
 });
@@ -875,7 +875,7 @@ function createAccount(i) {
       Menu.buildFromTemplate(items).popup({ window: win });
     });
     wc.on('did-start-loading', () => { account.loadFailed = false; account.status = 'Carregando…'; publish(); });
-    let probeGeneration = 0;
+    let probeGeneration = 0, probeStarted = false;
     wc.on('did-start-navigation', (_event, details, inPlace, mainFrame) => {
       if ((typeof details === 'object' ? details.isMainFrame : mainFrame) !== false) choiceRunner.forget(i);
     });
@@ -883,8 +883,10 @@ function createAccount(i) {
     account.choiceProbe = () => {
       // Diagnóstico opt-in: POKEIDLE_TORRE_SONDA=1..4 ativa somente a conta indicada.
       const generation = ++probeGeneration;
-      if (!wc.isDestroyed()) void wc.executeJavaScriptInIsolatedWorld(1, [{ code: 'globalThis.stopTowerProbe?.()' }]).catch(() => {});
+      if (probeStarted && !wc.isDestroyed()) void wc.executeJavaScriptInIsolatedWorld(1, [{ code: 'globalThis.stopTowerProbe?.()' }]).catch(() => {});
+      probeStarted = false;
       if (config.torreEscolha[i] || process.env.POKEIDLE_TORRE_SONDA === String(i + 1)) {
+        probeStarted = true;
         void probePanels({
           current: () => generation === probeGeneration && !closing && accounts[i] === account && !wc.isDestroyed(),
           read: code => wc.executeJavaScriptInIsolatedWorld(1, [{ code }]),
