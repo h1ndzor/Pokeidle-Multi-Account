@@ -406,5 +406,3 @@ test('ponta a ponta: o que o backup exporta e aplica passa pelo carregamento rea
   evil.session.apply();
   assert.equal(loadMain(evil.disk).url, 'https://pokeidle.io');
 });
-
-
