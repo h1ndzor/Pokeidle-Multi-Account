@@ -42,3 +42,14 @@ test('estado vazio orienta o usuário', () => { const v = setup(); v.render({});
 test('conta nula mostra Todas', () => { const v = setup(); v.render({ items: [{ ...item(1), account: null }] }); assert.ok(v.texts(v.root).includes('Todas')); });
 
 test('filtrar uma categoria vazia orienta voltar a Tudo', () => { const v = setup(); v.render({ items: [item(1)], filter: 'app' }); assert.match(v.texts(v.root)[0], /Selecione Tudo/); });
+
+test('aviso que o "Não incomodar" segurou recebe a marca, como texto, depois do aviso; os outros ficam sem', () => {
+  const v = setup();
+  v.render({ items: [{ ...item(4), silenced: true }, { ...item(3), silenced: 'sim' }, { ...item(2), silenced: false }, item(1)] });
+  const rows = v.root.children[1].children;
+  const content = row => row.children[1].children.map(node => [node.tag, node.className, node.textContent]);
+  assert.deepEqual(content(rows[0]), [['strong', 'activity-account', 'Conta 1'], ['span', 'activity-message', 'aviso'], ['span', 'activity-silenced', '🔕 silenciado']],
+    'a marca é um texto seguro depois do aviso, dentro da mesma linha');
+  for (const row of rows.slice(1)) assert.deepEqual(content(row), [['strong', 'activity-account', 'Conta 1'], ['span', 'activity-message', 'aviso']]);
+  assert.deepEqual([rows[0].children.length, v.texts(v.root).filter(text => text === '🔕 silenciado').length], [3, 1]);
+});

@@ -217,3 +217,53 @@ test('a tela do relatório de problema pede o comando sem valor, desativa o bot�
   assert.doesNotMatch(block, /innerHTML|outerHTML|insertAdjacentHTML|\.style\b|setAttribute\('style'/, 'o resultado entra só por textContent, sem HTML nem estilo inline');
   assert.equal((renderer.match(/innerHTML/g) ?? []).length, 1, 'continua sendo o único innerHTML do renderer');
 });
+
+test('Não incomodar e modo privacidade: dois cartões em Alertas, com o interruptor, os dois horários, o estado da janela e nada inline', () => {
+  const panel = html.match(/<section id="health-panel"[^>]*>([\s\S]*?)<\/section>/)[1];
+  const at = piece => { const index = panel.indexOf(piece); assert.ok(index > 0, 'falta ' + piece); return index; };
+  const remote = at('<div class="card" id="remote-card">'), quiet = at('<div class="card" id="quiet-card">'), privacy = at('<div class="card" id="privacy-card">');
+  const recover = at('<strong>Tentar recuperar automaticamente</strong>');
+  assert.ok(remote < quiet && quiet < privacy && privacy < recover, 'os dois cartões vêm depois do de Avisos no celular e antes do de recuperação');
+  const quietCard = panel.slice(quiet, privacy), privacyCard = panel.slice(privacy, recover);
+  assert.match(quietCard, /<h3>[^<]*Não incomodar<\/h3>\s*<p class="card-desc">[^<]*<\/p>/);
+  for (const word of ['Windows e do celular', 'Atividade', 'silenciado', 'Shiny e lendário sempre avisam']) assert.ok(quietCard.includes(word), word + ': a descrição diz o que acontece com os avisos');
+  assert.match(quietCard, /<label class="setting"><span class="setting-text"><strong>Não incomodar<\/strong><small>Pelo relógio deste computador\. A janela pode atravessar a meia-noite\.<\/small><\/span><input type="checkbox" id="quiet-enabled" class="switch"><\/label>/,
+    'é um interruptor, e a descrição diz de qual relógio é a janela');
+  assert.match(quietCard, /<div class="quiet-hours" role="group" aria-label="Horário do Não incomodar">\s*<label for="quiet-start">Início<input type="time" id="quiet-start"><\/label>\s*<label for="quiet-end">Fim<input type="time" id="quiet-end"><\/label>\s*<\/div>/,
+    'início e fim são campos de horário, cada um com o seu rótulo');
+  assert.match(quietCard, /<small id="quiet-status" class="quiet-status" role="status"><\/small>\s*<\/div>\s*$/, 'o estado da janela nasce vazio, numa região de status, como o último elemento do cartão');
+  assert.match(privacyCard, /<h3>[^<]*Modo privacidade<\/h3>\s*<p class="card-desc">[^<]*<\/p>/);
+  for (const word of ['sem detalhes da conta', '"Aviso de uma conta"', 'sem número, nome ou espécie', 'Atividade']) assert.ok(privacyCard.includes(word), word);
+  assert.match(privacyCard, /<label class="setting"><span class="setting-text"><strong>Modo privacidade<\/strong><small>[^<]*<\/small><\/span><input type="checkbox" id="private-alerts" class="switch"><\/label>/);
+  // Os campos não trazem valor nem marcação prontos: quem os preenche é o estado. Nada de estilo nem de evento inline.
+  assert.doesNotMatch(quietCard + privacyCard, /<input[^>]*\s(?:value|checked)=/);
+  assert.doesNotMatch(quietCard + privacyCard, /\s(?:style|onclick)\s*=/i);
+  for (const id of ['quiet-card', 'quiet-enabled', 'quiet-start', 'quiet-end', 'quiet-status', 'privacy-card', 'private-alerts']) {
+    assert.equal(html.split('id="' + id + '"').length - 1, 1, id + ' aparece uma única vez');
+  }
+  const css = fs.readFileSync(require('node:path').join(__dirname, '../src/styles.css'), 'utf8');
+  assert.match(css, /\.quiet-hours \{ display: flex; flex-wrap: wrap;/, 'início e fim lado a lado, pela folha de estilo');
+  assert.match(css, /#quiet-status:empty \{ display: none; \}/, 'sem a opção ligada, a linha do estado não ocupa lugar');
+});
+
+test('a tela do "Não incomodar" manda só a opção que mudou, pelo comando validado no processo principal, e continua sem innerHTML nem estilo inline', () => {
+  const read = name => fs.readFileSync(require('node:path').join(__dirname, '../src/' + name), 'utf8');
+  const renderer = read('renderer.js'), activity = read('activity.js'), css = read('styles.css');
+  const start = renderer.indexOf('// "Não incomodar" e modo privacidade.'), end = renderer.indexOf('// Diárias.', start);
+  assert.ok(start > 0 && end > start, 'o bloco do Não incomodar existe');
+  const block = renderer.slice(start, end);
+  for (const piece of ["command('quiet-options', { enabled: quiet.enabled.checked })", "command('quiet-options', { privacy: quiet.privacy.checked })",
+    "command('quiet-options', { start: quiet.start.value })", "command('quiet-options', { end: quiet.end.value })"]) assert.ok(block.includes(piece), piece);
+  assert.equal((block.match(/command\('quiet-options'/g) ?? []).length, 4, 'cada controle manda um comando, só com o que mudou');
+  assert.equal((block.match(/command\('/g) ?? []).length, 4, 'nenhum outro comando nasce neste bloco');
+  for (const piece of ['quiet.enabled.checked = q.enabled === true;', 'quiet.privacy.checked = state.privateAlerts === true;',
+    'if (document.activeElement !== quiet.start) quiet.start.value = q.start;', 'if (document.activeElement !== quiet.end) quiet.end.value = q.end;',
+    'quiet.status.textContent = !q.enabled ?', 'Silenciando agora, até ', 'Só shiny e lendário avisam.', 'Fora da janela: silencia das ']) assert.ok(block.includes(piece), piece);
+  assert.ok(renderer.indexOf('renderRemote(state);\n  renderQuiet(state);') > 0, 'o desenho roda a cada estado, junto do de Avisos no celular');
+  assert.doesNotMatch(block, /innerHTML|outerHTML|insertAdjacentHTML|\.style\b|setAttribute\('style'/);
+  assert.equal((renderer.match(/innerHTML/g) ?? []).length, 1, 'continua sendo o único innerHTML do renderer');
+  // A Atividade marca o aviso segurado com um texto, nunca com HTML.
+  assert.match(activity, /if \(item\.silenced === true\) content\.append\(element\('span', 'activity-silenced', '🔕 silenciado'\)\);/);
+  assert.doesNotMatch(activity, /innerHTML|outerHTML|insertAdjacentHTML|\.style\b|setAttribute\('style'/);
+  assert.match(css, /\.activity-silenced \{ justify-self: start;[^}]*border-radius: var\(--radius-pill\); color: var\(--text-dim\);/, 'a marca é um rótulo discreto, com os tokens da paleta');
+});

@@ -53,6 +53,8 @@
           marker.append(dot, icons.createIcon({ document, name: Object.hasOwn(ICON_OF, item.type) ? ICON_OF[item.type] : 'sino' }));
           const content = element('span', 'activity-text');
           content.append(element('strong', 'activity-account', item.account == null ? 'Todas' : names[item.account] ?? `Conta ${item.account + 1}`), element('span', 'activity-message', item.text));
+          // Aviso que o "Não incomodar" segurou (decidido quando ele aconteceu): a marca diz que ele não chegou ao Windows nem ao celular.
+          if (item.silenced === true) content.append(element('span', 'activity-silenced', '🔕 silenciado'));
           marker.append(element('span', '', FILTERS[category(item)].label));
           row.append(marker, content, time); list.append(row);
         }

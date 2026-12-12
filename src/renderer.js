@@ -282,6 +282,23 @@ function renderRemote(state) {
   status.classList.toggle('bad', r.status.ok === false && !off);
   document.querySelectorAll('#remote-types input').forEach(input => { input.checked = r.types[input.dataset.key] === true; input.disabled = off; });
 }
+// "Não incomodar" e modo privacidade. Cada controle manda só o que mudou; o processo principal valida e grava. O campo de horário em
+// que a pessoa está digitando não é sobrescrito enquanto o app responde (como o chat do Telegram acima).
+const quiet = { enabled: document.querySelector('#quiet-enabled'), start: document.querySelector('#quiet-start'), end: document.querySelector('#quiet-end'),
+  privacy: document.querySelector('#private-alerts'), status: document.querySelector('#quiet-status') };
+quiet.enabled.onchange = () => command('quiet-options', { enabled: quiet.enabled.checked });
+quiet.privacy.onchange = () => command('quiet-options', { privacy: quiet.privacy.checked });
+quiet.start.onchange = () => command('quiet-options', { start: quiet.start.value });
+quiet.end.onchange = () => command('quiet-options', { end: quiet.end.value });
+function renderQuiet(state) {
+  const q = state.quietHours;
+  quiet.enabled.checked = q.enabled === true;
+  quiet.privacy.checked = state.privateAlerts === true;
+  if (document.activeElement !== quiet.start) quiet.start.value = q.start;
+  if (document.activeElement !== quiet.end) quiet.end.value = q.end;
+  // O estado chega a cada poucos segundos: a linha diz se a janela está valendo agora, sem precisar esperar um aviso.
+  quiet.status.textContent = !q.enabled ? '' : q.active ? `Silenciando agora, até ${q.end}. Só shiny e lendário avisam.` : `Fora da janela: silencia das ${q.start} às ${q.end} (horário deste computador).`;
+}
 // Diárias.
 const DAILY = {
   vote: { pendente: ['⬜', 'disponível', 'Abrir'], feito: ['✅', 'votado'], desconhecido: ['·', '—'] },
@@ -903,6 +920,7 @@ function render(state) {
   renderUltra(state);
   renderPasse(state);
   renderRemote(state);
+  renderQuiet(state);
   renderDailies(state);
   renderGame(state);
   document.querySelectorAll('#notify-options input').forEach(input => { input.checked = state.notify[input.dataset.key] !== false; input.disabled = !state.alerts; });

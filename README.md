@@ -69,7 +69,7 @@ A extensão **/hunt for PokeIdle** (Chrome Web Store) mostra, acima do pokémon 
 
 O app acompanha o jogo de cada conta **só lendo**: as mensagens que o servidor manda para a página (pelo protocolo de depuração do Chromium, o mesmo das ferramentas de desenvolvedor) e, a cada 20 segundos, a sessão de caça que o próprio jogo guarda, a janela de "Conta aberta em outro lugar", a tela de login e o selo de voto. Nada é enviado ao jogo: as ações no jogo são as que você liga (troca e entrada automáticas da Torre, Passe sozinho) e o botão **🎟 Passe**, sempre pelos botões do próprio jogo. O app não lê a chave de login da conta.
 
-- **Atividade:** reúne os avisos recentes das contas e da Kick, por dia e com filtros. O histórico zera ao fechar o app.
+- **Atividade:** reúne os avisos recentes das contas e da Kick, por dia e com filtros. O histórico zera ao fechar o app. Aviso que o **Não incomodar** segurou aparece com a marca **🔕 silenciado**.
 - **Objetivos:** acompanhe as tarefas diárias e semanais, o progresso e a hora do próximo reinício. Além das tarefas automáticas vindas das contas, você pode adicionar objetivos próprios.
 - **Relatório flutuante:** abra ou feche pelo trilho, pela barra inferior ou pelo menu da bandeja. A janela fica sempre por cima e mostra pulso, XP/h, Gold/h, shinies, drops e memória de cada conta ligada, além da RAM total do app. Clique numa linha (ou use Tab e Enter) para ampliar a conta. O app guarda o tamanho e a posição, mas inicia com o relatório fechado.
 - **Painel:** a faixa no topo avisa se alguma conta precisa de atenção. As contas com problema aparecem primeiro; use **Ampliar** para abrir uma conta e passe o mouse sobre XP/h ou Gold/h para ver o valor completo. Confira as capturas, a sessão e o consumo em relação ao limite de memória. O monitor mostra CPU e RAM nas últimas 40 medidas e a divisão da RAM entre contas. Em Atividade recente, **Ver tudo** abre o histórico completo.
@@ -94,6 +94,16 @@ Em **Ajustes → Alertas → Avisos no celular**, escolha para onde mandar os me
 - **ntfy:** instale o app ntfy no celular, assine um tópico com nome difícil de adivinhar (quem souber o nome lê os avisos) e cole `https://ntfy.sh/seu-topico`.
 
 O link ou token fica guardado cifrado pelo Windows e não aparece de novo na tela. Um envio por vez, com intervalo de 1,5 s.
+
+### 🔕 Não incomodar e modo privacidade
+
+Em **Ajustes → Alertas → Não incomodar**, ligue a opção e escolha a janela (**Início** e **Fim**) pelo relógio do próprio computador. A janela pode atravessar a meia-noite (o padrão é 23:00 às 07:00), começa no horário de início e termina no de fim: das 23:00 às 07:00, silencia de 23:00 a 06:59. Dentro dela, os avisos do Windows e do celular ficam silenciados: conta caída ou parada, ritmo, P5, drops, compras do Sniper, lembretes, Torre, Passe, objetivos, lives e Kick. **Shiny e lendário sempre avisam.** Início e fim iguais não formam janela, e o app não deixa salvar. Começa desligada.
+
+Nada se perde: o aviso silenciado continua na **Atividade**, com a marca **🔕 silenciado**, e o alerta de página parada (sem responder, interrompida, sem rede ou com erro de carregamento) também fica lá quando é segurado. A marca só aparece no que avisaria em algum canal: um tipo que você desligou no Windows e no celular, ou uma conta com os dois avisos desligados em **Por conta**, não recebe a marca. A linha abaixo dos horários diz se a janela está valendo naquele momento.
+
+Em **Ajustes → Alertas → Modo privacidade**, os avisos que saem do app (Windows e celular) dizem só **“Aviso de uma conta”**, sem número, nome da conta ou espécie: serve para quando outra gente vê a tela do celular ou do computador. Dentro do app a Atividade continua com todos os detalhes, e clicar na notificação do Windows ainda abre a conta. Também começa desligado e vale junto com o Não incomodar (o shiny passa na janela, mas sem a espécie).
+
+**Testar notificação** e **Testar** não são afetados: são pedidos seus, para conferir se o canal funciona, e servem mesmo dentro da janela. O aviso de **atualização baixada** respeita o Não incomodar; ele continua em **Atualizações** e instala ao fechar. As duas opções vão no backup das configurações (só horários e marcas de ligado, sem segredo).
 
 ## ✅ Diárias
 
@@ -291,7 +301,7 @@ Em **Ajustes → Backup** você salva as configurações do app num arquivo `.js
 - **Depois de confirmar:** aparece “Backup aplicado. Reinicie o app para ele valer.” e o botão **Reiniciar agora**. Nada muda na hora: as opções ficam como estão até reiniciar. Se você mudar antes disso alguma opção coberta pelo backup, vale a sua mudança. Se preferir não reiniciar naquele momento, feche e abra o app quando puder: o backup vale a partir do próximo início.
 - **Reiniciar agora pede dois cliques:** o primeiro troca o botão por **Confirmar** (por cinco segundos) e o segundo reinicia. Reinicie com nenhuma conta na arena do Boss, na Torre, no Místico ou no Safari: nesses lugares, a conta pode perder a partida.
 
-**O que vai no backup:** a aparência (paleta, densidade, tamanho do texto e movimento), o modo de visão e os painéis recolhidos, a quantidade de contas e quais estão ligadas, o nome, a cor, o zoom, o som e o navegador dos links de cada conta, o lugar na grade, o modo leve, o modo econômico, a liberação de memória, a bandeja, iniciar com o Windows, impedir o PC de suspender, a recuperação automática, os alertas do Windows e de cada conta (inclusive por tipo), os objetivos próprios, a Torre (troca, entrada e lembrete) e o Passe de cada conta, e o endereço do jogo.
+**O que vai no backup:** a aparência (paleta, densidade, tamanho do texto e movimento), o modo de visão e os painéis recolhidos, a quantidade de contas e quais estão ligadas, o nome, a cor, o zoom, o som e o navegador dos links de cada conta, o lugar na grade, o modo leve, o modo econômico, a liberação de memória, a bandeja, iniciar com o Windows, impedir o PC de suspender, a recuperação automática, os alertas do Windows e de cada conta (inclusive por tipo), o Não incomodar (janela de horário) e o modo privacidade, os objetivos próprios, a Torre (troca, entrada e lembrete) e o Passe de cada conta, e o endereço do jogo.
 
 **O que NÃO vai:** senhas e logins das contas (ficam em arquivos próprios, fora das preferências), os avisos no celular (canal, chat e token do Discord, do Telegram ou do ntfy), a Twitch e a Kick (login, canal e a chave da ponte), o Rotom Sniper e a /hunt (quais contas usam cada um; as regras ficam com a extensão), o tamanho e a posição das janelas e as datas de voto. O que está fora da lista fica fora de propósito.
 

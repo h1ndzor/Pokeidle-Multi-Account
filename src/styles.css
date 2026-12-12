@@ -513,3 +513,13 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
   .account { height: auto; }
   .controls { height: auto; align-items: center; }
 }
+
+/* "Não incomodar" (Alertas): início e fim lado a lado, cada um com o rótulo em cima do campo de horário. A linha do estado da
+   janela não ocupa lugar enquanto está vazia (a opção está desligada). */
+.quiet-hours { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; }
+.quiet-hours label { display: grid; gap: 4px; color: var(--text-dim); font-size: 12px; font-weight: 600; cursor: pointer; }
+.quiet-hours input { width: auto; min-width: 7.5em; }
+#quiet-status:empty { display: none; }
+
+/* Atividade: marca do aviso que o "Não incomodar" segurou, abaixo do texto e sem esticar a linha. */
+.activity-silenced { justify-self: start; margin-top: 2px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius-pill); color: var(--text-dim); font-size: 12px; font-style: normal; line-height: 1.6; }
