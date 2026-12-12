@@ -88,7 +88,7 @@ const schedule = require("./schedule");
 let config = { appearance: appearanceOf(), performanceProfile: 'Equilibrado', schedules: schedule.normalize(null), rail: normalizeRail(), focusColumn: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true, objetivos: true },
-  memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null, reportBounds: null,
+  memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null, reportBounds: null, miniReport: false,
   torreEscolha: [false, false, false, false],
   torreSwap: { enabled: [false, false, false, false] }, passeAuto: [false, false, false, false],
   torreAuto: { enabled: [false, false, false, false], alvo: [10, 10, 10, 10], done: ['', '', '', ''], hour: Array(4).fill(ENTRY_HOUR), remind: [true, true, true, true], remindHour: Array(4).fill(TORRE_REMIND_HOUR) },
@@ -150,6 +150,7 @@ try {
   config.performanceProfile = profiles.active(config);
   // Tamanho, posição e maximizada: o app reabre como estava (inclusive depois de atualizar).
   config.reportBounds = saved.reportBounds ?? null;
+  config.miniReport = saved.miniReport === true;
   const bounds = saved.window?.bounds;
   if (bounds && ['x', 'y', 'width', 'height'].every(k => Number.isInteger(bounds[k])) && bounds.width >= 620 && bounds.height >= 480) {
     config.window = { bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }, maximized: saved.window.maximized === true };
@@ -818,7 +819,7 @@ function state() {
   const kick = { priorityEnabled: config.kick.priorityEnabled, priority: config.kick.priority, enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { schedules: config.schedules, passwordLock: gate.state(), performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify }, quietHours: { ...config.quietHours, active: isQuiet(config.quietHours, new Date()) }, privateAlerts: config.privateAlerts,
+  return { schedules: config.schedules, passwordLock: gate.state(), performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), miniReport: config.miniReport, order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify }, quietHours: { ...config.quietHours, active: isQuiet(config.quietHours, new Date()) }, privateAlerts: config.privateAlerts,
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     alertRules: config.alertRules, periodSummary: { ...config.periodSummary }, remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     rareLines: rareWriteFailed ? [...rare.lines(), 'Falha ao salvar; nova tentativa automática.'] : rare.lines(), memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, page, addressOpen: page !== 'contas', headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
@@ -881,7 +882,8 @@ function publishCards() {
 }
 function reportBounds(saved) {
   const primary = screen.getPrimaryDisplay();
-  return normalizeBounds(saved, [primary, ...screen.getAllDisplays().filter(d => d.id !== primary.id)]);
+  return normalizeBounds(saved, [primary, ...screen.getAllDisplays().filter(d => d.id !== primary.id)],
+    { mini: config.miniReport, accounts: visibleOrder().length });
 }
 function publishReport() {
   if (gate.locked) return;
@@ -890,16 +892,17 @@ function publishReport() {
     id, enabled: Boolean(accounts[id]?.view), inMode: true,
     name: config.names[id], color: config.colors[id], state: accounts[id]?.view ? monitor.accountState(id) : null
   }));
-  reportWindow.webContents.send('state', { appearance: config.appearance, ...reportOf({ accounts: rows, usage }) });
+  reportWindow.webContents.send('state', { appearance: config.appearance, mini: config.miniReport, privateAlerts: config.privateAlerts,
+    ...reportOf({ accounts: rows, usage }) });
 }
-function toggleReport() {
-  if (gate.locked) return;
-  if (closing) return;
-  if (reportWindow) { reportWindow.close(); return; }
+function openReport() {
+  if (gate.locked || closing) return;
+  const mini = config.miniReport, bounds = reportBounds(config.reportBounds);
   const popup = new BrowserWindow({
-    ...reportBounds(config.reportBounds), minWidth: 260, maxWidth: 520, minHeight: 160, maxHeight: 640,
-    alwaysOnTop: true, resizable: true, minimizable: false, maximizable: false, fullscreenable: false,
-    skipTaskbar: true, title: 'Relatório · PokeIdle Multi', backgroundColor: '#0f1626',
+    ...bounds, minWidth: mini ? bounds.width : 260, maxWidth: mini ? bounds.width : 520,
+    minHeight: mini ? bounds.height : 160, maxHeight: mini ? bounds.height : 640,
+    alwaysOnTop: true, frame: !mini, resizable: !mini, minimizable: false, maximizable: false, fullscreenable: false,
+    skipTaskbar: true, title: mini ? 'Relatório mini · PokeIdle Multi' : 'Relatório · PokeIdle Multi', backgroundColor: '#0f1626',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true }
   });
   reportWindow = popup;
@@ -910,18 +913,35 @@ function toggleReport() {
   let timer;
   const persist = () => {
     clearTimeout(timer);
-    try { config.reportBounds = reportBounds(popup.getBounds()); save(); } catch { /* Não impede fechar. */ }
+    try { config.reportBounds = { ...reportBounds(popup.getBounds()), mini: config.miniReport }; save(); } catch { /* Não impede fechar. */ }
   };
   const schedule = () => { clearTimeout(timer); timer = setTimeout(persist, 1000); };
   popup.on('move', schedule);
   popup.on('resize', schedule);
   popup.on('close', persist);
   popup.on('closed', () => {
-    clearTimeout(timer); reportWindow = null;
+    clearTimeout(timer);
+    if (reportWindow !== popup) return; // Uma troca de modo já criou a janela substituta.
+    reportWindow = null;
     if (!closing) { updateMetrics(); publish(); }
   });
   popup.loadFile(reportPath);
   updateMetrics(); publish();
+}
+function changeMiniReport(value) {
+  if (gate.locked || closing) return;
+  if (config.miniReport === value) { if (!reportWindow) openReport(); return; }
+  const previous = config.miniReport, previousBounds = config.reportBounds;
+  if (reportWindow) config.reportBounds = { ...reportBounds(reportWindow.getBounds()), mini: previous };
+  config.miniReport = value;
+  try { save(); } catch (error) { config.miniReport = previous; config.reportBounds = previousBounds; throw error; }
+  reportWindow?.destroy(); // A moldura nativa não muda em uma BrowserWindow viva: a substituta nasce no outro modo.
+  openReport();
+}
+function toggleReport() {
+  if (gate.locked || closing) return;
+  if (reportWindow) reportWindow.close();
+  else openReport();
 }
 const { dueToday } = require('./objectives');
 const { railAccounts } = require('./rail-accounts');
@@ -1498,6 +1518,12 @@ else {
       const fromReport = reportWindow && event.sender === reportWindow.webContents &&
         event.senderFrame === reportWindow.webContents.mainFrame && event.senderFrame.url === pathToFileURL(reportPath).href;
       if (fromReport) {
+        if (command === 'report-open' && value === undefined) { focusAccount(null); return null; }
+        if (command === 'report-mini') {
+          // A paleta usa a mesma regra da interface principal; aqui a origem já foi autenticada como o relatório local.
+          if (!allowed('ui', command, value)) throw new Error('Comando inválido');
+          changeMiniReport(value); return null;
+        }
         if (command !== 'report-focus' || !Number.isInteger(value) ||
             !visibleOrder().includes(value) || !accounts[value]?.view) throw new Error('Comando inválido');
         focusAccount(value);
@@ -1661,6 +1687,10 @@ else {
       if (command === 'report-toggle') {
         if (value !== undefined) throw new Error('Comando inválido');
         toggleReport(); return state();
+      }
+      if (command === 'report-mini') {
+        if (!allowed('ui', command, value)) throw new Error('Comando inválido');
+        changeMiniReport(value); return state();
       }
       if (command === 'update-channel') {
         if (!allowed('ui', command, value)) throw Error('Canal inválido.');

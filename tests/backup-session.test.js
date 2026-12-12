@@ -431,6 +431,22 @@ test('o carregamento real das preferências (src/main.js) guarda a versão já v
   assert.equal(loadMain(disk).seenVersion, '1.0.0-beta.4');
 });
 
+test('miniReport carrega só booleano verdadeiro e faz a volta pelo backup sem levar a posição', () => {
+  for (const [value, expected] of [[true, true], [false, false], ['true', false], [1, false], [null, false], [{}, false], [undefined, false]]) {
+    assert.equal(loadMain(fakeDisk({ [FILE]: JSON.stringify({ ...onDisk(), miniReport: value }) })).miniReport, expected, String(value));
+  }
+  const origin = setup({ [FILE]: JSON.stringify({ ...onDisk(), miniReport: true, reportBounds: { mini: true, x: 20, y: 30, width: 686, height: 28 } }) });
+  origin.session.exportTo(TARGET);
+  const back = parseBackup(origin.disk.store.get(TARGET));
+  assert.equal(back.preferencias.miniReport, true);
+  assert.equal(Object.hasOwn(back.preferencias, 'reportBounds'), false);
+  const target = setup({ [FILE]: current(), [TARGET]: origin.disk.store.get(TARGET) });
+  target.session.previewFrom(TARGET); target.session.apply();
+  const loaded = loadMain(target.disk);
+  assert.equal(loaded.miniReport, true);
+  assert.equal(loaded.reportBounds, null);
+});
+
 const QUIET_OFF = { enabled: false, start: '23:00', end: '07:00' }, QUIET_ON = { enabled: true, start: '22:00', end: '06:00' };
 
 test('o carregamento real das preferências (src/main.js) confere a janela do "Não incomodar": inválida ou vazia volta desligada, e o resto continua valendo', () => {

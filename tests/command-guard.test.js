@@ -45,6 +45,16 @@ test('comando do relatório de problema: só a interface principal e sempre sem 
   }
 });
 
+test('modo mini: comando da paleta só na interface principal, booleano e desbloqueada', () => {
+  for (const value of [true, false]) assert.equal(allowed('ui', 'report-mini', value), true);
+  for (const value of [undefined, null, 0, 1, 'true', {}, []]) assert.equal(allowed('ui', 'report-mini', value), false, String(value));
+  for (const origin of ['rail', 'status', 'recovery', 'focus-column', 'lock', undefined]) {
+    assert.equal(allowed(origin, 'report-mini', true), false, String(origin));
+  }
+  assert.equal(allowed('ui', 'report-mini', true, true), false);
+  assert.equal(allowed('lock', 'report-mini', true, true), false);
+});
+
 test('comando do "Não incomodar" e do modo privacidade: só a interface principal, e só com as opções que quiet-hours.js aceita', () => {
   assert.deepEqual(QUIET_COMMANDS, ['quiet-options']);
   for (const value of [{ enabled: true }, { enabled: false }, { start: '22:00' }, { end: '06:00' }, { privacy: true }, { enabled: false, start: '23:30', end: '07:15', privacy: false }]) {

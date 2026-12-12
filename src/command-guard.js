@@ -34,6 +34,7 @@ function allowed(origin, command, value, locked = false) {
   if (origin === 'focus-column') return command === 'focus-collapse' ? typeof value === 'boolean' : command === 'focus-switch' && Number.isInteger(value) && value >= 0 && value < 4;
   if (origin === 'ui' && ['command-overlay','focus-collapse','rail-collapse'].includes(command)) return typeof value === 'boolean';
   if (origin === 'ui' && command === 'report-focus') return Number.isInteger(value) && value >= 0 && value < 4;
+  if (origin === 'ui' && command === 'report-mini') return typeof value === 'boolean';
   if (origin === 'ui' && typeof command === 'string' && command.startsWith('set-')) return require('./appearance').validAppearance(command.slice(4), value);
   if (origin === 'ui' && LOG_COMMANDS.includes(command)) return value === undefined;
   if (origin === 'ui' && BACKUP_COMMANDS.includes(command)) return value === undefined;
