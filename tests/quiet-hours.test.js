@@ -386,10 +386,15 @@ test('ponta a ponta no processo principal: na janela, o aviso fica na Atividade 
   frame([drop]);
   await fire();
   assert.deepEqual([marks()[0], phone.length], [false, 5], 'o envio ao celular é cortado antes do canal: a conta não tem aviso lá');
-  config.accountAlerts.windows = [true, true, true, true];
+  // O tipo desligado nas duas opções (Windows e celular desligado): também não há canal, e a Atividade não ganha a marca.
+  config.accountAlerts.windows = [true, true, true, true]; config.accountAlerts.remote = [false, true, true, true]; config.remote.channel = 'off'; config.notify.drop = false;
   frame([drop]);
   await fire();
-  assert.deepEqual([marks()[0], phone.length, windows.length], [true, 5, 3], 'nada saiu para nenhum canal durante a janela');
+  assert.deepEqual([marks()[0], windows.length], [false, 3]);
+  config.notify.drop = true;
+  frame([drop]);
+  await fire();
+  assert.deepEqual([marks()[0], phone.length, windows.length], [true, 5, 3], 'só o Windows ligado: é segurado e marcado, e nada sai para nenhum canal durante a janela');
 });
 
 test('no processo principal, o alerta de saúde da página respeita o "Não incomodar" (fica na Atividade, marcado) e o modo privacidade', () => {
