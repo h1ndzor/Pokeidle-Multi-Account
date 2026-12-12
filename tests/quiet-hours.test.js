@@ -121,6 +121,7 @@ test('modo privacidade: o aviso sai com o texto genérico, sem número, nome ou 
 
 test('o texto genérico é sempre um objeto novo e a constante não se deixa alterar', () => {
   const first = q.outing(true, 'a', 'b');
+  assert.notEqual(first, q.PRIVATE, 'cópia, nunca a constante');
   first.title = 'mudou'; first.text = 'mudou';
   assert.deepEqual([q.outing(true, 'a', 'b'), q.PRIVATE, Object.isFrozen(q.PRIVATE)], [{ title: 'PokeIdle Multi', text: 'Aviso de uma conta' }, { title: 'PokeIdle Multi', text: 'Aviso de uma conta' }, true]);
 });
@@ -198,6 +199,9 @@ test('comando aplicado: só o que veio muda e o resto fica como estava', () => {
   const on = q.withOptions(settings, { enabled: true, start: '22:00', end: '06:00', privacy: true });
   assert.deepEqual(on, { quietHours: { enabled: true, start: '22:00', end: '06:00' }, privateAlerts: true });
   assert.deepEqual(q.withOptions(on, { enabled: false, privacy: false }), { quietHours: { enabled: false, start: '22:00', end: '06:00' }, privateAlerts: false }, 'desligar não perde os horários');
+  // Comando que só fala da janela não desliga a privacidade que estava ligada, nem o contrário.
+  assert.deepEqual(q.withOptions({ ...on, quietHours: OFF }, { start: '21:00' }), { quietHours: { enabled: false, start: '21:00', end: '07:00' }, privateAlerts: true });
+  assert.deepEqual(q.withOptions(on, { privacy: false }), { quietHours: { enabled: true, start: '22:00', end: '06:00' }, privateAlerts: false });
 });
 
 test('comando recusado: valor que não serve ou janela que ficaria vazia (início igual ao fim, mesmo vindo em dois comandos)', () => {
