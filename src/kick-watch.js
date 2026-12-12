@@ -1,3 +1,4 @@
+const { chooseLive } = require('./kick-priority');
 // Vigia das lives da Kick. Um script na página da Kick (no Firefox, pelo Violentmonkey) manda o estado de cada aba a
 // cada 30 s para o app (ver kick-bridge.js e kick-userscript.js). A Kick dá pontos em até 2 lives ao mesmo tempo, então
 // cada aba é vigiada separada. Aqui o app decide se está tudo certo, avisa quando para e, quando uma live acaba,
@@ -148,10 +149,11 @@ function createKickWatch({ now = Date.now, settings, officialLives, linkedLogin 
   }
 
   // Live oficial no ar mais vista que não esteja aberta em outra aba.
-  function pick(id, lives, t) {
+  function pick(id, lives, t, priority) {
     const open = new Set(active(t).filter(([other]) => other !== id).map(([, o]) => o.last.slug).filter(Boolean));
     const current = tabs.get(id)?.last.slug;
-    return lives.find(l => { const name = String(l.name).toLowerCase(); return SLUG.test(name) && name !== current && !open.has(name); });
+    const eligible = lives.filter(l => { const name = String(l.name).toLowerCase(); return SLUG.test(name) && name !== current && !open.has(name); });
+    return chooseLive(eligible, priority);
   }
 
   return {
@@ -188,7 +190,7 @@ function createKickWatch({ now = Date.now, settings, officialLives, linkedLogin 
         const raided = r.slug && tab.lastOfficial && r.slug !== tab.lastOfficial && !names.includes(r.slug) && !names.includes(tab.lastOfficial);
         const twin = r.slug && names.includes(r.slug) && fresh(t).some(([other, o]) => other !== r.tab && o.last.slug === r.slug && o.firstAt < tab.firstAt);
         if (ended || raided || twin) {
-          const target = pick(r.tab, lives, t);
+          const target = pick(r.tab, lives, t, s.priorityEnabled ? s.priority : []);
           if (target) {
             go = String(target.name);
             tab.lastSwitchAt = t;
