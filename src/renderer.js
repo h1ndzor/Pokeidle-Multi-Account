@@ -769,6 +769,9 @@ function ago(ms) {
 bind(pa('#kick-enabled'), () => command('kick-options', { enabled: pa('#kick-enabled').checked }));
 bind(pa('#kick-account'), () => command('kick-options', { account: Number(pa('#kick-account').value) }));
 bind(pa('#kick-switch'), () => command('kick-options', { autoSwitch: pa('#kick-switch').checked }));
+bind(pa('#kick-priority-on'), () => command('kick-options', { priorityEnabled: pa('#kick-priority-on').checked }));
+const priorityInput = pa('#kick-priority-list');
+bind(priorityInput, () => command('kick-options', { priority: priorityInput.value.trim() ? priorityInput.value.split(',').map(s => s.trim()) : [] }));
 bind(pa('#kick-reload'), () => command('kick-options', { autoReload: pa('#kick-reload').checked }));
 bind(pa('#kick-daily'), () => command('kick-options', { dailyReward: pa('#kick-daily').checked }));
 for (const [selector, name, done] of [['#kick-vm', 'kick-violentmonkey', 'Abri a página do Violentmonkey no Firefox.'], ['#kick-install', 'kick-install', 'Abri o script no Firefox: confirme a instalação no Violentmonkey.'], ['#kick-copy', 'kick-copy', 'Link do script copiado: cole na barra de endereço do Firefox.']]) {
@@ -783,6 +786,8 @@ function renderKick(state) {
   const check = (selector, value, disabled = false) => { const el = pa(selector); if (document.activeElement !== el) el.checked = value; el.disabled = disabled; };
   check('#kick-enabled', k.enabled);
   check('#kick-switch', k.autoSwitch, !k.enabled);
+  check('#kick-priority-on', k.priorityEnabled, !k.enabled || !k.autoSwitch);
+  if (document.activeElement !== priorityInput) priorityInput.value = (k.priority || []).join(', ');
   check('#kick-reload', k.autoReload, !k.enabled);
   check('#kick-daily', k.dailyReward, !k.enabled);
   const select = pa('#kick-account');
