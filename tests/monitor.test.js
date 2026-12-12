@@ -41,14 +41,14 @@ function fakePage(probe) {
 }
 const inGame = (extra = {}) => ({ inGame: true, taken: false, alert: null, vote: false, nick: 'Ash', session: null, purchases: [], ...extra });
 
-function setup({ pages, config = {}, memory = new Map(), focused } = {}) {
+function setup({ pages, config = {}, memory = new Map(), focused, forward, muted } = {}) {
   const time = fakeTime();
   const notes = [], reloads = [];
   const options = { alerts: true, notify: { quedas: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false },
     memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], ...config };
   const monitor = createMonitor({ accounts: () => pages.map((wc, id) => ({ id, wc })), label: i => `Conta ${i + 1}`, options: () => options,
     notify: n => notes.push(n), reload: (id, reason) => reloads.push({ id, reason }), memory: () => memory, changed: () => {},
-    focused, now: time.now, every: time.every, at: time.at, stop: time.stop, cancel: time.cancel });
+    forward, muted, focused, now: time.now, every: time.every, at: time.at, stop: time.stop, cancel: time.cancel });
   return { time, notes, reloads, options, monitor };
 }
 
@@ -227,6 +227,86 @@ test('ritmo caindo vira aviso "lenta" (um por hora) e tudo que vai para os últi
   assert.match(slow[0].body, /📉 Ritmo caiu: \d+ abates nos últimos 15 min \(antes, uns \d+\)\./);
   assert.ok(forwarded.some(f => f.account === 0 && f.type === 'lenta' && f.text.startsWith('📉 Ritmo caiu')));
   monitor.stop?.();
+});
+
+// "Não incomodar": `muted` é a decisão de quem chama (no app, o processo principal, por quiet-hours.js).
+test('"Não incomodar": o aviso silenciado fica nos últimos avisos com a marca, sem Windows e sem celular; shiny passa no mesmo lote', async () => {
+  const page = fakePage(inGame());
+  const forwarded = [], asked = [];
+  const { time, notes, monitor } = setup({ pages: [page], forward: f => forwarded.push(f), muted: (account, type) => { asked.push([account, type]); return type !== 'shiny'; } });
+  monitor.attach(0, page); page.open();
+  page.frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } });
+  page.frame({ t: 'batalha', ev: [{ k: 'capturado', pokemon: { nome: 'Pikachu', level: 5, shiny: true } }, { k: 'morte', quem: 'selvagem', drops: [{ itemId: 70000, qtd: 1 }] },
+    { k: 'capturado', pokemon: { nome: 'Ditto', level: 50, potencia: 5 } }] });
+  await time.tick(4000);
+  assert.deepEqual(asked, [[0, 'shiny'], [0, 'drop'], [0, 'p5']], 'a decisão é aviso por aviso, com a conta e o tipo');
+  assert.deepEqual(notes.map(n => n.body), ['✨ Shiny capturado: Pikachu Nv 5'], 'só o que passa entra na notificação do Windows');
+  assert.deepEqual(forwarded.map(f => [f.account, f.type]), [[0, 'shiny']], 'e só o que passa vai para o celular');
+  assert.deepEqual(monitor.state().recent.map(r => [r.type, r.text, r.silenced]),
+    [['p5', '💎 P5 capturado: Ditto Nv 50', true], ['drop', '🎁 Drop raro: Boss Token', true], ['shiny', '✨ Shiny capturado: Pikachu Nv 5', undefined]],
+    'os três ficam na lista, na ordem de sempre; os silenciados levam a marca');
+  // Fora da janela, tudo volta a sair.
+  const freed = setup({ pages: [page] });
+  freed.monitor.attach(0, page); page.open();
+  page.frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } });
+  page.frame({ t: 'batalha', ev: [{ k: 'morte', quem: 'selvagem', drops: [{ itemId: 70000, qtd: 1 }] }] });
+  await freed.time.tick(4000);
+  assert.deepEqual([freed.notes.length, freed.monitor.state().recent[0].silenced], [1, undefined]);
+});
+
+test('"Não incomodar": conta caída silenciada não notifica e fica marcada; depois da janela, avisa como sempre', async () => {
+  const page = fakePage(inGame({ inGame: false }));
+  let quiet = true;
+  const { time, notes, monitor } = setup({ pages: [page], muted: () => quiet });
+  monitor.start();
+  await time.tick(40000);
+  assert.equal(notes.length, 0, 'silenciado: o Windows não avisa');
+  assert.deepEqual([monitor.state().recent[0].type, monitor.state().recent[0].silenced], ['quedas', true], 'mas fica na lista, marcado');
+  assert.match(monitor.state().recent[0].text, /tela de login/);
+  page.probe = inGame();
+  await time.tick(20000);
+  quiet = false;
+  page.probe = inGame({ taken: true });
+  await time.tick(20000);
+  assert.equal(notes.length, 1);
+  assert.match(notes[0].body, /aberta em outro lugar/);
+  assert.equal(monitor.state().recent[0].silenced, undefined, 'sem a marca');
+  monitor.stopAll();
+});
+
+test('"Não incomodar": o voto silenciado de uma conta não entra no aviso do grupo, e as outras continuam avisando', async () => {
+  const pages = [fakePage(inGame({ vote: true })), fakePage(inGame({ vote: true })), fakePage(inGame({ vote: true }))];
+  const { time, notes, monitor } = setup({ pages, muted: account => account === 1 });
+  await monitor.probeAll();
+  await time.tick(4000);
+  assert.deepEqual(notes.map(n => [n.body, n.account]), [['🗳 Voto disponível no IdleHub: Conta 1, Conta 3.', null]]);
+  assert.deepEqual(monitor.state().recent.map(r => [r.account, r.silenced === true]), [[2, false], [1, true], [0, false]], 'o da conta 2 fica na lista, marcado');
+  // Só o voto dela: nada chega ao Windows.
+  const alone = setup({ pages: [fakePage(inGame({ vote: true }))], muted: () => true });
+  await alone.monitor.probeAll();
+  await alone.time.tick(4000);
+  assert.deepEqual([alone.notes.length, alone.monitor.state().recent.length], [0, 1]);
+});
+
+test('held registra na lista, marcado como silenciado, o aviso que foi segurado por decisão de fora do vigia (saúde da página)', () => {
+  const { time, monitor } = setup({ pages: [fakePage(inGame())] });
+  monitor.held(2, 'quedas', '⚠️ Página sem responder');
+  assert.deepEqual(monitor.state().recent, [{ at: time.now(), account: 2, type: 'quedas', text: '⚠️ Página sem responder', silenced: true }]);
+});
+
+test('falha na decisão do "Não incomodar" nunca segura um aviso; anotação só local nem pergunta', async () => {
+  const page = fakePage(inGame());
+  const forwarded = [];
+  const { time, notes, monitor } = setup({ pages: [page], forward: f => forwarded.push(f), muted: () => { throw Error('quebrado'); } });
+  monitor.attach(0, page); page.open();
+  page.frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } });
+  page.frame({ t: 'batalha', ev: [{ k: 'capturado', pokemon: { nome: 'Mew', shiny: true } }] });
+  await time.tick(4000);
+  assert.deepEqual([notes.length, forwarded.length, monitor.state().recent[0].silenced], [1, 1, undefined]);
+  const asked = [];
+  const local = setup({ pages: [page], muted: (account, type) => { asked.push([account, type]); return true; } });
+  local.monitor.localNote(0, 'sniper', 'regra aplicada');
+  assert.deepEqual([asked, local.monitor.state().recent[0].silenced], [[], undefined], 'o que nunca sai do app não é silenciado');
 });
 
 test('avisos da Kick ficam numa lista própria e as duas listas guardam bem mais que 12', () => {

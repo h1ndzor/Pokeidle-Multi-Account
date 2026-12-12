@@ -367,6 +367,8 @@ function loadMain(disk) {
   const context = { fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
     choicePrefs: require("../src/torre-escolha-pref").choicePrefs,
     seenVersionOf: require('../src/release-notes').seenVersionOf, // A versão já vista das novidades (release-notes.js).
+    QUIET_DEFAULTS: require('../src/quiet-hours').DEFAULTS, // A janela do "Não incomodar" e o modo privacidade (quiet-hours.js).
+    quietOf: require('../src/quiet-hours').quietOf, privacyOf: require('../src/quiet-hours').privacyOf,
     normalizeViewMode: layout.normalizeViewMode, normalizeConfig: require('../src/twitch-farm').normalizeConfig, normalizeLight: require('../src/light-mode').normalizeLight,
     normalizePinned: require('../src/light-mode').normalizePinned, sanitizeTasks: require('../src/objectives').sanitizeTasks, browserIds: require('../src/browser-links').browserIds,
     TORRE_TARGETS: torre.TARGETS, validHour: torre.validHour, ENTRY_HOUR: torre.ENTRY_HOUR, TORRE_REMIND_HOUR: torre.REMIND_HOUR,
@@ -419,4 +421,40 @@ test('o carregamento real das preferências (src/main.js) guarda a versão já v
   assert.deepEqual(session.previewFrom(TARGET), { ok: true, quantas: 1, descartadas: 1, erro: '' }, 'a chave é descartada e contada');
   session.apply(onDisk());
   assert.equal(loadMain(disk).seenVersion, '1.0.0-beta.4');
+});
+
+const QUIET_OFF = { enabled: false, start: '23:00', end: '07:00' }, QUIET_ON = { enabled: true, start: '22:00', end: '06:00' };
+
+test('o carregamento real das preferências (src/main.js) confere a janela do "Não incomodar": inválida ou vazia volta desligada, e o resto continua valendo', () => {
+  assert.deepEqual(loadMain(fakeDisk()).quietHours, QUIET_OFF, 'primeira execução: desligada, com a noite padrão');
+  const on = loadMain(fakeDisk({ [FILE]: JSON.stringify({ ...onDisk(), quietHours: QUIET_ON, privateAlerts: true }) }));
+  assert.deepEqual([on.quietHours, on.privateAlerts, on.names, on.url], [QUIET_ON, true, ['Principal', 'Farm', 'Conta 3', 'Conta 4'], 'https://pokeidle.io']);
+  const loaded = quietHours => loadMain(fakeDisk({ [FILE]: JSON.stringify({ ...onDisk(), quietHours, privateAlerts: 'sim' }) }));
+  assert.deepEqual([loaded({ start: '21:30', end: '05:00' }).quietHours, loaded({ ...QUIET_ON, enabled: 1 }).quietHours],
+    [{ enabled: false, start: '21:30', end: '05:00' }, { enabled: false, start: '22:00', end: '06:00' }], 'sem a marca de ligado, ou com outra coisa no lugar dela, fica desligada e guarda os horários');
+  for (const quietHours of [undefined, null, '23:00', 7, [], ['23:00', '07:00'], { enabled: true }, { enabled: true, start: '24:00', end: '06:00' }, { enabled: true, start: '22:00', end: '6:00' },
+    { enabled: true, start: '22:00', end: '22:00' }, { enabled: true, start: '22:00', end: '22:00:00' }]) {
+    const result = loaded(quietHours);
+    assert.deepEqual([result.quietHours, result.privateAlerts, result.alerts, result.economy, result.accountAlerts], [QUIET_OFF, false, true, false, { windows: [true, true, true, true], remote: [true, true, true, true] }],
+      'a janela inválida volta desligada sem levar junto as outras preferências: ' + JSON.stringify(quietHours));
+  }
+});
+
+test('a janela do "Não incomodar" e o modo privacidade vão no backup, voltam pelo carregamento real (src/main.js) e um backup adulterado não liga nada', () => {
+  const origin = setup({ [FILE]: JSON.stringify({ ...onDisk(), quietHours: QUIET_ON, privateAlerts: true }) });
+  origin.session.exportTo(TARGET);
+  const text = origin.disk.store.get(TARGET);
+  assert.deepEqual(parseBackup(text).preferencias, { names: ['Principal', 'Farm', 'Conta 3', 'Conta 4'], url: 'https://pokeidle.io', alerts: true, economy: false, quietHours: QUIET_ON, privateAlerts: true });
+  const { session, disk } = setup({ [FILE]: current(), [TARGET]: text });
+  assert.deepEqual(session.previewFrom(TARGET), { ok: true, quantas: 6, descartadas: 0, erro: '' });
+  session.apply();
+  const loaded = loadMain(disk);
+  assert.deepEqual([loaded.quietHours, loaded.privateAlerts, loaded.remote.channel, loaded.remote.secret, loaded.remote.chat], [QUIET_ON, true, 'telegram', CIPHER, ''],
+    'as duas opções vêm do backup; o canal e o segredo do celular continuam sendo os deste computador');
+  for (const [bad, shown] of [['22:00', '99:00'], ['06:00', '06:00'], ['22:00', '2200']]) {
+    const evil = setup({ [FILE]: current(), [TARGET]: text.replace('"start": "22:00"', '"start": "' + bad + '"').replace('"end": "06:00"', '"end": "' + shown + '"') });
+    assert.equal(evil.session.previewFrom(TARGET).ok, true, 'o arquivo adulterado passa pela prévia: a conferência dos horários é do carregamento');
+    evil.session.apply();
+    assert.deepEqual(loadMain(evil.disk).quietHours, QUIET_OFF, bad + '–' + shown);
+  }
 });

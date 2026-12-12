@@ -243,3 +243,224 @@ test('robustez: entradas aleatórias e hostis nunca lançam e nunca devolvem sil
     if (next) assert.ok(Object.keys(next.quietHours).length === 3 && next.quietHours.start !== next.quietHours.end && typeof next.privateAlerts === 'boolean');
   }
 });
+
+// A integração no processo principal (src/main.js), com os trechos rodando como estão e o Electron substituído.
+const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const { EventEmitter } = require('node:events');
+const { createMonitor } = require('../src/monitor');
+const { DEFAULT_TYPES } = require('../src/remote-alerts');
+const { allowed, QUIET_COMMANDS } = require('../src/command-guard');
+const { outing, silences, withOptions } = q;
+const mainOf = () => fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+const OFF = { enabled: false, start: '23:00', end: '07:00' }, NIGHT = { enabled: true, start: '23:00', end: '07:00' };
+const GENERIC = { title: 'PokeIdle Multi', body: 'Aviso de uma conta' }, GENERIC_LIST = ['PokeIdle Multi', 'Aviso de uma conta'];
+// Os objetos e as listas que nascem dentro do trecho executado são de outro contexto do vm: a comparação passa por JSON.
+const json = value => JSON.parse(JSON.stringify(value));
+// Trecho que vai do texto de início (inclusive) até antes do texto de fim.
+function until(main, start, end) {
+  const at = main.indexOf(start);
+  assert.ok(at > 0, 'falta ' + start);
+  const stop = main.indexOf(end, at);
+  assert.ok(stop > at, 'falta ' + end);
+  return main.slice(at, stop);
+}
+// Relógio de mentira no lugar do Date do trecho: sem argumento devolve o instante controlado; com argumentos, a data de verdade.
+function fakeDate(clock) {
+  return class extends Date { constructor(...args) { if (args.length) super(...args); else super(clock.now); } static now() { return clock.now; } };
+}
+// Página de uma conta com o depurador do jogo, como no teste do vigia.
+function fakePage() {
+  const dbg = new EventEmitter(), inGame = { inGame: true, taken: false, alert: null, vote: false, nick: 'Ash', session: null, purchases: [] };
+  let attached = false;
+  Object.assign(dbg, { attach: () => { attached = true; }, isAttached: () => attached, detach: () => { attached = false; }, sendCommand: async () => ({}) });
+  const page = { debugger: dbg, isDestroyed: () => false, getURL: () => 'https://pokeidle.io/', executeJavaScript: async () => inGame };
+  page.open = () => dbg.emit('message', {}, 'Network.webSocketCreated', { requestId: 'ws1', url: 'wss://pokeidle.io/ws' });
+  page.frame = message => dbg.emit('message', {}, 'Network.webSocketFrameReceived', { requestId: 'ws1', response: { opcode: 1, payloadData: JSON.stringify(message) } });
+  return page;
+}
+
+test('no processo principal, a notificação do Windows de um aviso de conta sai genérica no modo privacidade; os avisos do próprio app e os testes saem como vieram', () => {
+  function world({ privateAlerts = false, closing = false, supported = true } = {}) {
+    const shown = [], focused = [];
+    class Notification { constructor(options) { this.options = options; this.handlers = {}; } on(name, fn) { this.handlers[name] = fn; } show() { shown.push(this); } }
+    Notification.isSupported = () => supported;
+    const config = { names: ['Principal', 'Farm', 'Conta 3', 'Conta 4'], privateAlerts, accountAlerts: { windows: [true, false, true, true], remote: [true, true, true, true] } };
+    const context = { Notification, notifications: new Set(), closing, config, outing, focused, focusAccount: account => focused.push(account), setTimeout: () => ({ unref() {} }) };
+    vm.runInNewContext(until(mainOf(), 'function showNotification(', '  notification.show();\n}') + '  notification.show();\n}\nglobalThis.show = showNotification;', context);
+    return { show: context.show, shown, focused, context };
+  }
+  const UPDATE = 'Versão 1.0.0-beta.6 baixada. Ela instala sozinha quando você fechar o app.', TEST = 'Teste: as notificações do Windows estão funcionando.';
+  const plain = world();
+  plain.show('Principal', '✨ Shiny capturado: Pikachu Nv 5', 0, true);
+  plain.show('PokeIdle Multi', UPDATE);
+  plain.show('PokeIdle Multi', TEST);
+  assert.deepEqual(json(plain.shown.map(n => n.options)), [{ title: 'Principal', body: '✨ Shiny capturado: Pikachu Nv 5' }, { title: 'PokeIdle Multi', body: UPDATE }, { title: 'PokeIdle Multi', body: TEST }]);
+  assert.equal(plain.context.notifications.size, 3, 'ficam guardadas até fechar, para o clique não se perder');
+  plain.shown[0].handlers.click();
+  assert.deepEqual([plain.focused, plain.context.notifications.size], [[0], 2], 'clicar abre a conta e solta a notificação');
+  const hidden = world({ privateAlerts: true });
+  hidden.show('Principal precisa de atenção', 'Página sem responder', 0, true);
+  hidden.show('PokeIdle Multi', '🗳 Voto disponível no IdleHub: Principal, Farm.', null, true);
+  hidden.show('PokeIdle Multi', UPDATE);
+  hidden.show('PokeIdle Multi', TEST);
+  assert.deepEqual(json(hidden.shown.map(n => n.options)), [GENERIC, GENERIC, { title: 'PokeIdle Multi', body: UPDATE }, { title: 'PokeIdle Multi', body: TEST }],
+    'só o aviso de conta fica genérico: o teste e o aviso do app não têm detalhes de conta');
+  assert.ok(!JSON.stringify(hidden.shown.slice(0, 2).map(n => n.options)).includes('Principal'), 'sem nome da conta');
+  // Conta com os avisos do Windows desligados, app fechando ou sistema sem notificações: nada sai.
+  for (const silent of [world(), world({ closing: true }), world({ supported: false })]) {
+    silent.show('Farm', '✨ Shiny capturado: Mew Nv 5', 1, true);
+    assert.deepEqual(silent.shown, [], 'conta com o aviso do Windows desligado em "Por conta"');
+  }
+  for (const blocked of [world({ closing: true }), world({ supported: false })]) {
+    blocked.show('Principal', '✨ Shiny capturado: Mew Nv 5', 0, true);
+    assert.deepEqual(blocked.shown, [], 'app fechando ou sistema sem notificações');
+  }
+});
+
+test('ponta a ponta no processo principal: na janela, o aviso fica na Atividade marcado e não sai para o Windows nem para o celular; shiny passa; sem canal ligado, não há marca', async () => {
+  const main = mainOf(), monitorCall = until(main, 'const monitor = createMonitor({', '\nconst objectiveAlerts = createObjectiveAlerts(');
+  const notify = 'notify: ({ title, body, account }) => showNotification(title, body, account, true),';
+  const forward = until(monitorCall, '  forward: ({ account, type, text }) => {', '\n  muted:').trim().replace(/,$/, '');
+  const muted = until(monitorCall, '  muted: (account, type) =>', '\n});').trim().replace(/,$/, '');
+  assert.ok(monitorCall.includes(notify), 'o aviso do vigia é um aviso de conta na notificação do Windows');
+  // A notificação do Windows é a de verdade (showNotification do main.js), com a notificação do Electron substituída.
+  const clock = { now: at(23, 30).getTime() }, windows = [], phone = [], timers = [], focused = [];
+  class Notification { constructor(options) { this.options = options; this.handlers = {}; } on(name, fn) { this.handlers[name] = fn; } show() { windows.push(this); } }
+  Notification.isSupported = () => true;
+  const config = { names: ['Principal', 'Farm', 'Conta 3', 'Conta 4'], alerts: true, accountAlerts: { windows: [true, true, true, true], remote: [true, true, true, true] },
+    notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: false, reminders: true },
+    remote: { channel: 'off', secret: '', chat: '', types: { ...DEFAULT_TYPES } }, quietHours: { ...NIGHT }, privateAlerts: false };
+  const context = { config, silences, outing, Date: fakeDate(clock), remote: { forward: alert => phone.push(alert) }, Notification, notifications: new Set(), closing: false,
+    focused, focusAccount: account => focused.push(account), setTimeout: () => ({ unref() {} }) };
+  vm.runInNewContext(until(main, 'function alertChannels(', '\nconst remote = createRemoteAlerts({') + '\n' + until(main, 'function showNotification(', '  notification.show();\n}') +
+    '  notification.show();\n}\nglobalThis.wired = {\n' + notify + '\n' + forward + ',\n' + muted + '\n};', context);
+  const lines = () => windows.map(n => [n.options.title, n.options.body]);
+  const page = fakePage();
+  const monitor = createMonitor({ accounts: () => [{ id: 0, wc: page }], label: id => config.names[id], options: () => config, ...context.wired,
+    reload: () => {}, memory: () => new Map(), changed: () => {}, now: () => clock.now, at: fn => { timers.push(fn); return timers.length; }, cancel() {} });
+  const fire = async () => { while (timers.length) await timers.shift()(); };
+  const capture = (nome, extra) => ({ k: 'capturado', pokemon: { nome, level: 5, ...extra } }), drop = { k: 'morte', quem: 'selvagem', drops: [{ itemId: 70000, qtd: 1 }] };
+  const frame = ev => page.frame({ t: 'batalha', ev });
+  const DROP_TEXT = '🎁 Drop raro: Boss Token';
+  const marks = () => monitor.state().recent.map(r => r.silenced === true);
+  monitor.attach(0, page); page.open();
+  page.frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } });
+  // 23:30, com os avisos do Windows ligados: o drop e o P5 ficam só na Atividade; o shiny sai pelos dois canais.
+  frame([capture('Pikachu', { shiny: true }), capture('Ditto', { potencia: 5 }), drop]);
+  await fire();
+  assert.deepEqual([lines(), json(phone.map(alert => [alert.type, alert.title, alert.text]))],
+    [[['Principal', '✨ Shiny capturado: Pikachu Nv 5']], [['shiny', 'PokeIdle · Principal', '✨ Shiny capturado: Pikachu Nv 5']]]);
+  windows.at(-1).handlers.click();
+  assert.deepEqual(focused, [0], 'clicar na notificação abre a conta do aviso, mesmo com o título genérico');
+  assert.deepEqual(marks(), [true, true, false]);
+  assert.deepEqual([monitor.state().recent[0].type, monitor.state().recent[0].text], ['drop', DROP_TEXT]);
+  // Modo privacidade junto: o shiny continua passando, mas sem nome da conta nem espécie.
+  config.privateAlerts = true; clock.now += 60000;
+  frame([capture('Mew', { shiny: true }), drop]);
+  await fire();
+  assert.deepEqual([lines().at(-1), json(phone.at(-1))], [GENERIC_LIST, { type: 'shiny', title: 'PokeIdle Multi', text: 'Aviso de uma conta' }]);
+  assert.deepEqual(marks(), [true, false, true, true, false]);
+  // Meio-dia: tudo volta a sair, com os detalhes de sempre.
+  config.privateAlerts = false; clock.now = at(12, 0).getTime();
+  frame([drop]);
+  await fire();
+  assert.deepEqual([lines().at(-1), json(phone.at(-1))], [['Principal', DROP_TEXT], { type: 'drop', title: 'PokeIdle · Principal', text: DROP_TEXT }]);
+  assert.equal(marks()[0], false);
+  // De novo à noite, sem canal que avisaria (Windows e celular desligados): não há o que segurar, e a Atividade não ganha a marca.
+  clock.now = at(23, 30).getTime(); config.alerts = false;
+  frame([drop]);
+  await fire();
+  assert.deepEqual([marks()[0], windows.length], [false, 3], 'o Windows está desligado: nada sai por ele');
+  // O celular é o único canal ligado: o aviso é segurado e marcado, e o celular não recebe.
+  config.remote = { channel: 'telegram', secret: 'enc:' + 'x'.repeat(24), chat: '123456', types: { ...DEFAULT_TYPES } };
+  frame([drop]);
+  await fire();
+  assert.deepEqual([marks()[0], phone.length], [true, 4]);
+  // ...a menos que o tipo esteja desligado lá também.
+  config.remote.types.drop = false;
+  frame([drop]);
+  await fire();
+  assert.deepEqual([marks()[0], phone.length], [false, 5], 'sem canal para este tipo, não há marca');
+  // Conta com os dois avisos desligados em "Por conta": idem. Com só o do Windows ligado, é segurado e marcado.
+  config.remote.types.drop = true; config.accountAlerts.windows = [false, true, true, true]; config.accountAlerts.remote = [false, true, true, true]; config.alerts = true;
+  frame([drop]);
+  await fire();
+  assert.deepEqual([marks()[0], phone.length], [false, 5], 'o envio ao celular é cortado antes do canal: a conta não tem aviso lá');
+  config.accountAlerts.windows = [true, true, true, true];
+  frame([drop]);
+  await fire();
+  assert.deepEqual([marks()[0], phone.length, windows.length], [true, 5, 3], 'nada saiu para nenhum canal durante a janela');
+});
+
+test('no processo principal, o alerta de saúde da página respeita o "Não incomodar" (fica na Atividade, marcado) e o modo privacidade', () => {
+  const text = until(mainOf(), 'notify: message => {\n        if (accounts[i] !== account) return;', '      log: (kind, text, detail) =>').trim().replace(/,$/, '');
+  const held = [], shown = [], asked = [], account = {}, accounts = [account];
+  let quiet = true;
+  const config = { names: ['Principal'], alerts: true, accountAlerts: { windows: [true] } };
+  // A decisão de mentira respeita o canal: só segura quando a janela vale (quiet) e o aviso sairia pelo canal recebido.
+  const context = { accounts, i: 0, account, config, quietHolds: (...args) => { asked.push(args); return quiet && args[2]; }, monitor: { held: (...args) => held.push(args) }, showNotification: (...args) => shown.push(args) };
+  vm.runInNewContext('globalThis.notify = ({\n' + text + '\n}).notify;', context);
+  context.notify('Página sem responder');
+  assert.deepEqual([asked, held, shown], [[[0, 'quedas', true, false]], [[0, 'quedas', '⚠️ Página sem responder']], []], 'na janela: só a Atividade, marcado');
+  // Conta com o aviso do Windows desligado em "Por conta": não há canal, e a notificação de sempre é chamada (e barrada lá).
+  config.accountAlerts.windows = [false];
+  context.notify('Rede indisponível no Windows');
+  assert.deepEqual([asked.at(-1), held.length, shown], [[0, 'quedas', false, false], 1, [['Principal precisa de atenção', 'Rede indisponível no Windows', 0, true]]]);
+  // Sem os alertas do app, o canal do Windows também não contaria.
+  config.accountAlerts.windows = [true]; config.alerts = false;
+  context.notify('Servidor respondeu HTTP 500');
+  assert.deepEqual(asked.at(-1), [0, 'quedas', false, false]);
+  // Fora da janela: a notificação de sempre, como aviso de conta.
+  config.alerts = true; quiet = false;
+  context.notify('Página sem responder');
+  assert.deepEqual([held.length, shown.length, shown.at(-1)], [1, 3, ['Principal precisa de atenção', 'Página sem responder', 0, true]]);
+  accounts[0] = {}; // A conta já foi fechada ou recriada: o alerta antigo não faz nada.
+  context.notify('Página interrompida');
+  assert.deepEqual([asked.length, held.length, shown.length], [4, 1, 3]);
+});
+
+test('no processo principal, o comando do "Não incomodar" e do modo privacidade chega só pela interface principal, grava por save() e desfaz se a gravação falhar', () => {
+  const main = mainOf(), start = main.indexOf("else if (command === 'quiet-options') {");
+  assert.ok(start > 0);
+  assert.ok(main.indexOf("throw new Error('Origem inválida')") < start, 'a origem é conferida antes');
+  const block = until(main, "else if (command === 'quiet-options') {", "      else if (command === 'memory-options') {");
+  const config = { names: ['A', 'B', 'C', 'D'], quietHours: { ...OFF }, privateAlerts: false };
+  const saves = []; let fails = false;
+  const context = { allowed, QUIET_COMMANDS, withOptions, config, save: () => { saves.push(1); if (fails) throw new Error('disco cheio'); } };
+  vm.runInNewContext('function run(command, value) {\n  if (command === "state") return "estado";\n' + block + '\n}', context);
+  assert.equal(context.run('state', undefined), 'estado', 'outro comando segue o caminho de sempre');
+  for (const value of [undefined, null, {}, 'enabled', { enabled: 1 }, { start: '7:00' }, { outra: true }]) assert.throws(() => context.run('quiet-options', value), /Opções inválidas\.$/, JSON.stringify(value) ?? String(value));
+  assert.deepEqual([saves.length, config.quietHours, config.privateAlerts], [0, OFF, false], 'comando recusado não grava nem muda nada');
+  context.run('quiet-options', { enabled: true });
+  assert.deepEqual([config.quietHours, config.privateAlerts, saves.length], [{ ...NIGHT }, false, 1]);
+  context.run('quiet-options', { start: '22:30', end: '06:15', privacy: true });
+  assert.deepEqual([config.quietHours, config.privateAlerts], [{ enabled: true, start: '22:30', end: '06:15' }, true], 'só o que veio muda');
+  assert.throws(() => context.run('quiet-options', { start: '06:15' }), /O início e o fim não podem ser iguais: a janela ficaria vazia\.$/, 'janela vazia é recusada');
+  assert.equal(config.quietHours.start, '22:30');
+  fails = true;
+  const before = structuredClone({ quietHours: config.quietHours, privateAlerts: config.privateAlerts });
+  assert.throws(() => context.run('quiet-options', { enabled: false, privacy: false }), /disco cheio$/, 'o erro da gravação chega à tela');
+  assert.deepEqual({ quietHours: config.quietHours, privateAlerts: config.privateAlerts }, before, 'e as duas preferências voltam ao que eram');
+});
+
+test('no processo principal, o estado da interface leva a janela (e se vale agora) e a marca de privacidade; o aviso de atualização respeita o "Não incomodar"; os testes não', () => {
+  const main = mainOf();
+  assert.match(main, /const \{ DEFAULTS: QUIET_DEFAULTS, quietOf, privacyOf, isQuiet, silences, outing, withOptions \} = require\('\.\/quiet-hours'\);\n/);
+  assert.match(main, /  quietHours: \{ \.\.\.QUIET_DEFAULTS \}, privateAlerts: false,\n/, 'os dois começam desligados, com a janela padrão do módulo');
+  assert.match(main, /  config\.quietHours = quietOf\(saved\.quietHours\); config\.privateAlerts = privacyOf\(saved\.privateAlerts\);\n/, 'o carregamento passa os dois pelo filtro do módulo');
+  assert.match(main.match(/function state\(\) \{[\s\S]*?\n\}\n/)[0], /notify: \{ \.\.\.config\.notify \}, quietHours: \{ \.\.\.config\.quietHours, active: isQuiet\(config\.quietHours, new Date\(\)\) \}, privateAlerts: config\.privateAlerts,\n/);
+  assert.match(main, /else if \(command === 'notify-test' && value === undefined\) showNotification\('PokeIdle Multi', 'Teste: as notificações do Windows estão funcionando\.'\);\n/, 'o teste do Windows não é segurado nem fica genérico');
+  assert.match(main, /else if \(command === 'remote-test'\) \{ await remote\.test\(\); \}\n/, 'o teste do celular idem');
+  // O aviso de "versão baixada" é um aviso do Windows: na janela ele não aparece (continua em Atualizações e instala ao fechar).
+  const announce = until(main, 'announce: next => {', '      prepareInstall:').trim().replace(/,$/, '');
+  const logged = [];
+  for (const [quietHours, alerts, shown] of [[NIGHT, true, 0], [OFF, true, 1], [NIGHT, false, 0], [{ enabled: true, start: '08:00', end: '09:00' }, true, 1], [{ enabled: false, start: '23:00', end: '23:30' }, true, 1]]) {
+    const calls = [];
+    const context = { appLog: { info: (...args) => logged.push(args) }, config: { alerts, quietHours }, silences, showNotification: (...args) => calls.push(args), Date: fakeDate({ now: at(23, 30).getTime() }) };
+    vm.runInNewContext('globalThis.announce = ({\n' + announce + '\n}).announce;', context);
+    context.announce('1.0.0-beta.6');
+    assert.equal(calls.length, shown, JSON.stringify([quietHours, alerts]));
+    if (calls.length) assert.match(calls[0].join(' '), /^PokeIdle Multi Versão 1\.0\.0-beta\.6 baixada\. Ela instala sozinha/, 'o aviso sai como veio: não é aviso de conta');
+  }
+  assert.equal(logged.length, 5, 'a linha do registro sai sempre, com ou sem aviso');
+});

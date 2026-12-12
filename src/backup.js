@@ -37,7 +37,9 @@ const ALLOWED = [
   'order', 'torreAuto', 'torreSwap', 'passeAuto', 'passeRemind', 'url',
   // Contas ligadas, zoom de cada conta ampliada, manter o computador acordado, recuperação automática e avisos de cada
   // conta: só marcas de ligado e números, sem segredo.
-  'autoRecover', 'enabled', 'zoomFull', 'keepAwake', 'accountAlerts'
+  'autoRecover', 'enabled', 'zoomFull', 'keepAwake', 'accountAlerts',
+  // "Não incomodar" (janela de horário e marca de ligado) e modo privacidade: só horários e marcas de ligado, sem segredo.
+  'quietHours', 'privateAlerts'
 ];
 
 // Servidor do jogo: ele próprio ou um subdomínio (beta.pokeidle.io, por exemplo).

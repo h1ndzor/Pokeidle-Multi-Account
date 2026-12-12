@@ -8,6 +8,8 @@ const BACKUP_COMMANDS = ['backup-export', 'backup-preview', 'backup-apply', 'bac
 // Relatório de problema: só a interface principal copia o diagnóstico, e sempre sem valor (o texto nasce no processo principal e vai direto
 // para a área de transferência).
 const PROBLEM_COMMANDS = ['problem-report-copy'];
+// "Não incomodar" e modo privacidade dos avisos: só a interface principal, e só com os valores que quiet-hours.js aceita.
+const QUIET_COMMANDS = ['quiet-options'];
 function allowed(origin, command, value) {
   if (command === 'torre-escolha') return origin === 'ui' && Number.isInteger(value?.id) && value.id >= 0 && value.id < 4 && typeof value.enabled === 'boolean';
   if (origin === 'recovery') return value === undefined && ['recovery-refresh', 'recovery-browser'].includes(command);
@@ -18,6 +20,7 @@ function allowed(origin, command, value) {
   if (origin === 'ui' && LOG_COMMANDS.includes(command)) return value === undefined;
   if (origin === 'ui' && BACKUP_COMMANDS.includes(command)) return value === undefined;
   if (origin === 'ui' && PROBLEM_COMMANDS.includes(command)) return value === undefined;
+  if (origin === 'ui' && QUIET_COMMANDS.includes(command)) return require('./quiet-hours').validOptions(value);
   if (origin === 'ui') return command === 'account-menu' ? value === null || (Number.isInteger(value) && value >= 0 && value < 4) : command === 'refresh-active' && typeof value === 'boolean';
   if (origin === 'status') return command === 'report-toggle' && value === undefined;
   if (origin !== 'rail') return false;
@@ -27,4 +30,4 @@ function allowed(origin, command, value) {
   if (command === 'rail-collapse') return typeof value === 'boolean';
   return command === 'close-panels' && value === undefined;
 }
-module.exports = { allowed, LOG_COMMANDS, BACKUP_COMMANDS, PROBLEM_COMMANDS };
+module.exports = { allowed, LOG_COMMANDS, BACKUP_COMMANDS, PROBLEM_COMMANDS, QUIET_COMMANDS };

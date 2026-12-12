@@ -30,6 +30,7 @@ const { createAppLog, createBurstGuard, describe, gone, localStamp } = require('
 const { createBackupSession, backupFileName } = require('./backup-session');
 const { createReleaseNotes, seenVersionOf } = require('./release-notes');
 const { buildProblemReport, MAX_EVENTS: REPORT_EVENTS } = require('./problem-report');
+const { DEFAULTS: QUIET_DEFAULTS, quietOf, privacyOf, isQuiet, silences, outing, withOptions } = require('./quiet-hours');
 const { focusRects, frame, COMPACT_WIDTH, normalizeRail, normalizeViewMode, slotRect } = require('./ui-layout');
 const { createKickWatch } = require('./kick-watch');
 const { createKickBridge } = require('./kick-bridge');
@@ -82,6 +83,9 @@ let config = { appearance: appearanceOf(), rail: normalizeRail(), focusColumn: n
   passeRemind: [true, true, true, true],
   // Avisos de cada conta: no Windows e no celular (os dois também têm as opções gerais em Alertas).
   accountAlerts: { windows: [true, true, true, true], remote: [true, true, true, true] },
+  // "Não incomodar" (Ajustes → Alertas): janela do relógio do computador em que os avisos ficam só na Atividade, menos shiny e lendário.
+  // O modo privacidade faz os avisos saírem sem detalhes da conta. Os dois começam desligados.
+  quietHours: { ...QUIET_DEFAULTS }, privateAlerts: false,
   // Posição de cada conta na grade e na barra: order[posição] = conta. Login e dados continuam presos à conta.
   order: [0, 1, 2, 3],
   // Última versão cujas novidades a pessoa já viu (Ajustes → Sobre). Vazia na primeira execução; fica de fora do backup.
@@ -149,6 +153,8 @@ try {
   config.passeRemind = bools(saved.passeRemind, true) ?? config.passeRemind;
   config.accountAlerts.windows = bools(saved.accountAlerts?.windows, true) ?? config.accountAlerts.windows;
   config.accountAlerts.remote = bools(saved.accountAlerts?.remote, true) ?? config.accountAlerts.remote;
+  // Os horários são conferidos aqui: janela inválida no arquivo volta desligada, com o padrão (quiet-hours.js).
+  config.quietHours = quietOf(saved.quietHours); config.privateAlerts = privacyOf(saved.privateAlerts);
   if (isOrder(saved.order)) config.order = [...saved.order];
   if (saved.kick && typeof saved.kick === 'object') {
     for (const key of ['enabled', 'autoSwitch', 'autoReload', 'dailyReward']) if (typeof saved.kick[key] === 'boolean') config.kick[key] = saved.kick[key];
@@ -280,10 +286,14 @@ function focusAccount(i) {
   if (Number.isInteger(i) && accounts[i]?.view) { selected = i; closeSettingsPanel(); layout(); accounts[i].view.webContents.focus(); }
   publish();
 }
-function showNotification(title, body, account = null) {
+// Com `alert`, é um aviso de conta: no modo privacidade sai sem detalhes (o título e o texto viram os genéricos de quiet-hours.js).
+// O "Não incomodar" é decidido por quem chama: o vigia, aviso por aviso, e a saúde da página em createAccount. Os testes pedidos
+// pela pessoa e os avisos do próprio app não levam a marca e saem como vieram.
+function showNotification(title, body, account = null, alert = false) {
   if (closing || !Notification.isSupported()) return;
   if (Number.isInteger(account) && config.accountAlerts.windows[account] === false) return;
-  const notification = new Notification({ title, body });
+  const out = alert ? outing(config.privateAlerts, title, body) : { title, text: body };
+  const notification = new Notification({ title: out.title, body: out.text });
   notifications.add(notification);
   const done = () => notifications.delete(notification);
   notification.on('click', () => { done(); focusAccount(account); });
@@ -329,6 +339,15 @@ function openSecret(value) {
   if (!value.startsWith('enc:')) return value;
   try { return safeStorage.decryptString(Buffer.from(value.slice(4), 'base64')); } catch { return ''; }
 }
+// "Não incomodar" (quiet-hours.js): na janela, o aviso que não é shiny nem lendário fica só na Atividade, marcado como silenciado.
+// Só conta o que avisaria em algum canal (Windows ou celular) com as opções da pessoa: sem canal ligado não há o que segurar, e a
+// Atividade não ganha a marca.
+function alertChannels(account, type) {
+  const on = channel => !Number.isInteger(account) || config.accountAlerts[channel][account] !== false;
+  return [on('windows') && config.alerts !== false && config.notify[type] === true,
+    on('remote') && config.remote.channel !== 'off' && Boolean(config.remote.secret) && config.remote.types[type] === true];
+}
+function quietHolds(account, type, windows, remote) { return silences(config.quietHours, [type], new Date()) && (windows || remote); }
 const remote = createRemoteAlerts({
   settings: () => ({ channel: config.remote.channel, secret: openSecret(config.remote.secret), chat: config.remote.chat, types: config.remote.types }),
   fetch: (url, init) => net.fetch(url, init),
@@ -347,7 +366,7 @@ const monitor = createMonitor({
   label: i => config.names[i],
   options: () => config,
   saveVotes: () => { try { save(); } catch { /* Tenta de novo no próximo voto. */ } },
-  notify: ({ title, body, account }) => showNotification(title, body, account),
+  notify: ({ title, body, account }) => showNotification(title, body, account, true),
   reload: (id, reason) => {
     const account = accounts[id];
     if (!account?.view || closing) return;
@@ -360,8 +379,10 @@ const monitor = createMonitor({
   disconnect: i => choiceRunner.forget(i),
   forward: ({ account, type, text }) => {
     if (Number.isInteger(account) && config.accountAlerts.remote[account] === false) return;
-    remote.forward({ type, text, title: account === null || account === undefined ? 'PokeIdle Multi' : `PokeIdle · ${config.names[account]}` });
-  }
+    const out = outing(config.privateAlerts, account === null || account === undefined ? 'PokeIdle Multi' : `PokeIdle · ${config.names[account]}`, text);
+    remote.forward({ type, text: out.text, title: out.title });
+  },
+  muted: (account, type) => quietHolds(account, type, ...alertChannels(account, type))
 });
 const objectiveAlerts = createObjectiveAlerts({ tasks: () => config.objectives.tasks, now: Date.now, notify: text => monitor.alert(null, 'objetivos', text) });
 // Vigia da Kick: o script no Firefox manda o estado da aba (kick-bridge.js) e o app decide (kick-watch.js).
@@ -674,7 +695,7 @@ function state() {
   const kick = { enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+  return { focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify }, quietHours: { ...config.quietHours, active: isQuiet(config.quietHours, new Date()) }, privateAlerts: config.privateAlerts,
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, page, addressOpen: page !== 'contas', headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
@@ -929,7 +950,12 @@ function createAccount(i) {
     const wc = view.webContents;
     account.health = createHealth({ options: () => config, online: () => net.isOnline(),
       reload: () => { if (!closing && accounts[i] === account) refreshAccount(i, false, true); },
-      notify: message => { if (accounts[i] === account) showNotification(config.names[i] + ' precisa de atenção', message, i); },
+      // "Não incomodar": em vez da notificação, o aviso fica na Atividade, marcado como silenciado (o alerta da saúde só sai no Windows).
+      notify: message => {
+        if (accounts[i] !== account) return;
+        if (quietHolds(i, 'quedas', config.alerts !== false && config.accountAlerts.windows[i] !== false, false)) monitor.held(i, 'quedas', '⚠️ ' + message);
+        else showNotification(config.names[i] + ' precisa de atenção', message, i, true);
+      },
       log: (kind, text, detail) => appLog[kind === 'falha' ? 'error' : 'info']('conta', number + (kind === 'falha' ? ': ' + text + (detail ? ' (' + detail + ')' : '') : ' voltou: ' + text)),
       changed: publish });
     // Vigia do jogo: ligado antes de a página carregar, para ler o "welcome" do servidor desde o início.
@@ -1216,7 +1242,7 @@ else {
       disabledReason: !app.isPackaged ? 'Disponível no aplicativo instalado. Você está no modo de desenvolvimento.' : 'Canal de atualizações ainda não configurado nesta versão.',
       notify: publish,
       onError: error => appLog.error('atualizacao', 'Falha na atualização: ' + describe(error)),
-      announce: next => { appLog.info('atualizacao', 'Versão ' + next + ' baixada: instala quando o app fechar'); if (config.alerts) showNotification('PokeIdle Multi', `Versão ${next} baixada. Ela instala sozinha quando você fechar o app, ou clique em "⬆ Atualizar" para reiniciar agora (uns 30 segundos).`); },
+      announce: next => { appLog.info('atualizacao', 'Versão ' + next + ' baixada: instala quando o app fechar'); if (config.alerts && !silences(config.quietHours, [], new Date())) showNotification('PokeIdle Multi', `Versão ${next} baixada. Ela instala sozinha quando você fechar o app, ou clique em "⬆ Atualizar" para reiniciar agora (uns 30 segundos).`); },
       prepareInstall: async () => {
         saveWindowState();
         await Promise.all(accounts.filter(a => a.view).map(a => a.view.webContents.session.cookies.flushStore()));
@@ -1452,6 +1478,15 @@ else {
         if (!value || typeof value !== 'object' || !Object.entries(value).every(([k, v]) => NOTIFY_KEYS.includes(k) && typeof v === 'boolean')) throw new Error('Opções inválidas');
         const previous = { ...config.notify }; Object.assign(config.notify, value);
         try { save(); } catch (error) { config.notify = previous; throw error; }
+      }
+      else if (command === 'quiet-options') {
+        // "Não incomodar" e modo privacidade: só chega pela interface principal, com os valores que command-guard.js aceita. Só o que veio muda.
+        if (!allowed('ui', command, value)) throw new Error('Opções inválidas.');
+        const next = withOptions(config, value);
+        if (!next) throw new Error('O início e o fim não podem ser iguais: a janela ficaria vazia.');
+        const previous = { quietHours: config.quietHours, privateAlerts: config.privateAlerts };
+        config.quietHours = next.quietHours; config.privateAlerts = next.privateAlerts;
+        try { save(); } catch (error) { config.quietHours = previous.quietHours; config.privateAlerts = previous.privateAlerts; throw error; }
       }
       else if (command === 'memory-options') {
         if (typeof value?.enabled !== 'boolean' || !MEMORY_LIMITS.includes(value.limitMb) || !MEMORY_HOURS.includes(value.hours)) throw new Error('Opções inválidas');
