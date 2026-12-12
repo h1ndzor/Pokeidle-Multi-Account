@@ -41,7 +41,7 @@ const ALLOWED = [
   'schedules', 'kick', 'periodSummary', 'alertRules', 'updateChannel',
   'autoRecover', 'enabled', 'zoomFull', 'keepAwake', 'accountAlerts',
   // "Não incomodar" (janela de horário e marca de ligado) e modo privacidade: só horários e marcas de ligado, sem segredo.
-  'quietHours', 'privateAlerts'
+  'quietHours', 'privateAlerts', 'miniReport'
 ];
 
 // Servidor do jogo: ele próprio ou um subdomínio (beta.pokeidle.io, por exemplo).

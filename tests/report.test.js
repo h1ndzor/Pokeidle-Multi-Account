@@ -38,3 +38,21 @@ test('aceita coordenadas negativas na segunda tela', () => {
   const bounds = { x: -850, y: 30, width: 320, height: 280 };
   assert.deepEqual(normalizeBounds(bounds, displays), bounds);
 });
+test('mini começa como faixa de 28 px no canto superior direito, com largura das quatro contas', () => {
+  assert.deepEqual(normalizeBounds(null, displays, { mini: true, accounts: 4 }), { x: 364, y: 20, width: 686, height: 28 });
+  assert.equal(normalizeBounds(null, displays, { mini: true, accounts: 3 }).width, 546);
+});
+test('mini recupera posição em outro monitor e limita a faixa à área útil', () => {
+  assert.deepEqual(normalizeBounds({ mini: true, x: -900, y: 810, width: 999, height: 500 }, displays, { mini: true, accounts: 4 }),
+    { x: -900, y: 792, width: 686, height: 28 });
+  assert.deepEqual(normalizeBounds({ mini: true, x: 5000, y: 5000 }, displays, { mini: true, accounts: 4 }),
+    { x: 364, y: 20, width: 686, height: 28 });
+});
+test('mini cabe mesmo numa área estreita e troca de modo não herda altura da outra janela', () => {
+  const narrow = [{ workArea: { x: 0, y: 0, width: 500, height: 600 } }];
+  assert.deepEqual(normalizeBounds(null, narrow, { mini: true, accounts: 4 }), { x: 0, y: 0, width: 500, height: 28 });
+  assert.deepEqual(normalizeBounds({ mini: true, x: 100, y: 20, width: 500, height: 28 }, displays),
+    { x: 100, y: 20, width: 300, height: 260 });
+  assert.deepEqual(normalizeBounds({ mini: false, x: 100, y: 20, width: 400, height: 400 }, displays, { mini: true, accounts: 2 }),
+    { x: 100, y: 20, width: 406, height: 28 });
+});
