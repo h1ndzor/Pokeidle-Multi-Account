@@ -152,4 +152,5 @@ function buildProblemReport(data) {
   }
 }
 
-module.exports = { buildProblemReport, MAX_EVENTS };
+const pulseLabel = account => PULSES[pulseKey(account)];
+module.exports = { buildProblemReport, MAX_EVENTS, pulseLabel };
