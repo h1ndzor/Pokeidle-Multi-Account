@@ -69,7 +69,7 @@ A extensão **/hunt for PokeIdle** (Chrome Web Store) mostra, acima do pokémon 
 
 O app acompanha o jogo de cada conta **só lendo**: as mensagens que o servidor manda para a página (pelo protocolo de depuração do Chromium, o mesmo das ferramentas de desenvolvedor) e, a cada 20 segundos, a sessão de caça que o próprio jogo guarda, a janela de "Conta aberta em outro lugar", a tela de login e o selo de voto. Nada é enviado ao jogo: as ações no jogo são as que você liga (troca e entrada automáticas da Torre, Passe sozinho) e o botão **🎟 Passe**, sempre pelos botões do próprio jogo. O app não lê a chave de login da conta.
 
-- **Atividade:** reúne os avisos recentes das contas e da Kick, por dia e com filtros. O histórico zera ao fechar o app.
+- **Atividade:** reúne os avisos recentes das contas e da Kick, por dia e com filtros. O histórico zera ao fechar o app. Aviso que o **Não incomodar** segurou aparece com a marca **🔕 silenciado**.
 - **Objetivos:** acompanhe as tarefas diárias e semanais, o progresso e a hora do próximo reinício. Além das tarefas automáticas vindas das contas, você pode adicionar objetivos próprios.
 - **Relatório flutuante:** abra ou feche pelo trilho, pela barra inferior ou pelo menu da bandeja. A janela fica sempre por cima e mostra pulso, XP/h, Gold/h, shinies, drops e memória de cada conta ligada, além da RAM total do app. Clique numa linha (ou use Tab e Enter) para ampliar a conta. O app guarda o tamanho e a posição, mas inicia com o relatório fechado.
 - **Painel:** a faixa no topo avisa se alguma conta precisa de atenção. As contas com problema aparecem primeiro; use **Ampliar** para abrir uma conta e passe o mouse sobre XP/h ou Gold/h para ver o valor completo. Confira as capturas, a sessão e o consumo em relação ao limite de memória. O monitor mostra CPU e RAM nas últimas 40 medidas e a divisão da RAM entre contas. Em Atividade recente, **Ver tudo** abre o histórico completo.
@@ -94,6 +94,16 @@ Em **Ajustes → Alertas → Avisos no celular**, escolha para onde mandar os me
 - **ntfy:** instale o app ntfy no celular, assine um tópico com nome difícil de adivinhar (quem souber o nome lê os avisos) e cole `https://ntfy.sh/seu-topico`.
 
 O link ou token fica guardado cifrado pelo Windows e não aparece de novo na tela. Um envio por vez, com intervalo de 1,5 s.
+
+### 🔕 Não incomodar e modo privacidade
+
+Em **Ajustes → Alertas → Não incomodar**, ligue a opção e escolha a janela (**Início** e **Fim**) pelo relógio do próprio computador. A janela pode atravessar a meia-noite (o padrão é 23:00 às 07:00), começa no horário de início e termina no de fim: das 23:00 às 07:00, silencia de 23:00 a 06:59. Dentro dela, os avisos do Windows e do celular ficam silenciados: conta caída ou parada, ritmo, P5, drops, compras do Sniper, lembretes, Torre, Passe, objetivos, lives e Kick. **Shiny e lendário sempre avisam.** Início e fim iguais não formam janela, e o app não deixa salvar. Começa desligada.
+
+Nada se perde: o aviso silenciado continua na **Atividade**, com a marca **🔕 silenciado**, e o alerta de página parada (sem responder, interrompida, sem rede ou com erro de carregamento) também fica lá quando é segurado. A marca só aparece no que avisaria em algum canal: um tipo que você desligou no Windows e no celular, ou uma conta com os dois avisos desligados em **Por conta**, não recebe a marca. A linha abaixo dos horários diz se a janela está valendo naquele momento.
+
+Em **Ajustes → Alertas → Modo privacidade**, os avisos que saem do app (Windows e celular) dizem só **“Aviso de uma conta”**, sem número, nome da conta ou espécie: serve para quando outra gente vê a tela do celular ou do computador. Dentro do app a Atividade continua com todos os detalhes, e clicar na notificação do Windows ainda abre a conta. Também começa desligado e vale junto com o Não incomodar (o shiny passa na janela, mas sem a espécie).
+
+**Testar notificação** e **Testar** não são afetados: são pedidos seus, para conferir se o canal funciona, e servem mesmo dentro da janela. O aviso de **atualização baixada** respeita o Não incomodar; ele continua em **Atualizações** e instala ao fechar. As duas opções vão no backup das configurações (só horários e marcas de ligado, sem segredo).
 
 ## ✅ Diárias
 
@@ -249,13 +259,13 @@ O texto vem da seção da versão no arquivo `ATUALIZACOES.md` do projeto. Das n
 O app guarda um **registro de erros e eventos** para ajudar a descobrir o que aconteceu quando algo dá errado. Ele fica em **Ajustes → Registro de erros**: a tela mostra as últimas 150 linhas, e cada linha tem a data e a hora, o nível (**info**, **aviso** ou **erro**), a origem e o evento.
 
 - **Atualizar:** traz as linhas mais recentes.
-- **Copiar:** copia as linhas mostradas. Ao pedir ajuda, cole elas na mensagem.
+- **Copiar:** copia só as linhas mostradas, sem o resto do diagnóstico.
 - **Abrir pasta:** abre a pasta do registro no Explorador de Arquivos.
 - **Limpar:** apaga o registro. Pede um segundo clique em **Confirmar**, em até cinco segundos.
 
 **Onde fica (Windows):** `%APPDATA%\PokeIdleMulti\logs`, a pasta `logs` dos dados do app (`PokeIdleMulti-Dev` no perfil de desenvolvimento). O arquivo atual é `app.log`. Quando ele chega a 1 MB, vira `app.1.log`, depois `app.2.log`, até `app.5.log`, e a cópia mais antiga é descartada: são cerca de 6 MB no total.
 
-**Ao reportar um problema:** copie as linhas mostradas na tela (**Copiar**) e cole na mensagem. Não é preciso procurar o arquivo.
+**Ao reportar um problema:** use o botão **Copiar relatório de problema** (veja **Relatório de problema** abaixo) e cole o texto na mensagem. Não é preciso procurar o arquivo.
 
 **O que ele grava:** o início e o fim de cada uso do app (com a versão), falhas do próprio app (erros não tratados, páginas e processos interrompidos), falhas das páginas das contas (erro de carregamento com o código, página sem responder, sem rede, página interrompida) e a hora em que cada conta voltou, falhas ao salvar as preferências e falhas de atualização.
 
@@ -265,9 +275,25 @@ O app guarda um **registro de erros e eventos** para ajudar a descobrir o que ac
 
 Desinstalar o app não apaga essa pasta, do mesmo jeito que não apaga os logins. Para apagar, use **Limpar** ou exclua a pasta `logs`.
 
+### Relatório de problema
+
+Acima das linhas, o cartão **Relatório de problema** tem o botão **Copiar relatório de problema**. Ele gera um texto de diagnóstico e copia para a área de transferência. Enquanto o app monta o texto, o botão fica desativado; depois ele avisa **Copiado.** ou o erro.
+
+**O que vai no relatório:**
+
+- A versão do app e a do Electron.
+- O sistema operacional e a versão, a arquitetura e a RAM total do computador.
+- Quantas contas estão configuradas e quantas estão ligadas.
+- O estado de cada conta, **só pelo número** (Conta 1, Conta 2…): o pulso, há quanto tempo foi a última leitura do jogo, se há métricas (XP/h ou Gold/h medido) e se o jogo está visível ou oculto.
+- As opções de desempenho: modo leve, economia e a vista (Grid, Colunas ou Foco).
+- O tamanho da janela.
+- Os últimos 50 eventos do registro de erros.
+
+**O que nunca vai:** senhas, cookies, tokens e e-mails; o nome escolhido ou o nick de qualquer conta; a parte depois de `?` dos endereços; a pasta do usuário do Windows (aparece como `%USERPROFILE%`); e qualquer preferência com segredo, como os avisos no celular e a chave da Kick. O texto inteiro passa pelo mesmo filtro do registro. O app não envia o relatório para lugar nenhum: ele vai só para a área de transferência e sai do computador somente se você colar em alguma mensagem.
+
 ## Backup das configurações
 
-Em **Ajustes → Backup** você salva as configurações do app num arquivo `.json` e pode devolvê-las depois, no mesmo computador ou em outro. O backup guarda só as configurações do app: não leva senhas, logins das contas, avisos do celular nem a Twitch/Kick.
+Em **Ajustes → Backup** você salva as configurações do app num arquivo `.json` e pode devolvê-las depois, no mesmo computador ou em outro. O backup guarda só as configurações do app: não leva senhas, logins das contas, avisos do celular nem credenciais da Twitch ou da Kick. Da Kick, só leva a opção de prioridade e a lista ordenada de canais.
 
 - **Exportar configurações:** abre a janela de salvar, já na pasta Downloads e com o nome `pokeidle-multi-backup-AAAA-MM-DD.json`. Depois de salvar, a seção mostra **Backup salvo:** e o nome do arquivo (só o nome, nunca a pasta). Se você fechar a janela sem salvar, mostra “Exportação cancelada.”.
 - **Importar configurações:** abre a janela de abrir. Depois de escolher o arquivo, o app o confere e pergunta **Importar N configurações (M ignoradas)? O app vai reiniciar para valer.**, com **Confirmar** e **Cancelar**. **Ignoradas** é o que estava no arquivo e o app deixou de fora: chave que não é configuração dele ou valor que parece senha ou token.
@@ -275,9 +301,9 @@ Em **Ajustes → Backup** você salva as configurações do app num arquivo `.js
 - **Depois de confirmar:** aparece “Backup aplicado. Reinicie o app para ele valer.” e o botão **Reiniciar agora**. Nada muda na hora: as opções ficam como estão até reiniciar. Se você mudar antes disso alguma opção coberta pelo backup, vale a sua mudança. Se preferir não reiniciar naquele momento, feche e abra o app quando puder: o backup vale a partir do próximo início.
 - **Reiniciar agora pede dois cliques:** o primeiro troca o botão por **Confirmar** (por cinco segundos) e o segundo reinicia. Reinicie com nenhuma conta na arena do Boss, na Torre, no Místico ou no Safari: nesses lugares, a conta pode perder a partida.
 
-**O que vai no backup:** a aparência (paleta, densidade, tamanho do texto e movimento), o modo de visão e os painéis recolhidos, a quantidade de contas e quais estão ligadas, o nome, a cor, o zoom, o som e o navegador dos links de cada conta, o lugar na grade, o modo leve, o modo econômico, a liberação de memória, a bandeja, iniciar com o Windows, impedir o PC de suspender, a recuperação automática, os alertas do Windows e de cada conta (inclusive por tipo), os objetivos próprios, a Torre (troca, entrada e lembrete) e o Passe de cada conta, e o endereço do jogo.
+**O que vai no backup:** a aparência (paleta, densidade, tamanho do texto e movimento), o modo de visão e os painéis recolhidos, a quantidade de contas e quais estão ligadas, o nome, a cor, o zoom, o som e o navegador dos links de cada conta, o lugar na grade, o modo leve, o modo econômico, a liberação de memória, a bandeja, iniciar com o Windows, impedir o PC de suspender, a recuperação automática, os alertas do Windows e de cada conta (inclusive por tipo), o Não incomodar (janela de horário) e o modo privacidade, os objetivos próprios, a Torre (troca, entrada e lembrete) e o Passe de cada conta, e o endereço do jogo.
 
-**O que NÃO vai:** senhas e logins das contas (ficam em arquivos próprios, fora das preferências), os avisos no celular (canal, chat e token do Discord, do Telegram ou do ntfy), a Twitch e a Kick (login, canal e a chave da ponte), o Rotom Sniper e a /hunt (quais contas usam cada um; as regras ficam com a extensão), o tamanho e a posição das janelas e as datas de voto. O que está fora da lista fica fora de propósito.
+**O que NÃO vai:** senhas e logins das contas (ficam em arquivos próprios, fora das preferências), os avisos no celular (canal, chat e token do Discord, do Telegram ou do ntfy), o login e o canal da Twitch, a chave e as demais opções da ponte da Kick, o Rotom Sniper e a /hunt (quais contas usam cada um; as regras ficam com a extensão), o tamanho e a posição das janelas e as datas de voto. O que está fora da lista fica fora de propósito.
 
 **Arquivo recusado:** o app não importa arquivo vazio ou corrompido, que não é um backup do PokeIdle Multi, que usa um formato mais novo ou que passa de 256 KB. Nada é alterado e a seção mostra o motivo. O endereço do jogo só volta se for o do servidor do jogo (`https`, em `pokeidle.io` ou num subdomínio dele); se não for, ele é ignorado e o endereço das contas não muda. Na exportação, o app também não deixa salvar por cima do `preferences.json` dele. O backup fica no arquivo que você escolheu: o app não o envia para lugar nenhum.
 

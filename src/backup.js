@@ -2,7 +2,7 @@
 //
 // - exportOf escolhe, pela LISTA PERMITIDA de chaves do preferences.json (padrões e carregamento em src/main.js), o que
 //   pode sair. Nunca saem segredos nem dados da máquina ou de outros serviços: `remote` (canal, chat e token cifrado),
-//   a ponte da Kick (`kick`), o consentimento e o canal da Twitch (`twitch`), valores `enc:` (cifrados pelo safeStorage),
+//   as credenciais da ponte da Kick, o consentimento e o canal da Twitch (`twitch`), valores `enc:` (cifrados pelo safeStorage),
 //   posição das janelas (`window`, `reportBounds`), datas de voto (`votedAt`), regras das extensões (`sniper`, `hunt`) e
 //   qualquer chave desconhecida.
 // - Rede de segurança para cada texto exportado: nenhum pode mudar ao passar por sanitize (de app-log.js). Se muda, é
@@ -38,7 +38,10 @@ const ALLOWED = [
   'order', 'torreAuto', 'torreSwap', 'passeAuto', 'passeRemind', 'url',
   // Contas ligadas, zoom de cada conta ampliada, manter o computador acordado, recuperação automática e avisos de cada
   // conta: só marcas de ligado e números, sem segredo.
-  'schedules', 'autoRecover', 'enabled', 'zoomFull', 'keepAwake', 'accountAlerts'
+  'schedules', 'kick',
+  'autoRecover', 'enabled', 'zoomFull', 'keepAwake', 'accountAlerts',
+  // "Não incomodar" (janela de horário e marca de ligado) e modo privacidade: só horários e marcas de ligado, sem segredo.
+  'quietHours', 'privateAlerts'
 ];
 
 // Servidor do jogo: ele próprio ou um subdomínio (beta.pokeidle.io, por exemplo).
@@ -102,6 +105,23 @@ function pick(source, state, countUnknown = false) {
     const keys = Object.keys(source);
     for (const key of ALLOWED) {
       if (!keys.includes(key)) continue;
+      if (key === 'kick') {
+        const input = source.kick, kick = {};
+        if (!plain(input)) { drop(state); continue; }
+        for (const field of Object.keys(input)) {
+          if (field === 'priorityEnabled' && typeof input[field] === 'boolean') kick[field] = input[field];
+          else if (field === 'priority' && Array.isArray(input[field])) {
+            kick.priority = [];
+            for (const slug of input[field]) {
+              if (require('./kick-priority').validPriority([...kick.priority, slug])) kick.priority.push(slug);
+              else drop(state);
+            }
+          } else if (countUnknown || field === 'priority' || field === 'priorityEnabled') drop(state);
+          if (FORBIDDEN.has(field)) state.unsafe ||= field;
+        }
+        if (Object.keys(kick).length) out.kick = kick;
+        continue;
+      }
       const deep = state.deep, item = from(source[key], 1, key, state);
       // O endereço do jogo tem regra própria: se não é do servidor do jogo, a chave fica fora e entra na conta.
       if (key === 'schedules' && !(Array.isArray(item) && item.length === 4 && item.every(require('./schedule').valid))) { drop(state); continue; }
@@ -155,7 +175,9 @@ function cloneOf(value) {
 
 // Preferências atuais com as chaves da lista que vêm do backup por cima; o resto (inclusive os segredos) é copiado como está.
 function mergeInto(saved, preferencias) {
-  return Object.assign({ ...cloneOf(container(saved) ? saved : {}) }, pick(preferencias, fresh()));
+  const current = cloneOf(container(saved) ? saved : {}), incoming = pick(preferencias, fresh());
+  if (incoming.kick) incoming.kick = { ...current.kick, ...incoming.kick };
+  return Object.assign(current, incoming);
 }
 
 module.exports = { exportOf, parseBackup, mergeInto, gameURL, MAX_BYTES };

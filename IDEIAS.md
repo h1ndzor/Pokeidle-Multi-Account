@@ -9,7 +9,7 @@
 
 ## Fila pós-UI
 
-- Perfis de desempenho (como Noite e Jogando) e modo Não incomodar.
+- Perfis de desempenho (como Noite e Jogando).
 - Resumo diário, histórico com gráficos e cálculo de lucro líquido.
 - Medida de RAM comparável à do Gerenciador de Tarefas do Windows.
 
@@ -86,5 +86,7 @@ Pode se inspirar na organização das telas; nunca copiar código, textos, image
 
 - Torre: implementada distribuição do AoE por chefe, com prioridade de resgate quando restam menos de três vivos e bônus de 15% na troca contra múltiplos oponentes.
 - **Registro de erros:** arquivo rotativo com o que deu errado no app e nas contas, com senhas, cookies e endereços mascarados; tela em Ajustes → Registro de erros com Atualizar, Copiar, Abrir pasta e Limpar (`src/app-log.js`). Para pedir ajuda, a pessoa copia as últimas linhas e as envia.
+- **Relatório de problema:** em Ajustes → Registro de erros, o botão **Copiar relatório de problema** gera um texto de diagnóstico sem dados pessoais (versões, sistema, RAM, contas só pelo número e pelo estado, opções de desempenho, tamanho da janela e os últimos 50 eventos do registro) e copia para a área de transferência; o texto inteiro passa pelo filtro do registro e a pasta do usuário vira `%USERPROFILE%` (`src/problem-report.js`).
 - **Backup das configurações:** exporta as configurações para um arquivo JSON e importa de volta, sem senhas, logins das contas nem avisos do celular; tela em Ajustes → Backup com confirmação, cópia `preferences.antes-do-backup.json` para desfazer e reinício para valer (`src/backup.js`, `src/backup-session.js`).
+- **Não incomodar e modo privacidade:** em Ajustes → Alertas, uma janela de horário (relógio do computador, pode atravessar a meia-noite) em que os avisos do Windows e do celular ficam só na Atividade, marcados como silenciado, menos shiny e lendário; e o modo privacidade, que faz os avisos saírem sem detalhes da conta (`src/quiet-hours.js`).
 - **Novidades da versão:** depois de uma atualização, Ajustes → Sobre mostra uma vez as novidades da versão instalada (a seção dela no `ATUALIZACOES.md`), com indicador **nova** na aba e botão **Dispensar**; na primeira execução nada antigo aparece (`src/release-notes.js`).

@@ -10,7 +10,7 @@ const CIPHER = 'enc:QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo=';
 const OUTSIDE = ['remote', 'kick', 'twitch', 'window', 'reportBounds', 'votedAt', 'sniper', 'hunt', 'futureOption'];
 const LIST = ['appearance', 'rail', 'focusColumn', 'viewMode', 'accountCount', 'alerts', 'notify', 'names', 'colors', 'zoom', 'muted', 'browsers',
   'lightMode', 'lightPinned', 'economy', 'memory', 'trayMode', 'startWithWindows', 'objectives', 'order', 'torreAuto', 'torreSwap', 'passeAuto', 'passeRemind', 'url',
-  'autoRecover', 'enabled', 'zoomFull', 'keepAwake', 'accountAlerts'];
+  'autoRecover', 'enabled', 'zoomFull', 'keepAwake', 'accountAlerts', 'quietHours', 'privateAlerts'];
 const task = { id: UUID, text: 'Pegar o Passe', period: 'diaria', doneAt: 0 };
 const options = { version: '1.0.0-beta.4', now: Date.parse('2026-12-10T12:00:00Z') };
 
@@ -30,6 +30,7 @@ const saved = () => ({
   torreAuto: { enabled: [false, true, false, false], alvo: [10, 10, 5, 10], done: ['', '2026-12-10', '', ''], hour: ['18:00', '18:30', '18:00', '18:00'],
     remind: [true, true, true, true], remindHour: ['19:30', '19:30', '19:30', '19:30'] },
   passeRemind: [true, false, true, true], accountAlerts: { windows: [true, true, true, true], remote: [true, false, true, true] }, order: [2, 0, 1, 3],
+  quietHours: { enabled: true, start: '22:00', end: '06:00' }, privateAlerts: true,
   kick: { enabled: true, account: 3, autoSwitch: true, autoReload: true, dailyReward: true, token: TOKEN },
   remote: { channel: 'discord', secret: CIPHER, chat: 'chat-secreto-98765', types: { quedas: true, lenta: true } },
   futureOption: { qualquer: 'coisa' }
@@ -48,6 +49,8 @@ test('exportOf grava identificação, versão, data e só as chaves da lista, se
   // As opções de conta entram inteiras: contas ligadas, zoom ampliado, manter acordado, recuperação automática e avisos por conta.
   assert.deepEqual([out.preferencias.enabled, out.preferencias.zoomFull, out.preferencias.keepAwake, out.preferencias.autoRecover, out.preferencias.accountAlerts],
     [[true, true, true, false], [1.5, 1, 1, 1], true, true, { windows: [true, true, true, true], remote: [true, false, true, true] }]);
+  // A janela do "Não incomodar" e o modo privacidade também vão: só horários e marcas de ligado, sem segredo.
+  assert.deepEqual([out.preferencias.quietHours, out.preferencias.privateAlerts], [{ enabled: true, start: '22:00', end: '06:00' }, true]);
   for (const leak of [CIPHER, TOKEN, 'canal-da-twitch', 'chat-secreto-98765', 'reportBounds', 'votedAt', 'futureOption', '"bounds"', '"autoUpdate"', '"futureOption"']) {
     assert.ok(!text.includes(leak), leak);
   }
@@ -232,4 +235,25 @@ test('registro de bloqueio fica fora da exportação, importação e mescla', ()
   assert.deepEqual(exportOf(injected).preferencias,{});
   assert.deepEqual(parseBackup(file(injected)).preferencias,{});
   assert.deepEqual(mergeInto({passwordLock:'local'},injected),{passwordLock:'local'});
+});
+
+test('exporta somente a prioridade pública da Kick, nunca token, senha ou credenciais', () => {
+  const data = {kick:{priorityEnabled:true, priority:['beta','alfa'], token:TOKEN, secret:CIPHER}, passwordLock:{hash:'privado'}};
+  assert.deepEqual(exportOf(data).preferencias,{kick:{priorityEnabled:true,priority:['beta','alfa']}});
+});
+
+test('importa prioridade válida em ordem, sem substituir token nem opções locais', () => {
+  const kick = {priorityEnabled:false,priority:['b-2','_a']};
+  const parsed = parseBackup(file({kick:{...kick,token:TOKEN},passwordLock:{hash:'x'}}));
+  assert.deepEqual(parsed.preferencias,{kick}); assert.equal(parsed.descartadas,2);
+  assert.deepEqual(mergeInto({kick:{token:'local',enabled:true}}, parsed.preferencias),{kick:{...kick,token:'local',enabled:true}});
+});
+
+test('export e import descartam e contam cada slug inválido, repetido ou excedente e a opção inválida', () => {
+  const valid = Array.from({length:10},(_,i)=>'canal'+i);
+  for (const read of [v=>exportOf(v),v=>parseBackup(file(v))]) {
+    const result = read({kick:{priorityEnabled:1,priority:['X','aa\n',null,'a'.repeat(26),valid[0],...valid,'extra']}});
+    assert.deepEqual(result.preferencias,{kick:{priority:valid}}); assert.equal(result.descartadas,7);
+    assert.equal(read({kick:{priority:'xx'}}).descartadas,1);
+  }
 });

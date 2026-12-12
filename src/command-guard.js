@@ -5,6 +5,11 @@ const LOG_COMMANDS = ['log-read', 'log-clear', 'log-open-folder'];
 // Backup das configurações: só a interface principal exporta, confere, aplica e reinicia, e sempre sem valor (o caminho e o
 // conteúdo do arquivo ficam nos diálogos e na memória do processo principal, nunca vindos da tela).
 const BACKUP_COMMANDS = ['backup-export', 'backup-preview', 'backup-apply', 'backup-restart'];
+// Relatório de problema: só a interface principal copia o diagnóstico, e sempre sem valor (o texto nasce no processo principal e vai direto
+// para a área de transferência).
+const PROBLEM_COMMANDS = ['problem-report-copy'];
+// "Não incomodar" e modo privacidade dos avisos: só a interface principal, e só com os valores que quiet-hours.js aceita.
+const QUIET_COMMANDS = ['quiet-options'];
 function allowed(origin, command, value, locked = false) {
   if (locked) return origin === 'lock' && (command === 'state' && value === undefined ||
     command === 'password-unlock' && typeof value === 'string' && value.length <= 256);
@@ -28,6 +33,8 @@ function allowed(origin, command, value, locked = false) {
   if (origin === 'ui' && typeof command === 'string' && command.startsWith('set-')) return require('./appearance').validAppearance(command.slice(4), value);
   if (origin === 'ui' && LOG_COMMANDS.includes(command)) return value === undefined;
   if (origin === 'ui' && BACKUP_COMMANDS.includes(command)) return value === undefined;
+  if (origin === 'ui' && PROBLEM_COMMANDS.includes(command)) return value === undefined;
+  if (origin === 'ui' && QUIET_COMMANDS.includes(command)) return require('./quiet-hours').validOptions(value);
   if (origin === 'ui') return command === 'account-menu' ? value === null || (Number.isInteger(value) && value >= 0 && value < 4) : command === 'refresh-active' && typeof value === 'boolean';
   if (origin === 'status') return command === 'report-toggle' && value === undefined;
   if (origin !== 'rail') return false;
@@ -37,4 +44,4 @@ function allowed(origin, command, value, locked = false) {
   if (command === 'rail-collapse') return typeof value === 'boolean';
   return command === 'close-panels' && value === undefined;
 }
-module.exports = { allowed, LOG_COMMANDS, BACKUP_COMMANDS };
+module.exports = { allowed, LOG_COMMANDS, BACKUP_COMMANDS, PROBLEM_COMMANDS, QUIET_COMMANDS };

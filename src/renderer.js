@@ -300,6 +300,23 @@ function renderRemote(state) {
   status.classList.toggle('bad', r.status.ok === false && !off);
   document.querySelectorAll('#remote-types input').forEach(input => { input.checked = r.types[input.dataset.key] === true; input.disabled = off; });
 }
+// "Não incomodar" e modo privacidade. Cada controle manda só o que mudou; o processo principal valida e grava. O campo de horário em
+// que a pessoa está digitando não é sobrescrito enquanto o app responde (como o chat do Telegram acima).
+const quiet = { enabled: document.querySelector('#quiet-enabled'), start: document.querySelector('#quiet-start'), end: document.querySelector('#quiet-end'),
+  privacy: document.querySelector('#private-alerts'), status: document.querySelector('#quiet-status') };
+quiet.enabled.onchange = () => command('quiet-options', { enabled: quiet.enabled.checked });
+quiet.privacy.onchange = () => command('quiet-options', { privacy: quiet.privacy.checked });
+quiet.start.onchange = () => command('quiet-options', { start: quiet.start.value });
+quiet.end.onchange = () => command('quiet-options', { end: quiet.end.value });
+function renderQuiet(state) {
+  const q = state.quietHours;
+  quiet.enabled.checked = q.enabled === true;
+  quiet.privacy.checked = state.privateAlerts === true;
+  if (document.activeElement !== quiet.start) quiet.start.value = q.start;
+  if (document.activeElement !== quiet.end) quiet.end.value = q.end;
+  // O estado chega a cada poucos segundos: a linha diz se a janela está valendo agora, sem precisar esperar um aviso.
+  quiet.status.textContent = !q.enabled ? '' : q.active ? `Silenciando agora, até ${q.end}. Só shiny e lendário avisam.` : `Fora da janela: silencia das ${q.start} às ${q.end} (horário deste computador).`;
+}
 // Diárias.
 const DAILY = {
   vote: { pendente: ['⬜', 'disponível', 'Abrir'], feito: ['✅', 'votado'], desconhecido: ['·', '—'] },
@@ -557,6 +574,16 @@ document.querySelector('#log-copy').onclick = async () => {
 document.querySelector('#log-open').onclick = async () => { if ((await logCommand('log-open-folder')).ok) logStatus.textContent = 'Abri a pasta do registro.'; };
 // "Limpar" é destrutivo: o primeiro clique arma a confirmação de cinco segundos, como nas outras ações com .action-danger.
 document.querySelector('#log-clear').onclick = async () => { const result = await logCommand('log-clear'); if (result.ok) { showLog(result.value); logStatus.textContent = 'Registro limpo.'; } };
+// Relatório de problema: o processo principal monta o texto e o copia para a área de transferência; nada dele passa por aqui. O botão fica
+// desativado enquanto o comando responde e o resultado vai para a região de status (mensagem nova a cada clique).
+const problemButton = document.querySelector('#problem-report-copy'), problemStatus = document.querySelector('#problem-report-status');
+problemButton.onclick = async () => {
+  const focused = document.activeElement === problemButton;
+  problemButton.disabled = true; // Um segundo clique (ou Enter preso) não repete o comando enquanto ele responde.
+  try { await window.poke.command('problem-report-copy'); problemStatus.textContent = 'Copiado. Cole o relatório onde for pedir ajuda.'; }
+  catch (error) { problemStatus.textContent = errorText(error); }
+  finally { problemButton.disabled = false; if (focused && document.activeElement === document.body) problemButton.focus(); } // Botão desativado perde o foco: ele volta para quem usou o teclado.
+};
 // Backup das configurações: como no registro, os comandos devolvem texto ou objeto (não o estado da interface) e por isso não
 // passam por command(). O que mostrar vem de PokeSettings.createBackupPanel; aqui só se chama o comando e se desenha.
 // Quando a pergunta vence sozinha (temporizador), a lógica pura chama drawBackup para tirá-la da tela na hora.
@@ -944,6 +971,7 @@ function render(state) {
   renderUltra(state);
   renderPasse(state);
   renderRemote(state);
+  renderQuiet(state);
   renderDailies(state);
   renderGame(state);
   document.querySelectorAll('#notify-options input').forEach(input => { input.checked = state.notify[input.dataset.key] !== false; input.disabled = !state.alerts; });

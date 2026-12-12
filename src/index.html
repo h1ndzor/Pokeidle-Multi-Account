@@ -373,7 +373,7 @@
 
             <section id="health-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-health" tabindex="-1" hidden>
               <div class="section-head"><h2>🔔 Alertas e recuperação</h2></div>
-              <p class="section-desc">Avisos do Windows e o que o app faz quando uma página para de responder.</p>
+              <p class="section-desc">Avisos do Windows e do celular, o horário para não incomodar e o que o app faz quando uma página para de responder.</p>
               <div class="card">
                 <label class="setting"><span class="setting-text"><strong>Notificações do Windows</strong><small>Escolha abaixo o que deve avisar.</small></span><input type="checkbox" id="health-alerts" class="switch"></label>
                 <div id="notify-options" aria-label="Avisar quando"></div>
@@ -394,6 +394,21 @@
                 <small id="remote-help" class="remote-help"></small>
                 <small id="remote-status" class="remote-status" role="status"></small>
                 <div id="remote-types" class="chip-options" aria-label="Mandar quando"></div>
+              </div>
+              <div class="card" id="quiet-card">
+                <h3>🔕 Não incomodar</h3>
+                <p class="card-desc">Numa janela de horário, os avisos do Windows e do celular ficam silenciados. Nada se perde: eles continuam na Atividade, marcados como silenciado. Shiny e lendário sempre avisam.</p>
+                <label class="setting"><span class="setting-text"><strong>Não incomodar</strong><small>Pelo relógio deste computador. A janela pode atravessar a meia-noite.</small></span><input type="checkbox" id="quiet-enabled" class="switch"></label>
+                <div class="quiet-hours" role="group" aria-label="Horário do Não incomodar">
+                  <label for="quiet-start">Início<input type="time" id="quiet-start"></label>
+                  <label for="quiet-end">Fim<input type="time" id="quiet-end"></label>
+                </div>
+                <small id="quiet-status" class="quiet-status" role="status"></small>
+              </div>
+              <div class="card" id="privacy-card">
+                <h3>🙈 Modo privacidade</h3>
+                <p class="card-desc">Os avisos do Windows e do celular saem sem detalhes da conta: só "Aviso de uma conta", sem número, nome ou espécie. Os detalhes continuam na Atividade do app.</p>
+                <label class="setting"><span class="setting-text"><strong>Modo privacidade</strong><small>Para quando outra gente vê a tela do celular ou do computador.</small></span><input type="checkbox" id="private-alerts" class="switch"></label>
               </div>
               <div class="card">
                 <label class="setting"><span class="setting-text"><strong>Tentar recuperar automaticamente</strong><small>Até 3 recargas (15, 30 e 60 segundos) quando a página falha.</small></span><input type="checkbox" id="health-recover" class="switch"></label>
@@ -490,7 +505,13 @@
 
             <section id="log-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-log" tabindex="-1" hidden>
               <div class="section-head"><h2>Registro de erros</h2></div>
-              <p class="section-desc">O registro fica só neste computador. Ao pedir ajuda, copie e envie estas linhas; elas não trazem senhas nem endereços completos.</p>
+              <p class="section-desc">O registro fica só neste computador. Ao pedir ajuda, copie o relatório de problema (ou só estas linhas) e cole na mensagem; nenhum dos dois traz senhas nem endereços completos.</p>
+              <!-- Relatório de problema (problem-report.js): o botão pede o texto ao processo principal, que também o copia; aqui só entra o aviso do resultado. -->
+              <div class="card">
+                <h3>Relatório de problema</h3>
+                <p>Copia um texto pronto para colar quando for pedir ajuda: a versão do app, o sistema, o tamanho da janela, as opções de desempenho, o estado de cada conta (pelo número) e os últimos 50 eventos do registro. Não traz senhas, cookies, e-mails, o nome ou o nick das contas nem a pasta do usuário do Windows.</p>
+                <div class="settings-actions"><button type="button" id="problem-report-copy">Copiar relatório de problema</button><span id="problem-report-status" role="status" aria-live="polite"></span></div>
+              </div>
               <div class="card">
                 <h3>Últimas linhas</h3>
                 <div class="settings-actions">
@@ -517,7 +538,7 @@
             </section>
             <section id="backup-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-backup" tabindex="-1" hidden>
               <div class="section-head"><h2>Backup</h2></div>
-              <p class="section-desc">O backup guarda só as configurações do app. Não leva senhas, logins das contas, avisos do celular nem a Twitch/Kick.</p>
+              <p class="section-desc">O backup guarda só as configurações do app. Não leva senhas, logins das contas, avisos do celular nem credenciais da Twitch ou da Kick. Da Kick, só leva a opção de prioridade e a lista ordenada de canais.</p>
               <div class="card">
                 <div class="settings-actions"><button type="button" class="action-primary" id="backup-export">Exportar configurações</button><button type="button" id="backup-import">Importar configurações</button></div>
                 <p id="backup-confirm-text" role="status" aria-live="polite"></p>

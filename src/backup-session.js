@@ -121,7 +121,7 @@ function createBackupSession({ file, fs, log = {}, now = Date.now, version = '',
     } catch (problem) { return refused('aplicar o backup, ao ' + stage, problem, code => 'O backup não pôde ser aplicado' + code + '. As preferências ficaram como estavam.'); }
     pending = null; // Uso único: cada prévia serve para uma aplicação.
     const preferencias = mergeInto(applied?.preferencias, preview.preferencias);
-    applied = { preferencias, before: Object.fromEntries(Object.keys(preferencias).map(key => [key, serial(memory?.[key])])) };
+    applied = { preferencias, before: Object.fromEntries(Object.keys(preferencias).map(key => [key, key === 'kick' ? Object.fromEntries(Object.keys(preferencias.kick).map(k => [k, serial(memory?.kick?.[k])])) : serial(memory?.[key])])) };
     info('Backup aplicado: ' + many(Object.keys(preview.preferencias).length, 'preferência') + ' por cima das atuais; cópia de segurança em ' + path.basename(before) + '. Vale quando o app reiniciar.');
     return { ok: true, reiniciar: true };
   }
@@ -134,7 +134,14 @@ function createBackupSession({ file, fs, log = {}, now = Date.now, version = '',
     if (!applied || !memory || typeof memory !== 'object') return memory;
     try {
       const out = { ...memory };
-      for (const key of Object.keys(applied.preferencias)) out[key] = serial(memory[key]) === applied.before[key] ? applied.preferencias[key] : memory[key];
+      for (const key of Object.keys(applied.preferencias)) {
+        if (key === 'kick') {
+          out.kick = { ...memory.kick };
+          for (const field of Object.keys(applied.preferencias.kick)) {
+            if (serial(memory.kick?.[field]) === applied.before.kick[field]) out.kick[field] = applied.preferencias.kick[field];
+          }
+        } else if (serial(memory[key]) === applied.before[key]) out[key] = applied.preferencias[key];
+      }
       return out;
     } catch { return mergeInto(memory, applied.preferencias); }
   }

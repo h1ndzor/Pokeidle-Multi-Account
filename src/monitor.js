@@ -41,7 +41,7 @@ const memoryLimit = (limitMb, baseline) => Math.max(limitMb, baseline ? Math.rou
 const PLACE_NAMES = { hunt: 'Caçando', centro: 'Centro Pokémon', casa: 'Casa', arena: 'Arena do Boss', torre: 'Torre Eterna',
   mistico: 'Místico', safari: 'Safari', login: 'Tela de login', outro: 'No jogo' };
 
-function createMonitor({ accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, diagnose = () => {}, observe = () => {}, disconnect = () => {}, forward = () => {}, now = Date.now,
+function createMonitor({ accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, diagnose = () => {}, observe = () => {}, disconnect = () => {}, forward = () => {}, muted = () => false, now = Date.now,
   every = (fn, ms) => { const t = setInterval(fn, ms); t.unref?.(); return t; }, stop = clearInterval,
   at = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, cancel = clearTimeout }) {
   const games = new Map(); // conta -> createGameState()
@@ -64,18 +64,28 @@ function createMonitor({ accounts, label, options, focused = () => null, saveVot
   const game = i => { if (!games.has(i)) games.set(i, createGameState({ now })); return games.get(i); };
   const allowed = type => opt().alerts !== false && opt().notify?.[type] !== false;
 
-  function remember(account, type, text, localOnly = false) {
+  // Um aviso de "Últimos avisos". Com `silenced`, o "Não incomodar" está valendo para ele (decisão de quem chama, em quiet-hours.js):
+  // fica registrado com a marca e não sai do app.
+  function record(account, type, text, silenced) {
     const list = type === 'kick' ? recentKick : recent;
-    list.unshift({ at: now(), account, type, text });
+    const item = { at: now(), account, type, text, ...(silenced ? { silenced: true } : {}) };
+    list.unshift(item);
     if (list.length > RECENT_MAX) list.length = RECENT_MAX;
-    // Avisos no celular (cada tipo ligado ou não lá): os mesmos de "Últimos avisos".
-    if (localOnly) return;
-    try { forward({ account, type, text }); } catch { /* O envio nunca atrapalha o monitor. */ }
+    return item;
   }
-  // Notificação já agrupada: até 4 linhas por conta a cada BATCH_MS.
+  function remember(account, type, text, localOnly = false) {
+    let silenced = false;
+    if (!localOnly) { try { silenced = muted(account, type) === true; } catch { /* Uma falha na decisão nunca segura o aviso. */ } }
+    const item = record(account, type, text, silenced);
+    // Avisos no celular (cada tipo ligado ou não lá): os mesmos de "Últimos avisos".
+    if (localOnly || silenced) return item;
+    try { forward({ account, type, text }); } catch { /* O envio nunca atrapalha o monitor. */ }
+    return item;
+  }
+  // Notificação já agrupada: até 4 linhas por conta a cada BATCH_MS. O aviso silenciado fica de fora da notificação.
   function push(i, type, text) {
-    remember(i, type, text);
-    if (!allowed(type)) return;
+    const item = remember(i, type, text);
+    if (!allowed(type) || item.silenced) return;
     if (i === null) { notify({ title: 'PokeIdle Multi', body: text }); return; }
     let batch = batches.get(i);
     if (!batch) {
@@ -146,8 +156,8 @@ function createMonitor({ accounts, label, options, focused = () => null, saveVot
     const previous = active.get(id);
     active.set(id, problem);
     if (previous?.kind !== kind) {
-      remember(id, 'quedas', problem.text);
-      if (allowed('quedas')) notify({ title: `${label(id)} precisa de atenção`, body: problem.text, account: id });
+      const item = remember(id, 'quedas', problem.text);
+      if (!item.silenced && allowed('quedas')) notify({ title: `${label(id)} precisa de atenção`, body: problem.text, account: id });
     }
   }
 
@@ -173,7 +183,7 @@ function createMonitor({ accounts, label, options, focused = () => null, saveVot
   }
 
   function voteAvailable(id, text) {
-    remember(id, 'reminders', `${text}.`);
+    if (remember(id, 'reminders', `${text}.`).silenced) return; // Silenciado: não entra no aviso do grupo.
     if (!votesPending) {
       const pending = { accounts: new Set(), text, timer: at(() => {
         votesPending = null;
@@ -316,6 +326,8 @@ function createMonitor({ accounts, label, options, focused = () => null, saveVot
     probeAll,
     checkMemory,
     localNote: (i, type, text) => { remember(i, type, text, true); changed(); },
+    // Aviso de fora do jogo (saúde da página) que o "Não incomodar" segurou, decidido por quem chama: fica só na lista, marcado como silenciado.
+    held: (i, type, text) => { record(i, type, text, true); changed(); },
     note: (i, type, text) => { remember(i, type, text); changed(); },
     // Aviso com notificação (respeita a opção do tipo nos alertas).
     alert: (i, type, text) => { push(i, type, text); changed(); },
