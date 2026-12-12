@@ -58,4 +58,20 @@ function open(file,fs) {
       const old=s[kind];s[kind]=k;dirty=true;try{flush();return true;}catch(e){s[kind]=old;throw e;}}
   };
 }
-module.exports={defaults,validPref,period,format,open,day};
+function dispatcher({store, config, paused, send, clock=()=>new Date()}) {
+  const {isQuiet}=require('./quiet-hours');
+  let busy=false;
+  return async function run(test=false) {
+    if(busy || paused()) return;
+    busy=true;
+    try {
+      for(const kind of test?['test']:['daily','weekly']) {
+        const now=clock(), c=config(), p=c.periodSummary;
+        if(paused() || (!test && (!p[kind] || isQuiet(c.quietHours,now)))) continue;
+        const keys=test?[day(now)]:store.due(kind,now,p.hour);
+        if(keys && (test || store.claim(kind,keys))) await send(store.message(keys,c.privateAlerts,c.accountCount));
+      }
+    } finally { busy=false; }
+  };
+}
+module.exports={dispatcher,defaults,validPref,period,format,open,day};

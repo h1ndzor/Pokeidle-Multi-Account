@@ -443,20 +443,11 @@ const remote = createRemoteAlerts({
   changed: () => publish()
 });
 const periodStats = periods.open(path.join(app.getPath('userData'),'period-stats.json'),fs);
-let periodBusy = false;
-async function summaries(test=false) {
-  if (periodBusy || gate.locked || closing || !remote.configured()) return;
-  const now=new Date(), p=config.periodSummary;
-  if (!test && isQuiet(config.quietHours,now)) return;
-  periodBusy=true;
-  try {
-    for(const kind of (test ? ['test'] : ['daily','weekly'])) {
-      if(gate.locked || closing || (!test && (!p[kind] || isQuiet(config.quietHours,new Date())))) continue;
-      const keys=test?[periods.day(now)]:periodStats.due(kind,now,p.hour);
-      if(keys && (test || periodStats.claim(kind,keys))) await remote.summary(periodStats.message(keys,config.privateAlerts,config.accountCount));
-    }
-  } finally {periodBusy=false;}
-}
+const summaries = periods.dispatcher({
+  store: periodStats, config: () => config,
+  paused: () => gate.locked || closing || !remote.configured(),
+  send: message => remote.summary(message)
+});
 const gameStates = new Map(); // conta -> estado do jogo (game-watch.js)
 const rare = require('./rare-tracker').open(path.join(app.getPath('userData'), 'rare-tracker.json'), fs);
 let rareWriteFailed = false;

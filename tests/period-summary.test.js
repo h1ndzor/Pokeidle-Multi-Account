@@ -23,3 +23,25 @@ test('backup e IPC recusam campos extras, perfis auxiliares e bloqueio',()=>{
  for(const [cmd,value] of [['period-options',v],['period-test',undefined]]){
  a.ok(g.allowed('ui',cmd,value));a.ok(!g.allowed('ui',cmd,value,true));a.ok(!g.allowed('rail',cmd,value));}
 });
+test('reabertura, senha e silêncio: despacha uma vez por tipo, só totais',async t=>{
+ const fs=require('node:fs'),dir=fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(),'resume-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true}));const file=dir+'/stats',s=p.open(file,fs);
+ s.record(0,0,+new Date(2026,11,12,14));s.flush();
+ let locked=true,now=new Date(2026,11,14,2);const sent=[];
+ const setup=()=>p.dispatcher({store:p.open(file,fs),clock:()=>now,paused:()=>locked,
+  config:()=>({periodSummary:{daily:true,weekly:true,hour:22},quietHours:{enabled:true,start:'22:00',end:'07:00'},privateAlerts:true,accountCount:2}),
+  send:async msg=>sent.push(msg)});
+ const run=setup();await run(true);await run();locked=false;await run();a.deepEqual(sent,[]);
+ now=new Date(2026,11,14,7);await Promise.all([run(),run()]);await setup()();
+ a.equal(sent.length,2);for(const msg of sent){a.match(msg,/^[\d a-]+\nTotal — [^\n]+$/);a.match(msg,/shinies: 1/);}
+});
+test('meia-noite reparte tempo; dias civis permanecem corretos no DST',t=>{
+ const old=process.env.TZ;process.env.TZ='America/New_York';t.after(()=>{if(old===undefined)delete process.env.TZ;else process.env.TZ=old;});
+ for(const [month,date,hours] of [[2,8,23],[10,1,25]]){
+  const start=new Date(2026,month,date),end=new Date(2026,month,date+1);
+  a.equal((end-start)/3600000,hours);a.deepEqual(p.period(end,false,0),[p.day(start)]);
+  let saved;const fs={statSync(){throw Object.assign(Error(),{code:'ENOENT'});},writeFileSync(_,data){saved=JSON.parse(data);},renameSync(){}};
+  const store=p.open('stats',fs);for(const t of [+end-10000,+end+15000])store.sample(0,{inGame:true},true,t,1);
+  store.flush();a.equal(saved.days[p.day(start)][0][4],10000);a.equal(saved.days[p.day(end)][0][4],15000);
+ }
+});
