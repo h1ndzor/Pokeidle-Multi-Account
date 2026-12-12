@@ -452,8 +452,8 @@ async function summaries(test=false) {
   try {
     for(const kind of (test ? ['test'] : ['daily','weekly'])) {
       if(gate.locked || closing || (!test && (!p[kind] || isQuiet(config.quietHours,new Date())))) continue;
-      const keys=test?[periods.day(now)]:periods.period(now,kind==='weekly',p.hour);
-      if(test || periodStats.claim(kind,keys)) await remote.summary(periodStats.message(keys,config.privateAlerts,config.accountCount));
+      const keys=test?[periods.day(now)]:periodStats.due(kind,now,p.hour);
+      if(keys && (test || periodStats.claim(kind,keys))) await remote.summary(periodStats.message(keys,config.privateAlerts,config.accountCount));
     }
   } finally {periodBusy=false;}
 }
@@ -461,7 +461,8 @@ const gameStates = new Map(); // conta -> estado do jogo (game-watch.js)
 const rare = require('./rare-tracker').open(path.join(app.getPath('userData'), 'rare-tracker.json'), fs);
 let rareWriteFailed = false;
 function flushRare() {
-  try { periodStats.flush(); rare.flush(); rareWriteFailed = false; } catch { rareWriteFailed = true; }
+  try { periodStats.flush(); } catch { appLog.warn('resumo','Falha ao salvar acumulado.'); }
+  try { rare.flush(); rareWriteFailed = false; } catch { rareWriteFailed = true; }
 }
 setInterval(flushRare, 5000).unref();
 app.on('before-quit', flushRare);

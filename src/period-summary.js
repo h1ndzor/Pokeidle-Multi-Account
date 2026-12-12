@@ -46,6 +46,13 @@ function open(file,fs) {
       if(p.t<midnight||!number(q.ms)||!number(p.ms)||q.ms<p.ms)return;
       q.values.forEach((n,i)=>{if(number(n)&&number(p.values[i])&&n>=p.values[i])r[i]=Math.min(max,(r[i]??0)+n-p.values[i]);});
     },
+    due(kind,now,hour){
+      const weekly=kind==='weekly',latest=period(now,weekly,hour).at(-1);
+      const last=Object.keys(s.days).sort().reverse().find(k=>k<=latest && (!s[kind] || k>s[kind]));
+      if(!last)return null;
+      const d=new Date(last+'T12:00:00');
+      return weekly?period(move(d,7-d.getDay()),true,0):[last];
+    },
     message(keys,privacy,count){if(blocked)throw Error('Arquivo de resumo inválido.');return format(s.days,keys,privacy,count);},
     claim(kind,keys){const k=keys.at(-1);if(blocked||s[kind]>=k||!keys.some(x=>s.days[x]))return false;
       const old=s[kind];s[kind]=k;dirty=true;try{flush();return true;}catch(e){s[kind]=old;throw e;}}
