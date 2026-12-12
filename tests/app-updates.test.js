@@ -10,6 +10,7 @@ function fixture(enabled = true, onError = () => {}) {
     calls.push('check');
     updater.emit('update-available', { version: '0.5.0' });
     if (updater.autoDownload) await updater.downloadUpdate();
+    return { cancellationToken: { cancel() { this.cancelled = true; } } };
   };
   updater.downloadUpdate = async () => {
     calls.push('download'); updater.emit('download-progress', { percent: 65 }); updater.emit('update-downloaded', { version: '0.5.0' });
@@ -20,20 +21,21 @@ function fixture(enabled = true, onError = () => {}) {
   return { updater, calls, control, announced, timers };
 }
 
-test('só baixa a pedido, avisa uma vez e não instala ao fechar', async () => {
+test('baixa automaticamente, avisa uma vez e instala ao fechar desbloqueado', async () => {
   const { updater, calls, control, announced } = fixture();
   assert.equal(updater.autoDownload, false);
   assert.equal(updater.autoInstallOnAppQuit, false);
   await control.action('install');
   assert.deepEqual(calls, [], 'nada para instalar ainda');
   await control.action('check');
-  assert.deepEqual(calls, ['check']);
-  assert.equal(control.getState().phase, 'available');
-  await control.action('download');
+  assert.deepEqual(calls, ['check','download']);
+  assert.equal(updater.autoInstallOnAppQuit,true);
+  control.setLocked(true); assert.equal(updater.autoInstallOnAppQuit,false);
+  control.setLocked(false); assert.equal(updater.autoInstallOnAppQuit,true);
   const state = control.getState();
   assert.equal(state.phase, 'ready');
   assert.equal(state.nextVersion, '0.5.0');
-  assert.match(state.message, /Escolha quando reiniciar/);
+  assert.match(state.message, /instalada ao fechar/);
   assert.deepEqual(announced, ['0.5.0']);
   updater.emit('update-downloaded', { version: '0.5.0' });
   assert.deepEqual(announced, ['0.5.0'], 'o aviso não repete');
@@ -99,6 +101,7 @@ test('troca descarta oferta ou pacote pronto; flags mudam só na próxima consul
   await control.action('check'); assert.equal(updater.allowPrerelease,true);
   await control.action('download');
   control.setChannel('stable', c => saved.push(c));
+  assert.equal(updater.autoInstallOnAppQuit,false);
   await control.action('install'); await control.action('download');
   assert.deepEqual(calls, ['check','download']); assert.deepEqual(saved,['beta','stable']);
   await control.action('check'); assert.equal(updater.allowPrerelease,false); assert.equal(updater.allowDowngrade,false);
@@ -111,4 +114,24 @@ test('estável não oferece manifesto de pré-lançamento nem aceita conclusão 
   updater.emit('update-downloaded',{version:'2.0.0-beta.1'});
   await control.action('install');
   assert.equal(control.getState().phase,'current'); assert.deepEqual(calls,[]);
+});
+
+test('bloquear cancela o download, descarta conclusão tardia e retoma após desbloquear', async () => {
+  const {updater,control,calls} = fixture();
+  const normal = updater.downloadUpdate;
+  let cancel;
+  updater.downloadUpdate = token => new Promise(resolve => { cancel = token; token.cancel = () => { token.cancelled = true; resolve(); }; });
+  const pending = control.action('check');
+  await new Promise(setImmediate);
+  control.setLocked(true);
+  assert.equal(cancel.cancelled,true);
+  updater.emit('update-downloaded',{version:'0.5.0'});
+  await pending;
+  assert.equal(updater.autoInstallOnAppQuit,false);
+  await control.action('check'); assert.deepEqual(calls,['check']);
+  updater.downloadUpdate = normal;
+  control.setLocked(false);
+  await new Promise(setImmediate);
+  assert.deepEqual(calls,['check','check','download']);
+  assert.equal(updater.autoInstallOnAppQuit,true);
 });

@@ -9,7 +9,7 @@ test('IPC bloqueado: autentica view, frame, URL e valor antes de qualquer despac
   let run, unlocked = 0;
   const frame = {url:pathToFileURL(path.join(dir,'unlock.html')).href}, sender = {mainFrame:frame};
   const ctx = {ipcMain:{handle:(_,fn)=>{run=fn;}},lockEpoch:1,gate:{locked:true,unlock:()=>{unlocked++;}},
-    closing:false,lockView:{webContents:sender},path,pathToFileURL,__dirname:dir,
+    updates:null,closing:false,lockView:{webContents:sender},path,pathToFileURL,__dirname:dir,
     allowed:require('../src/command-guard').allowed,accounts:[],layout(){},publish(){},uiView:{webContents:{focus(){}}},applyKick(){}};
   vm.runInNewContext(main.slice(start,end),ctx);
   for (const bad of [{sender:{mainFrame:frame},senderFrame:frame},{sender,senderFrame:{...frame}}]) {

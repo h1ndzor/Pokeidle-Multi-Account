@@ -238,7 +238,7 @@ A economia real depende do jogo e do computador. Testes automatizados verificam 
 
 Em **Ajustes → Atualizações**, escolha **Estável** para receber só versões finais ou **Beta** para incluir versões de teste. Sem uma escolha salva, o canal acompanha a versão instalada. Mudar o canal vale na próxima verificação; não baixa nada nem permite voltar a uma versão mais antiga.
 
-O app verifica ao abrir e a cada 6 horas. Quando houver uma versão nova, escolha **Baixar atualização**. Fechar o app não instala a atualização.
+O app verifica ao abrir e a cada 6 horas. Novas versões são baixadas automaticamente. A atualização pronta é instalada ao sair do app desbloqueado. Com o app bloqueado, o download fica suspenso e sair não instala.
 
 - **⬆ Atualizar** (ou **Reiniciar agora** em Ajustes → Atualizações): o app fecha, instala em silêncio e reabre sozinho, do tamanho e na posição em que estava, em uns 30 segundos. As contas voltam logadas e caçando. Se alguma conta estiver na arena do Boss, na Torre, no Místico ou no Safari, o app pergunta antes e pode **esperar** e reiniciar sozinho quando nenhuma estiver nesses lugares (dá para cancelar a espera nas Configurações).
 

@@ -235,6 +235,7 @@ const dialog = {
   showMessageBoxSync: (...args) => nativeDialog.showMessageBoxSync(...args)
 };
 function enterLock() {
+  updates?.setLocked(true);
   lockEpoch++; ruleEngine.interrupt();
   trayPopup?.closePopup();
   activeMenu?.closePopup(win);
@@ -1451,6 +1452,7 @@ else {
         await Promise.all(accounts.filter(a => a.view).map(a => a.view.webContents.session.cookies.flushStore()));
       }
     });
+    if (gate.locked) updates.setLocked(true);
     releaseNotes.start(); // Primeira execução, ou versão sem novidades no arquivo: grava a versão atual, sem mostrar nada.
     // Permite ao instalador encerrar o app sem o fluxo normal de fechamento interceptar.
     require('electron').autoUpdater.on('before-quit-for-update', () => { trayControl.markQuitting(); closing = true; closeTwitch(); });
@@ -1464,6 +1466,7 @@ else {
         if (!trusted || !allowed('lock', command, value, true)) throw Error('Aplicativo bloqueado.');
         if (command === 'state') return { locked: true };
         gate.unlock(value);
+        updates?.setLocked(gate.locked);
         accounts.forEach((a,i) => a.view?.webContents.setAudioMuted(config.muted[i]));
         layout(); publish(); uiView.webContents.focus(); void applyKick();
         return null;
