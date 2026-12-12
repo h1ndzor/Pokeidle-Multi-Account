@@ -147,6 +147,11 @@
             <section id="activity-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-activity" tabindex="-1" hidden>
               <div class="section-head"><h2>Atividade</h2><button id="activity-read" type="button">Marcar tudo como lido</button></div>
               <p class="section-desc">Os avisos mais recentes das contas e da Kick, por dia. O histórico zera quando o app fecha.</p>
+              <details id="rare-section"><summary>Raros e shinies</summary>
+                <div id="rare-lines"></div>
+                <p>Encontros: indisponível. Abates não incluem todos os encontros. Taxa observada por encontro: indisponível. Referência shiny: 1 em 24.000 encontros. Abaixo de 24.000 encontros, a amostra é pequena; não tire conclusões.</p>
+                <button class="action-danger" type="button" id="rare-reset">Zerar contadores</button>
+              </details>
               <div id="activity-filters" role="group" aria-label="Filtrar avisos"></div>
               <div id="activity-list"></div>
             </section>

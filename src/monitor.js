@@ -41,7 +41,7 @@ const memoryLimit = (limitMb, baseline) => Math.max(limitMb, baseline ? Math.rou
 const PLACE_NAMES = { hunt: 'Caçando', centro: 'Centro Pokémon', casa: 'Casa', arena: 'Arena do Boss', torre: 'Torre Eterna',
   mistico: 'Místico', safari: 'Safari', login: 'Tela de login', outro: 'No jogo' };
 
-function createMonitor({ accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, diagnose = () => {}, observe = () => {}, disconnect = () => {}, forward = () => {}, muted = () => false, now = Date.now,
+function createMonitor({ recordRare = () => {}, accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, diagnose = () => {}, observe = () => {}, disconnect = () => {}, forward = () => {}, muted = () => false, now = Date.now,
   every = (fn, ms) => { const t = setInterval(fn, ms); t.unref?.(); return t; }, stop = clearInterval,
   at = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, cancel = clearTimeout }) {
   const games = new Map(); // conta -> createGameState()
@@ -61,7 +61,7 @@ function createMonitor({ accounts, label, options, focused = () => null, saveVot
   const probing = new Map(), readings = new Map();
 
   const opt = () => options();
-  const game = i => { if (!games.has(i)) games.set(i, createGameState({ now })); return games.get(i); };
+  const game = i => { if (!games.has(i)) games.set(i, createGameState({ now, record: key => recordRare(i, key) })); return games.get(i); };
   const allowed = type => opt().alerts !== false && opt().notify?.[type] !== false;
 
   // Um aviso de "Últimos avisos". Com `silenced`, o "Não incomodar" está valendo para ele (decisão de quem chama, em quiet-hours.js):

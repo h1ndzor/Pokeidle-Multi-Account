@@ -408,6 +408,14 @@ function publishIndicators(unseen) {
 const pages = window.PokePages;
 let currentSection = hasSection(storedSection()) ? storedSection() : 'summary-panel';
 // O histórico usa os avisos existentes, sem comandos ou persistência dos textos.
+const rareButton = document.querySelector('#rare-reset');
+let rareTimer;
+function cancelRare() { clearTimeout(rareTimer); rareTimer = null; rareButton.textContent = 'Zerar contadores'; }
+rareButton.onclick = () => {
+  if (rareTimer) { cancelRare(); void command('rare-reset'); }
+  else { rareButton.textContent = 'Confirmar zeragem de todas as contas?'; rareTimer = setTimeout(cancelRare, 5000); }
+};
+rareButton.onblur = cancelRare;
 const activity = window.PokeActivity;
 const activityView = activity.createActivityView({ document, icons: window.PokeIcons });
 let activityState = null;
@@ -891,6 +899,12 @@ function render(state) {
   for (const key of ['appVersion', 'electron', 'chrome', 'node'])
     document.getElementById('about-' + key).textContent = state.about?.[key] || 'indisponível';
   newsShown = newsView.render({ root: newsBox, notes: state.releaseNotes });
+  const lines = state.rareLines || [];
+  document.querySelector('#rare-lines').replaceChildren(...lines.map((line,i) => {
+    const p = document.createElement('p');
+    p.textContent = (lines.length >= 5 && i < 5 ? (i === 4 ? 'Total' : 'Conta ' + (i+1)) + ': ' : '') + line;
+    return p;
+  }));
   renderActivity(state);
   renderTwitch(state.twitch);
   renderObjectives(state);

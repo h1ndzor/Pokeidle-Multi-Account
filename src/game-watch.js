@@ -47,7 +47,7 @@ function choiceMember(p) {
 
 const PACE_KEEP_MS = 80 * 60000;
 
-function createGameState({ now = Date.now } = {}) {
+function createGameState({ record = () => {}, now = Date.now } = {}) {
   let handshake = null, calibration = null, welcomed = false;
   function choiceClock() {
     if (!socketOpen || !calibration) return null;
@@ -155,10 +155,11 @@ function createGameState({ now = Date.now } = {}) {
           if (e?.k === 'capturado' && e.pokemon) {
             stats.captures++;
             const p = e.pokemon, what = `${text(p.nome, 30)} Nv ${count(p.level)}`;
+            if (p.shiny === true || p.shiny === 1) record(0);
             if (p.shiny) events.push({ type: 'shiny', text: `✨ Shiny capturado: ${what}` });
             if (count(p.potencia) >= 5) events.push({ type: 'p5', text: `💎 P5 capturado: ${what}` });
           } else if (e?.k === 'morte' && e.quem === 'selvagem') {
-            stats.kills++;
+            stats.kills++; record(2);
             for (const d of Array.isArray(e.drops) ? e.drops : []) {
               const id = Number(d?.itemId);
               if (RARE_DROPS.has(id) || RARE_NAME.test(String(d?.nome ?? ''))) {
@@ -175,6 +176,7 @@ function createGameState({ now = Date.now } = {}) {
         break;
       case 'lendario.captura':
         if (nick && String(message.nick ?? '').toLowerCase() === nick) {
+          record(1);
           events.push({ type: 'shiny', text: `👑 Lendário capturado: ${text(message.pokemon?.nome, 30)}` });
         }
         break;
