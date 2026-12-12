@@ -92,3 +92,20 @@ test('falha ao salvar não troca o modo nem destrói a janela; bloqueio não abr
   assert.equal(windows.length, 1);
   assert.equal(c.config.miniReport, false);
 });
+
+test('entrar no bloqueio destrói a faixa para não deixar dados por cima da tela de senha', () => {
+  let destroyed = 0;
+  const context = {
+    updates: { setLocked() {} }, lockEpoch: 0, ruleEngine: { interrupt() {} },
+    trayPopup: null, activeMenu: null, dialogOwners: new Set(), stopWaitingRestart() {},
+    layout() {}, lockView: null, uiView: { webContents: { send() {} } },
+    reportWindow: { destroy() { destroyed++; } }, loginWindow: null,
+    sniper: { closeAll() {} }, hunt: { closeAll() {} }, accounts: [], notifications: [],
+    remote: { pause() {} }, applyKick: async () => {}
+  };
+  const start = main.indexOf('function enterLock()'), end = main.indexOf('const reportPath', start);
+  vm.runInNewContext(main.slice(start, end), context);
+  context.enterLock();
+  assert.equal(destroyed, 1);
+  assert.equal(context.lockEpoch, 1);
+});
