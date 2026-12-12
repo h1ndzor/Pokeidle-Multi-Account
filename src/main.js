@@ -22,6 +22,7 @@ const { createChoiceRunner } = require('./torre-escolha-run');
 const { probePanels } = require('./torre-escolha-sonda');
 const { createTorreSwap } = require('./torre-swap');
 const { createUltra } = require('./ultra');
+const periods = require('./period-summary');
 const { createRemoteAlerts, validSecret, validChat, CHANNELS: REMOTE_CHANNELS, DEFAULT_TYPES: REMOTE_DEFAULT_TYPES } = require('./remote-alerts');
 const { createPasse } = require('./passe');
 const { createTorreAuto, TARGETS: TORRE_TARGETS, validHour, ENTRY_HOUR, REMIND_HOUR: TORRE_REMIND_HOUR } = require('./torre-auto');
@@ -93,6 +94,7 @@ let config = { appearance: appearanceOf(), performanceProfile: 'Equilibrado', sc
   accountAlerts: { windows: [true, true, true, true], remote: [true, true, true, true] },
   // "Não incomodar" (Ajustes → Alertas): janela do relógio do computador em que os avisos ficam só na Atividade, menos shiny e lendário.
   // O modo privacidade faz os avisos saírem sem detalhes da conta. Os dois começam desligados.
+  periodSummary: { ...periods.defaults },
   quietHours: { ...QUIET_DEFAULTS }, privateAlerts: false,
   // Posição de cada conta na grade e na barra: order[posição] = conta. Login e dados continuam presos à conta.
   order: [0, 1, 2, 3],
@@ -166,6 +168,7 @@ try {
   config.accountAlerts.windows = bools(saved.accountAlerts?.windows, true) ?? config.accountAlerts.windows;
   config.accountAlerts.remote = bools(saved.accountAlerts?.remote, true) ?? config.accountAlerts.remote;
   // Os horários são conferidos aqui: janela inválida no arquivo volta desligada, com o padrão (quiet-hours.js).
+  config.periodSummary = periods.validPref(saved.periodSummary) ? saved.periodSummary : { ...periods.defaults };
   config.quietHours = quietOf(saved.quietHours); config.privateAlerts = privacyOf(saved.privateAlerts);
   if (isOrder(saved.order)) config.order = [...saved.order];
   if (saved.kick && typeof saved.kick === 'object') {
@@ -439,16 +442,32 @@ const remote = createRemoteAlerts({
   fetch: (url, init) => net.fetch(url, init),
   changed: () => publish()
 });
+const periodStats = periods.open(path.join(app.getPath('userData'),'period-stats.json'),fs);
+let periodBusy = false;
+async function summaries(test=false) {
+  if (periodBusy || gate.locked || closing || !remote.configured()) return;
+  const now=new Date(), p=config.periodSummary;
+  if (!test && isQuiet(config.quietHours,now)) return;
+  periodBusy=true;
+  try {
+    for(const kind of (test ? ['test'] : ['daily','weekly'])) {
+      if(gate.locked || closing || (!test && (!p[kind] || isQuiet(config.quietHours,new Date())))) continue;
+      const keys=test?[periods.day(now)]:periods.period(now,kind==='weekly',p.hour);
+      if(test || periodStats.claim(kind,keys)) await remote.summary(periodStats.message(keys,config.privateAlerts,config.accountCount));
+    }
+  } finally {periodBusy=false;}
+}
 const gameStates = new Map(); // conta -> estado do jogo (game-watch.js)
 const rare = require('./rare-tracker').open(path.join(app.getPath('userData'), 'rare-tracker.json'), fs);
 let rareWriteFailed = false;
 function flushRare() {
-  try { rare.flush(); rareWriteFailed = false; } catch { rareWriteFailed = true; }
+  try { periodStats.flush(); rare.flush(); rareWriteFailed = false; } catch { rareWriteFailed = true; }
 }
 setInterval(flushRare, 5000).unref();
 app.on('before-quit', flushRare);
 const monitor = createMonitor({
-  recordRare: rare.record,
+  recordRare: (id,key)=>{ rare.record(id,key); periodStats.record(id,key,Date.now()); },
+  periodSample: (id,result,wc)=>periodStats.sample(id,result,!!(accounts[id]?.view?.getVisible() && win?.isVisible() && !win.isMinimized() && !gate.locked),Date.now(),wc),
   diagnose: (id, status) => {
     const view = accounts[id]?.view;
     if (!view || closing) return;
@@ -800,7 +819,7 @@ function state() {
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
   return { schedules: config.schedules, passwordLock: gate.state(), performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify }, quietHours: { ...config.quietHours, active: isQuiet(config.quietHours, new Date()) }, privateAlerts: config.privateAlerts,
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
-    remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
+    periodSummary: { ...config.periodSummary }, remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     rareLines: rareWriteFailed ? [...rare.lines(), 'Falha ao salvar; nova tentativa automática.'] : rare.lines(), memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, page, addressOpen: page !== 'contas', headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
     id: i, manualEnabled: config.enabled[i], hibernated: config.enabled[i] && !a.view, name: config.names[i], color: config.colors[i], recovery: recovery[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
     sniper: { enabled: config.sniper.enabled[i], loaded: sniper.loaded(i) }, hunt: { enabled: config.hunt.enabled[i], loaded: hunt.loaded(i) },
@@ -1330,7 +1349,7 @@ function createWindow(startHidden) {
   // Estado do ULTRA de cada conta (a pessoa também pode ligar ou sair pelo próprio jogo) e prêmio do Passe disponível.
   ultraTimer = setInterval(() => { if (!closing && win && !win.isMinimized()) void ultra.refreshAll(); }, 20000);
   // Passe e Torre diária continuam com o app minimizado (pegar sozinho e lembretes).
-  dailyTimer = setInterval(() => { if (!closing) { void passe.refreshAll(); void torreAuto.tick(); if (!gate.locked) kickWatch.tick(); objectiveAlerts.tick(); } }, 20000);
+  dailyTimer = setInterval(() => { if (!closing) { void summaries().catch(()=>appLog.warn('resumo','Falha no acumulado.')); void passe.refreshAll(); void torreAuto.tick(); if (!gate.locked) kickWatch.tick(); objectiveAlerts.tick(); } }, 20000);
   ultraTimer.unref();
   let compactRail = win.getContentSize()[0] < COMPACT_WIDTH;
   win.on('resize', () => {
@@ -1569,6 +1588,12 @@ else {
         if (!Number.isSafeInteger(value?.activity) || value.activity < 0) throw new Error('Valor inválido');
         activityBadge = value.activity;
         publishRail(state()); return null;
+      }
+      if (command === 'period-options' || command === 'period-test') {
+        if (!allowed('ui',command,value,gate.locked)) throw Error('Opções inválidas');
+        if(command==='period-test') await summaries(true);
+        else {const old=config.periodSummary; config.periodSummary=value; try {save();}catch(e){config.periodSummary=old;throw e;}}
+        publish();return state();
       }
       if (command === 'rare-reset') {
         if (!allowed('ui', command, value)) throw Error('Comando inválido');

@@ -70,6 +70,8 @@ function createRemoteAlerts({ settings, fetch = globalThis.fetch, now = Date.now
   }
 
   return {
+    configured: () => ready(settings()),
+    async summary(body) { const result=await deliver('Resumo no celular',body);record(result);return result; },
     pause() { queue.length = 0; for (const controller of pending) controller.abort(); },
     // Um aviso de "Últimos avisos". Devolve se entrou na fila.
     forward({ type, title, text }) {

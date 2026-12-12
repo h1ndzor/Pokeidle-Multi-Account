@@ -13,6 +13,8 @@ const QUIET_COMMANDS = ['quiet-options'];
 function allowed(origin, command, value, locked = false) {
   if (locked) return origin === 'lock' && (command === 'state' && value === undefined ||
     command === 'password-unlock' && typeof value === 'string' && value.length <= 256);
+  if(command==='period-options') return origin==='ui' && require('./period-summary').validPref(value);
+  if(command==='period-test') return origin==='ui' && value===undefined;
   if (command === 'rare-reset' || command === 'password-now') return origin === 'ui' && value === undefined;
   if (command === 'password-save' || command === 'password-remove') {
     if (origin !== 'ui' || !value || typeof value !== 'object' || Array.isArray(value)) return false;

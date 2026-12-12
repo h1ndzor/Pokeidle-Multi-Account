@@ -400,6 +400,14 @@
                 <small id="remote-status" class="remote-status" role="status"></small>
                 <div id="remote-types" class="chip-options" aria-label="Mandar quando"></div>
               </div>
+              <div class="card" id="period-card">
+                <h3>Resumo no celular</h3>
+                <p>Dados observados nos dias completos anteriores, pelo canal configurado acima.</p>
+                <label class="setting">Diário<input type="checkbox" class="switch" id="period-daily"></label>
+                <label class="setting">Semanal (domingo)<input type="checkbox" class="switch" id="period-weekly"></label>
+                <label>Hora local <select id="period-hour"></select></label>
+                <button type="button" id="period-test">Enviar resumo de teste agora</button>
+              </div>
               <div class="card" id="quiet-card">
                 <h3>🔕 Não incomodar</h3>
                 <p class="card-desc">Numa janela de horário, os avisos do Windows e do celular ficam silenciados. Nada se perde: eles continuam na Atividade, marcados como silenciado. Shiny e lendário sempre avisam.</p>

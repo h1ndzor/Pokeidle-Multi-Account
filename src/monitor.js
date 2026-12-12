@@ -41,7 +41,7 @@ const memoryLimit = (limitMb, baseline) => Math.max(limitMb, baseline ? Math.rou
 const PLACE_NAMES = { hunt: 'Caçando', centro: 'Centro Pokémon', casa: 'Casa', arena: 'Arena do Boss', torre: 'Torre Eterna',
   mistico: 'Místico', safari: 'Safari', login: 'Tela de login', outro: 'No jogo' };
 
-function createMonitor({ recordRare = () => {}, accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, diagnose = () => {}, observe = () => {}, disconnect = () => {}, forward = () => {}, muted = () => false, now = Date.now,
+function createMonitor({ periodSample = () => {}, recordRare = () => {}, accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, diagnose = () => {}, observe = () => {}, disconnect = () => {}, forward = () => {}, muted = () => false, now = Date.now,
   every = (fn, ms) => { const t = setInterval(fn, ms); t.unref?.(); return t; }, stop = clearInterval,
   at = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, cancel = clearTimeout }) {
   const games = new Map(); // conta -> createGameState()
@@ -218,6 +218,7 @@ function createMonitor({ recordRare = () => {}, accounts, label, options, focuse
         report(id, !result?.inGame ? 'fora do jogo' : !result.session ? 'sem sessão de caça' : 'sessão disponível');
         const state = game(id);
         state.setProbe(result);
+        periodSample(id,result,wc);
         for (const p of Array.isArray(result?.purchases) ? result.purchases.slice(0, 20) : []) push(id, 'sniper', purchaseText(p));
         checkProblem(id, state);
         checkPace(id, state);

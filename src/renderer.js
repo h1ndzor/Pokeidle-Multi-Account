@@ -279,7 +279,16 @@ document.querySelector('#remote-discover').onclick = async event => {
     if (await command('remote-discover')) message.textContent = '✅ Chat encontrado e salvo. Mandei um teste para o Telegram.';
   } finally { button.disabled = false; }
 };
+const periodField=k=>document.querySelector('#period-'+k);
+for(let h=0;h<24;h++)periodField('hour').add(new Option(String(h).padStart(2,'0')+':00',h));
+for(const k of ['daily','weekly','hour'])periodField(k).onchange=()=>command('period-options',{
+  daily:periodField('daily').checked,weekly:periodField('weekly').checked,hour:Number(periodField('hour').value)});
+periodField('test').onclick=()=>command('period-test');
 function renderRemote(state) {
+  const pref=state.periodSummary??{daily:false,weekly:false,hour:22};
+  for(const k of ['daily','weekly'])periodField(k).checked=pref[k];
+  periodField('hour').value=pref.hour;
+  periodField('test').disabled=!state.remote.hasSecret||state.remote.channel==='off';
   const r = state.remote;
   const select = document.querySelector('#remote-channel');
   if (document.activeElement !== select) select.value = r.channel;

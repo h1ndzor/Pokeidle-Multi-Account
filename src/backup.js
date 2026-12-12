@@ -38,7 +38,7 @@ const ALLOWED = [
   'order', 'torreAuto', 'torreSwap', 'passeAuto', 'passeRemind', 'url',
   // Contas ligadas, zoom de cada conta ampliada, manter o computador acordado, recuperação automática e avisos de cada
   // conta: só marcas de ligado e números, sem segredo.
-  'schedules', 'kick',
+  'schedules', 'kick', 'periodSummary',
   'autoRecover', 'enabled', 'zoomFull', 'keepAwake', 'accountAlerts',
   // "Não incomodar" (janela de horário e marca de ligado) e modo privacidade: só horários e marcas de ligado, sem segredo.
   'quietHours', 'privateAlerts'
@@ -105,6 +105,7 @@ function pick(source, state, countUnknown = false) {
     const keys = Object.keys(source);
     for (const key of ALLOWED) {
       if (!keys.includes(key)) continue;
+      if (key === 'periodSummary' && !require('./period-summary').validPref(source[key])) { drop(state); continue; }
       if (key === 'kick') {
         const input = source.kick, kick = {};
         if (!plain(input)) { drop(state); continue; }
