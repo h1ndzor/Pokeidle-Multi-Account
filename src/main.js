@@ -206,7 +206,7 @@ let lockEpoch = 0;
 // O Windows associa diálogos de arquivo à janela dona. Use uma dona descartável
 // para encerrá-los no bloqueio sem destruir a janela que contém as sessões.
 const dialogOwners = new Set();
-let activeMenu;
+let activeMenu, trayPopup;
 async function ownedDialog(method, parent, options) {
   if (gate.locked) throw Error('Aplicativo bloqueado.');
   const owner = new BrowserWindow({ parent, show:false, skipTaskbar:true, title:'PokeIdle Multi',
@@ -227,6 +227,7 @@ const dialog = {
 };
 function enterLock() {
   lockEpoch++;
+  trayPopup?.closePopup();
   activeMenu?.closePopup(win);
   for (const owner of dialogOwners) if (!owner.isDestroyed()) owner.destroy();
   stopWaitingRestart();
@@ -266,7 +267,34 @@ const trayControl = createTrayControl({
   createTray: ({ onOpen, onQuit }) => {
     const tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png')));
     tray.setToolTip('PokeIdle Multi');
-    tray.setContextMenu(Menu.buildFromTemplate([
+    if (process.platform === 'win32') {
+      tray.on('right-click', () => {
+        if (closing) return;
+        try {
+          const epoch = lockEpoch;
+          const visible = win.isVisible() && !win.isMinimized();
+          const entries = require('./tray-menu').trayMenu(gate.locked ? { locked: true } : {
+            visible, count: config.accountCount, accounts: accounts.slice(0, config.accountCount).map((a, i) => ({
+              on: Boolean(a.view), hibernated: config.enabled[i] && !a.view,
+              pageProblem: a.health?.state().problem, game: a.view && monitor.accountState(i)
+            }))
+          });
+          const actions = {
+            quit: onQuit, unlock: onOpen, show: onOpen, hide: () => win.hide(), ultra: toggleUltra,
+            passe: () => { headerHidden = false; openSection('passe'); layout(); updateMetrics(); onOpen(); uiView.webContents.focus(); },
+            copy: () => { try { copyProblemReport(); } catch { nativeDialog.showErrorBox('Relatório', 'Não foi possível copiar o relatório.'); } }
+          };
+          trayPopup?.closePopup();
+          const menu = Menu.buildFromTemplate(entries.map(({ id, ...item }) => id ? {
+            ...item, click: () => {
+              if (!closing && epoch === lockEpoch && (!gate.locked || id === 'unlock' || id === 'quit')) actions[id]();
+            }
+          } : item));
+          trayPopup = menu;
+          menu.popup({ window: win, callback: () => { if (trayPopup === menu) trayPopup = null; } });
+        } catch { appLog.warn('bandeja', 'Não foi possível montar o menu.'); }
+      });
+    } else tray.setContextMenu(Menu.buildFromTemplate([
       { label: 'Abrir', click: onOpen }, { label: 'Relatório flutuante', click: toggleReport }, { type: 'separator' }, { label: 'Sair', click: onQuit }
     ]));
     tray.on('click', onOpen);
@@ -786,6 +814,9 @@ function state() {
 // Relatório de problema (Ajustes → Registro de erros): reúne versões, sistema, janela, opções de desempenho, o estado de cada conta pelo
 // número e os últimos eventos do registro; o texto é montado e limpo em problem-report.js. De cada conta sai só o que o relatório usa:
 // o nome escolhido e o nick entram apenas na lista do que apagar das linhas, e nenhuma preferência é passada.
+function copyProblemReport() {
+  try { clipboard.writeText(problemReport()); } catch { throw new Error('Não foi possível copiar o relatório para a área de transferência. Tente de novo.'); }
+}
 function problemReport() {
   const attempt = read => { try { return read(); } catch { return undefined; } }; // Janela ou página destruída não impede o relatório.
   const states = accounts.map((a, i) => a.view ? attempt(() => monitor.accountState(i)) : null), bounds = attempt(() => win.getBounds());
@@ -1558,7 +1589,7 @@ else {
         // Relatório de problema: sem valor. O processo principal reúne o diagnóstico, problem-report.js monta e limpa o texto, e ele vai
         // direto para a área de transferência (nunca volta para a tela).
         if (!allowed('ui', command, value)) throw new Error('Comando inválido');
-        try { clipboard.writeText(problemReport()); } catch { throw new Error('Não foi possível copiar o relatório para a área de transferência. Tente de novo.'); }
+        copyProblemReport();
         return true;
       }
       if (BACKUP_COMMANDS.includes(command)) {
@@ -1722,6 +1753,7 @@ else {
         if (typeof value !== 'boolean') throw new Error('Valor inválido');
         const previous = config.trayMode; config.trayMode = value;
         try { save(); } catch (error) { config.trayMode = previous; throw error; }
+        trayPopup?.closePopup();
         trayControl.sync();
       }
       else if (command === 'economy') {

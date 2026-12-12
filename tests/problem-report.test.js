@@ -406,7 +406,7 @@ test('no processo principal, o comando do relatório chega só pela interface pr
   assert.ok(log < start && start < backup, 'fica entre o bloco do registro de erros e o do backup');
   const copied = [];
   const context = { PROBLEM_COMMANDS, allowed, clipboard: { writeText: text => copied.push(text) }, problemReport: () => 'RELATÓRIO' };
-  vm.runInNewContext('async function run(command, value) {\n' + main.slice(start, end) + '\n}', context);
+  vm.runInNewContext(main.slice(main.indexOf('function copyProblemReport()'), main.indexOf('function problemReport()')) + 'async function run(command, value) {\n' + main.slice(start, end) + '\n}', context);
   // Com valor (um caminho, um texto), não copia nada.
   for (const value of ['x', null, 0, false, {}, '', pathWin('C:', 'x.txt'), { texto: 'x' }]) await assert.rejects(context.run('problem-report-copy', value), /Comando inválido$/, String(value));
   assert.deepEqual(copied, []);
