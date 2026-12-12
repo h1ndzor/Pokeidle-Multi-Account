@@ -1,0 +1,24 @@
+const {test}=require('node:test'), assert=require('node:assert/strict');
+const {valid,normalize,inside,decision}=require('../src/schedule');
+const pref={enabled:true,ranges:[{days:[6],start:'22:00',end:'02:00'},{days:[1,3],start:'08:00',end:'10:00'}]};
+const at=(day,h,m=0)=>new Date(2026,11,6+day,h,m);
+test('faixas locais semiabertas e virada da semana',()=>{
+  for (const [d,h,m,yes] of [[6,22,0,true],[0,1,59,true],[0,2,0,false],[1,8,0,true],[3,9,59,true],[1,10,0,false],[2,9,0,false]]) assert.equal(inside(pref,at(d,h,m)),yes);
+});
+test('preferência fechada, falha desliga só a agenda inválida',()=>{
+  assert.ok(valid(pref));
+  for(const bad of [{enabled:true,ranges:[]},{...pref,unexpected:1},{enabled:true,ranges:Array(9).fill(pref.ranges[0])},...[
+    {days:[7]}, {days:[]},{days:[1,1]},{start:'24:00'},{end:'22:00'},{extra:true}
+  ].map(p=>({enabled:true,ranges:[{...pref.ranges[0],...p}]}))]) {
+    assert.ok(!valid(bad));assert.deepEqual(normalize([pref,bad,null,null]).map(v=>v.enabled),[true,false,false,false]);
+  }
+});
+test('ocupação adia novamente; saltos civis não ignoram carência monotônica',()=>{
+ const s={pref,date:at(2,10),mono:300000,until:0,awake:true,manual:true};
+ const nap=decision(s);assert.equal(nap.action,'sleep');
+ assert.equal(decision({...s,date:at(1,9),awake:false,until:nap.until}),null);
+ assert.equal(decision({...s,date:at(1,9),awake:false,mono:nap.until,until:nap.until}).action,'wake');
+ const d=decision({...s,busy:true});assert.equal(d.until,s.mono+900000);
+ assert.equal(decision({...s,busy:true,mono:d.until,until:d.until}).action,'defer');
+ for(const change of [{locked:true},{manual:false},{date:new Date(NaN)}]) assert.equal(decision({...s,...change}),null);
+});
