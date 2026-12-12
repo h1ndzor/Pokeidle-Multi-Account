@@ -473,7 +473,7 @@ test('no processo principal, o estado da interface leva a janela (e se vale agor
   assert.match(main.match(/function state\(\) \{[\s\S]*?\n\}\n/)[0], /notify: \{ \.\.\.config\.notify \}, quietHours: \{ \.\.\.config\.quietHours, active: isQuiet\(config\.quietHours, new Date\(\)\) \}, privateAlerts: config\.privateAlerts,\n/);
   assert.match(main, /else if \(command === 'notify-test' && value === undefined\) showNotification\('PokeIdle Multi', 'Teste: as notificações do Windows estão funcionando\.'\);\n/, 'o teste do Windows não é segurado nem fica genérico');
   assert.match(main, /else if \(command === 'remote-test'\) \{ await remote\.test\(\); \}\n/, 'o teste do celular idem');
-  // O aviso de "versão baixada" é um aviso do Windows: na janela ele não aparece (continua em Atualizações e instala ao fechar).
+  // O aviso de "versão baixada" é um aviso do Windows: na janela ele não aparece (continua em Atualizações até a pessoa pedir a instalação).
   const announce = until(main, 'announce: next => {', '      prepareInstall:').trim().replace(/,$/, '');
   const logged = [];
   for (const [quietHours, alerts, shown] of [[NIGHT, true, 0], [OFF, true, 1], [NIGHT, false, 0], [{ enabled: true, start: '08:00', end: '09:00' }, true, 1], [{ enabled: false, start: '23:00', end: '23:30' }, true, 1]]) {
@@ -482,7 +482,7 @@ test('no processo principal, o estado da interface leva a janela (e se vale agor
     vm.runInNewContext('globalThis.announce = ({\n' + announce + '\n}).announce;', context);
     context.announce('1.0.0-beta.6');
     assert.equal(calls.length, shown, JSON.stringify([quietHours, alerts]));
-    if (calls.length) assert.match(calls[0].join(' '), /^PokeIdle Multi Versão 1\.0\.0-beta\.6 baixada\. Ela instala sozinha/, 'o aviso sai como veio: não é aviso de conta');
+    if (calls.length) assert.match(calls[0].join(' '), /^PokeIdle Multi Versão 1\.0\.0-beta\.6 baixada\. Clique em/, 'o aviso sai como veio: não é aviso de conta');
   }
   assert.equal(logged.length, 5, 'a linha do registro sai sempre, com ou sem aviso');
 });

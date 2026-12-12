@@ -16,3 +16,11 @@ test('não converte texto livre nem objetos hostis', () => {
     assert.equal(valid(v),false); assert.equal(resolve(v,'1.0.0'),'stable'); assert.equal(flags(v).allowPrerelease,false);
   }
 });
+test('comando exclusivo da janela principal desbloqueada, com canal válido', () => {
+  const {allowed} = require('../src/command-guard');
+  for (const origin of ['ui','lock','rail','status','toggle','focus-column','recovery']) {
+    assert.equal(allowed(origin,'update-channel','beta',true),false);
+    assert.equal(allowed(origin,'update-channel','stable'),origin==='ui');
+    assert.equal(allowed(origin,'update-channel',{}),false);
+  }
+});

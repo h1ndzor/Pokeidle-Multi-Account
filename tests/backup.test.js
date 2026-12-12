@@ -257,3 +257,11 @@ test('export e import descartam e contam cada slug inválido, repetido ou excede
     assert.equal(read({kick:{priority:'xx'}}).descartadas,1);
   }
 });
+
+test('backup aceita apenas canais conhecidos', () => {
+  for (const c of ['stable','beta', 'latest', {}]) {
+    const expected = typeof c === 'string' && ['stable','beta'].includes(c) ? c : undefined;
+    assert.equal(mergeInto({}, {updateChannel:c}).updateChannel,expected);
+    assert.equal(exportOf({updateChannel:c}, options).preferencias.updateChannel,expected);
+  }
+});

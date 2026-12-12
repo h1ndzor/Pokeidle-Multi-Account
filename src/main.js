@@ -47,6 +47,7 @@ const browsers = detectBrowsers();
 app.setName('PokeIdle Multi');
 if (process.platform === 'win32') app.setAppUserModelId('local.pokeidle.multi');
 const { autoUpdater: applicationUpdater } = require('electron-updater');
+const channels = require('./update-channel');
 const { createUpdates } = require('./app-updates');
 let updates;
 
@@ -112,6 +113,7 @@ const NOTIFY_KEYS = Object.keys(config.notify);
 const MEMORY_LIMITS = [400, 500, 600, 800, 1000], MEMORY_HOURS = [0, 0.5, 1, 2, 4, 6, 8, 12, 24];
 try {
   const saved = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  if (channels.valid(saved.updateChannel)) config.updateChannel = saved.updateChannel;
   config.appearance = appearanceOf(saved.appearance);
   config.rail = normalizeRail(saved.rail);
   config.focusColumn = normalizeRail(saved.focusColumn);
@@ -1405,17 +1407,19 @@ function busyAccounts() {
 function stopWaitingRestart() { clearInterval(restartTimer); restartTimer = null; }
 async function installUpdate() {
   if (updates.getState().phase !== 'ready') return;
+  const epoch = lockEpoch, target = updates.getState().nextVersion;
+  const stillReady = () => !gate.locked && epoch === lockEpoch && updates.getState().phase === 'ready' && updates.getState().nextVersion === target;
   const busy = busyAccounts();
   if (busy.length) {
     const answer = await dialog.showMessageBox(win, { type: 'question', title: 'Atualizar o PokeIdle Multi',
       message: `${busy.join(', ')} ${busy.length > 1 ? 'estão' : 'está'} num lugar que não deve ser interrompido.`,
       detail: 'Reiniciar fecha todas as contas por uns 30 segundos. O app pode esperar e reiniciar sozinho assim que nenhuma conta estiver na arena do Boss, na Torre, no Místico ou no Safari.',
       buttons: ['Reiniciar quando der', 'Reiniciar agora', 'Cancelar'], defaultId: 0, cancelId: 2 });
-    if (answer.response === 2) return;
+    if (!stillReady() || answer.response === 2) return;
     if (answer.response === 0) {
       stopWaitingRestart();
       restartTimer = setInterval(() => {
-        if (closing || updates.getState().phase !== 'ready') { stopWaitingRestart(); return; }
+        if (closing || !stillReady()) { stopWaitingRestart(); return; }
         if (!busyAccounts().length) { stopWaitingRestart(); void updates.action('install'); }
       }, 20000);
       restartTimer.unref();
@@ -1437,11 +1441,11 @@ else {
   app.whenReady().then(() => {
     const configured = fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
     updates = createUpdates({
-      updater: applicationUpdater, enabled: app.isPackaged && configured, version: app.getVersion(),
+      updater: applicationUpdater, preference: config.updateChannel, enabled: app.isPackaged && configured, version: app.getVersion(),
       disabledReason: !app.isPackaged ? 'Disponível no aplicativo instalado. Você está no modo de desenvolvimento.' : 'Canal de atualizações ainda não configurado nesta versão.',
       notify: publish,
       onError: error => appLog.error('atualizacao', 'Falha na atualização: ' + describe(error)),
-      announce: next => { appLog.info('atualizacao', 'Versão ' + next + ' baixada: instala quando o app fechar'); if (config.alerts && !silences(config.quietHours, [], new Date())) showNotification('PokeIdle Multi', `Versão ${next} baixada. Ela instala sozinha quando você fechar o app, ou clique em "⬆ Atualizar" para reiniciar agora (uns 30 segundos).`); },
+      announce: next => { appLog.info('atualizacao', 'Versão ' + next + ' baixada e pronta para instalar'); if (config.alerts && !silences(config.quietHours, [], new Date())) showNotification('PokeIdle Multi', `Versão ${next} baixada. Clique em "⬆ Atualizar" para reiniciar agora (uns 30 segundos).`); },
       prepareInstall: async () => {
         saveWindowState();
         await Promise.all(accounts.filter(a => a.view).map(a => a.view.webContents.session.cookies.flushStore()));
@@ -1655,8 +1659,18 @@ else {
         if (value !== undefined) throw new Error('Comando inválido');
         toggleReport(); return state();
       }
+      if (command === 'update-channel') {
+        if (!allowed('ui', command, value)) throw Error('Canal inválido.');
+        updates.setChannel(value, channel => {
+          const previous = config.updateChannel;
+          config.updateChannel = channel;
+          try { save(); } catch (error) { config.updateChannel = previous; throw error; }
+        });
+        stopWaitingRestart();
+        publish(); return state();
+      }
       if (command === 'update') {
-        if (!['check', 'install', 'cancel-wait'].includes(value)) throw new Error('Ação inválida');
+        if (!['check', 'download', 'install', 'cancel-wait'].includes(value)) throw new Error('Ação inválida');
         if (value === 'install') await installUpdate();
         else if (value === 'cancel-wait') stopWaitingRestart();
         else void updates.action(value);

@@ -1035,11 +1035,15 @@ function render(state) {
   if (state.update) {
     const update = state.update;
     document.querySelector('#app-version').textContent = `v${update.version}`;
+    const channel = document.querySelector('#update-channel');
+    channel.value = update.channel;
+    channel.disabled = ['checking','downloading','installing'].includes(update.phase);
+    document.querySelector('#update-download').hidden = update.phase !== 'available';
     const waiting = update.waiting && update.phase === 'ready';
     document.querySelector('#update-status').textContent = waiting
       ? `Versão ${update.nextVersion} pronta. Reinicia sozinho assim que nenhuma conta estiver na arena do Boss, na Torre, no Místico ou no Safari.`
       : update.message + (update.phase === 'downloading' && update.percent ? ` ${update.percent}%` : '');
-    document.querySelector('#update-check').hidden = update.phase === 'ready';
+    document.querySelector('#update-check').hidden = ['ready','available'].includes(update.phase);
     document.querySelector('#update-check').disabled = !['idle', 'current', 'error'].includes(update.phase);
     document.querySelector('#update-install').hidden = update.phase !== 'ready' || waiting;
     document.querySelector('#update-cancel').hidden = !waiting;
@@ -1048,7 +1052,7 @@ function render(state) {
     ready.disabled = update.phase === 'installing' || waiting;
     ready.querySelector('.update-label').textContent = update.phase === 'installing' ? ' Reiniciando…' : waiting ? ' Aguardando' : ' Atualizar';
     ready.title = waiting ? 'Reinicia sozinho quando nenhuma conta estiver na arena do Boss, na Torre, no Místico ou no Safari. Cancele em Configurações.'
-      : `Versão ${update.nextVersion} pronta. Clique para reiniciar agora (uns 30 segundos), ou só feche o app quando quiser: ela instala sozinha.`;
+      : `Versão ${update.nextVersion} pronta. Clique para reiniciar agora (uns 30 segundos).`;
   }
   document.querySelector('header').hidden = state.headerHidden;
   const opening = state.addressOpen && !settingsOpen;
@@ -1342,6 +1346,8 @@ document.querySelector('#address').onsubmit = event => {
   event.preventDefault(); command('url', document.querySelector('#url').value.trim());
 };
 window.poke.onState(render);
+document.querySelector('#update-channel').onchange = e => command('update-channel', e.target.value);
+document.querySelector('#update-download').onclick = () => command('update', 'download');
 document.querySelector('#update-check').onclick = () => command('update', 'check');
 document.querySelector('#update-install').onclick = () => command('update', 'install');
 document.querySelector('#update-ready').onclick = () => command('update', 'install');
