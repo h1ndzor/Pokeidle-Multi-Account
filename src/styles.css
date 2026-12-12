@@ -516,3 +516,13 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 #about-news ul { margin: 0 0 10px; padding-left: 20px; }
 #about-news li { max-width: 78ch; margin: 4px 0; line-height: 1.5; overflow-wrap: anywhere; }
 :root[data-text=large] #about-news li { font-size: var(--page-text); }
+
+.agenda details { border-top: 1px solid var(--line); padding: .45rem 0; }
+.agenda summary { cursor: pointer; font-weight: 600; }
+.agenda form { display: grid; gap: .5rem; padding: .65rem 0 .25rem; }
+.agenda fieldset { min-width: 0; margin: .25rem 0; border: 1px solid var(--line); border-radius: .5rem; }
+.agenda-week, .agenda-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.agenda-week { margin-bottom: .5rem; }
+.agenda label { display: inline-flex; align-items: center; gap: .3rem; }
+
+.account.hibernated, .account.hibernated .select:disabled { opacity: 1; }

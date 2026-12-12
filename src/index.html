@@ -257,6 +257,12 @@
                 <div id="account-power" class="account-grid"></div>
                 <small>Desligar encerra o jogo daquela conta (e a caça dela), mas mantém os cookies. Ligar carrega a página de novo. A escolha vale também na próxima abertura.</small>
               </div>
+              <section class="card agenda" aria-labelledby="agenda-heading">
+                <h3 id="agenda-heading">Agenda semanal</h3>
+                <p>Escolha quando cada conta pode ficar ligada, no horário deste computador. Fora das faixas, a conta hibernada não caça nem rende XP.</p>
+                <div id="schedule-list"></div>
+                <small>Uma faixa pode terminar no dia seguinte. Partida, ação em andamento ou estado incerto: nova tentativa em 15 min. Com a tela bloqueada, a agenda fica pausada.</small>
+              </section>
               <div class="card">
                 <h3>Nome</h3>
                 <div id="identities"></div>
@@ -536,6 +542,7 @@
   <script src="settings-tools.js"></script>
   <script src="pages.js"></script>
   <script src="commands.js"></script>
+  <script src="schedule-view.js"></script>
   <script src="renderer.js"></script>
 <script src="palette.js"></script></body>
 </html>

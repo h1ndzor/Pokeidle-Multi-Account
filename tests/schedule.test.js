@@ -32,3 +32,14 @@ test('comando só da tela principal desbloqueada e backup estrito',()=>{
  assert.deepEqual(parseBackup(JSON.stringify(file)).preferencias.schedules,schedules);
  file.preferencias.schedules[2].secret='abc';assert.ok(!parseBackup(JSON.stringify(file)).preferencias.schedules);
 });
+test('telemetria só autoriza lugar conhecido com conexão viva e dados recentes',()=>{
+ const {createGameState}=require('../src/game-watch'); let n=1e5;
+ const g=createGameState({now:()=>n});const frame=(t,estado)=>g.onFrame(JSON.stringify({t,estado}));
+ assert.equal(g.safeToHibernate(),false);g.socketOpened();frame('welcome',{huntSlug:'x',noCentro:false});
+ assert.equal(g.safeToHibernate(),true);
+ for(const loc of [{torre:{andar:2}},{boss:{arena:true}},{mistico:true},{safari:{dentro:true}}]){
+   frame('estado',{cheio:true,noCentro:false,huntSlug:'x',...loc});assert.equal(g.safeToHibernate(),false);
+ }
+ frame('estado',{cheio:true,noCentro:true}); assert.equal(g.safeToHibernate(),true);
+ n+=60000;assert.equal(g.safeToHibernate(),false);g.socketClosed();assert.equal(g.safeToHibernate(),false);
+});

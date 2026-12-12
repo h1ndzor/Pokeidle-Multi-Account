@@ -1110,6 +1110,12 @@ async function setAccountEnabled(id, enabled, accountCount = config.accountCount
   if (closing || !win || win.isDestroyed()) return;
   if (automatic) {
     // A gravação dos cookies pode demorar: conferir de novo antes de fechar a view.
+    if (!enabled) {
+      // Verificação fresca da interface do jogo; a leitura não abre nem fecha nada.
+      const clear = await old.view.webContents.executeJavaScript(
+        "Boolean(document.querySelector('#app:not(.hidden)')) && !document.querySelector('#modal:not(.hidden), #sessao-tomada:not(.hidden), #alerta-conta:not(.hidden), dialog[open]')", false);
+      if (clear !== true) { scheduleUntil[id] = performance.now()+900000; return; }
+    }
     const fresh = scheduledDecision(id);
     if (fresh?.action !== (enabled ? 'wake' : 'sleep')) {
       if (fresh?.action === 'defer') scheduleUntil[id] = fresh.until;

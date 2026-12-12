@@ -10,7 +10,7 @@
     return state.order.filter(id => Number.isInteger(id) && id >= 0 && id < state.accountCount && state.accounts[id]).map(id => {
       const { name, color, enabled, game, recovery, muted } = state.accounts[id];
       const card = cardOf({ id, name, color, state: (game || recovery) && { ...game, problem: recovery?.reason || game?.problem, memoryLimit: state.memory?.limitMb } });
-      return { ...card, since: recovery?.since, muted, enabled: enabled === true, xpH: valid(game?.summary?.xpH) ? game.summary.xpH : null,
+      return { ...card, hibernated: state.accounts[id].hibernated, since: recovery?.since, muted, enabled: enabled === true, xpH: valid(game?.summary?.xpH) ? game.summary.xpH : null,
         goldH: valid(game?.summary?.goldH) ? game.summary.goldH : null,
         minutes: valid(game?.summary?.minutes) ? Math.floor(game.summary.minutes) : null };
     });
@@ -82,7 +82,7 @@
       const box = el('article'); box.className = 'home-row pulse-' + r.pulse;
       const name = el('strong', accountLabel(r)); name.className = 'home-name'; name.title = accountLabel(r);
       box.append(name);
-      if (!r.enabled) { box.append(el('small', 'Desativada')); return box; }
+      if (!r.enabled) { box.append(el('small', r.hibernated ? 'Hibernada por agenda' : 'Desativada')); return box; }
       const pulse = plot(labels[r.pulse]); pulse.setAttribute('class', 'home-wave');
       const wave = { ok: '0,14 15,14 20,8 23,19 26,2 29,16 34,14 60,14 65,7 68,20 71,3 74,15 80,14 100,14',
         slow: '0,14 40,14 44,9 48,18 52,6 56,14 100,14' };

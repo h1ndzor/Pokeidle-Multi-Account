@@ -725,7 +725,7 @@ function renderAccountPage(state) {
     position.replaceChildren(...state.order.map((_, i) => { const option = document.createElement('option'); option.value = String(i); option.textContent = `${i + 1}º lugar`; return option; }));
   }
   choose('#pa-position', state.order.indexOf(paId));
-  check('#pa-enabled', a.enabled);
+  check('#pa-enabled', a.manualEnabled ?? a.enabled);
   const off = !a.enabled;
   check('#pa-sound', !a.muted, off);
   check('#pa-light-pin', state.lightPinned[paId], off);
@@ -868,6 +868,7 @@ function render(state) {
   document.querySelector('#health-alerts').checked = state.alerts;
   document.querySelector('#health-recover').checked = state.autoRecover;
   document.querySelector('#health-status').textContent = state.accounts.map(a => a.name + ': ' + (a.health ? a.health.message + (a.health.nextRetry ? ' · próxima tentativa às ' + new Date(a.health.nextRetry).toLocaleTimeString() : '') + (a.health.attempts ? ' · tentativas: ' + a.health.attempts + '/3' : '') : 'Desativada')).join('\n');
+  window.renderSchedule(state, command);
   renderProfiles(state);
   document.querySelector('#light-mode').checked = state.lightMode;
   const startWithWindows = document.querySelector('#start-with-windows');
@@ -993,7 +994,7 @@ function render(state) {
     browserOptions.children[account.id].hidden = outsideMode;
     document.querySelectorAll('#identities .identity')[account.id].hidden = outsideMode;
     document.querySelectorAll('#account-power label')[account.id].hidden = outsideMode;
-    card.querySelector('.capsule-name').textContent = String(account.id + 1).padStart(2, '0') + ' · ' + account.name;
+    card.querySelector('.capsule-name').textContent = String(account.id + 1).padStart(2, '0') + ' · ' + (account.hibernated ? 'Hibernada' : account.name);
     card.style.order = String(Math.max(0, state.order.indexOf(account.id)));
     const capsule = window.PokeBar.capsuleOf(account);
     for (const pulse of ['off', 'ok', 'slow', 'problem', 'busy', 'waiting']) card.classList.toggle('pulse-' + pulse, capsule.pulse === pulse);
@@ -1009,8 +1010,9 @@ function render(state) {
     const identity = document.querySelectorAll('.identity')[account.id];
     if (!identity.contains(document.activeElement)) { identity.children[0].value = account.name; identity.children[1].value = account.color; }
     card.classList.toggle('off', !account.enabled);
+    card.classList.toggle('hibernated', account.hibernated === true);
     card.querySelectorAll('button').forEach(button => { button.disabled = !account.enabled; });
-    document.querySelectorAll('#account-power input')[account.id].checked = account.enabled;
+    document.querySelectorAll('#account-power input')[account.id].checked = account.manualEnabled ?? account.enabled;
     card.classList.toggle('active', state.selected === account.id);
     card.querySelector('.select').setAttribute('aria-pressed', String(state.selected === account.id));
     toolRows[account.id].querySelector('.zoom').textContent = `${Math.round(account.zoom * 100)}%`;
@@ -1025,7 +1027,7 @@ function render(state) {
     mute.title = `${account.muted ? 'Ativar' : 'Silenciar'} som da Conta ${account.id + 1}`;
     mute.setAttribute('aria-label', mute.title);
     mute.setAttribute('aria-pressed', String(account.muted));
-    const status = account.health?.problem ? account.health.message : account.game?.problem || account.linkStatus || account.status;
+    const status = account.hibernated ? 'Hibernada por agenda' : account.health?.problem ? account.health.message : account.game?.problem || account.linkStatus || account.status;
     card.querySelector('.select').setAttribute('aria-label', [account.name, warning, capsule.xpTitle].filter(Boolean).join(' · '));
     card.querySelector('.select').title = `${account.name}: ${status}${gameLine(account.game)}`;
     card.querySelector('.status').textContent = status;

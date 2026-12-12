@@ -9,7 +9,7 @@ test('ícones declarados existem na tabela fechada', () => {
 });
 test('dependências carregam em ordem antes do renderer', () => {
   const names = [...html.matchAll(/<script src="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(names, ['format.js', 'pulse.js', 'icons.js', 'activity.js', 'objectives-view.js', 'twitch-view.js', 'bar.js', 'light-mode.js', 'home-view.js', 'settings-tools.js', 'pages.js', 'commands.js', 'renderer.js', 'palette.js']);
+  assert.deepEqual(names, ['format.js', 'pulse.js', 'icons.js', 'activity.js', 'objectives-view.js', 'twitch-view.js', 'bar.js', 'light-mode.js', 'home-view.js', 'settings-tools.js', 'pages.js', 'commands.js', 'schedule-view.js', 'renderer.js', 'palette.js']);
 });
 test('CSP permanece exata e não há código inline', () => {
   assert.equal(html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1], "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'");
