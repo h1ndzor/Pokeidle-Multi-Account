@@ -43,3 +43,23 @@ test('telemetria só autoriza lugar conhecido com conexão viva e dados recentes
  frame('estado',{cheio:true,noCentro:true}); assert.equal(g.safeToHibernate(),true);
  n+=60000;assert.equal(g.safeToHibernate(),false);g.socketClosed();assert.equal(g.safeToHibernate(),false);
 });
+test('integração: proteção reavaliada após I/O e desligamento manual durante hibernação',async()=>{
+ const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+ const main=fs.readFileSync(path.join(__dirname,'../src/main.js'),'utf8');
+ const outside={enabled:true,ranges:[{days:[0],start:'01:00',end:'02:00'}]};
+ let protectedNow=false,closeCount=0,writes=0,changeDuringRead=false;
+ const empty=()=>{}, no=()=>false, status=()=>({busy:false});
+ const am={forget:empty,busy:no,blocked:no,summary:status,state:status};
+ const wc={session:{cookies:{flushStore:async()=>{}}},executeJavaScript:async()=>{protectedNow=changeDuringRead;return true;},close:()=>++closeCount};
+ const s={config:{accountCount:4,enabled:[true],schedules:[outside]},accounts:[{view:{webContents:wc},health:{stop:empty},votePopups:{close:empty,isOpen:no}}],
+  schedule:require('../src/schedule'),Date:class extends Date{constructor(){super(2026,11,7,12);}},performance:{now:()=>1000},setTimeout,clearTimeout,
+  closing:false,win:{isDestroyed:no,contentView:{removeChildView:empty}},gate:{locked:false},monitor:{...am,safeToHibernate:()=>!protectedNow,accountState:()=>null},inProtectedPlace:no,
+  torreAuto:am,choiceRunner:am,passe:am,ultra:am,hunt:am,sniper:{...am,cockpitOpen:no,closeCockpit:empty},torreSwap:am,
+  appLog:{info:empty,error:()=>assert.fail('erro inesperado')},layout:empty,updateMetrics:empty,publish:empty,selected:null,save:()=>++writes};
+ vm.runInNewContext(main.slice(main.indexOf('const changingAccounts'),main.indexOf('// Posição salva')),s);
+ changeDuringRead=true;await s.applySchedule(0);assert.equal(closeCount,0);
+ changeDuringRead=false;protectedNow=false;vm.runInNewContext('scheduleUntil[0]=0',s);
+ await s.applySchedule(0);assert.equal(closeCount,1);assert.equal(writes,0);assert.equal(s.config.enabled[0],true);
+ await s.setAccountEnabled(0,false);assert.equal(s.config.enabled[0],false);assert.equal(writes,1);
+ s.config.schedules[0]={enabled:false,ranges:[]};assert.equal(s.scheduledDecision(0),null);
+});

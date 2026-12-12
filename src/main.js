@@ -1088,6 +1088,13 @@ function scheduledDecision(id) {
     sniper.state().busy || hunt.state().busy || sniper.cockpitOpen(id) || acct.votePopups.isOpen());
   return schedule.decision({pref,date,mono,until:scheduleUntil[id],locked:gate.locked,manual:config.enabled[id],awake:!!acct.view,busy});
 }
+// Uma página suspensa ou travada não deve prender a trava que protege a escolha manual.
+async function boundedScheduleRead(task) {
+  let timer;
+  try { return await Promise.race([task, new Promise((_,reject) => {
+    timer = setTimeout(() => reject(Error('Conta sem resposta.')),5000);
+  })]); } finally { clearTimeout(timer); }
+}
 async function applySchedule(id) {
   if (changingAccounts.has(id)) return;
   try {
@@ -1106,14 +1113,17 @@ async function setAccountEnabled(id, enabled, accountCount = config.accountCount
   try {
   const old = accounts[id];
   if (!automatic && config.enabled[id] === enabled && accountCount === config.accountCount) return;
-  if (!enabled && old.view) await old.view.webContents.session.cookies.flushStore();
+  if (!enabled && old.view) {
+    const flush = old.view.webContents.session.cookies.flushStore();
+    await (automatic ? boundedScheduleRead(flush) : flush);
+  }
   if (closing || !win || win.isDestroyed()) return;
   if (automatic) {
     // A gravação dos cookies pode demorar: conferir de novo antes de fechar a view.
     if (!enabled) {
       // Verificação fresca da interface do jogo; a leitura não abre nem fecha nada.
-      const clear = await old.view.webContents.executeJavaScript(
-        "Boolean(document.querySelector('#app:not(.hidden)')) && !document.querySelector('#modal:not(.hidden), #sessao-tomada:not(.hidden), #alerta-conta:not(.hidden), dialog[open]')", false);
+      const clear = await boundedScheduleRead(old.view.webContents.executeJavaScript(
+        "Boolean(document.querySelector('#app:not(.hidden)')) && !document.querySelector('#modal:not(.hidden), #sessao-tomada:not(.hidden), #alerta-conta:not(.hidden), dialog[open]')", false));
       if (clear !== true) { scheduleUntil[id] = performance.now()+900000; return; }
     }
     const fresh = scheduledDecision(id);
@@ -1123,10 +1133,10 @@ async function setAccountEnabled(id, enabled, accountCount = config.accountCount
     }
     scheduleUntil[id] = fresh.until;
   } else {
-  const previous = config.enabled[id], previousCount = config.accountCount;
-  config.enabled[id] = enabled; config.accountCount = accountCount;
-  try { save(); } catch (error) { config.enabled[id] = previous; config.accountCount = previousCount; throw error; }
-  if (enabled && config.schedules[id].enabled && !schedule.inside(config.schedules[id],new Date())) enabled = false;
+    const previous = config.enabled[id], previousCount = config.accountCount;
+    config.enabled[id] = enabled; config.accountCount = accountCount;
+    try { save(); } catch (error) { config.enabled[id] = previous; config.accountCount = previousCount; throw error; }
+    if (enabled && config.schedules[id].enabled && !schedule.inside(config.schedules[id],new Date())) enabled = false;
   }
   if (Boolean(old.view) === enabled) { layout(); updateMetrics(); return; }
   if (enabled) {
