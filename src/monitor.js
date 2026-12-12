@@ -73,18 +73,18 @@ function createMonitor({ ruleSample = () => [], ruleForget = () => {}, periodSam
     if (list.length > RECENT_MAX) list.length = RECENT_MAX;
     return item;
   }
-  function remember(account, type, text, localOnly = false) {
+  function remember(account, type, text, localOnly = false, fixedTitle = false) {
     let silenced = false;
     if (!localOnly) { try { silenced = muted(account, type) === true; } catch { /* Uma falha na decisão nunca segura o aviso. */ } }
     const item = record(account, type, text, silenced);
     // Avisos no celular (cada tipo ligado ou não lá): os mesmos de "Últimos avisos".
     if (localOnly || silenced) return item;
-    try { forward({ account, type, text }); } catch { /* O envio nunca atrapalha o monitor. */ }
+    try { forward({ account, type, text, ...(fixedTitle ? {fixedTitle:true} : {}) }); } catch { /* O envio nunca atrapalha o monitor. */ }
     return item;
   }
   function evaluateRules(id,wc,data) {
     for (const {type,text} of ruleSample(id,wc,data)) {
-      const entry = remember(id,type,text);
+      const entry = remember(id,type,text,false,true);
       if (!entry.silenced && allowed(type)) notify({title:'Conta '+(id+1),body:text,account:id});
     }
   }

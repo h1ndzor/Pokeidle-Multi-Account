@@ -13,8 +13,8 @@ function valid(rules) {
 }
 function create() {
   const slots = new Map();
-  function interrupt(id) {
-    for (const s of slots.values()) if (id === undefined || s.id === id) { s.start = null; s.active = false; }
+  function interrupt(id,slot) {
+    for (const s of slots.values()) if ((id === undefined || s.id === id) && (slot === undefined || s.slot === slot)) { s.start = null; s.active = false; }
   }
   function sample(rules,id,data,now) {
     const out = [];
@@ -22,7 +22,7 @@ function create() {
     rules.forEach((r,i) => {
       if (!r.enabled || (r.account !== -1 && r.account !== id) || (r.type === 'drop') !== (data?.drop === true)) return;
       const key = i*4+id;
-      const s = slots.get(key) || { id, start:null, last:-Infinity, fired:-Infinity, active:false };
+      const s = slots.get(key) || { id, slot:i, start:null, last:-Infinity, fired:-Infinity, active:false };
       slots.set(key,s);
       if (now < s.last) return;
       if (now-s.last > 90000) s.start = null;
@@ -30,7 +30,12 @@ function create() {
       const rate = data?.[r.type];
       const low = Number.isSafeInteger(rate) && rate >= 0 && rate < r.limit;
       const condition = r.type === 'drop' || (r.type === 'missing' ? data?.missing === true : low);
-      if (!condition) { s.start = null; s.active = false; return; }
+      if (!condition) {
+        s.start = null;
+        // Leituras ausentes não demonstram recuperação; exigir margem de 5% para rearmar.
+        if (r.type === 'missing' || (Number.isSafeInteger(rate) && rate >= Math.ceil(r.limit * 1.05))) s.active = false;
+        return;
+      }
       s.start ??= now;
       if (r.type !== 'drop' && (s.active || now-s.start < r.minutes*60000)) return;
       s.active = true;

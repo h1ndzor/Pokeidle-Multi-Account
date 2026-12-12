@@ -330,7 +330,7 @@ test('no processo principal, a notificação do Windows de um aviso de conta sai
 test('ponta a ponta no processo principal: na janela, o aviso fica na Atividade marcado e não sai para o Windows nem para o celular; shiny passa; sem canal ligado, não há marca', async () => {
   const main = mainOf(), monitorCall = until(main, 'const monitor = createMonitor({', '\nconst objectiveAlerts = createObjectiveAlerts(');
   const notify = 'notify: ({ title, body, account }) => showNotification(title, body, account, true),';
-  const forward = until(monitorCall, '  forward: ({ account, type, text }) => {', '\n  muted:').trim().replace(/,$/, '');
+  const forward = until(monitorCall, '  forward: ({ account, type, text, fixedTitle }) => {', '\n  muted:').trim().replace(/,$/, '');
   const muted = until(monitorCall, '  muted: (account, type) =>', '\n});').trim().replace(/,$/, '');
   assert.ok(monitorCall.includes(notify), 'o aviso do vigia é um aviso de conta na notificação do Windows');
   // A notificação do Windows é a de verdade (showNotification do main.js), com a notificação do Electron substituída.

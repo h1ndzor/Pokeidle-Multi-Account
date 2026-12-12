@@ -536,3 +536,7 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 
 /* Atividade: marca do aviso que o "Não incomodar" segurou, abaixo do texto e sem esticar a linha. */
 .activity-silenced { justify-self: start; margin-top: 2px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius-pill); color: var(--text-dim); font-size: 12px; font-style: normal; line-height: 1.6; }
+
+#rules-form { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
+#rules-form label:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; }
+#rule-limit { width: 11ch; }

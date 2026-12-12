@@ -284,7 +284,36 @@ for(let h=0;h<24;h++)periodField('hour').add(new Option(String(h).padStart(2,'0'
 for(const k of ['daily','weekly','hour'])periodField(k).onchange=()=>command('period-options',{
   daily:periodField('daily').checked,weekly:periodField('weekly').checked,hour:Number(periodField('hour').value)});
 periodField('test').onclick=()=>command('period-test');
+const ruleInput = key => document.querySelector('#rule-'+key);
+const blankRule = () => ({enabled:false,type:'xpH',limit:1000,minutes:5,account:-1});
+let savedRules = null;
+for(let i=0;i<5;i++) ruleInput('slot').add(new Option('Regra '+(i+1),i));
+for(let i=-1;i<4;i++) ruleInput('account').add(new Option(i<0?'Todas':'Conta '+(i+1),i));
+for(const n of [5,10,15,30,60]) ruleInput('minutes').add(new Option(n+' min',n));
+function ruleFields() {
+  const type = ruleInput('type').value;
+  ruleInput('limit').parentElement.hidden = ruleInput('limit').disabled = !['xpH','goldH'].includes(type);
+  ruleInput('minutes').parentElement.hidden = type === 'drop';
+}
+function showRule() {
+  const r = savedRules?.[Number(ruleInput('slot').value)] ?? blankRule();
+  for(const key of ['type','limit','minutes','account']) ruleInput(key).value=r[key];
+  ruleInput('enabled').checked=r.enabled; ruleInput('status').textContent=''; ruleFields();
+}
+ruleInput('slot').onchange=showRule;
+ruleInput('type').onchange=ruleFields;
+document.querySelector('#rules-form').onsubmit=async event=>{
+  event.preventDefault();
+  const rows=[...(savedRules ?? [])], i=Number(ruleInput('slot').value);
+  while(rows.length<=i) rows.push(blankRule());
+  rows[i]={type:ruleInput('type').value,enabled:ruleInput('enabled').checked,
+    account:Number(ruleInput('account').value),limit:ruleInput('limit').disabled?1:ruleInput('limit').valueAsNumber,
+    minutes:Number(ruleInput('minutes').value)};
+  if(await command('alert-rules',rows)) ruleInput('status').textContent='Regra salva.';
+};
 function renderRemote(state) {
+  const next=state.alertRules ?? [];
+  if(JSON.stringify(next)!==JSON.stringify(savedRules)) { savedRules=next; showRule(); }
   const pref=state.periodSummary??{daily:false,weekly:false,hour:22};
   for(const k of ['daily','weekly'])periodField(k).checked=pref[k];
   periodField('hour').value=pref.hour;

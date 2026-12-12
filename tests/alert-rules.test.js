@@ -8,7 +8,7 @@ test('janela contínua, falha de leitura, reentrada e cooldown por conta',()=>{
  for(let t=0;t<5;t++)assert.equal(tick(t),0);
  assert.equal(tick(5),1);assert.equal(tick(6),0);tick(7,null);
  for(let t=8;t<=40;t++)assert.equal(tick(t),0);
- tick(41,101);for(let t=42;t<47;t++)assert.equal(tick(t),0);assert.equal(tick(47),1);
+ tick(41,106);for(let t=42;t<47;t++)assert.equal(tick(t),0);assert.equal(tick(47),1);
 });
 test('drop é evento, não estado; sem leitura exige janela observada',()=>{
  const e=create(), d=[{...rule,type:'drop'}];assert.equal(e.sample(d,0,{drop:true},0).length,1);assert.equal(e.sample(d,0,{drop:true},1).length,0);

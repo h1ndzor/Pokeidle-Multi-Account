@@ -400,6 +400,20 @@
                 <small id="remote-status" class="remote-status" role="status"></small>
                 <div id="remote-types" class="chip-options" aria-label="Mandar quando"></div>
               </div>
+              <div class="card" id="rules-card">
+                <h3>Regras de aviso personalizadas</h3>
+                <p>Escolha até cinco regras. As taxas e a falta de leitura usam os avisos de quedas; drops usam os de drop raro.</p>
+                <form id="rules-form">
+                  <label>Regra <select id="rule-slot"></select></label>
+                  <label class="setting">Ativada<input class="switch" type="checkbox" id="rule-enabled"></label>
+                  <label>Condição <select id="rule-type"><option value="xpH">XP/h abaixo do limite</option><option value="goldH">Gold/h abaixo do limite</option><option value="missing">Sem leitura do jogo</option><option value="drop">Drop raro apareceu</option></select></label>
+                  <label>Conta <select id="rule-account"></select></label>
+                  <label>Limite <input id="rule-limit" type="number" min="1" max="1000000000" step="1" required></label>
+                  <label>Duração <select id="rule-minutes"></select></label>
+                  <button type="submit" class="action-primary">Salvar regra</button>
+                  <small role="status" id="rule-status"></small>
+                </form>
+              </div>
               <div class="card" id="period-card">
                 <h3>Resumo no celular</h3>
                 <p>Dados observados nos dias completos anteriores, pelo canal configurado acima.</p>

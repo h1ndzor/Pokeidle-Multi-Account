@@ -488,9 +488,9 @@ const monitor = createMonitor({
   changed: () => publish(),
   observe: (i, game) => { gameStates.set(i, game); choiceRunner.observe(i, game); torreSwap.observe(i, game); torreAuto.observe(i, game); },
   disconnect: i => choiceRunner.forget(i),
-  forward: ({ account, type, text }) => {
+  forward: ({ account, type, text, fixedTitle }) => {
     if (gate.locked || (Number.isInteger(account) && config.accountAlerts.remote[account] === false)) return;
-    const out = outing(config.privateAlerts, account === null || account === undefined ? 'PokeIdle Multi' : `PokeIdle · ${config.names[account]}`, text);
+    const out = outing(config.privateAlerts, fixedTitle ? "PokeIdle Multi" : account === null || account === undefined ? 'PokeIdle Multi' : `PokeIdle · ${config.names[account]}`, text);
     remote.forward({ type, text: out.text, title: out.title });
   },
   muted: (account, type) => quietHolds(account, type, ...alertChannels(account, type))
@@ -1591,7 +1591,8 @@ else {
         if (!allowed('ui', command, value, gate.locked)) throw Error('Regras inválidas.');
         const old = config.alertRules; config.alertRules = value;
         try { save(); } catch (error) { config.alertRules = old; throw error; }
-        ruleEngine.interrupt(); publish(); return state();
+        for (let i=0;i<5;i++) if (JSON.stringify(old[i]) !== JSON.stringify(value[i])) ruleEngine.interrupt(undefined,i);
+        publish(); return state();
       }
       if (command === 'period-options' || command === 'period-test') {
         if (!allowed('ui',command,value,gate.locked)) throw Error('Opções inválidas');
