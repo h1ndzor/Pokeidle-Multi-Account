@@ -15,6 +15,8 @@ function allowed(origin, command, value, locked = false) {
     return Object.keys(value).length === keys.length && keys.every(k => k === 'minutes'
       ? [0,5,15,30,60].includes(value[k]) : typeof value[k] === 'string' && value[k].length <= 256);
   }
+  if (command === 'schedule-save') return origin === 'ui' && value && Object.keys(value).length === 2 &&
+    Number.isInteger(value.id) && value.id >= 0 && value.id < 4 && require('./schedule').valid(value.pref);
   if (command === 'release-notes-dismiss') return origin === 'ui' && value === undefined;
   if (command === 'profile-apply') return origin === 'ui' && require('./performance-profiles').valid(value);
   if (command === 'profile-undo') return origin === 'ui' && value === undefined;

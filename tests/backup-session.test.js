@@ -364,7 +364,7 @@ function loadMain(disk) {
   const end = main.indexOf(tail, start);
   assert.ok(start > 0 && end > start, 'o carregamento das preferências está onde se espera');
   const layout = require('../src/ui-layout'), torre = require('../src/torre-auto');
-  const context = { profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
+  const context = { schedule: require('../src/schedule'), profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
     choicePrefs: require("../src/torre-escolha-pref").choicePrefs,
     seenVersionOf: require('../src/release-notes').seenVersionOf, // A versão já vista das novidades (release-notes.js).
     normalizeViewMode: layout.normalizeViewMode, normalizeConfig: require('../src/twitch-farm').normalizeConfig, normalizeLight: require('../src/light-mode').normalizeLight,

@@ -22,3 +22,13 @@ test('ocupação adia novamente; saltos civis não ignoram carência monotônica
  assert.equal(decision({...s,busy:true,mono:d.until,until:d.until}).action,'defer');
  for(const change of [{locked:true},{manual:false},{date:new Date(NaN)}]) assert.equal(decision({...s,...change}),null);
 });
+test('comando só da tela principal desbloqueada e backup estrito',()=>{
+ const {allowed}=require('../src/command-guard'), {exportOf,parseBackup}=require('../src/backup');
+ for(const origin of ['rail','recovery','status','lock','focus-column']) assert.equal(allowed(origin,'schedule-save',{id:0,pref}),false);
+ assert.ok(allowed('ui','schedule-save',{id:3,pref}));
+ assert.ok(!allowed('ui','schedule-save',{id:4,pref}));
+ assert.ok(!allowed('ui','schedule-save',{id:1,pref},true));
+ const schedules=[pref,...normalize(null).slice(1)], file=exportOf({schedules});
+ assert.deepEqual(parseBackup(JSON.stringify(file)).preferencias.schedules,schedules);
+ file.preferencias.schedules[2].secret='abc';assert.ok(!parseBackup(JSON.stringify(file)).preferencias.schedules);
+});

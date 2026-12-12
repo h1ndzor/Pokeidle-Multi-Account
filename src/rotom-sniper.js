@@ -227,6 +227,7 @@ function createRotomSniper({ folder, options, save, sessionOf, isActive, label, 
       changed();
     },
     closeCockpit,
+    cockpitOpen: i => cockpits.has(i),
     closeAll() { for (const i of [...cockpits.keys()]) closeCockpit(i); },
     loaded: i => ids.has(i),
     state() {

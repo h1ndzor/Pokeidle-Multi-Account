@@ -322,6 +322,7 @@ function createMonitor({ accounts, label, options, focused = () => null, saveVot
     // Lembrete com notificação (respeita "Lembretes" nos alertas). Uma conta só: o clique abre a conta.
     remind: (text, ids = []) => { push(ids.length === 1 ? ids[0] : null, 'reminders', text); changed(); },
     problemOf: i => active.get(i) ?? null,
+    safeToHibernate: i => debuggers.has(i) && games.get(i)?.safeToHibernate() === true,
     accountState(i) {
       const g = games.get(i);
       if (!g) return null;

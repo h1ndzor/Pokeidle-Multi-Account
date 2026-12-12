@@ -76,7 +76,8 @@ const windowsMemory = require('./windows-memory');
 const privateSet = windowsMemory.sampler(() => app.getAppMetrics(),
   () => appLog.warn('memoria', 'Não foi possível ler o working set privado.'));
 let profileUndo = null;
-let config = { appearance: appearanceOf(), performanceProfile: 'Equilibrado', rail: normalizeRail(), focusColumn: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
+const schedule = require("./schedule");
+let config = { appearance: appearanceOf(), performanceProfile: 'Equilibrado', schedules: schedule.normalize(null), rail: normalizeRail(), focusColumn: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true, objetivos: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null, reportBounds: null,
@@ -104,6 +105,7 @@ try {
   config.focusColumn = normalizeRail(saved.focusColumn);
   config.twitch = normalizeConfig(saved.twitch);
   config.objectives = { tasks: sanitizeTasks(saved.objectives?.tasks) };
+  config.schedules = schedule.normalize(saved.schedules);
   config.accountCount = saved.accountCount === 3 ? 3 : 4;
   config.viewMode = normalizeViewMode(saved.viewMode);
   config.alerts = saved.alerts !== false; config.autoRecover = saved.autoRecover === true;
@@ -735,11 +737,11 @@ function state() {
   const kick = { enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { passwordLock: gate.state(), performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
+  return { schedules: config.schedules, passwordLock: gate.state(), performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify },
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, page, addressOpen: page !== 'contas', headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
-    id: i, name: config.names[i], color: config.colors[i], recovery: recovery[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
+    id: i, manualEnabled: config.enabled[i], hibernated: config.enabled[i] && !a.view, name: config.names[i], color: config.colors[i], recovery: recovery[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
     sniper: { enabled: config.sniper.enabled[i], loaded: sniper.loaded(i) }, hunt: { enabled: config.hunt.enabled[i], loaded: hunt.loaded(i) },
     ultra: ultra.stateOf(i), passe: passe.stateOf(i), passeAuto: config.passeAuto[i], passeRemind: config.passeRemind[i] !== false, daily: dailyOf(i), game: a.view ? monitor.accountState(i) : null,
     torreAuto: { enabled: config.torreAuto.enabled[i], alvo: config.torreAuto.alvo[i], hour: config.torreAuto.hour[i], remind: config.torreAuto.remind[i] !== false, remindHour: config.torreAuto.remindHour[i], status: torreAuto.status(i) },
@@ -1075,17 +1077,51 @@ function createAccount(i) {
     return account;
 }
 const changingAccounts = new Set();
-async function setAccountEnabled(id, enabled, accountCount = config.accountCount) {
+const scheduleUntil = [0,0,0,0];
+function scheduledDecision(id) {
+  const acct = accounts[id], pref = config.schedules[id];
+  if (!acct || !config.enabled[id] || id >= config.accountCount || closing || gate.locked ||
+      (!pref.enabled && acct.view)) return null;
+  const date = new Date(), mono = performance.now();
+  const busy = acct.view && (!monitor.safeToHibernate(id) || inProtectedPlace(monitor.accountState(id)) ||
+    torreAuto.busy(id) || choiceRunner.blocked(id) || passe.summary().busy || ultra.summary().busy ||
+    sniper.state().busy || hunt.state().busy || sniper.cockpitOpen(id) || acct.votePopups.isOpen());
+  return schedule.decision({pref,date,mono,until:scheduleUntil[id],locked:gate.locked,manual:config.enabled[id],awake:!!acct.view,busy});
+}
+async function applySchedule(id) {
+  if (changingAccounts.has(id)) return;
+  try {
+    const next = scheduledDecision(id);
+    if (!next) return;
+    if (next.action === 'defer') { scheduleUntil[id] = next.until; return; }
+    await setAccountEnabled(id,next.action === 'wake',config.accountCount,true);
+  } catch {
+    scheduleUntil[id] = performance.now()+300000;
+    appLog.error('agenda', `Conta ${id+1}: falha ao aplicar horário.`);
+  }
+}
+async function setAccountEnabled(id, enabled, accountCount = config.accountCount, automatic = false) {
   if (changingAccounts.has(id)) throw new Error('Aguarde a alteração desta conta.');
   changingAccounts.add(id);
   try {
   const old = accounts[id];
-  if (Boolean(old.view) === enabled && accountCount === config.accountCount) return;
+  if (!automatic && config.enabled[id] === enabled && accountCount === config.accountCount) return;
   if (!enabled && old.view) await old.view.webContents.session.cookies.flushStore();
   if (closing || !win || win.isDestroyed()) return;
+  if (automatic) {
+    // A gravação dos cookies pode demorar: conferir de novo antes de fechar a view.
+    const fresh = scheduledDecision(id);
+    if (fresh?.action !== (enabled ? 'wake' : 'sleep')) {
+      if (fresh?.action === 'defer') scheduleUntil[id] = fresh.until;
+      return;
+    }
+    scheduleUntil[id] = fresh.until;
+  } else {
   const previous = config.enabled[id], previousCount = config.accountCount;
   config.enabled[id] = enabled; config.accountCount = accountCount;
   try { save(); } catch (error) { config.enabled[id] = previous; config.accountCount = previousCount; throw error; }
+  if (enabled && config.schedules[id].enabled && !schedule.inside(config.schedules[id],new Date())) enabled = false;
+  }
   if (Boolean(old.view) === enabled) { layout(); updateMetrics(); return; }
   if (enabled) {
     accounts[id] = createAccount(id);
@@ -1099,7 +1135,8 @@ async function setAccountEnabled(id, enabled, accountCount = config.accountCount
     accounts[id] = { view: null, status: 'Desativada', linkStatus: '' };
     if (selected === id) selected = null;
   }
-  layout(); updateMetrics();
+  if (automatic) appLog.info('agenda', `Conta ${id+1}: ${enabled ? 'reativada' : 'hibernada'}.`);
+  layout(); updateMetrics(); publish();
   } finally { changingAccounts.delete(id); }
 }
 // Posição salva só vale se ainda cair numa tela conectada (um monitor pode ter sido desligado).
@@ -1129,7 +1166,7 @@ function createWindow(startHidden) {
     else win.maximize();
   }
   Menu.setApplicationMenu(null);
-  accounts = Array.from({ length: 4 }, (_, i) => config.enabled[i] ? createAccount(i) : { view: null, status: 'Desativada', linkStatus: '' });
+  accounts = Array.from({ length: 4 }, (_, i) => config.enabled[i] && (!config.schedules[i].enabled || schedule.inside(config.schedules[i], new Date())) ? createAccount(i) : { view: null, status: 'Desativada', linkStatus: '' });
   win.webContents.on('will-navigate', event => event.preventDefault());
   installReloadKeys(win.webContents);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -1181,7 +1218,7 @@ function createWindow(startHidden) {
   if (gate.locked) lockView.webContents.focus();
   accounts.forEach((account, i) => void startAccount(account, i));
   applyKeepAwake();
-  networkTimer = setInterval(() => { if (!closing && !net.isOnline()) accounts.forEach(a => a.health?.fail('Rede indisponível no Windows')); }, 15000);
+  networkTimer = setInterval(() => { accounts.forEach((_,i) => void applySchedule(i)); if (!closing && !net.isOnline()) accounts.forEach(a => a.health?.fail('Rede indisponível no Windows')); }, 15000);
   networkTimer.unref();
   // Estado do ULTRA de cada conta (a pessoa também pode ligar ou sair pelo próprio jogo) e prêmio do Passe disponível.
   ultraTimer = setInterval(() => { if (!closing && win && !win.isMinimized()) void ultra.refreshAll(); }, 20000);
@@ -1234,10 +1271,11 @@ function createWindow(startHidden) {
 // perderia a tentativa: o app pergunta e pode esperar todas saírem desses lugares.
 const BUSY_PLACES = ['arena', 'torre', 'mistico', 'safari'];
 let restartTimer = null;
+const inProtectedPlace = game => game && BUSY_PLACES.includes(game.place);
 function busyAccounts() {
   return accounts.map((a, i) => {
     const game = a.view ? monitor.accountState(i) : null;
-    return game && BUSY_PLACES.includes(game.place) ? `${config.names[i]} (${game.placeName})` : null;
+    return inProtectedPlace(game) ? `${config.names[i]} (${game.placeName})` : null;
   }).filter(Boolean);
 }
 function stopWaitingRestart() { clearInterval(restartTimer); restartTimer = null; }
@@ -1741,6 +1779,13 @@ else {
         const targets = [0, 1, 2, 3].filter(i => i !== from && sniper.loaded(i) && accounts[i]?.view);
         if (!targets.length) throw new Error('Nenhuma outra conta ativa está com o Rotom Sniper carregado.');
         await sniper.copyRules(from, targets);
+      }
+      else if (command === 'schedule-save') {
+        if (!allowed('ui',command,value) || value.id >= config.accountCount) throw Error('Agenda inválida.');
+        const {id,pref} = value, previous = config.schedules[id];
+        config.schedules[id] = pref;
+        try { save(); } catch (error) { config.schedules[id] = previous; throw error; }
+        await applySchedule(id);
       }
       else if (command === 'account-count') {
         if (![3, 4].includes(value)) throw new Error('Escolha 3 ou 4 contas.');

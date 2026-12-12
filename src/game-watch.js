@@ -185,6 +185,8 @@ function createGameState({ now = Date.now } = {}) {
 
   return {
     onFrame,
+    safeToHibernate: () => socketOpen && welcomed && fields !== null && now() >= lastFrameAt &&
+      now()-lastFrameAt < 60000 && ['centro','casa','hunt'].includes(place()),
     choiceHandshake(sent) { handshake = Number.isFinite(sent) ? sent : null; },
     choiceClock,
     choiceBlocksSwap: () => rewardFloor !== null,

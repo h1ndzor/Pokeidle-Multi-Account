@@ -38,7 +38,7 @@ const ALLOWED = [
   'order', 'torreAuto', 'torreSwap', 'passeAuto', 'passeRemind', 'url',
   // Contas ligadas, zoom de cada conta ampliada, manter o computador acordado, recuperação automática e avisos de cada
   // conta: só marcas de ligado e números, sem segredo.
-  'autoRecover', 'enabled', 'zoomFull', 'keepAwake', 'accountAlerts'
+  'schedules', 'autoRecover', 'enabled', 'zoomFull', 'keepAwake', 'accountAlerts'
 ];
 
 // Servidor do jogo: ele próprio ou um subdomínio (beta.pokeidle.io, por exemplo).
@@ -104,6 +104,7 @@ function pick(source, state, countUnknown = false) {
       if (!keys.includes(key)) continue;
       const deep = state.deep, item = from(source[key], 1, key, state);
       // O endereço do jogo tem regra própria: se não é do servidor do jogo, a chave fica fora e entra na conta.
+      if (key === 'schedules' && !(Array.isArray(item) && item.length === 4 && item.every(require('./schedule').valid))) { drop(state); continue; }
       if (key === 'performanceProfile' && item !== null && !require('./performance-profiles').valid(item)) { drop(state); continue; }
       if (item !== DROP && key === 'url' && !gameURL(item)) { drop(state); continue; }
       if (item !== DROP && state.deep === deep) out[key] = item; // Estrutura funda demais: a chave inteira fica fora.

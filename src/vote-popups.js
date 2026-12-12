@@ -40,6 +40,7 @@ function createVotePopups({ parent, session, accountId }) {
     wc.on('did-create-window', register);
   }
   return {
+    isOpen: () => windows.size > 0,
     response() { return windows.size < 8 ? { action: 'allow', overrideBrowserWindowOptions: options() } : { action: 'deny' }; },
     register,
     open(url) {
