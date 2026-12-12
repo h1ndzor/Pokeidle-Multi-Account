@@ -16,6 +16,8 @@ const { isVoteURL, createVotePopups } = require('./vote-popups');
 const { recoveryOf } = require('./recovery-card');
 const { createHealth } = require('./account-health');
 const { createRotomSniper, isHunt } = require('./rotom-sniper');
+const alertRules = require('./alert-rules');
+const ruleEngine = alertRules.create();
 const { createMonitor } = require('./monitor');
 const { choicePrefs, saveChoice } = require('./torre-escolha-pref');
 const { createChoiceRunner } = require('./torre-escolha-run');
@@ -94,6 +96,7 @@ let config = { appearance: appearanceOf(), performanceProfile: 'Equilibrado', sc
   accountAlerts: { windows: [true, true, true, true], remote: [true, true, true, true] },
   // "Não incomodar" (Ajustes → Alertas): janela do relógio do computador em que os avisos ficam só na Atividade, menos shiny e lendário.
   // O modo privacidade faz os avisos saírem sem detalhes da conta. Os dois começam desligados.
+  alertRules: [],
   periodSummary: { ...periods.defaults },
   quietHours: { ...QUIET_DEFAULTS }, privateAlerts: false,
   // Posição de cada conta na grade e na barra: order[posição] = conta. Login e dados continuam presos à conta.
@@ -168,6 +171,7 @@ try {
   config.accountAlerts.windows = bools(saved.accountAlerts?.windows, true) ?? config.accountAlerts.windows;
   config.accountAlerts.remote = bools(saved.accountAlerts?.remote, true) ?? config.accountAlerts.remote;
   // Os horários são conferidos aqui: janela inválida no arquivo volta desligada, com o padrão (quiet-hours.js).
+  config.alertRules = alertRules.valid(saved.alertRules) ? saved.alertRules : [];
   config.periodSummary = periods.validPref(saved.periodSummary) ? saved.periodSummary : { ...periods.defaults };
   config.quietHours = quietOf(saved.quietHours); config.privateAlerts = privacyOf(saved.privateAlerts);
   if (isOrder(saved.order)) config.order = [...saved.order];
@@ -229,7 +233,7 @@ const dialog = {
   showMessageBoxSync: (...args) => nativeDialog.showMessageBoxSync(...args)
 };
 function enterLock() {
-  lockEpoch++;
+  lockEpoch++; ruleEngine.interrupt();
   trayPopup?.closePopup();
   activeMenu?.closePopup(win);
   for (const owner of dialogOwners) if (!owner.isDestroyed()) owner.destroy();
@@ -458,6 +462,8 @@ function flushRare() {
 setInterval(flushRare, 5000).unref();
 app.on('before-quit', flushRare);
 const monitor = createMonitor({
+  ruleSample: (id,wc,data) => !closing && !gate.locked && accounts[id]?.view?.webContents === wc ? ruleEngine.sample(config.alertRules,id,data,performance.now()) : [],
+  ruleForget: id => ruleEngine.interrupt(id),
   recordRare: (id,key)=>{ rare.record(id,key); periodStats.record(id,key,Date.now()); },
   periodSample: (id,result,wc)=>periodStats.sample(id,result,!!(accounts[id]?.view?.getVisible() && win?.isVisible() && !win.isMinimized() && !gate.locked),Date.now(),wc),
   diagnose: (id, status) => {
@@ -811,7 +817,7 @@ function state() {
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
   return { schedules: config.schedules, passwordLock: gate.state(), performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify }, quietHours: { ...config.quietHours, active: isQuiet(config.quietHours, new Date()) }, privateAlerts: config.privateAlerts,
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
-    periodSummary: { ...config.periodSummary }, remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
+    alertRules: config.alertRules, periodSummary: { ...config.periodSummary }, remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     rareLines: rareWriteFailed ? [...rare.lines(), 'Falha ao salvar; nova tentativa automática.'] : rare.lines(), memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, page, addressOpen: page !== 'contas', headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
     id: i, manualEnabled: config.enabled[i], hibernated: config.enabled[i] && !a.view, name: config.names[i], color: config.colors[i], recovery: recovery[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
     sniper: { enabled: config.sniper.enabled[i], loaded: sniper.loaded(i) }, hunt: { enabled: config.hunt.enabled[i], loaded: hunt.loaded(i) },
@@ -1580,6 +1586,12 @@ else {
         if (!Number.isSafeInteger(value?.activity) || value.activity < 0) throw new Error('Valor inválido');
         activityBadge = value.activity;
         publishRail(state()); return null;
+      }
+      if (command === 'alert-rules') {
+        if (!allowed('ui', command, value, gate.locked)) throw Error('Regras inválidas.');
+        const old = config.alertRules; config.alertRules = value;
+        try { save(); } catch (error) { config.alertRules = old; throw error; }
+        ruleEngine.interrupt(); publish(); return state();
       }
       if (command === 'period-options' || command === 'period-test') {
         if (!allowed('ui',command,value,gate.locked)) throw Error('Opções inválidas');

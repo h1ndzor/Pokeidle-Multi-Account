@@ -15,3 +15,10 @@ test('drop é evento, não estado; sem leitura exige janela observada',()=>{
  const m=[{...rule,type:'missing'}];for(let t of [0,4,5,6,7,8])assert.equal(e.sample(m,1,{missing:true},t*60000).length,0);
  assert.equal(e.sample(m,1,{missing:true},540000).length,1);
 });
+test('backup e interface autorizada',()=>{
+ const {exportOf}=require('../src/backup'),{allowed}=require('../src/command-guard');
+ assert.deepEqual(exportOf({alertRules:[rule]}).preferencias,{alertRules:[rule]});
+ assert.deepEqual(exportOf({alertRules:[{...rule,x:''}]}).preferencias,{});
+ for (const origin of ['rail','lock','status']) assert.equal(allowed(origin,'alert-rules',[rule]),false);
+ assert.equal(allowed('ui','alert-rules',[rule],true),false);assert.equal(allowed('ui','alert-rules',[rule]),true);
+});

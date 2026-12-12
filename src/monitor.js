@@ -41,7 +41,7 @@ const memoryLimit = (limitMb, baseline) => Math.max(limitMb, baseline ? Math.rou
 const PLACE_NAMES = { hunt: 'Caçando', centro: 'Centro Pokémon', casa: 'Casa', arena: 'Arena do Boss', torre: 'Torre Eterna',
   mistico: 'Místico', safari: 'Safari', login: 'Tela de login', outro: 'No jogo' };
 
-function createMonitor({ periodSample = () => {}, recordRare = () => {}, accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, diagnose = () => {}, observe = () => {}, disconnect = () => {}, forward = () => {}, muted = () => false, now = Date.now,
+function createMonitor({ ruleSample = () => [], ruleForget = () => {}, periodSample = () => {}, recordRare = () => {}, accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, diagnose = () => {}, observe = () => {}, disconnect = () => {}, forward = () => {}, muted = () => false, now = Date.now,
   every = (fn, ms) => { const t = setInterval(fn, ms); t.unref?.(); return t; }, stop = clearInterval,
   at = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, cancel = clearTimeout }) {
   const games = new Map(); // conta -> createGameState()
@@ -82,6 +82,12 @@ function createMonitor({ periodSample = () => {}, recordRare = () => {}, account
     try { forward({ account, type, text }); } catch { /* O envio nunca atrapalha o monitor. */ }
     return item;
   }
+  function evaluateRules(id,wc,data) {
+    for (const {type,text} of ruleSample(id,wc,data)) {
+      const entry = remember(id,type,text);
+      if (!entry.silenced && allowed(type)) notify({title:'Conta '+(id+1),body:text,account:id});
+    }
+  }
   // Notificação já agrupada: até 4 linhas por conta a cada BATCH_MS. O aviso silenciado fica de fora da notificação.
   function push(i, type, text) {
     const item = remember(i, type, text);
@@ -121,7 +127,7 @@ function createMonitor({ periodSample = () => {}, recordRare = () => {}, account
         // Um socket já aberto quando o vigia ligou é adotado pelo primeiro frame do jogo.
         if (!socketId && !ignored.has(params.requestId) && String(params.response.payloadData).startsWith('{"t":')) adopt(params.requestId);
         if (params.requestId !== socketId) return;
-        for (const e of state.onFrame(params.response.payloadData)) push(i, e.type, e.text);
+        for (const e of state.onFrame(params.response.payloadData)) { push(i, e.type, e.text); if (e.type === 'drop') evaluateRules(i,wc,{drop:true}); }
         try { observe(i, state); } catch { /* Um erro na Torre não pode parar o vigia. */ }
       } else if (method === 'Network.webSocketCreated') {
         if (gameHost(params?.url)) adopt(params.requestId); else ignored.add(params?.requestId);
@@ -209,7 +215,7 @@ function createMonitor({ periodSample = () => {}, recordRare = () => {}, account
       if (readings.get(id) !== status) { readings.set(id, status); diagnose(id, status); }
     }
     await Promise.all(accounts().map(async ({ id, wc }) => {
-      if (probing.get(id) === wc) { report(id, 'consulta pendente'); return; }
+      if (probing.get(id) === wc) { report(id, 'consulta pendente'); evaluateRules(id,wc,{missing:true}); return; }
       probing.set(id, wc);
       const current = () => probing.get(id) === wc;
       try {
@@ -218,6 +224,7 @@ function createMonitor({ periodSample = () => {}, recordRare = () => {}, account
         report(id, !result?.inGame ? 'fora do jogo' : !result.session ? 'sem sessão de caça' : 'sessão disponível');
         const state = game(id);
         state.setProbe(result);
+        evaluateRules(id,wc,{...(result?.inGame ? state.summary() : {}),missing:!result?.inGame});
         periodSample(id,result,wc);
         for (const p of Array.isArray(result?.purchases) ? result.purchases.slice(0, 20) : []) push(id, 'sniper', purchaseText(p));
         checkProblem(id, state);
@@ -226,7 +233,7 @@ function createMonitor({ periodSample = () => {}, recordRare = () => {}, account
         checkReload(id, state);
         updateLives();
         changed();
-      } catch { if (current()) report(id, 'consulta falhou'); }
+      } catch { if (current()) { report(id, 'consulta falhou'); evaluateRules(id,wc,{missing:true}); } }
       finally { if (current()) probing.delete(id); }
     }));
   }
@@ -317,6 +324,7 @@ function createMonitor({ periodSample = () => {}, recordRare = () => {}, account
       if (wc && !debuggers.has(i)) attach(i, wc); // o depurador cai junto com um processo interrompido
     },
     forget(i) {
+      ruleForget(i);
       probing.delete(i); readings.delete(i);
       paceAlerted.delete(i);
       detach(i);
