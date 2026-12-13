@@ -12,6 +12,7 @@
     for (const a of state.accounts.filter(a=>a.enabled)) add('Ampliar conta '+String(a.id+1).padStart(2,'0'),'report-focus',a.id);
     for (const [id,label] of [['ultra','ULTRA'],['passe','Passe'],['mute-all','Silenciar todas']]) add(label,'button',id);
     add('Relatório flutuante','report-toggle');
+    add(state.miniReport?'Relatório · modo normal':'Relatório · modo mini','report-mini',!state.miniReport,'faixa flutuante');
     for (const [name,key,action] of [['trilho','rail','rail-collapse'],['coluna do Foco','focusColumn','focus-collapse']])
       add((state[key]?.collapsed?'Expandir ':'Recolher ')+name,action,!state[key]?.collapsed);
     for (const [key,label] of [['gelo','Gelo'],['brasa','Brasa'],['nevoa','Névoa']]) add('Paleta · '+label,'set-palette',key);

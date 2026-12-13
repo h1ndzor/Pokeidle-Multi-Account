@@ -566,3 +566,19 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
 }
 #auto-hunt-accounts > div { align-content: start; grid-template-columns: minmax(0, 1fr); }
+
+#history-section summary { cursor:pointer; font-weight:700; }
+.history-tools { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px; }
+#history-export { margin-left:auto; }
+#history-note { color:var(--text-dim); font-size:12px; }
+#history-chart { overflow:auto; }
+#history-chart table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; text-align:right; }
+#history-chart :is(th,td) { padding:5px 9px; white-space:nowrap; }
+#history-chart th:first-child { text-align:left; }
+#history-chart tbody th { color:var(--text-dim); font-weight:500; }
+#history-chart tbody tr:nth-child(odd) { background:var(--ink-700); }
+#history-chart td { width:25%; }
+#history-chart progress { display:block; width:100%; height:5px; margin-top:3px; appearance:none; }
+#history-chart progress::-webkit-progress-bar { background:var(--ink-600); border-radius:4px; }
+#history-chart progress::-webkit-progress-value { background:var(--signal); border-radius:4px; }
+#history-section .history-tools select { width:auto; min-width:130px; }

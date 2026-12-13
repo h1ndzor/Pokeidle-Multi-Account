@@ -1,4 +1,5 @@
 // Dias civis locais; o envio sempre descreve dias já fechados.
+const history = require('./history');
 const defaults = { daily:false, weekly:false, hour:22 };
 function validPref(p) {
   try { return !!p && Object.keys(p).length === 3 && Object.keys(defaults).every(k => Object.hasOwn(p,k)) &&
@@ -11,15 +12,10 @@ function period(now,weekly,hour) {
   if (weekly) end = move(end,-end.getDay());
   return Array.from({length:weekly?7:1},(_,i)=>day(move(end,i-(weekly?7:1))));
 }
-const max = Math.floor(Number.MAX_SAFE_INTEGER/64);
+const max = history.MAX_VALUE;
 const number = n => Number.isSafeInteger(n) && n>=0 && n<=max;
 const blank = ()=>Array.from({length:4},()=>[null,null,0,0,0]); // XP, gold, abates, shinies, milissegundos
-const dateKey = k => typeof k==='string' && /^\d{4}-\d\d-\d\d$/.test(k) && day(new Date(k+'T12:00:00'))===k;
-function valid(s) {
-  return s && Object.keys(s).sort().join(',')==='daily,days,weekly' && [s.daily,s.weekly].every(x=>x===null||dateKey(x)) &&
-    s.days && typeof s.days==='object' && !Array.isArray(s.days) && Object.keys(s.days).length<=16 &&
-    Object.entries(s.days).every(([k,rows])=>dateKey(k)&&Array.isArray(rows)&&rows.length===4&&rows.every(r=>Array.isArray(r)&&r.length===5&&r.every((v,i)=>number(v)||i<2&&v===null)));
-}
+function valid(s) { try { history.migrate(s); return true; } catch { return false; } }
 function format(days, keys, privacy,count) {
   const rows=blank(), total=[null,null,null,null,null];
   for(const k of keys) if(days[k]) days[k].forEach((r,i)=>r.forEach((v,j)=>{if(v!==null) rows[i][j]=(rows[i][j]??0)+v;}));
@@ -30,13 +26,14 @@ function format(days, keys, privacy,count) {
   return [keys.length===1?keys[0]:keys[0]+' a '+keys.at(-1),...(privacy?[]:used.map((r,i)=>'Conta '+(i+1)+' — '+show(r))),'Total — '+show(total)].join('\n');
 }
 function open(file,fs) {
-  let s={days:{},daily:null,weekly:null},dirty=false,blocked=false;
-  try { if(fs.statSync(file).size>32768) throw Error(); const v=JSON.parse(fs.readFileSync(file,'utf8')); if(!valid(v)) throw Error(); s=v; }
+  let s=history.empty(),dirty=false,blocked=false;
+  try { if(fs.statSync(file).size>history.MAX_FILE_BYTES) throw Error(); const raw=JSON.parse(fs.readFileSync(file,'utf8')); s=history.migrate(raw); dirty=raw.version!==history.SCHEMA_VERSION; }
   catch(e){blocked=e.code!=='ENOENT';}
   const prev=[];
-  function row(t,id){const k=day(new Date(t)); s.days[k]??=blank(); for(const old of Object.keys(s.days).sort().slice(0,-16)) delete s.days[old]; dirty=true;return s.days[k][id];}
+  function row(t,id){const k=day(new Date(t)); s.days[k]??=blank(); history.prune(s); dirty=true;return s.days[k][id];}
   function flush(){if(blocked||!dirty)return;fs.writeFileSync(file+'.tmp',JSON.stringify(s),{mode:0o600});fs.renameSync(file+'.tmp',file);dirty=false;}
-  return {flush, record(id,key,t){if(!blocked&&Number.isInteger(id)&&id>=0&&id<4&&[0,2].includes(key)){const r=row(t,id),j=key===2?2:3;r[j]=Math.min(max,r[j]+1);}},
+  return {flush, snapshot(){if(blocked)throw Error('Arquivo de resumo inválido.');return history.migrate(s);},
+    record(id,key,t){if(!blocked&&Number.isInteger(id)&&id>=0&&id<4&&[0,2].includes(key)){const r=row(t,id),j=key===2?2:3;r[j]=Math.min(max,r[j]+1);}},
     sample(id,result,active,t,source){if(blocked||!Number.isInteger(id)||id<0||id>3)return;
       const p=prev[id],v=result?.session;
       prev[id]=result?.inGame?{t,source,nick:result.nick,active,ms:v?.ms,values:[v?.xpTreinador,v?.gold]}:null;

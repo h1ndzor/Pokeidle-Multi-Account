@@ -354,3 +354,9 @@ Se já usava o vigia da Kick, reinstale o script fornecido em Ajustes e recarreg
 Em **Ajustes → Aparência → Atalhos**, selecione o campo da ação e pressione a nova combinação. As combinações padrão ficam reservadas às respectivas ações, mesmo depois de alteradas. Tab ou Esc sai do campo. Ctrl+Alt+1 a 5, Ctrl+Alt+S, Ctrl+Alt+P e as teclas de recarga continuam fixos. **Restaurar padrões** também desliga o atalho global.
 
 Somente **Mostrar/ocultar o app** pode atuar em segundo plano. Começa desligado; se outro programa usar a combinação, escolha outra. Durante o bloqueio por senha, o atalho é suspenso. Ao desbloquear, o app tenta registrá-lo novamente. O backup inclui apenas combinações validadas e sempre restaura o atalho global desligado.
+
+### Histórico de sessões
+
+Em **Atividade → Histórico de sessões**, escolha 14 dias ou 8 semanas (domingo a sábado) e uma conta ou Total. Use **Atualizar** para reler o acumulado local. Compare as barras dentro de cada coluna: XP/h, ouro/h e abates. O asterisco marca o período em andamento e o traço indica dado indisponível. A retenção é de 90 dias, fora do backup e do relatório de problema.
+
+**Exportar CSV** salva os dois períodos, independentemente dos filtros, sem nicks (conta 0 = total). No modo privacidade, tanto a tela quanto o arquivo trazem apenas totais. Desbloqueie o aplicativo antes de exportar. No Excel, se necessário, importe de Texto/CSV com UTF-8, delimitador vírgula e ponto decimal.

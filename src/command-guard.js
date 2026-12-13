@@ -20,6 +20,7 @@ function allowed(origin, command, value, locked = false) {
   if (command === 'alert-rules') return origin === 'ui' && require('./alert-rules').valid(value);
   if(command==='period-options') return origin==='ui' && require('./period-summary').validPref(value);
   if(command==='period-test') return origin==='ui' && value===undefined;
+  if (command === 'history-read' || command === 'history-export') return origin === 'ui' && value === undefined;
   if (command === 'rare-reset' || command === 'password-now') return origin === 'ui' && value === undefined;
   if (command === 'password-save' || command === 'password-remove') {
     if (origin !== 'ui' || !value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -40,6 +41,7 @@ function allowed(origin, command, value, locked = false) {
   if (origin === 'focus-column') return command === 'focus-collapse' ? typeof value === 'boolean' : command === 'focus-switch' && Number.isInteger(value) && value >= 0 && value < 4;
   if (origin === 'ui' && ['command-overlay','focus-collapse','rail-collapse'].includes(command)) return typeof value === 'boolean';
   if (origin === 'ui' && command === 'report-focus') return Number.isInteger(value) && value >= 0 && value < 4;
+  if (origin === 'ui' && command === 'report-mini') return typeof value === 'boolean';
   if (origin === 'ui' && typeof command === 'string' && command.startsWith('set-')) return require('./appearance').validAppearance(command.slice(4), value);
   if (origin === 'ui' && LOG_COMMANDS.includes(command)) return value === undefined;
   if (origin === 'ui' && BACKUP_COMMANDS.includes(command)) return value === undefined;

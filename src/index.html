@@ -157,7 +157,19 @@
             </section>
             <section id="activity-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-activity" tabindex="-1" hidden>
               <div class="section-head"><h2>Atividade</h2><button id="activity-read" type="button">Marcar tudo como lido</button></div>
-              <p class="section-desc">Os avisos mais recentes das contas e da Kick, por dia. O histórico zera quando o app fecha.</p>
+              <p class="section-desc">Os avisos mais recentes das contas e da Kick, por dia. A lista de avisos zera quando o app fecha.</p>
+              <details class="card" id="history-section">
+                <summary>Histórico de sessões</summary>
+                <div class="history-tools">
+                  <select id="history-period" aria-label="Período"><option value="daily">14 dias</option><option value="weekly">8 semanas</option></select>
+                  <select id="history-account" aria-label="Conta"></select>
+                  <button type="button" id="history-refresh">Atualizar</button>
+                  <button type="button" id="history-export" class="action-primary">Exportar CSV</button>
+                </div>
+                <p id="history-note">* Período parcial · — Sem dados · CSV: ambos os períodos, todas as contas ou só totais no modo privado.</p>
+                <div id="history-status" role="status"></div>
+                <div id="history-chart"></div>
+              </details>
               <details id="rare-section"><summary>Raros e shinies</summary>
                 <div id="rare-lines"></div>
                 <p>Encontros: indisponível. Abates não incluem todos os encontros. Taxa observada por encontro: indisponível. Referência shiny: 1 em 24.000 encontros. Abaixo de 24.000 encontros, a amostra é pequena; não tire conclusões.</p>

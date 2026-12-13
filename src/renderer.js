@@ -470,6 +470,89 @@ rareButton.onclick = () => {
   else { rareButton.textContent = 'Confirmar zeragem de todas as contas?'; rareTimer = setTimeout(cancelRare, 5000); }
 };
 rareButton.onblur = cancelRare;
+// Histórico sob demanda: descarta respostas atrasadas ao fechar, bloquear ou trocar privacidade.
+const historySection = document.querySelector('#history-section');
+const historyPeriod = document.querySelector('#history-period');
+const historyAccount = document.querySelector('#history-account');
+const historyChart = document.querySelector('#history-chart');
+const historyExport = document.querySelector('#history-export');
+const historyStatus = document.querySelector('#history-status');
+let historyData, historyContext, historyRequest = 0;
+function clearHistoryView() {
+  historyRequest++;
+  historyData = null;
+  historyChart.replaceChildren();
+  historyAccount.replaceChildren();
+  historyStatus.textContent = '';
+}
+function drawHistory() {
+  if (!historyData) return;
+  const rows = historyData[historyPeriod.value].slice().reverse();
+  const metrics = ['xpH', 'goldH', 'kills'];
+  const values = rows.map(row => historyData.privacy || historyAccount.value === 'total'
+    ? row.total : row.accounts[Number(historyAccount.value)]);
+  const maxima = metrics.map(key => Math.max(1, ...values.map(row => row[key] ?? 0)));
+  const short = date => date.slice(8) + '/' + date.slice(5, 7);
+  const table = document.createElement('table');
+  table.setAttribute('aria-label', 'Histórico de sessões');
+  function cell(row, tag, text) {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    row.append(el);
+    return el;
+  }
+  const head = table.createTHead().insertRow();
+  for (const label of ['Período', 'XP/h', 'Ouro/h', 'Abates']) cell(head, 'th', label);
+  const body = table.createTBody();
+  rows.forEach((period, i) => {
+    const tr = body.insertRow();
+    const date = short(period.start) + (period.days === 7 ? ' – ' + short(period.end) : '');
+    cell(tr, 'th', date + (period.partial ? ' *' : '')).scope = 'row';
+    metrics.forEach((key, j) => {
+      const value = values[i][key];
+      const td = cell(tr, 'td', value === null ? '—' : value.toLocaleString('pt-BR', {maximumFractionDigits:2}));
+      if (value === null) return;
+      const bar = document.createElement('progress');
+      bar.setAttribute('aria-hidden', 'true');
+      bar.max = maxima[j];
+      bar.value = value;
+      td.append(bar);
+    });
+  });
+  historyChart.replaceChildren(table);
+}
+async function loadHistory() {
+  const account = historyAccount.value;
+  clearHistoryView();
+  if (!historySection.open) return;
+  const request = historyRequest;
+  try {
+    const data = await window.poke.command('history-read');
+    if (request !== historyRequest) return;
+    historyData = data;
+    historyAccount.add(new Option(data.privacy ? 'Total · privado' : 'Total', 'total'));
+    historyAccount.disabled = data.privacy;
+    if (!data.privacy) data.daily[0].accounts.forEach((_, i) => historyAccount.add(new Option('Conta ' + (i+1), String(i))));
+    if (account && !data.privacy && Number(account) < data.daily[0].accounts.length) historyAccount.value = account;
+    drawHistory();
+  } catch {
+    if (request === historyRequest) historyStatus.textContent = 'Não foi possível carregar o histórico.';
+  }
+}
+historyPeriod.onchange = historyAccount.onchange = drawHistory;
+historySection.ontoggle = loadHistory;
+document.querySelector('#history-refresh').onclick = loadHistory;
+window.poke.onClearPasswords?.(() => { historySection.open = false; clearHistoryView(); });
+historyExport.onclick = async () => {
+  historyExport.disabled = true;
+  try {
+    const saved = await window.poke.command('history-export');
+    historyStatus.textContent = saved ? 'CSV salvo.' : 'Exportação cancelada.';
+  } catch {
+    historyStatus.textContent = 'Não foi possível salvar. Confira o bloqueio e a extensão .csv.';
+  } finally { historyExport.disabled = false; }
+};
+
 const activity = window.PokeActivity;
 const activityView = activity.createActivityView({ document, icons: window.PokeIcons });
 let activityState = null;
@@ -988,6 +1071,11 @@ function render(state) {
     p.textContent = (lines.length >= 5 && i < 5 ? (i === 4 ? 'Total' : 'Conta ' + (i+1)) + ': ' : '') + line;
     return p;
   }));
+  const context = JSON.stringify([state.privateAlerts, state.accountCount]);
+  if (historyContext !== context) {
+    historyContext = context;
+    void loadHistory();
+  }
   renderActivity(state);
   renderTwitch(state.twitch);
   renderObjectives(state);

@@ -6,12 +6,17 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'">
 <title>Relatório · PokeIdle Multi</title>
 <link rel="stylesheet" href="fonts.css">
-  <link rel="stylesheet" href="tokens.css">
-  <link rel="stylesheet" href="report.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="report.css">
 <script src="format.js"></script>
-<script src="icons.js"></script>
+<script src="mini-report.js"></script>
 <script src="report-view.js" defer></script>
 <script src="report-page.js" defer></script>
 </head>
-<body><main id="report-accounts" aria-label="Contas ligadas"></main><footer id="report-total"></footer><script src="palette.js"></script></body>
+<body>
+<header id="report-header"><strong>Relatório</strong><button type="button" id="report-mode" aria-label="Relatório mini">Modo mini</button></header>
+<main id="report-accounts" aria-label="Contas ligadas"></main>
+<footer id="report-total"></footer>
+<script src="palette.js"></script>
+</body>
 </html>
