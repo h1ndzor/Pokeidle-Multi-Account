@@ -17,6 +17,7 @@ function allowed(origin, command, value, locked = false) {
   if (command === 'alert-rules') return origin === 'ui' && require('./alert-rules').valid(value);
   if(command==='period-options') return origin==='ui' && require('./period-summary').validPref(value);
   if(command==='period-test') return origin==='ui' && value===undefined;
+  if (command === 'history-read' || command === 'history-export') return origin === 'ui' && value === undefined;
   if (command === 'rare-reset' || command === 'password-now') return origin === 'ui' && value === undefined;
   if (command === 'password-save' || command === 'password-remove') {
     if (origin !== 'ui' || !value || typeof value !== 'object' || Array.isArray(value)) return false;

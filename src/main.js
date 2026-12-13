@@ -1655,6 +1655,13 @@ else {
         copyProblemReport();
         return true;
       }
+      if (command === 'history-read' || command === 'history-export') {
+        return await require('./history-command')(command, value, {
+          ensureActive, options: () => ({ privacy: config.privateAlerts, accountCount: config.accountCount }),
+          snapshot: () => periodStats.snapshot(), choose: options => dialog.showSaveDialog(win, options),
+          write: (file, csv) => fs.writeFileSync(file, csv, 'utf8')
+        });
+      }
       if (BACKUP_COMMANDS.includes(command)) {
         // Backup das configurações: sem valor. Exportar e conferir escolhem o arquivo nos diálogos do sistema; aplicar usa a
         // prévia validada que ficou na memória do processo principal; reiniciar fecha o app, que abre de novo com o backup.
