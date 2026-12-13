@@ -497,7 +497,7 @@ test('main: assistente só inicia automaticamente sem arquivo ou com marca false
   }
 });
 
-test('auto-hunt desligado por padrão e em listas inválidas; backup só de quatro booleanos', () => {
+test('auto-hunt desligado por padrão e em listas inválidas; backup nunca ativa execução', () => {
   const off = Array(4).fill(false), autoHunt = [true, false, true, false];
   assert.deepEqual(loadMain(fakeDisk({})).autoHunt, off);
   for (const invalid of [undefined, null, true, [true], [...autoHunt, false], {enabled:autoHunt},
@@ -512,9 +512,11 @@ test('auto-hunt desligado por padrão e em listas inválidas; backup só de quat
   const a = setup({[FILE]:JSON.stringify({autoHunt, lastHunt:'rota', autoHuntMemory:{xp:123}})});
   a.session.exportTo(TARGET);
   const text = a.disk.store.get(TARGET);
-  assert.deepEqual(parseBackup(text).preferencias,{autoHunt});
+  assert.deepEqual(parseBackup(text).preferencias,{autoHunt:off});
+  assert.deepEqual(parseBackup(backupText({autoHunt})).preferencias,{autoHunt:off});
+  assert.deepEqual(loadMain(a.disk).autoHunt,off);
   const b = setup({[FILE]:current(), [TARGET]:text});
   b.session.previewFrom(TARGET);
   b.session.apply();
-  assert.deepEqual(loadMain(b.disk).autoHunt,autoHunt);
+  assert.deepEqual(loadMain(b.disk).autoHunt,off);
 });

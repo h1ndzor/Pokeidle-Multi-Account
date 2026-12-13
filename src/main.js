@@ -90,7 +90,7 @@ const shortcuts = require("./shortcuts");
 let shortcutWarning = '', capturingShortcut = false;
 const setup = require('./setup');
 let config = { setupDone: setup.completed(fs.existsSync(configPath)), shortcuts: {...shortcuts.defaults}, appearance: appearanceOf(), performanceProfile: 'Equilibrado', schedules: schedule.normalize(null), rail: normalizeRail(), focusColumn: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
-  autoHunt: [false, false, false, false],
+  autoHunt: [false, false, false, false], huntAttempts: [[], [], [], []],
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true, objetivos: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null, reportBounds: null,
@@ -126,7 +126,8 @@ try {
   config.focusColumn = normalizeRail(saved.focusColumn);
   config.twitch = normalizeConfig(saved.twitch);
   config.objectives = { tasks: sanitizeTasks(saved.objectives?.tasks) };
-  if (autoHunt.validPrefs(saved.autoHunt)) config.autoHunt = [...saved.autoHunt];
+  // A simulação antiga e backups nunca autorizam navegar. Consentimento só nesta sessão.
+  config.huntAttempts = autoHunt.history(saved.huntAttempts);
   config.schedules = schedule.normalize(saved.schedules);
   config.accountCount = saved.accountCount === 3 ? 3 : 4;
   config.viewMode = normalizeViewMode(saved.viewMode);
@@ -803,7 +804,7 @@ function save() {
   try {
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
     const temporary = `${configPath}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(backup.pin({ ...config, performanceProfile: profiles.active(config) }), null, 2));
+    fs.writeFileSync(temporary, JSON.stringify(backup.pin({ ...config, autoHunt: undefined, performanceProfile: profiles.active(config) }), null, 2));
     fs.renameSync(temporary, configPath);
     config.performanceProfile = profiles.active(config);
   } catch (error) { appLog.error('preferencias', 'Não foi possível salvar as preferências: ' + describe(error)); throw error; }
@@ -1828,9 +1829,8 @@ else {
       else if (command === 'auto-hunt') {
         if (!allowed('ui', command, value, gate.locked) || value.id >= config.accountCount)
           throw Error('Conta ou preferência inválida');
-        const previous = config.autoHunt[value.id];
         config.autoHunt[value.id] = value.enabled;
-        try { save(); } catch (error) { config.autoHunt[value.id] = previous; throw error; }
+        observeAutoHunt(value.id);
       }
       else if (command === 'torre-escolha') {
         if (!allowed('ui', command, value)) throw new Error('Conta ou preferência inválida');

@@ -1,10 +1,21 @@
 'use strict';
 // Uma memória por conta, só no processo principal. O chamador substitui memory
-// pelo resultado ANTES de qualquer efeito. F11a não executa o retorno.
+// pelo resultado ANTES de qualquer efeito.
 const GRACE = 300000, FRESH = 60000, HOUR = 3600000;
 const validSlug = s => typeof s === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$/.test(s);
 const validPrefs = v => Array.isArray(v) && v.length === 4 && Array.from(v).every(x => typeof x === 'boolean');
 const recent = (at, now) => Number.isFinite(at) && at <= now && now - at < FRESH;
+
+// O arquivo local guarda somente os instantes, não destino nem autorização.
+function history(rows, now = Date.now()) {
+  return Array.from({length:4}, (_, i) => {
+    if (rows === undefined) return [];
+    const row = rows?.[i];
+    if (!Array.isArray(row) || row.length > 3 || !row.every(t => Number.isSafeInteger(t) && t >= 0))
+      return [now, now, now];
+    return row.filter(t => now - t < HOUR);
+  });
+}
 
 function decide(s, now) {
   const prev = s.memory ?? {};
@@ -52,4 +63,4 @@ function decide(s, now) {
   return { ...result('agir', 'Voltar à última hunt'), slug: s.slug };
 }
 
-module.exports = { decide, validSlug, validPrefs, FRESH };
+module.exports = { decide, validSlug, validPrefs, FRESH, history };

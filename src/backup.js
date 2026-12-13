@@ -105,7 +105,11 @@ function pick(source, state, countUnknown = false) {
     const keys = Object.keys(source);
     for (const key of ALLOWED) {
       if (!keys.includes(key)) continue;
-      if (key === 'autoHunt' && !require('./auto-hunt').validPrefs(source[key])) { drop(state); continue; }
+      if (key === 'autoHunt') {
+        if (require('./auto-hunt').validPrefs(source[key])) out.autoHunt = [false,false,false,false];
+        else drop(state);
+        continue;
+      }
       if (key === 'shortcuts') {
         // Importar combinações não concede permissão para registrar teclas do sistema.
         if (!require('./shortcuts').valid(source[key])) { drop(state); continue; }
