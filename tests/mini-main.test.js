@@ -96,6 +96,7 @@ test('falha ao salvar não troca o modo nem destrói a janela; bloqueio não abr
 test('entrar no bloqueio destrói a faixa para não deixar dados por cima da tela de senha', () => {
   let destroyed = 0;
   const context = {
+    visibilityShortcut: { suspend() {} }, config: { shortcuts: { enabled: false } },
     updates: { setLocked() {} }, lockEpoch: 0, ruleEngine: { interrupt() {} },
     trayPopup: null, activeMenu: null, dialogOwners: new Set(), stopWaitingRestart() {},
     layout() {}, lockView: null, uiView: { webContents: { send() {} } },
