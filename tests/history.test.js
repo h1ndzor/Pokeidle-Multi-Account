@@ -34,6 +34,21 @@ test('arquivo antigo é gravado como versão 2 na próxima descarga e sobrevive 
   assert.deepEqual(periods.open(file, fs).snapshot().days, old.days);
 });
 
+test('histórico consome somente o acumulado da F3, sem segunda coleta nem nick no CSV privado', () => {
+  const disk = { statSync() { throw Object.assign(new Error(), { code: 'ENOENT' }); }, writeFileSync() {}, renameSync() {} };
+  const store = periods.open('stats', disk), at = +new Date(2026, 11, 11, 15);
+  const read = (gold, ms) => store.sample(0, { inGame: true, nick: 'oculto',
+    session: { ms, gold, xpTreinador: 2 * gold } }, true, at + ms, 7);
+  read(10, 0); read(20, 20000); store.record(0, 2, at + 20000);
+  const snapshot = store.snapshot(), options = { now: new Date(2026, 11, 12), accountCount: 1 };
+  const day = h.build(snapshot, options).daily.at(-2);
+  assert.deepEqual([day.total.xp, day.total.xpH, day.total.gold, day.total.goldH, day.total.kills, day.total.ms],
+    [20, 3600, 10, 1800, 1, 20000]);
+  const output = h.csv(snapshot, { ...options, privacy: true });
+  assert.ok(output.includes('1,2026-12-11,2026-12-11,0,20,3600,10,1800,1,0,20000'));
+  assert.doesNotMatch(output, /oculto/);
+});
+
 test('validação estrita recusa envelope, datas, linhas, números e chaves hostis', () => {
   const good = fixture();
   const cases = [null, [], {}, { ...good, extra: true }, { ...good, version: 1 }, { ...good, version: 3 },
