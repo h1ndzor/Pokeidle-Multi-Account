@@ -13,6 +13,9 @@ const QUIET_COMMANDS = ['quiet-options'];
 function allowed(origin, command, value, locked = false) {
   if (locked) return origin === 'lock' && (command === 'state' && value === undefined ||
     command === 'password-unlock' && typeof value === 'string' && value.length <= 256);
+  if (command === 'setup-open' || command === 'setup-finish') return origin === 'ui' && value === undefined;
+  if (command === 'shortcut-capture') return origin === 'ui' && typeof value === 'boolean';
+  if (command === 'shortcuts-save') return origin === 'ui' && require('./shortcuts').valid(value);
   if (command === 'update-channel') return origin === 'ui' && require('./update-channel').valid(value);
   if (command === 'alert-rules') return origin === 'ui' && require('./alert-rules').valid(value);
   if(command==='period-options') return origin==='ui' && require('./period-summary').validPref(value);
@@ -29,6 +32,9 @@ function allowed(origin, command, value, locked = false) {
   if (command === 'release-notes-dismiss') return origin === 'ui' && value === undefined;
   if (command === 'profile-apply') return origin === 'ui' && require('./performance-profiles').valid(value);
   if (command === 'profile-undo') return origin === 'ui' && value === undefined;
+  if (command === 'auto-hunt') return origin === 'ui' && !!value && typeof value === 'object' &&
+    !Array.isArray(value) && Object.keys(value).length === 2 && Object.hasOwn(value, 'id') && Object.hasOwn(value, 'enabled') &&
+    Number.isInteger(value.id) && value.id >= 0 && value.id < 4 && typeof value.enabled === 'boolean';
   if (command === 'torre-escolha') return origin === 'ui' && Number.isInteger(value?.id) && value.id >= 0 && value.id < 4 && typeof value.enabled === 'boolean';
   if (origin === 'recovery') return value === undefined && ['recovery-refresh', 'recovery-browser'].includes(command);
   if (origin === 'focus-column') return command === 'focus-collapse' ? typeof value === 'boolean' : command === 'focus-switch' && Number.isInteger(value) && value >= 0 && value < 4;

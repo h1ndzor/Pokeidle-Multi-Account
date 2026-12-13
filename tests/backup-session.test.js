@@ -360,11 +360,12 @@ test('"Reiniciar agora" do backup manda os cookies das contas para o disco antes
 // falso: é o que acontece quando o app reinicia. Devolve a configuração carregada.
 function loadMain(disk) {
   const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
-  const start = main.indexOf('let config = { appearance: appearanceOf()'), tail = 'if (config.accountCount === 3) config.enabled[3] = false;';
+  const start = main.indexOf('let config = {'), tail = 'if (config.accountCount === 3) config.enabled[3] = false;';
   const end = main.indexOf(tail, start);
   assert.ok(start > 0 && end > start, 'o carregamento das preferências está onde se espera');
   const layout = require('../src/ui-layout'), torre = require('../src/torre-auto');
-  const context = { channels: require('../src/update-channel'), alertRules: require('../src/alert-rules'), periods: require('../src/period-summary'), validPriority: require('../src/kick-priority').validPriority, schedule: require('../src/schedule'), profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
+  // O JSON e o validador usam o mesmo Object.prototype, como no processo principal.
+  const context = { JSON, autoHunt: require('../src/auto-hunt'), setup: require('../src/setup'), shortcuts: require('../src/shortcuts'), channels: require('../src/update-channel'), alertRules: require('../src/alert-rules'), periods: require('../src/period-summary'), validPriority: require('../src/kick-priority').validPriority, schedule: require('../src/schedule'), profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
     choicePrefs: require("../src/torre-escolha-pref").choicePrefs,
     seenVersionOf: require('../src/release-notes').seenVersionOf, // A versão já vista das novidades (release-notes.js).
     QUIET_DEFAULTS: require('../src/quiet-hours').DEFAULTS, // A janela do "Não incomodar" e o modo privacidade (quiet-hours.js).
@@ -477,4 +478,45 @@ test('o salvar após importar mantém a prioridade por campo sem reverter altera
   memory.kick.token = 'token-rotacionado';
   memory.kick.priority = ['gama'];
   assert.deepEqual(session.pin(memory).kick,{...expected,token:memory.kick.token,priority:['gama']});
+});
+
+test('main: carrega atalhos válidos e fica sem global com dados inválidos ou ausentes', () => {
+  const { defaults } = require('../src/shortcuts');
+  const load = shortcuts => loadMain(fakeDisk({ [FILE]: JSON.stringify({ shortcuts }) })).shortcuts;
+  const pref = { ...defaults, enabled: true, global: 'Ctrl+Alt+Y' };
+  assert.deepEqual(load(pref), pref);
+  for (const invalid of [undefined, null, { ...pref, grid: pref.global }, { ...pref, enabled: 1 }])
+    assert.deepEqual(load(invalid), defaults);
+});
+
+test('main: assistente só inicia automaticamente sem arquivo ou com marca false', () => {
+  assert.equal(loadMain(fakeDisk({})).setupDone, false);
+  for (const setupDone of [undefined, true, false, 'false', 0]) {
+    const config = loadMain(fakeDisk({[FILE]:JSON.stringify({setupDone})}));
+    assert.equal(config.setupDone, setupDone !== false);
+  }
+});
+
+test('auto-hunt desligado por padrão e em listas inválidas; backup nunca ativa execução', () => {
+  const off = Array(4).fill(false), autoHunt = [true, false, true, false];
+  assert.deepEqual(loadMain(fakeDisk({})).autoHunt, off);
+  for (const invalid of [undefined, null, true, [true], [...autoHunt, false], {enabled:autoHunt},
+    [true, 'false', true, true], [1, false, false, true], [true, false, null, false], [true, {slug:'rota'}, true, false]]) {
+    const prefs = { names: IMPORTED.names, autoHunt:invalid };
+    const a = setup({[FILE]:JSON.stringify(prefs)});
+    assert.deepEqual(loadMain(a.disk).autoHunt,off);
+    a.session.exportTo(TARGET);
+    for (const text of [a.disk.store.get(TARGET), backupText(prefs)])
+      assert.deepEqual(parseBackup(text).preferencias, {names:IMPORTED.names});
+  }
+  const a = setup({[FILE]:JSON.stringify({autoHunt, lastHunt:'rota', autoHuntMemory:{xp:123}})});
+  a.session.exportTo(TARGET);
+  const text = a.disk.store.get(TARGET);
+  assert.deepEqual(parseBackup(text).preferencias,{autoHunt:off});
+  assert.deepEqual(parseBackup(backupText({autoHunt})).preferencias,{autoHunt:off});
+  assert.deepEqual(loadMain(a.disk).autoHunt,off);
+  const b = setup({[FILE]:current(), [TARGET]:text});
+  b.session.previewFrom(TARGET);
+  b.session.apply();
+  assert.deepEqual(loadMain(b.disk).autoHunt,off);
 });

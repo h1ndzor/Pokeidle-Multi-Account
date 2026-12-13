@@ -11,6 +11,17 @@
   <link rel="stylesheet" href="password.css">
 </head>
 <body>
+  <dialog id="setup" aria-labelledby="setup-title">
+    <small id="setup-progress"></small>
+    <h2 id="setup-title" tabindex="-1"></h2>
+    <div id="setup-body"></div>
+    <p role="alert" id="setup-error"></p>
+    <div class="setup-actions">
+      <button id="setup-skip">Pular assistente</button>
+      <button id="setup-back">Voltar</button>
+      <button id="setup-next">Continuar</button>
+    </div>
+  </dialog>
   <header>
     <div class="top">
       <nav id="accounts" aria-label="Contas e controles individuais"></nav>
@@ -253,7 +264,7 @@
             </section>
 
             <section id="identity-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-identity" tabindex="-1" hidden>
-              <div class="section-head"><h2>👥 Contas</h2></div>
+              <div class="section-head"><h2>👥 Contas</h2><button type="button" id="setup-reset">Refazer assistente</button></div>
               <p class="section-desc">Quantas contas abrir, quais ficam ligadas e como cada uma aparece na barra. Lugar na grade e as opções de cada conta: em Por conta.</p>
               <div class="card">
                 <label class="setting" for="account-count"><span class="setting-text"><strong>Quantidade de contas</strong><small>No modo de 3 contas, as três telas ficam lado a lado, em colunas verticais, e a quarta conta é encerrada. Login e preferências são preservados; voltar para 4 carrega essa conta de novo.</small></span>
@@ -263,6 +274,12 @@
                 <h3>Contas ligadas</h3>
                 <div id="account-power" class="account-grid"></div>
                 <small>Desligar encerra o jogo daquela conta (e a caça dela), mas mantém os cookies. Ligar carrega a página de novo. A escolha vale também na próxima abertura.</small>
+              </div>
+              <div class="card">
+                <h3>Auto-hunt · Voltar à última hunt</h3>
+                <p class="card-desc">Após 5 minutos online no Centro Pokémon sem ganhar XP, o app recarrega o jogo para voltar à última hunt, mesmo se você foi ao Centro por vontade própria. Não precisa da extensão /hunt.</p>
+                <small>Ative por conta a cada abertura. Não verifica equipe, itens ou janelas. Até 3 tentativas por hora. Em caso de falha, confira a conta e desligue e ligue a opção.</small>
+                <div id="auto-hunt-accounts" class="account-grid"></div>
               </div>
               <section class="card agenda" aria-labelledby="agenda-heading">
                 <h3 id="agenda-heading">Agenda semanal</h3>
@@ -454,6 +471,14 @@
 <fieldset class="card appearance-choice"><legend>Densidade</legend><button type="button" data-pref="density" value="comfortable" aria-pressed="false">Confortável</button><button type="button" data-pref="density" value="compact" aria-pressed="false">Compacta</button></fieldset>
 <fieldset class="card appearance-choice"><legend>Tamanho do texto</legend><button type="button" data-pref="text" value="standard" aria-pressed="false">Padrão</button><button type="button" data-pref="text" value="large" aria-pressed="false">Grande</button></fieldset>
 <fieldset class="card appearance-choice"><legend>Reduzir movimento</legend><button type="button" data-pref="motion" value="system" aria-pressed="false">Sistema</button><button type="button" data-pref="motion" value="on" aria-pressed="false">Ligado</button><button type="button" data-pref="motion" value="off" aria-pressed="false">Desligado</button></fieldset>
+<fieldset class="card" id="shortcut-card">
+  <legend>Atalhos</legend>
+  <p>Selecione um campo e pressione Ctrl + Alt ou Ctrl + Shift com uma letra: A C F G H J K M N T U V Y. Use Tab ou Esc para sair.</p>
+  <div id="shortcut-list"></div>
+  <label><input type="checkbox" id="shortcut-global"> Ativar o atalho global para mostrar ou ocultar o app</label>
+  <button type="button" id="shortcut-reset">Restaurar padrões</button>
+  <p id="shortcut-feedback" role="status"></p>
+</fieldset>
 <aside class="appearance-preview card" aria-label="Prévia das preferências"><h3>Prévia</h3><p><span class="sample-dot" aria-hidden="true"></span> Conta conectada</p><small>Confira a cor de destaque e o tamanho de leitura. O tamanho das barras do app não muda.</small></aside>
 </section>
             <section id="links-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-links" tabindex="-1" hidden><div class="section-head"><h2>Links e navegadores</h2></div>
@@ -481,7 +506,7 @@
               </div>
               <div class="card">
                 <h3>⚡ ULTRA</h3>
-                <p>O botão ⚡ ULTRA na barra de cima (ou Ctrl+Alt+U) liga o Modo ULTRA Economia do próprio jogo em todas as contas: a tela vira uma caixa com XP, Gold e drops, sem cena, chat nem animações, e a caça continua no servidor. É o que mais economiza CPU, GPU e memória. Clique de novo para desligar em todas; cada conta também pode sair pelo "Voltar ao jogo" dela.</p>
+                <p>O botão ⚡ ULTRA na barra de cima (ou <span id="ultra-binding">Ctrl+Alt+U</span>) liga o Modo ULTRA Economia do próprio jogo em todas as contas: a tela vira uma caixa com XP, Gold e drops, sem cena, chat nem animações, e a caça continua no servidor. É o que mais economiza CPU, GPU e memória. Clique de novo para desligar em todas; cada conta também pode sair pelo "Voltar ao jogo" dela.</p>
               </div>
               <div class="card">
                 <label class="setting"><span class="setting-text"><strong>Modo econômico (experimental)</strong><small>Reduz animações e temporizadores das páginas em segundo plano ou com o app minimizado. Pode afetar a caça e conexões; desative se notar atrasos.</small></span><input id="economy" type="checkbox" class="switch"></label>
@@ -597,6 +622,9 @@
   <script src="pages.js"></script>
   <script src="commands.js"></script>
   <script src="schedule-view.js"></script>
+  <script src="shortcuts.js"></script>
+  <script src="setup.js"></script>
+  <script src="setup-view.js"></script>
   <script src="renderer.js"></script>
 <script src="palette.js"></script></body>
 </html>

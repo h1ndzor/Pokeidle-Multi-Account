@@ -6,9 +6,6 @@ const view = PokeCards.createCardView({
 const column = document.querySelector('#focus-column'), fold = document.querySelector('#fold'), peers = document.querySelector('#peers');
 const action = (cmd, value) => window.poke.command(cmd, value).catch(() => { document.querySelector('#column-error').textContent = 'Não foi possível concluir.'; });
 fold.onclick = () => action('focus-collapse', fold.getAttribute('aria-expanded') === 'true');
-document.addEventListener('keydown', event => {
-  if (!column.hidden && event.ctrlKey && event.altKey && event.key.toLowerCase() === 'j') { event.preventDefault(); fold.click(); }
-});
 const pulseText = { waiting:'◌ Sem sinal', problem:'⚠ Problema', slow:'◷ Lento', busy:'○ Em jogo', ok:'● Caçando' };
 for (const [selector, cmd] of [['#retry', 'recovery-refresh'], ['#external', 'recovery-browser']]) {
   document.querySelector(selector).onclick = async e => {
@@ -30,7 +27,7 @@ window.poke.onState(({ cards = [], column: data, issue }) => {
   document.querySelector('#issue-error').textContent = '';
   column.hidden = !data; document.querySelector('#cards').hidden = Boolean(data);
   if (!data) { view.render(cards); return; }
-  fold.title = (data.collapsed ? 'Expandir' : 'Recolher') + ' coluna (Ctrl+Alt+J)';
+  fold.title = (data.collapsed ? 'Expandir' : 'Recolher') + ' coluna' + (data.shortcut ? ' (' + data.shortcut + ')' : '');
   fold.setAttribute('aria-label', fold.title); fold.setAttribute('aria-expanded', String(!data.collapsed));
   fold.textContent = data.collapsed ? '‹' : '›'; peers.hidden = data.collapsed;
   const active = document.activeElement?.dataset.peer;

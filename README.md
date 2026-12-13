@@ -349,3 +349,8 @@ Em **Ajustes → Bloqueio**, defina uma senha local. O app passará a abrir bloq
 **Não há recuperação de senha.** Esquecer a senha exige apagar os dados locais do aplicativo: sessões conectadas, configurações e registros serão perdidos. O backup de configurações não contém a senha, não remove o bloqueio nem recupera logins. Isto é um bloqueio de interface, não criptografia: não protege contra alguém com acesso ao Windows e ao app fechado. Bloqueie o próprio Windows para proteger o computador.
 
 Se já usava o vigia da Kick, reinstale o script fornecido em Ajustes e recarregue as abas da Kick. A ponte para mesmo com scripts antigos, mas uma cópia antiga no Firefox pode tentar retomar o vídeo por conta própria; o app não controla código já instalado no navegador.
+
+### Atalhos configuráveis
+Em **Ajustes → Aparência → Atalhos**, selecione o campo da ação e pressione a nova combinação. As combinações padrão ficam reservadas às respectivas ações, mesmo depois de alteradas. Tab ou Esc sai do campo. Ctrl+Alt+1 a 5, Ctrl+Alt+S, Ctrl+Alt+P e as teclas de recarga continuam fixos. **Restaurar padrões** também desliga o atalho global.
+
+Somente **Mostrar/ocultar o app** pode atuar em segundo plano. Começa desligado; se outro programa usar a combinação, escolha outra. Durante o bloqueio por senha, o atalho é suspenso. Ao desbloquear, o app tenta registrá-lo novamente. O backup inclui apenas combinações validadas e sempre restaura o atalho global desligado.

@@ -540,3 +540,29 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 #rules-form { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
 #rules-form label:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; }
 #rule-limit { width: 11ch; }
+
+#shortcut-card { grid-column: 1/-1; min-width: 0; margin: 12px 0; }
+#shortcut-card legend { font-weight: 650; }
+#shortcut-reset { margin: 6px; }
+#shortcut-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(165px,1fr)); gap:.7rem; margin-block:.8rem; }
+#shortcut-list label { display:grid; gap:.25rem; }
+#shortcut-list input { width:100%; min-width:0; box-sizing:border-box; }
+
+#setup { width:min(30rem,94vw); color:var(--text); background:var(--ink-850); border:1px solid var(--ink-600); border-radius:16px; padding:24px; font-size:15px; line-height:1.5; }
+#setup::backdrop { background:rgb(6 9 15 / 80%); }
+#setup-progress { color:var(--signal); font-weight:bold; }
+#setup h2 { font-size:22px; margin:8px 0 16px; outline:none; }
+#setup p { color:var(--text-dim); overflow-wrap:anywhere; }
+#setup #setup-error { color:var(--danger-text); }
+#setup label { display:flex; gap:10px; align-items:center; margin:10px 0; }
+#setup input[type=text], #setup select { flex:1; width:0; min-width:0; background:var(--ink-900); border:1px solid var(--ink-600); border-radius:6px; color:var(--text); padding:9px; font:inherit; }
+.setup-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:24px; }
+#setup button { font-size:14px; padding:9px 12px; }
+#setup-skip { margin-right:auto; background:transparent; border-color:transparent; color:var(--text-dim); }
+#setup-next { background:var(--signal); color:var(--signal-ink); font-weight:bold; }
+
+#auto-hunt-accounts {
+  margin-top: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+}
+#auto-hunt-accounts > div { align-content: start; grid-template-columns: minmax(0, 1fr); }

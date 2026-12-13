@@ -340,6 +340,7 @@ function createTorreAuto({ accounts, settings, done, zoomed = () => null, run, r
     enterNow,
     checkNow,
     dayState,
+    occupied: () => running,
     busy: id => !['idle', undefined].includes(states.get(id)?.phase) && states.get(id)?.phase !== 'na-torre-manual',
     returning: id => states.get(id)?.phase === 'voltando',
     forget(id) { games.delete(id); states.delete(id); }

@@ -265,3 +265,19 @@ test('backup aceita apenas canais conhecidos', () => {
     assert.equal(exportOf({updateChannel:c}, options).preferencias.updateChannel,expected);
   }
 });
+
+test('atalhos: só combinações válidas, sem ativação global nem campos extras', () => {
+  const { defaults } = require('../src/shortcuts');
+  const shortcuts = { ...defaults, grid: 'Ctrl+Alt+V', enabled: true };
+  const pref = { ...shortcuts, enabled: false };
+  const backup = exportOf({ shortcuts }, options);
+  assert.deepEqual(backup.preferencias.shortcuts, pref);
+  backup.preferencias.shortcuts.enabled = true;
+  assert.deepEqual(parseBackup(JSON.stringify(backup)).preferencias.shortcuts, pref);
+  assert.deepEqual(mergeInto({}, { shortcuts }).shortcuts, pref);
+  assert.equal(mergeInto({ shortcuts }, {}).shortcuts.enabled, true);
+  for (const bad of [{ ...shortcuts, token: TOKEN }, { ...shortcuts, palette: TOKEN }, { ...shortcuts, ajustes: shortcuts.grid }]) {
+    assert.equal(exportOf({ shortcuts: bad }, options).preferencias.shortcuts, undefined);
+    assert.equal(mergeInto({}, { shortcuts: bad }).shortcuts, undefined);
+  }
+});
