@@ -454,6 +454,14 @@
 <fieldset class="card appearance-choice"><legend>Densidade</legend><button type="button" data-pref="density" value="comfortable" aria-pressed="false">Confortável</button><button type="button" data-pref="density" value="compact" aria-pressed="false">Compacta</button></fieldset>
 <fieldset class="card appearance-choice"><legend>Tamanho do texto</legend><button type="button" data-pref="text" value="standard" aria-pressed="false">Padrão</button><button type="button" data-pref="text" value="large" aria-pressed="false">Grande</button></fieldset>
 <fieldset class="card appearance-choice"><legend>Reduzir movimento</legend><button type="button" data-pref="motion" value="system" aria-pressed="false">Sistema</button><button type="button" data-pref="motion" value="on" aria-pressed="false">Ligado</button><button type="button" data-pref="motion" value="off" aria-pressed="false">Desligado</button></fieldset>
+<fieldset class="card" id="shortcut-card">
+  <legend>Atalhos</legend>
+  <p>Selecione um campo e pressione Ctrl + Alt ou Ctrl + Shift com uma letra: A C F G H J K M N T U V Y. Use Tab ou Esc para sair.</p>
+  <div id="shortcut-list"></div>
+  <label><input type="checkbox" id="shortcut-global"> Ativar o atalho global para mostrar ou ocultar o app</label>
+  <button type="button" id="shortcut-reset">Restaurar padrões</button>
+  <p id="shortcut-feedback" role="status"></p>
+</fieldset>
 <aside class="appearance-preview card" aria-label="Prévia das preferências"><h3>Prévia</h3><p><span class="sample-dot" aria-hidden="true"></span> Conta conectada</p><small>Confira a cor de destaque e o tamanho de leitura. O tamanho das barras do app não muda.</small></aside>
 </section>
             <section id="links-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-links" tabindex="-1" hidden><div class="section-head"><h2>Links e navegadores</h2></div>
@@ -481,7 +489,7 @@
               </div>
               <div class="card">
                 <h3>⚡ ULTRA</h3>
-                <p>O botão ⚡ ULTRA na barra de cima (ou Ctrl+Alt+U) liga o Modo ULTRA Economia do próprio jogo em todas as contas: a tela vira uma caixa com XP, Gold e drops, sem cena, chat nem animações, e a caça continua no servidor. É o que mais economiza CPU, GPU e memória. Clique de novo para desligar em todas; cada conta também pode sair pelo "Voltar ao jogo" dela.</p>
+                <p>O botão ⚡ ULTRA na barra de cima (ou <span id="ultra-binding">Ctrl+Alt+U</span>) liga o Modo ULTRA Economia do próprio jogo em todas as contas: a tela vira uma caixa com XP, Gold e drops, sem cena, chat nem animações, e a caça continua no servidor. É o que mais economiza CPU, GPU e memória. Clique de novo para desligar em todas; cada conta também pode sair pelo "Voltar ao jogo" dela.</p>
               </div>
               <div class="card">
                 <label class="setting"><span class="setting-text"><strong>Modo econômico (experimental)</strong><small>Reduz animações e temporizadores das páginas em segundo plano ou com o app minimizado. Pode afetar a caça e conexões; desative se notar atrasos.</small></span><input id="economy" type="checkbox" class="switch"></label>
@@ -597,6 +605,7 @@
   <script src="pages.js"></script>
   <script src="commands.js"></script>
   <script src="schedule-view.js"></script>
+  <script src="shortcuts.js"></script>
   <script src="renderer.js"></script>
 <script src="palette.js"></script></body>
 </html>

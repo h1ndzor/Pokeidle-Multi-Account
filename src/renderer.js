@@ -910,6 +910,7 @@ const passwordForm = document.querySelector('#password-settings');
 const pw = id => document.getElementById(id);
 let passwordSnapshot;
 function clearPasswords() {
+  if (document.activeElement?.dataset.binding) document.activeElement.blur();
   for (const id of ['pw-current','pw-new','pw-confirm']) pw(id).value = '';
   pw('pw-result').textContent = '';
 }
@@ -925,8 +926,34 @@ async function passwordAction(name) {
 passwordForm.onsubmit = e => { e.preventDefault(); void passwordAction('password-save'); };
 pw('pw-lock').onclick = () => passwordAction('password-now');
 pw('pw-remove').onclick = () => passwordAction('password-remove');
+const sc = window.PokeShortcuts;
+let bindings = sc.defaults, previousWarning = '';
+const bindingLabels = {palette:'Abrir paleta',grid:'Grid',columns:'Colunas',focus:'Foco',collapse:'Recolher coluna do Foco',painel:'Painel',contas:'Contas',atividade:'Atividade',ajustes:'Ajustes',ultra:'Alternar ULTRA',global:'Mostrar/ocultar o app (global)'};
+const feedback = document.querySelector('#shortcut-feedback');
+async function saveBindings(pref) {
+  if (!sc.valid(pref)) { feedback.textContent = 'Combinação inválida, duplicada ou reservada.'; return; }
+  const ok = await command('shortcuts-save',pref);
+  feedback.textContent = ok ? 'Atalhos salvos.' : message.textContent;
+}
+for (const [id,label] of Object.entries(bindingLabels)) {
+  const field = document.createElement('input'), row = document.createElement('label');
+  field.readOnly = true; field.dataset.binding = id; row.textContent = label;
+  const capture = active => window.poke.command('shortcut-capture', active).catch(() => {});
+  field.onfocus = () => capture(true);
+  field.onblur = () => capture(false);
+  row.append(field); document.querySelector('#shortcut-list').append(row);
+}
+document.querySelector('#shortcut-reset').onclick = () => saveBindings({...sc.defaults});
+document.querySelector('#shortcut-global').onchange = e => saveBindings({...bindings,enabled:e.target.checked});
 function render(state) {
   if (!state || state.locked) return;
+  bindings = sc.valid(state.shortcuts) ? state.shortcuts : sc.defaults;
+  document.querySelector("#commands-open").title = "Buscar comandos (" + bindings.palette + ")";
+  for (const field of document.querySelectorAll("[data-binding]")) field.value = bindings[field.dataset.binding];
+  document.querySelector("#shortcut-global").checked = bindings.enabled;
+  document.querySelector('#ultra-binding').textContent = bindings.ultra;
+  if (state.shortcutWarning && state.shortcutWarning !== previousWarning) feedback.textContent = state.shortcutWarning;
+  previousWarning = state.shortcutWarning;
   const privacy = state.passwordLock || {enabled:false, minutes:0};
   if (JSON.stringify(privacy) !== passwordSnapshot) {
     passwordSnapshot = JSON.stringify(privacy);
@@ -1325,7 +1352,7 @@ function renderUltra(state) {
   button.setAttribute('aria-pressed', String(all));
   button.disabled = busy || total === 0;
   const pending = saved ? ` (${saved} entra${saved > 1 ? 'm' : ''} ao chegar no jogo)` : '';
-  button.title = `Modo ULTRA Economia do jogo: ${on} de ${total} conta${total === 1 ? '' : 's'}${pending}. Clique para ${all ? 'desligar' : 'ligar'} em todas (Ctrl+Alt+U).`;
+  button.title = `Modo ULTRA Economia do jogo: ${on} de ${total} conta${total === 1 ? '' : 's'}${pending}. Clique para ${all ? 'desligar' : 'ligar'} em todas (${bindings.ultra}).`;
 }
 document.querySelector('#passe').onclick = event => { const button = event.currentTarget; button.disabled = true; command('passe').finally(() => { button.disabled = false; }); };
 function renderPasse(state) {
@@ -1396,13 +1423,31 @@ async function runCommand(row) {
   return command(row.action,row.value);
 }
 pa('#commands-open').onclick = toggleCommands;
-window.poke.onCommandShortcut?.(toggleCommands);
+function performShortcut(id) {
+  if (!lastState || lastState.locked || (lastState.headerHidden && id !== 'ultra')) return;
+  if (id === 'palette') return toggleCommands();
+  if (document.querySelector('dialog[open]')) return;
+  if (id === 'collapse') {
+    if (lastState.page === 'contas' && lastState.selected != null) return command('focus-collapse',!lastState.focusColumn?.collapsed);
+  } else if (['grid','columns','focus','ultra'].includes(id)) document.getElementById(id === 'focus' ? 'focus-mode' : id).click();
+  else if (id === 'contas') return command('address',false);
+  else if (['ajustes','painel','atividade'].includes(id)) return command('open-section',pages.rail[id]);
+}
+window.poke.onCommandShortcut?.(performShortcut);
 cmdDialog.oncancel = e => { e.preventDefault(); void toggleCommands(); };
 cmdInput.oninput = () => { cmdIndex=0; drawCommands(); };
 document.addEventListener('keydown',e=>{
-  if(e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.key.toLowerCase()==='k') {
-    if (!cmdDialog.open && e.target.closest('input,textarea,select,[contenteditable=true]')) return;
-    e.preventDefault(); e.stopImmediatePropagation(); if(!e.repeat) void toggleCommands(); return;
+  const combo = sc.chord(e.key,e.ctrlKey,e.altKey,e.shiftKey,e.metaKey);
+  if (e.target.dataset?.binding) {
+    if (['Tab','Control','Alt','Shift'].includes(e.key)) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); e.target.blur(); return; }
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (!e.repeat) void saveBindings({...bindings,[e.target.dataset.binding]:combo});
+    return;
+  }
+  const id = sc.localAction(bindings, combo);
+  if(id && (!e.target.closest('input,textarea,select,[contenteditable=true]') || cmdDialog.open && id === 'palette')) {
+    e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) void performShortcut(id); return;
   }
   if(!cmdDialog.open) return;
   if(!['Escape','Tab','Enter','ArrowUp','ArrowDown'].includes(e.key)) return;

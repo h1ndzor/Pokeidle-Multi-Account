@@ -540,3 +540,10 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 #rules-form { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
 #rules-form label:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; }
 #rule-limit { width: 11ch; }
+
+#shortcut-card { grid-column: 1/-1; min-width: 0; margin: 12px 0; }
+#shortcut-card legend { font-weight: 650; }
+#shortcut-reset { margin: 6px; }
+#shortcut-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(165px,1fr)); gap:.7rem; margin-block:.8rem; }
+#shortcut-list label { display:grid; gap:.25rem; }
+#shortcut-list input { width:100%; min-width:0; box-sizing:border-box; }
