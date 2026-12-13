@@ -14,7 +14,7 @@ function setup() {
   const ctx = {
     game, ui, uiView:{webContents:ui}, gate:{locked:false}, lockView:null, win:{isFocused:()=>true},
     config:{shortcuts:{...shortcuts.defaults, palette:'Ctrl+Alt+V'}, focusColumn:{collapsed:false}},
-    page:'contas', selected:1, headerHidden:false, capturingShortcut:false, shortcuts,
+    setupOpen:false, page:'contas', selected:1, headerHidden:false, capturingShortcut:false, shortcuts,
     toggleUltra:()=>calls.push('ultra'), collapseFocus:v=>calls.push(['collapse',v]),
     claimPasse:()=>calls.push('passe'), refreshAccount:(...args)=>calls.push(args)
   };
@@ -57,4 +57,11 @@ test('em Ajustes a captura não aciona comandos fixos e a UI recebe seus própri
   assert.equal(press('p',ui),true);
   assert.equal(press('v',ui),false);
   assert.deepEqual(calls,['passe']);
+});
+
+test('assistente não dispara ações do jogo', () => {
+  const {ctx,calls,press,ui} = setup();
+  ctx.setupOpen = true;
+  press('v',ui); press('u');
+  assert.deepEqual(calls,[]);
 });

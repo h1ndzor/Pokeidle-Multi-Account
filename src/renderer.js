@@ -945,7 +945,9 @@ for (const [id,label] of Object.entries(bindingLabels)) {
 }
 document.querySelector('#shortcut-reset').onclick = () => saveBindings({...sc.defaults});
 document.querySelector('#shortcut-global').onchange = e => saveBindings({...bindings,enabled:e.target.checked});
+const renderSetup = window.createSetup(command);
 function render(state) {
+  renderSetup(state);
   if (!state || state.locked) return;
   bindings = sc.valid(state.shortcuts) ? state.shortcuts : sc.defaults;
   document.querySelector("#commands-open").title = "Buscar comandos (" + bindings.palette + ")";
@@ -1437,6 +1439,7 @@ window.poke.onCommandShortcut?.(performShortcut);
 cmdDialog.oncancel = e => { e.preventDefault(); void toggleCommands(); };
 cmdInput.oninput = () => { cmdIndex=0; drawCommands(); };
 document.addEventListener('keydown',e=>{
+  if (document.getElementById('setup').open) return;
   const combo = sc.chord(e.key,e.ctrlKey,e.altKey,e.shiftKey,e.metaKey);
   if (e.target.dataset?.binding) {
     if (['Tab','Control','Alt','Shift'].includes(e.key)) return;

@@ -11,6 +11,17 @@
   <link rel="stylesheet" href="password.css">
 </head>
 <body>
+  <dialog id="setup" aria-labelledby="setup-title">
+    <small id="setup-progress"></small>
+    <h2 id="setup-title" tabindex="-1"></h2>
+    <div id="setup-body"></div>
+    <p role="alert" id="setup-error"></p>
+    <div class="setup-actions">
+      <button id="setup-skip">Pular assistente</button>
+      <button id="setup-back">Voltar</button>
+      <button id="setup-next">Continuar</button>
+    </div>
+  </dialog>
   <header>
     <div class="top">
       <nav id="accounts" aria-label="Contas e controles individuais"></nav>
@@ -253,7 +264,7 @@
             </section>
 
             <section id="identity-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-identity" tabindex="-1" hidden>
-              <div class="section-head"><h2>👥 Contas</h2></div>
+              <div class="section-head"><h2>👥 Contas</h2><button type="button" id="setup-reset">Refazer assistente</button></div>
               <p class="section-desc">Quantas contas abrir, quais ficam ligadas e como cada uma aparece na barra. Lugar na grade e as opções de cada conta: em Por conta.</p>
               <div class="card">
                 <label class="setting" for="account-count"><span class="setting-text"><strong>Quantidade de contas</strong><small>No modo de 3 contas, as três telas ficam lado a lado, em colunas verticais, e a quarta conta é encerrada. Login e preferências são preservados; voltar para 4 carrega essa conta de novo.</small></span>
@@ -606,6 +617,8 @@
   <script src="commands.js"></script>
   <script src="schedule-view.js"></script>
   <script src="shortcuts.js"></script>
+  <script src="setup.js"></script>
+  <script src="setup-view.js"></script>
   <script src="renderer.js"></script>
 <script src="palette.js"></script></body>
 </html>
