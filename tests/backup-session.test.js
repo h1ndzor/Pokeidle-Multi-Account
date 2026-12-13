@@ -360,11 +360,12 @@ test('"Reiniciar agora" do backup manda os cookies das contas para o disco antes
 // falso: é o que acontece quando o app reinicia. Devolve a configuração carregada.
 function loadMain(disk) {
   const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
-  const start = main.indexOf('let config = { appearance: appearanceOf()'), tail = 'if (config.accountCount === 3) config.enabled[3] = false;';
+  const start = main.indexOf('let config = {'), tail = 'if (config.accountCount === 3) config.enabled[3] = false;';
   const end = main.indexOf(tail, start);
   assert.ok(start > 0 && end > start, 'o carregamento das preferências está onde se espera');
   const layout = require('../src/ui-layout'), torre = require('../src/torre-auto');
-  const context = { channels: require('../src/update-channel'), alertRules: require('../src/alert-rules'), periods: require('../src/period-summary'), validPriority: require('../src/kick-priority').validPriority, schedule: require('../src/schedule'), profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
+  // O JSON e o validador usam o mesmo Object.prototype, como no processo principal.
+  const context = { JSON, shortcuts: require('../src/shortcuts'), channels: require('../src/update-channel'), alertRules: require('../src/alert-rules'), periods: require('../src/period-summary'), validPriority: require('../src/kick-priority').validPriority, schedule: require('../src/schedule'), profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
     choicePrefs: require("../src/torre-escolha-pref").choicePrefs,
     seenVersionOf: require('../src/release-notes').seenVersionOf, // A versão já vista das novidades (release-notes.js).
     QUIET_DEFAULTS: require('../src/quiet-hours').DEFAULTS, // A janela do "Não incomodar" e o modo privacidade (quiet-hours.js).
@@ -477,4 +478,13 @@ test('o salvar após importar mantém a prioridade por campo sem reverter altera
   memory.kick.token = 'token-rotacionado';
   memory.kick.priority = ['gama'];
   assert.deepEqual(session.pin(memory).kick,{...expected,token:memory.kick.token,priority:['gama']});
+});
+
+test('main: carrega atalhos válidos e fica sem global com dados inválidos ou ausentes', () => {
+  const { defaults } = require('../src/shortcuts');
+  const load = shortcuts => loadMain(fakeDisk({ [FILE]: JSON.stringify({ shortcuts }) })).shortcuts;
+  const pref = { ...defaults, enabled: true, global: 'Ctrl+Alt+Y' };
+  assert.deepEqual(load(pref), pref);
+  for (const invalid of [undefined, null, { ...pref, grid: pref.global }, { ...pref, enabled: 1 }])
+    assert.deepEqual(load(invalid), defaults);
 });

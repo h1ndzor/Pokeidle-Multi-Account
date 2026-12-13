@@ -6,9 +6,10 @@ const {pathToFileURL} = require('node:url');
 const dir = path.resolve(__dirname,'../src'), main = fs.readFileSync(path.join(dir,'main.js'),'utf8');
 test('IPC bloqueado: autentica view, frame, URL e valor antes de qualquer despacho normal',async () => {
   const start = main.indexOf("ipcMain.handle('command'"), end = main.indexOf('    void sniper.start()',start);
-  let run, unlocked = 0;
+  let run, unlocked = 0, resumed = 0;
   const frame = {url:pathToFileURL(path.join(dir,'unlock.html')).href}, sender = {mainFrame:frame};
-  const ctx = {ipcMain:{handle:(_,fn)=>{run=fn;}},lockEpoch:1,gate:{locked:true,unlock:()=>{unlocked++;}},
+  const ctx = {ipcMain:{handle:(_,fn)=>{run=fn;}},lockEpoch:1,gate:{locked:true,unlock:value=>{if(value !== 'abcdef') throw Error('Senha incorreta'); unlocked++;}},
+    resumeShortcut(){ assert.equal(unlocked, 1); resumed++; },
     updates:null,closing:false,lockView:{webContents:sender},path,pathToFileURL,__dirname:dir,
     allowed:require('../src/command-guard').allowed,accounts:[],layout(){},publish(){},uiView:{webContents:{focus(){}}},applyKick(){}};
   vm.runInNewContext(main.slice(start,end),ctx);
@@ -18,10 +19,12 @@ test('IPC bloqueado: autentica view, frame, URL e valor antes de qualquer despac
   }
   const good={sender,senderFrame:frame};
   assert.equal(JSON.stringify(await run(good,'state')),'{"locked":true}');
-  for (const cmd of ['backup-apply','report-focus','toggle-header','password-remove','remote-test','kick-install']) await assert.rejects(run(good,cmd),/bloqueado/);
+  for (const cmd of ['shortcuts-save','shortcut-capture','backup-apply','report-focus','toggle-header','password-remove','remote-test','kick-install']) await assert.rejects(run(good,cmd),/bloqueado/);
   frame.url += '#outro'; await assert.rejects(run(good,'password-unlock','abcdef'),/bloqueado/);
   frame.url = pathToFileURL(path.join(dir,'unlock.html')).href;
-  assert.equal(unlocked,0); await run(good,'password-unlock','abcdef'); assert.equal(unlocked,1);
+  await assert.rejects(run(good,'password-unlock','errada'),/incorreta/);
+  assert.equal(resumed,0);
+  assert.equal(unlocked,0); await run(good,'password-unlock','abcdef'); assert.equal(unlocked,1); assert.equal(resumed,1);
 });
 test('layout bloqueado oculta até uma nova view e cobre a área inteira na mudança de tamanho',() => {
   const view = () => ({setVisible(v){this.visible=v;},setBounds(b){this.bounds=b;}});

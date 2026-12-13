@@ -1,5 +1,5 @@
 // Processo principal: cria as janelas e mantém as quatro sessões vivas.
-const { app, BrowserWindow, WebContentsView, ipcMain, Menu, Tray, nativeImage, shell, dialog: nativeDialog, Notification, net, session, powerSaveBlocker, screen, safeStorage, clipboard } = require('electron');
+const { app, globalShortcut, BrowserWindow, WebContentsView, ipcMain, Menu, Tray, nativeImage, shell, dialog: nativeDialog, Notification, net, session, powerSaveBlocker, screen, safeStorage, clipboard } = require('electron');
 const { createAutostart } = require('./autostart');
 const { createTrayControl } = require('./tray');
 const { reportOf, normalizeBounds } = require('./report');
@@ -85,7 +85,9 @@ const privateSet = windowsMemory.sampler(() => app.getAppMetrics(),
   () => appLog.warn('memoria', 'Não foi possível ler o working set privado.'));
 let profileUndo = null;
 const schedule = require("./schedule");
-let config = { appearance: appearanceOf(), performanceProfile: 'Equilibrado', schedules: schedule.normalize(null), rail: normalizeRail(), focusColumn: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
+const shortcuts = require("./shortcuts");
+let shortcutWarning = '', capturingShortcut = false;
+let config = { shortcuts: {...shortcuts.defaults}, appearance: appearanceOf(), performanceProfile: 'Equilibrado', schedules: schedule.normalize(null), rail: normalizeRail(), focusColumn: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true, objetivos: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null, reportBounds: null,
@@ -113,6 +115,7 @@ const NOTIFY_KEYS = Object.keys(config.notify);
 const MEMORY_LIMITS = [400, 500, 600, 800, 1000], MEMORY_HOURS = [0, 0.5, 1, 2, 4, 6, 8, 12, 24];
 try {
   const saved = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  if (shortcuts.valid(saved.shortcuts)) config.shortcuts = saved.shortcuts;
   if (channels.valid(saved.updateChannel)) config.updateChannel = saved.updateChannel;
   config.appearance = appearanceOf(saved.appearance);
   config.rail = normalizeRail(saved.rail);
@@ -235,6 +238,9 @@ const dialog = {
   showMessageBoxSync: (...args) => nativeDialog.showMessageBoxSync(...args)
 };
 function enterLock() {
+  capturingShortcut = false;
+  try { visibilityShortcut.suspend(); }
+  catch { appLog.warn('atalhos', 'O sistema não liberou o atalho; ação suspensa.'); }
   updates?.setLocked(true);
   lockEpoch++; ruleEngine.interrupt();
   trayPopup?.closePopup();
@@ -242,6 +248,8 @@ function enterLock() {
   for (const owner of dialogOwners) if (!owner.isDestroyed()) owner.destroy();
   stopWaitingRestart();
   layout();
+  // Sem bandeja nem tecla global, mantenha o desbloqueio acessível na barra de tarefas.
+  if (config.shortcuts.enabled && !config.trayMode && win && !win.isDestroyed() && !win.isVisible()) win.showInactive();
   lockView?.webContents.focus();
   uiView?.webContents.send('clear-passwords');
   lockView?.webContents.send("clear-passwords");
@@ -372,6 +380,20 @@ function openSection(section) {
   sectionRequest = { section, serial: ++sectionSerial };
 }
 function closeSettingsPanel() { accountMenu = null; if (page === 'contas') return; page = 'contas'; updateMetrics(); }
+const visibilityShortcut = require('./global-shortcut').createGlobalShortcut(
+  globalShortcut, () => gate.locked || closing, () => {
+    if (!win || win.isDestroyed() || (capturingShortcut && page === 'ajustes' && win.isFocused())) return;
+    if (!win.isVisible() || win.isMinimized()) focusAccount(null);
+    else win.hide();
+  }
+);
+function resumeShortcut() {
+  try { visibilityShortcut.apply(config.shortcuts); }
+  catch (error) {
+    config.shortcuts.enabled = false;
+    shortcutWarning = error.message;
+  }
+}
 function focusAccount(i) {
   if (closing || !win || win.isDestroyed()) return;
   if (win.isMinimized()) win.restore();
@@ -629,12 +651,24 @@ function installReloadKeys(wc, accountId) {
       return;
     }
     if (input.type !== 'keyDown' || input.isAutoRepeat) return;
-    if (!headerHidden && wc !== uiView?.webContents && input.control && !input.alt && !input.shift && !input.meta && input.key.toLowerCase() === 'k') {
-      event.preventDefault(); shortcutOrigin = wc; uiView?.webContents.focus(); uiView?.webContents.send('command-shortcut'); return;
-    }
-    if (input.control && input.alt && !input.shift && input.key.toLowerCase() === 'j' && selected !== null && !headerHidden && page === 'contas') {
+    // Em captura, até as teclas fixas devem ser recusadas pelo campo, não executadas.
+    const ui = wc === uiView?.webContents;
+    if (ui && page === 'ajustes' && capturingShortcut) return;
+    const combo = shortcuts.chord(input.key, input.control, input.alt, input.shift, input.meta);
+    const action = shortcuts.localAction(config.shortcuts, combo);
+    if (action && !ui && win?.isFocused()) {
+      if (action === 'ultra') { event.preventDefault(); toggleUltra(); return; }
+      if (headerHidden) return;
+      if (action === 'collapse') {
+        if (selected === null || page !== 'contas') return;
+        event.preventDefault();
+        try { collapseFocus(!config.focusColumn.collapsed); } catch (error) { console.warn('Coluna não salva:', error.message); }
+        return;
+      }
       event.preventDefault();
-      try { collapseFocus(!config.focusColumn.collapsed); } catch (error) { console.warn('Coluna não salva:', error.message); }
+      if (action === 'palette') shortcutOrigin = wc;
+      uiView?.webContents.focus();
+      uiView?.webContents.send('command-shortcut', action);
       return;
     }
     if (input.control && input.alt && !input.shift && /^[1-5]$/.test(input.key)) {
@@ -646,9 +680,6 @@ function installReloadKeys(wc, accountId) {
     }
     if (input.control && input.alt && !input.shift && input.key.toLowerCase() === 's') {
       event.preventDefault(); openCockpit(accountId ?? selected ?? lastActiveAccount); return;
-    }
-    if (input.control && input.alt && !input.shift && input.key.toLowerCase() === 'u') {
-      event.preventDefault(); toggleUltra(); return;
     }
     if (input.control && input.alt && !input.shift && input.key.toLowerCase() === 'p') {
       event.preventDefault(); claimPasse(); return;
@@ -818,7 +849,7 @@ function state() {
   const kick = { priorityEnabled: config.kick.priorityEnabled, priority: config.kick.priority, enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { schedules: config.schedules, passwordLock: gate.state(), performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify }, quietHours: { ...config.quietHours, active: isQuiet(config.quietHours, new Date()) }, privateAlerts: config.privateAlerts,
+  return { shortcuts: config.shortcuts, shortcutWarning, schedules: config.schedules, passwordLock: gate.state(), performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify }, quietHours: { ...config.quietHours, active: isQuiet(config.quietHours, new Date()) }, privateAlerts: config.privateAlerts,
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     alertRules: config.alertRules, periodSummary: { ...config.periodSummary }, remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     rareLines: rareWriteFailed ? [...rare.lines(), 'Falha ao salvar; nova tentativa automática.'] : rare.lines(), memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, page, addressOpen: page !== 'contas', headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
@@ -872,7 +903,7 @@ function publishCards() {
         const { name, pulse, xpH } = cardOf({ id: i, name: config.names[i], state: monitor.accountState(i) });
         return { id: i, name, pulse: accounts[i].health?.state().problem ? 'problem' : pulse, xpH };
       });
-      view.webContents.send('state', { appearance: config.appearance, column: { ...config.focusColumn, rows } }); return;
+      view.webContents.send('state', { appearance: config.appearance, column: { ...config.focusColumn, rows, shortcut: config.shortcuts.collapse } }); return;
     }
     view.webContents.send('state', {
       appearance: config.appearance, cards: selected === null && plan.cards.includes(id) ? [cardOf({ id, name: config.names[id], color: config.colors[id], state: monitor.accountState(id) })] : []
@@ -968,6 +999,7 @@ function ensureCards() {
     view.webContents.on('will-navigate', event => event.preventDefault());
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     view.webContents.on('did-finish-load', publishCards);
+    installReloadKeys(view.webContents);
     view.webContents.loadFile(cardsPath);
     return view;
   });
@@ -1319,6 +1351,7 @@ function createWindow(startHidden) {
   win.contentView.addChildView(uiView);
   uiView.webContents.on('will-navigate', event => event.preventDefault());
   installReloadKeys(uiView.webContents);
+  uiView.webContents.on('did-start-loading', () => { capturingShortcut = false; });
   uiView.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   uiView.webContents.loadFile(uiPath);
   // Uma view pequena fica acima das páginas nativas, inclusive com o cabeçalho oculto.
@@ -1440,6 +1473,8 @@ else {
   // Restaurar só se estiver minimizada: restore() tiraria a janela do modo maximizado.
   app.on('second-instance', () => focusAccount(null));
   app.whenReady().then(() => {
+    resumeShortcut();
+    app.once('will-quit', visibilityShortcut.suspend);
     const configured = fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
     updates = createUpdates({
       updater: applicationUpdater, preference: config.updateChannel, enabled: app.isPackaged && configured, version: app.getVersion(),
@@ -1466,6 +1501,7 @@ else {
         if (!trusted || !allowed('lock', command, value, true)) throw Error('Aplicativo bloqueado.');
         if (command === 'state') return { locked: true };
         gate.unlock(value);
+        resumeShortcut();
         updates?.setLocked(gate.locked);
         accounts.forEach((a,i) => a.view?.webContents.setAudioMuted(config.muted[i]));
         layout(); publish(); uiView.webContents.focus(); void applyKick();
@@ -1661,6 +1697,30 @@ else {
       if (command === 'report-toggle') {
         if (value !== undefined) throw new Error('Comando inválido');
         toggleReport(); return state();
+      }
+      if (command === 'shortcut-capture') {
+        if (!allowed('ui', command, value, gate.locked)) throw Error('Valor inválido.');
+        capturingShortcut = value && page === 'ajustes';
+        return null;
+      }
+      if (command === 'shortcuts-save') {
+        ensureActive();
+        if (!allowed('ui', command, value, gate.locked)) throw Error('Combinação inválida ou reservada.');
+        const previous = config.shortcuts;
+        try {
+          visibilityShortcut.apply(value, () => {
+            config.shortcuts = value;
+            try { save(); } catch (error) { config.shortcuts = previous; throw error; }
+          });
+        } catch (error) {
+          if (previous.enabled && !visibilityShortcut.registered()) {
+            previous.enabled = false;
+            shortcutWarning = error.message;
+          }
+          throw error;
+        }
+        shortcutWarning = '';
+        publish(); return state();
       }
       if (command === 'update-channel') {
         if (!allowed('ui', command, value)) throw Error('Canal inválido.');

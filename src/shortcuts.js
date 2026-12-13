@@ -25,6 +25,9 @@
   function chord(key,ctrl,alt,shift,meta) {
     return meta ? null : normalize([...(ctrl?['Ctrl']:[]),...(alt?['Alt']:[]),...(shift?['Shift']:[]),key].join('+'));
   }
-  const api = {keys,defaults,valid,normalize,chord, accelerator:s => normalize(s)?.replace('Ctrl','Control') || null};
+  function localAction(pref, combo) {
+    return Object.keys(keys).find(id => id !== 'global' && pref[id] === combo);
+  }
+  const api = {keys,defaults,valid,normalize,chord,localAction, accelerator:s => normalize(s)?.replace('Ctrl','Control') || null};
   if(typeof module !== 'undefined') module.exports=api; else window.PokeShortcuts=api;
 })();

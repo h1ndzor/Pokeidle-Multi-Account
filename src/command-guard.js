@@ -13,6 +13,7 @@ const QUIET_COMMANDS = ['quiet-options'];
 function allowed(origin, command, value, locked = false) {
   if (locked) return origin === 'lock' && (command === 'state' && value === undefined ||
     command === 'password-unlock' && typeof value === 'string' && value.length <= 256);
+  if (command === 'shortcut-capture') return origin === 'ui' && typeof value === 'boolean';
   if (command === 'shortcuts-save') return origin === 'ui' && require('./shortcuts').valid(value);
   if (command === 'update-channel') return origin === 'ui' && require('./update-channel').valid(value);
   if (command === 'alert-rules') return origin === 'ui' && require('./alert-rules').valid(value);
