@@ -115,3 +115,61 @@ test('vigia compartilha origem da Torre; não aprende no Centro e esquece na rec
   assert.equal(read().slug,'');
   frame({noCentro:false}); g.reset(); assert.equal(read().slug,'');
 });
+
+test('preferência só pela tela desbloqueada, com id inteiro de 0 a 3 e booleano', () => {
+  const {allowed}=require('../src/command-guard');
+  const ok={id:0,enabled:true};
+  for (const origin of ['lock','report','rail','recovery','game']) assert.equal(allowed(origin,'auto-hunt',ok),false);
+  assert.equal(allowed('ui','auto-hunt',ok,true),false);
+  for (const value of [undefined,null,{},[],{...ok,slug:'rota'},...[-1,4,0.2,'1'].map(id=>({id,enabled:true})),
+    ...[1,0,'true',null,{}].map(enabled=>({id:0,enabled}))])
+    assert.equal(allowed('ui','auto-hunt',value),false);
+  for (const value of [ok,{id:3,enabled:false}]) assert.equal(allowed('ui','auto-hunt',value),true);
+});
+
+test('depois de ação manual, a leitura anterior não antecipa a carência', () => {
+  const tick = waiting();
+  tick(290000,{manual:true,readAt:270000});
+  assert.equal(tick(290001,{readAt:270000}).action,'esperar');
+  assert.equal(tick(300000,{graceMs:10000}).action,'esperar');
+  assert.equal(tick(300001,{graceMs:10000}).action,'agir');
+});
+
+test('main e vigia: Centro sem XP pausa sem autorizações, sem destino na interface; agenda, Torre e bloqueio vetam', () => {
+  const src = require('node:fs').readFileSync(require.resolve('../src/main'),'utf8');
+  const block = src.slice(src.indexOf('const autoHuntMemory'),src.indexOf('function publish()'));
+  let at = 1000;
+  const game=createGameState({now:()=>at});
+  game.socketOpened();
+  game.onFrame(JSON.stringify({t:'welcome',estado:{huntSlug:'rota-secreta'}}));
+  const idle = () => false, idleView = () => ({busy:false});
+  const config = {autoHunt:[true], enabled:[true], accountCount:1, torreAuto:{enabled:[false]}, schedules:[{enabled:false}]};
+  const ctx = {
+    Date:class extends Date { static now() { return at; } },
+    accounts:[{view:{webContents:{isDestroyed:idle}}, health:{state:idleView},votePopups:{isOpen:idle}}],
+    autoHunt:require('../src/auto-hunt'), config, closing:false, changingAccounts:new Set(),
+    gameStates:new Map([[0,game]]),gate:{locked:false},selected:null,schedule:{inside:idle},
+    torreAuto:{busy:idle,dayState:()=> 'desconhecida'},choiceRunner:{blocked:idle},
+    recovery:[],passe:{summary:idleView},ultra:{summary:idleView},sniper:{state:idleView,cockpitOpen:idle},hunt:{state:idleView}
+  };
+  require('node:vm').runInNewContext(block+'\nthis.status = () => { observeAutoHunt(0); return autoHuntStatus[0]; };',ctx);
+  const read = () => {
+    game.onFrame(JSON.stringify({t:'estado',estado:{noCentro:true}}));
+    game.setProbe({inGame:true,session:{xpTreinador:100}});
+    return ctx.status();
+  };
+  for (;at<301000;at+=30000) assert.match(read().reason,/Aguardando/);
+  const status=read();
+  assert.deepEqual(Object.keys(status).sort(),['enabled','paused','reason']);
+  assert.equal(status.paused,true);
+  assert.doesNotMatch(status.reason,/rota-secreta/);
+  config.torreAuto.enabled[0]=true;
+  assert.match(read().reason,/Torre/);
+  config.schedules[0].enabled=true;
+  assert.match(read().reason,/horário/);
+  ctx.gate.locked=true;
+  assert.match(read().reason,/bloqueado/);
+  ctx.gate.locked=false;
+  config.schedules[0].enabled=config.torreAuto.enabled[0]=false;
+  assert.match(read().reason,/Aguardando/);
+});

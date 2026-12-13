@@ -84,11 +84,13 @@ const windowsMemory = require('./windows-memory');
 const privateSet = windowsMemory.sampler(() => app.getAppMetrics(),
   () => appLog.warn('memoria', 'Não foi possível ler o working set privado.'));
 let profileUndo = null;
+const autoHunt = require('./auto-hunt');
 const schedule = require("./schedule");
 const shortcuts = require("./shortcuts");
 let shortcutWarning = '', capturingShortcut = false;
 const setup = require('./setup');
 let config = { setupDone: setup.completed(fs.existsSync(configPath)), shortcuts: {...shortcuts.defaults}, appearance: appearanceOf(), performanceProfile: 'Equilibrado', schedules: schedule.normalize(null), rail: normalizeRail(), focusColumn: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
+  autoHunt: [false, false, false, false],
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true, objetivos: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null, reportBounds: null,
@@ -124,6 +126,7 @@ try {
   config.focusColumn = normalizeRail(saved.focusColumn);
   config.twitch = normalizeConfig(saved.twitch);
   config.objectives = { tasks: sanitizeTasks(saved.objectives?.tasks) };
+  if (autoHunt.validPrefs(saved.autoHunt)) config.autoHunt = [...saved.autoHunt];
   config.schedules = schedule.normalize(saved.schedules);
   config.accountCount = saved.accountCount === 3 ? 3 : 4;
   config.viewMode = normalizeViewMode(saved.viewMode);
@@ -245,6 +248,7 @@ function enterLock() {
   catch { appLog.warn('atalhos', 'O sistema não liberou o atalho; ação suspensa.'); }
   updates?.setLocked(true);
   lockEpoch++; ruleEngine.interrupt();
+  accounts.forEach((_, i) => observeAutoHunt(i));
   trayPopup?.closePopup();
   activeMenu?.closePopup(win);
   for (const owner of dialogOwners) if (!owner.isDestroyed()) owner.destroy();
@@ -514,7 +518,7 @@ const monitor = createMonitor({
   },
   memory: accountMemory,
   changed: () => publish(),
-  observe: (i, game) => { gameStates.set(i, game); choiceRunner.observe(i, game); torreSwap.observe(i, game); torreAuto.observe(i, game); },
+  observe: (i, game) => { gameStates.set(i, game); choiceRunner.observe(i, game); torreSwap.observe(i, game); torreAuto.observe(i, game); observeAutoHunt(i); },
   disconnect: i => choiceRunner.forget(i),
   forward: ({ account, type, text, fixedTitle }) => {
     if (gate.locked || (Number.isInteger(account) && config.accountAlerts.remote[account] === false)) return;
@@ -859,6 +863,7 @@ function state() {
     rareLines: rareWriteFailed ? [...rare.lines(), 'Falha ao salvar; nova tentativa automática.'] : rare.lines(), memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, page, addressOpen: page !== 'contas', headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
     id: i, manualEnabled: config.enabled[i], hibernated: config.enabled[i] && !a.view, name: config.names[i], color: config.colors[i], recovery: recovery[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
     sniper: { enabled: config.sniper.enabled[i], loaded: sniper.loaded(i) }, hunt: { enabled: config.hunt.enabled[i], loaded: hunt.loaded(i) },
+    autoHunt: autoHuntStatus[i],
     ultra: ultra.stateOf(i), passe: passe.stateOf(i), passeAuto: config.passeAuto[i], passeRemind: config.passeRemind[i] !== false, daily: dailyOf(i), game: a.view ? monitor.accountState(i) : null,
     torreAuto: { enabled: config.torreAuto.enabled[i], alvo: config.torreAuto.alvo[i], hour: config.torreAuto.hour[i], remind: config.torreAuto.remind[i] !== false, remindHour: config.torreAuto.remindHour[i], status: torreAuto.status(i) },
     alerts: { windows: config.accountAlerts.windows[i] !== false, remote: config.accountAlerts.remote[i] !== false }, position: config.order.indexOf(i),
@@ -974,11 +979,37 @@ function publishStatus() {
   statusView.webContents.send('state', { appearance: config.appearance, total: usage?.total, count: accounts.filter(a => a.view).length,
     version: app.getVersion(), reportOpen: Boolean(reportWindow) });
 }
+// Simulação: os dados ficam no processo principal, a interface recebe só o motivo.
+// Atualizar tanto nos frames (transições breves) quanto nas publicações (sonda de XP).
+const autoHuntMemory = [], autoHuntStatus = [];
+function observeAutoHunt(i, manual = false) {
+  const enabled = config.autoHunt[i], account = accounts[i], pref = config.schedules[i];
+  if (!enabled && autoHuntStatus[i]?.enabled === false) return;
+  const active = enabled && !closing && config.enabled[i] && i < config.accountCount &&
+    !!account?.view && !account.view.webContents.isDestroyed() && !changingAccounts.has(i);
+  const game = active && gameStates.get(i);
+  const sample = game ? game.autoHuntSnapshot() : {};
+  const center = sample.place === 'centro' && !gate.locked;
+  const decision = autoHunt.decide({
+    ...sample, memory: autoHuntMemory[i], enabled, active, manual, locked: gate.locked,
+    expanded: selected === i, inSchedule: !pref.enabled || schedule.inside(pref, new Date()),
+    towerPending: center && (torreAuto.busy(i) || choiceRunner.blocked(i) ||
+      torreAuto.dayState(i) === 'andamento' ||
+      (config.torreAuto.enabled[i] && ['livre','desconhecida'].includes(torreAuto.dayState(i)))),
+    busy: center && (recovery[i] || account.health.state().problem || passe.summary().busy ||
+      ultra.summary().busy || sniper.state().busy || hunt.state().busy ||
+      sniper.cockpitOpen(i) || account.votePopups.isOpen())
+    // Sem confirmação de equipe, itens, janelas e acesso na F11a: pausa ao fim da carência.
+  }, Date.now());
+  autoHuntMemory[i] = decision.memory;
+  autoHuntStatus[i] = { enabled, paused: decision.action === 'pausar', reason: decision.reason };
+}
 function publish() {
   if (gate.locked) return;
   const next = accounts.map((a, id) => a.view && id < config.accountCount ? recoveryOf(a.health?.state(), monitor.problemOf(id), recovery[id], Date.now()) : null);
   const changed = next.some((r, i) => Boolean(r) !== Boolean(recovery[i])) || next.length !== recovery.length;
   recovery = next;
+  accounts.forEach((_, i) => observeAutoHunt(i));
   if (changed && !closing) layout();
   publishReport();
   publishCards();
@@ -1137,7 +1168,13 @@ function createAccount(i) {
       log: (kind, text, detail) => appLog[kind === 'falha' ? 'error' : 'info']('conta', number + (kind === 'falha' ? ': ' + text + (detail ? ' (' + detail + ')' : '') : ' voltou: ' + text)),
       changed: publish });
     // Vigia do jogo: ligado antes de a página carregar, para ler o "welcome" do servidor desde o início.
+    gameStates.delete(i);
     monitor.attach(i, wc);
+    const interruptHunt = (_, input) => {
+      if (accounts[i] === account && ['mouseDown', 'keyDown', 'rawKeyDown'].includes(input.type)) observeAutoHunt(i, true);
+    };
+    wc.on('before-mouse-event', interruptHunt);
+    wc.on('before-input-event', interruptHunt);
     wc.on('unresponsive', () => account.health.fail('Página sem responder'));
     wc.on('responsive', () => { if (account.health.state().message === 'Página sem responder') account.health.loaded(); });
     account.votePopups = createVotePopups({ parent: win, session: wc.session, accountId: i });
@@ -1787,6 +1824,13 @@ else {
         if (value != null && typeof value !== 'boolean') throw new Error('Valor inválido');
         if (value ?? (page === 'contas')) openSection('settings'); else page = 'contas';
         layout(); updateMetrics(); if (page !== 'contas') void monitor.probeAll(); else railView?.webContents.focus();
+      }
+      else if (command === 'auto-hunt') {
+        if (!allowed('ui', command, value, gate.locked) || value.id >= config.accountCount)
+          throw Error('Conta ou preferência inválida');
+        const previous = config.autoHunt[value.id];
+        config.autoHunt[value.id] = value.enabled;
+        try { save(); } catch (error) { config.autoHunt[value.id] = previous; throw error; }
       }
       else if (command === 'torre-escolha') {
         if (!allowed('ui', command, value)) throw new Error('Conta ou preferência inválida');

@@ -41,7 +41,7 @@ function decide(s, now) {
   const entered = s.enteredAt ?? now - s.placeFor;
   const continuous = recent(prev.readAt, s.readAt) && recent(prev.frameAt, s.frameAt) &&
     prev.xp === s.xp && prev.slug === s.slug && prev.since >= entered;
-  const since = continuous ? prev.since : Math.max(s.readAt, entered);
+  const since = continuous ? prev.since : now;
   Object.assign(memory, { since, readAt: s.readAt, frameAt: s.frameAt, xp: s.xp, slug: s.slug });
   if (s.placeFor < grace || s.readAt - since < grace) return result('esperar', 'Aguardando tempo no Centro sem ganhar XP');
   // O vigia ainda não confirma essas condições: desconhecido NÃO autoriza.

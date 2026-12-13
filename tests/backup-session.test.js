@@ -365,7 +365,7 @@ function loadMain(disk) {
   assert.ok(start > 0 && end > start, 'o carregamento das preferências está onde se espera');
   const layout = require('../src/ui-layout'), torre = require('../src/torre-auto');
   // O JSON e o validador usam o mesmo Object.prototype, como no processo principal.
-  const context = { JSON, setup: require('../src/setup'), shortcuts: require('../src/shortcuts'), channels: require('../src/update-channel'), alertRules: require('../src/alert-rules'), periods: require('../src/period-summary'), validPriority: require('../src/kick-priority').validPriority, schedule: require('../src/schedule'), profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
+  const context = { JSON, autoHunt: require('../src/auto-hunt'), setup: require('../src/setup'), shortcuts: require('../src/shortcuts'), channels: require('../src/update-channel'), alertRules: require('../src/alert-rules'), periods: require('../src/period-summary'), validPriority: require('../src/kick-priority').validPriority, schedule: require('../src/schedule'), profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
     choicePrefs: require("../src/torre-escolha-pref").choicePrefs,
     seenVersionOf: require('../src/release-notes').seenVersionOf, // A versão já vista das novidades (release-notes.js).
     QUIET_DEFAULTS: require('../src/quiet-hours').DEFAULTS, // A janela do "Não incomodar" e o modo privacidade (quiet-hours.js).
@@ -495,4 +495,26 @@ test('main: assistente só inicia automaticamente sem arquivo ou com marca false
     const config = loadMain(fakeDisk({[FILE]:JSON.stringify({setupDone})}));
     assert.equal(config.setupDone, setupDone !== false);
   }
+});
+
+test('auto-hunt desligado por padrão e em listas inválidas; backup só de quatro booleanos', () => {
+  const off = Array(4).fill(false), autoHunt = [true, false, true, false];
+  assert.deepEqual(loadMain(fakeDisk({})).autoHunt, off);
+  for (const invalid of [undefined, null, true, [true], [...autoHunt, false], {enabled:autoHunt},
+    [true, 'false', true, true], [1, false, false, true], [true, false, null, false], [true, {slug:'rota'}, true, false]]) {
+    const prefs = { names: IMPORTED.names, autoHunt:invalid };
+    const a = setup({[FILE]:JSON.stringify(prefs)});
+    assert.deepEqual(loadMain(a.disk).autoHunt,off);
+    a.session.exportTo(TARGET);
+    for (const text of [a.disk.store.get(TARGET), backupText(prefs)])
+      assert.deepEqual(parseBackup(text).preferencias, {names:IMPORTED.names});
+  }
+  const a = setup({[FILE]:JSON.stringify({autoHunt, lastHunt:'rota', autoHuntMemory:{xp:123}})});
+  a.session.exportTo(TARGET);
+  const text = a.disk.store.get(TARGET);
+  assert.deepEqual(parseBackup(text).preferencias,{autoHunt});
+  const b = setup({[FILE]:current(), [TARGET]:text});
+  b.session.previewFrom(TARGET);
+  b.session.apply();
+  assert.deepEqual(loadMain(b.disk).autoHunt,autoHunt);
 });
