@@ -24,12 +24,12 @@ function fakeGame() {
     team: () => g.team_, typeChart: () => ({ WATER: { FIRE: 2 } }), amplification: () => 1.5
   });
 }
-function setup(notesByFloor, { clickResult = 'ok' } = {}) {
+function setup(notesByFloor, { clickResult = 'ok', blocked } = {}) {
   let now = 1_000_000;
   const timers = [], calls = [], notes = [];
   const game = fakeGame();
   const swap = createTorreSwap({
-    enabled: () => true,
+    enabled: () => true, blocked,
     run: async (_i, code) => {
       if (code.includes('poke-linha[data-id]\')].find')) { calls.push(`click ${/\("(\d+)"\)\s*$/.exec(code)[1]}`); return clickResult; }
       const andar = JSON.parse(code.slice(code.lastIndexOf('})(') + 3, -1)).andar;
@@ -161,5 +161,21 @@ test('selo aumenta a nota só em andar múltiplo; ganho mínimo continua 50%', a
         infoDoAndar:()=>info, efetividade:()=>1, podeUsarPokemon:()=>true}) });
     assert.equal(r.notas[0].nota, nota);
     assert.equal(Boolean(choose({notes:[n(1,100),r.notas[0]],activeId:1,homeId:1})), nota >= 150);
+  }
+});
+
+test('restauração expõe pendência e revalida a trava e a conta ao acordar', async () => {
+  for (const forget of [true,false]) {
+    let lock = true;
+    const {swap,game,tick,calls} = setup({}, {blocked:()=>lock});
+    swap.observe(0,game);
+    game.active=3; game.tower_=null; swap.observe(0,game);
+    assert.ok(swap.restoring(0));
+    await tick(10000);
+    assert.ok(swap.busy(0)); assert.deepEqual(calls,[]);
+    if (forget) swap.forget(0);
+    lock=false; await tick(10000);
+    assert.deepEqual(calls,forget ? [] : ['click 1']);
+    assert.equal(swap.busy(0),false);
   }
 });

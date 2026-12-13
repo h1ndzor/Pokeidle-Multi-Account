@@ -155,21 +155,28 @@ function createTorreSwap({ enabled, blocked = () => false, run, remember, change
   // desmaiou na Torre, espera a cura (Centro, revive) e tenta de novo por até 3 min; depois disso, avisa.
   function restoreHome(i, a, game, homeId) {
     const deadline = now() + RESTORE_MS;
+    const token = a.restoring = Symbol();
+    const current = () => accounts.get(i) === a && a.restoring === token;
+    const finish = () => { if (current()) a.restoring = null; };
     const again = () => {
+      if (!current()) return;
       if (now() < deadline) { later(() => { void attempt(); }, RESTORE_RETRY_MS); return; }
+      finish();
       const home = game.team().find(p => p.id === homeId);
       const text = `Torre terminou: não deu para devolver ${home?.nome ?? 'o seu escolhido'} ao campo${home && home.hp <= 0 ? ' (desmaiado)' : ''}. Confira a conta.`;
       remember(i, `🗼 ${text}`); setStatus(a, text);
     };
     const attempt = async () => {
-      if (!enabled(i) || game.tower() || game.activeId() === homeId) return;
+      if (!current()) return;
+      if (!enabled(i) || game.tower() || game.activeId() === homeId) return finish();
+      if (blocked(i)) return again();
       const home = game.team().find(p => p.id === homeId);
-      if (!home) { if (!game.team().length) again(); return; } // equipe ainda carregando (página recarregou) ou a pessoa mudou o time
+      if (!home) { if (!game.team().length) again(); else finish(); return; } // equipe ainda carregando (página recarregou) ou a pessoa mudou o time
       if (a.busy || home.hp <= 0 || now() - a.lastSwapAt < MIN_GAP_MS) { again(); return; }
       a.busy = true;
       let ok = false;
       try { ok = await swap(i, a, home, `Torre terminou: voltou para ${home.nome}.`); } finally { a.busy = false; }
-      if (!ok) again();
+      if (!ok) again(); else finish();
     };
     later(() => { void attempt(); }, Math.max(SETTLE_MS, MIN_GAP_MS - (now() - a.lastSwapAt)));
   }
@@ -242,6 +249,8 @@ function createTorreSwap({ enabled, blocked = () => false, run, remember, change
       a.floor = tower.andar;
       later(() => { void evaluate(i, game); }, SETTLE_MS);
     },
+    busy: i => Boolean(accounts.get(i)?.busy || accounts.get(i)?.restoring),
+    restoring: i => Boolean(accounts.get(i)?.restoring),
     forget(i) { accounts.delete(i); },
     status: i => accounts.get(i)?.status ?? '',
     evaluate
