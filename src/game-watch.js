@@ -62,7 +62,7 @@ function createGameState({ record = () => {}, now = Date.now } = {}) {
   let fields = null; // os campos do estado que importam aqui, já juntados
   let team = new Map(); // equipe (pokémon com slot), atualizada como o jogo junta: lista inteira, pkMud e pkFora
   let typeChart = null, amplification = 1.5, towerRotation = null;
-  let lastHunt = '', huntReadAt = null;
+  let lastHunt = '', huntReadAt = null, connection = null;
   // Mesma origem de hunt() usada pela Torre. Nunca validar depois de cortar o texto.
   const hunt = () => typeof fields?.huntSlug === 'string' ? text(fields.huntSlug, 40) : '';
   function rememberHunt() {
@@ -210,7 +210,7 @@ function createGameState({ record = () => {}, now = Date.now } = {}) {
         inside: !!t && fields.noCentro === false && Number.isSafeInteger(t.andar),
         andar: t?.andar, pending: !!t?.escolha, tipo: t?.escolha?.tipo, ate: t?.escolha?.ate };
     },
-    socketOpened() { forgetHunt(); welcomed = false; calibration = handshake = null; socketOpen = true; },
+    socketOpened() { connection = Symbol(); forgetHunt(); welcomed = false; calibration = handshake = null; socketOpen = true; },
     socketClosed() { forgetHunt(); welcomed = false; calibration = handshake = null; socketOpen = false; socketClosedAt = now(); },
     reset() { forgetHunt(); rewardFloor = null; welcomed = false; calibration = handshake = null; choiceTeam.clear(); hasTeam = false; fields = null; team = new Map(); probe = null; socketOpen = false; socketClosedAt = 0; lastFrameAt = 0; lastPlace = null; placeSince = now(); paceSamples = []; },
     setProbe(result) {
@@ -244,7 +244,7 @@ function createGameState({ record = () => {}, now = Date.now } = {}) {
     hunt,
     autoHuntSnapshot() {
       return {
-        online: socketOpen && welcomed && probe?.inGame === true, frameAt: lastFrameAt, readAt: huntReadAt,
+        connection, welcomed, online: socketOpen && welcomed && probe?.inGame === true, frameAt: lastFrameAt, readAt: huntReadAt,
         place: place(), placeFor: this.placeFor(), enteredAt: placeSince, slug: lastHunt, xp: probe?.session?.xpTreinador,
         tower: !!fields?.torre || rewardFloor !== null, arena: !!fields?.boss?.arena,
         safari: !!fields?.safari?.dentro, mystic: !!fields?.mistico, home: !!fields?.casa?.dentro,

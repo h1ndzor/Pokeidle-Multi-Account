@@ -55,8 +55,8 @@ function decide(s, now) {
   const since = continuous ? prev.since : now;
   Object.assign(memory, { since, readAt: s.readAt, frameAt: s.frameAt, xp: s.xp, slug: s.slug });
   if (s.placeFor < grace || s.readAt - since < grace) return result('esperar', 'Aguardando tempo no Centro sem ganhar XP');
-  // O vigia ainda não confirma essas condições: desconhecido NÃO autoriza.
-  if (s.ready !== true || s.supplies !== true || s.access !== true || s.clear !== true)
+  // O atalho autorizado é só a navegação da Torre. Não inferir prontidão para cliques.
+  if (s.shortcut !== true && (s.ready !== true || s.supplies !== true || s.access !== true || s.clear !== true))
     return pause('XP parado. Confira equipe, itens, janelas e acesso à hunt.');
   memory.used = true;
   attempts.push(now);
