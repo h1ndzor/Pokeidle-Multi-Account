@@ -150,7 +150,8 @@ test('CSV contém somente números e datas ISO por conta e total, com vazio para
 });
 
 test('todo campo CSV neutraliza fórmulas e escapa delimitadores sem alterar texto comum', () => {
-  for (const [value, expected] of [['=1+1', "'=1+1"], ['+2', "'+2"], ['-3', "'-3"], ['@SUM(1)', "'@SUM(1)"]])
+  for (const [value, expected] of [['=1+1', "'=1+1"], ['+2', "'+2"], ['-3', "'-3"], ['@SUM(1)', "'@SUM(1)"],
+    ['\t=1+1', "'\t=1+1"], ['\r+2', "\"'\r+2\""], [' -3', "' -3"], [' \t@SUM(1)', "' \t@SUM(1)"]])
     assert.equal(h.csvCell(value), expected);
   assert.equal(h.csvCell('texto'), 'texto');
   assert.equal(h.csvCell(null), '');

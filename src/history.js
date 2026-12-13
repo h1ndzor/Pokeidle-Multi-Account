@@ -96,7 +96,7 @@ const csvNumber = value => value === null ? '' : String(value);
 // Todo campo passa pelo escape: fórmula vira texto e o CSV continua válido com vírgulas, aspas ou quebras de linha.
 function csvCell(value) {
   let text = value === null || value === undefined ? '' : String(value);
-  if (/^[=+\-@]/.test(text)) text = "'" + text;
+  if (/^[\t\r ]*[=+\-@]/.test(text)) text = "'" + text;
   return /[",\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text;
 }
 function csv(input, options = {}) {
