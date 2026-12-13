@@ -8,6 +8,7 @@
 //   outro lugar", a tela de login, o selo de voto e as compras confirmadas pelo Rotom Sniper.
 // Tudo aqui é lógica pura, testável sem Electron.
 
+const { validSlug, FRESH } = require('./auto-hunt');
 const RARE_DROPS = new Map([
   [70000, 'Boss Token'], [70011, 'Fragmento de Chave'], [70012, 'Fragmento de Shiny Stone'], [70013, 'Fragmento de Bicicleta'],
   [70014, 'Fragmento de Mega Stone'], [70015, 'Fragmento de Mega Stone Shiny'], [59194, 'Peça de TM'], [40530, 'Peça de TM AoE']
@@ -61,6 +62,14 @@ function createGameState({ record = () => {}, now = Date.now } = {}) {
   let fields = null; // os campos do estado que importam aqui, já juntados
   let team = new Map(); // equipe (pokémon com slot), atualizada como o jogo junta: lista inteira, pkMud e pkFora
   let typeChart = null, amplification = 1.5, towerRotation = null;
+  let lastHunt = '', huntReadAt = null;
+  // Mesma origem de hunt() usada pela Torre. Nunca validar depois de cortar o texto.
+  const hunt = () => typeof fields?.huntSlug === 'string' ? text(fields.huntSlug, 40) : '';
+  function rememberHunt() {
+    if (!socketOpen || !welcomed || place() !== 'hunt') return;
+    lastHunt = validSlug(fields.huntSlug) ? hunt() : '';
+  }
+  function forgetHunt() { lastHunt = ''; huntReadAt = null; }
   let lastFrameAt = 0, socketOpen = false, socketClosedAt = 0;
   let probe = null, probeAt = 0;
   let placeSince = 0, lastPlace = null;
@@ -124,6 +133,7 @@ function createGameState({ record = () => {}, now = Date.now } = {}) {
 
   // Devolve os eventos que merecem aviso, já em texto.
   function onFrame(payload) {
+    if (now() < lastFrameAt || now() - lastFrameAt >= FRESH) forgetHunt();
     lastFrameAt = now();
     stats.frames++;
     if (typeof payload !== 'string' || payload.length > 4_000_000 || SKIP_TYPES.test(payload)) return [];
@@ -135,6 +145,7 @@ function createGameState({ record = () => {}, now = Date.now } = {}) {
     switch (message.t) {
       case 'welcome': {
         const at = now(), server = message.estado?.servidorAgora, span = at - handshake;
+        forgetHunt();
         welcomed = true;
         calibration = handshake !== null && Number.isSafeInteger(server) && server > 0 && span >= 0 && span <= 2000
           ? { at, mono: performance.now(), offset: server - (at - span / 2), error: Math.ceil(span / 2) } : null;
@@ -182,6 +193,7 @@ function createGameState({ record = () => {}, now = Date.now } = {}) {
         break;
       default: break;
     }
+    rememberHunt();
     return events;
   }
 
@@ -198,12 +210,15 @@ function createGameState({ record = () => {}, now = Date.now } = {}) {
         inside: !!t && fields.noCentro === false && Number.isSafeInteger(t.andar),
         andar: t?.andar, pending: !!t?.escolha, tipo: t?.escolha?.tipo, ate: t?.escolha?.ate };
     },
-    socketOpened() { welcomed = false; calibration = handshake = null; socketOpen = true; },
-    socketClosed() { welcomed = false; calibration = handshake = null; socketOpen = false; socketClosedAt = now(); },
-    reset() { rewardFloor = null; welcomed = false; calibration = handshake = null; choiceTeam.clear(); hasTeam = false; fields = null; team = new Map(); probe = null; socketOpen = false; socketClosedAt = 0; lastFrameAt = 0; lastPlace = null; placeSince = now(); paceSamples = []; },
+    socketOpened() { forgetHunt(); welcomed = false; calibration = handshake = null; socketOpen = true; },
+    socketClosed() { forgetHunt(); welcomed = false; calibration = handshake = null; socketOpen = false; socketClosedAt = now(); },
+    reset() { forgetHunt(); rewardFloor = null; welcomed = false; calibration = handshake = null; choiceTeam.clear(); hasTeam = false; fields = null; team = new Map(); probe = null; socketOpen = false; socketClosedAt = 0; lastFrameAt = 0; lastPlace = null; placeSince = now(); paceSamples = []; },
     setProbe(result) {
       if (!result || typeof result !== 'object') return;
       probe = result; probeAt = now();
+      huntReadAt = probeAt;
+      if (!probe.inGame || probe.taken) forgetHunt();
+      else rememberHunt();
       const current = place();
       if (current !== lastPlace) { lastPlace = current; placeSince = now(); paceSamples = []; }
       const s = result.session, kills = Number(s?.abates);
@@ -226,7 +241,16 @@ function createGameState({ record = () => {}, now = Date.now } = {}) {
     idleFor,
     place,
     placeFor: () => (lastPlace === place() ? now() - placeSince : 0),
-    hunt: () => (typeof fields?.huntSlug === 'string' ? text(fields.huntSlug, 40) : ''),
+    hunt,
+    autoHuntSnapshot() {
+      return {
+        online: socketOpen && welcomed && probe?.inGame === true, frameAt: lastFrameAt, readAt: huntReadAt,
+        place: place(), placeFor: this.placeFor(), enteredAt: placeSince, slug: lastHunt, xp: probe?.session?.xpTreinador,
+        tower: !!fields?.torre || rewardFloor !== null, arena: !!fields?.boss?.arena,
+        safari: !!fields?.safari?.dentro, mystic: !!fields?.mistico, home: !!fields?.casa?.dentro,
+        problem: this.problem()?.kind
+      };
+    },
     nick: () => text(probe?.nick || fields?.nick || '', 24),
     lives: () => ({ twitch: liveList(fields?.twitch, 'login'), kick: liveList(fields?.kick, 'slug') }),
     // Vínculo e bônus da Kick do treinador: login vinculado e até quando vale cada bônus (resgatado com pontos do canal).

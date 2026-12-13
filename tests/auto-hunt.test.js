@@ -1,0 +1,117 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { decide, validSlug } = require('../src/auto-hunt');
+const { createGameState } = require('../src/game-watch');
+const safe = { enabled:true, active:true, inSchedule:true, online:true, place:'centro',
+  slug:'rota-1', xp:0, ready:true, supplies:true, access:true, clear:true };
+function clock() {
+  let memory;
+  return (now, patch = {}) => {
+    const s = { ...safe, frameAt:now, readAt:now, placeFor:now, memory, ...patch };
+    const before = structuredClone(s);
+    const d = decide(s, now);
+    assert.deepEqual(s, before);
+    memory = d.memory;
+    return d;
+  };
+}
+function waiting() {
+  const tick = clock();
+  for (let t=0;t<300000;t+=30000) assert.equal(tick(t).action,'esperar');
+  return tick;
+}
+test('5 min completos, stuck permitido; uma ação mesmo com deltas empatados, XP novo ou bloqueio', () => {
+  const tick = waiting();
+  assert.equal(tick(299999).action,'esperar');
+  const d = tick(300000,{problem:'stuck'});
+  assert.deepEqual([d.action,d.slug], ['agir','rota-1']);
+  for (const patch of [{},{xp:1},{locked:true},{enabled:false},{}])
+    assert.equal(tick(300000,patch).action,'cancelar');
+});
+test('XP no instante limite ganha o desempate; queda também reinicia a contagem', () => {
+  const tick = waiting();
+  for (const [at,xp] of [[300000,10],[310000,11],[320000,0],[329999,0]])
+    assert.equal(tick(at,{xp,graceMs:10000}).action,'esperar');
+  assert.equal(tick(330000,{graceMs:10000}).action,'agir');
+});
+test('não aproveitar XP de antes do Centro nem contar amostra repetida', () => {
+  const tick = waiting();
+  assert.equal(tick(300000,{placeFor:1000}).action,'esperar');
+  assert.equal(tick(310000,{placeFor:11000,readAt:300000,graceMs:10000}).action,'esperar');
+  assert.equal(tick(310000,{placeFor:11000,graceMs:10000}).action,'agir');
+});
+test('lacunas em qualquer relógio reiniciam a espera, inclusive 60 s exatos', () => {
+  for (const patch of [{readAt:270000},{frameAt:270000},{}]) {
+    const tick = waiting();
+    assert.equal(tick(330000,patch).action,Object.keys(patch).length?'cancelar':'esperar');
+    assert.equal(tick(330001).action,'esperar');
+  }
+});
+for (const [key,value] of Object.entries({
+  enabled:false, active:false, inSchedule:false, online:false, expanded:true, locked:true, tower:true,
+  towerPending:true, arena:true, safari:true, mystic:true, home:true, busy:true, manual:true,
+  modal:true, problem:'taken', frameAt:300001, readAt:300001, xp:null, placeFor:-1, graceMs:0, slug:''
+})) test('veto no instante de agir: '+key, () => {
+  const tick=waiting(), d=tick(300000,{[key]:value});
+  assert.equal(d.action,'cancelar');
+  assert.ok(d.reason && !d.slug);
+  assert.equal(tick(300001).action,'esperar');
+});
+test('só Centro e XP inteiro conhecido', () => {
+  for (const place of ['arena','torre','safari','mistico','casa','hunt','login','outro',null])
+    assert.equal(waiting()(300000,{place}).action,'cancelar');
+  for (const xp of [NaN,Infinity,-1,0.5,'0',undefined])
+    assert.equal(waiting()(300000,{xp}).action,'cancelar');
+});
+test('equipe, recursos, acesso e janelas precisam de confirmação', () => {
+  for (const key of ['ready','supplies','access','clear']) for (const value of [false,undefined,1])
+    assert.equal(waiting()(300000,{[key]:value}).action,'pausar');
+});
+test('falha pausa até desligar e religar, inclusive depois de sair do Centro', () => {
+  const tick=waiting();
+  assert.equal(tick(300000,{failed:true}).action,'pausar');
+  assert.equal(tick(300001,{place:'hunt'}).action,'pausar');
+  assert.equal(tick(300002).action,'pausar');
+  tick(300003,{enabled:false});
+  assert.equal(tick(300004).action,'esperar');
+});
+test('três por hora móvel por conta, sem driblar pelo interruptor', () => {
+  const tick=clock(), visit=t=>{
+    tick(t,{place:'hunt'}); tick(t+1,{placeFor:0});
+    return tick(t+2,{placeFor:1,graceMs:1});
+  };
+  for (const t of [0,10,20]) assert.equal(visit(t).action,'agir');
+  tick(25,{enabled:false});
+  assert.equal(visit(30).action,'pausar');
+  assert.equal(waiting()(300000).action,'agir');
+  assert.equal(visit(3599999).action,'pausar');
+  assert.equal(tick(3600002,{graceMs:1}).action,'esperar');
+  assert.equal(tick(3600003,{graceMs:1}).action,'agir');
+});
+test('slug estrito antes do corte e antes de agir', () => {
+  assert.ok(validSlug('A_1-'+'a'.repeat(36)));
+  for (const slug of ['a'.repeat(41),'a\n',' x','a/b','..','?hunt=x','x%20','https://x',null,1,{}]) {
+    assert.ok(!validSlug(slug));
+    assert.equal(waiting()(300000,{slug}).action,'cancelar');
+  }
+});
+test('vigia compartilha origem da Torre; não aprende no Centro e esquece na reconexão', () => {
+  let now=100;
+  const g=createGameState({now:()=>now}), read=()=>g.autoHuntSnapshot();
+  const frame=(estado,t='estado')=>g.onFrame(JSON.stringify({t,estado}));
+  const probe=()=>g.setProbe({inGame:true,session:{xpTreinador:42}});
+  g.socketOpened(); frame({huntSlug:'rota-1'},'welcome'); probe();
+  assert.equal(read().slug,g.hunt());
+  frame({huntSlug:'rota-2'}); frame({noCentro:true,huntSlug:'outra',safari:{dentro:true},torre:{andar:2}});
+  const s=read();
+  assert.deepEqual([s.place,s.slug,s.xp,s.safari,s.tower],['centro','rota-2',42,true,true]);
+  g.socketClosed(); assert.equal(read().online,false);
+  g.socketOpened(); frame({noCentro:true,huntSlug:'rota-2'},'welcome');
+  assert.equal(read().readAt,null); probe(); assert.equal(read().slug,'');
+  frame({noCentro:false}); assert.equal(read().slug,'rota-2');
+  frame({huntSlug:'x'.repeat(41)}); assert.equal(read().slug,'');
+  frame({huntSlug:'rota-3'}); now+=60000; frame({noCentro:true});
+  assert.equal(read().slug,'');
+  frame({noCentro:false}); g.reset(); assert.equal(read().slug,'');
+});
