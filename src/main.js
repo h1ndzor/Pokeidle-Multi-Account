@@ -85,6 +85,7 @@ const privateSet = windowsMemory.sampler(() => app.getAppMetrics(),
   () => appLog.warn('memoria', 'Não foi possível ler o working set privado.'));
 let profileUndo = null;
 const autoHunt = require('./auto-hunt');
+const { createExecutor } = require('./hunt-executor');
 const schedule = require("./schedule");
 const shortcuts = require("./shortcuts");
 let shortcutWarning = '', capturingShortcut = false;
@@ -445,12 +446,12 @@ function runTower(i, code) {
   return wc.executeJavaScript(code, false);
 }
 const choiceRunner = createChoiceRunner({
-  enabled: i => !closing && config.torreEscolha?.[i] === true && !!accounts[i]?.view,
+  enabled: i => !huntExecutor.busy(i) && !closing && config.torreEscolha?.[i] === true && !!accounts[i]?.view,
   run: runTower, remember: (i, text) => monitor.note(i, 'torre', text), changed: () => publish()
 });
 const torreSwap = createTorreSwap({
   enabled: i => config.torreSwap.enabled[i] === true && Boolean(accounts[i]?.view) && !closing,
-  blocked: i => choiceRunner.blocked(i) || !!gameStates.get(i)?.choiceBlocksSwap(), run: runTower,
+  blocked: i => huntExecutor.busy(i) || choiceRunner.blocked(i) || !!gameStates.get(i)?.choiceBlocksSwap(), run: runTower,
   remember: (i, text) => monitor.note(i, 'torre', text),
   changed: () => publish()
 });
@@ -561,6 +562,7 @@ const ultra = createUltra({
 });
 let ultraTimer, dailyTimer;
 function toggleUltra() {
+  if (huntExecutor.busy()) return;
   ultra.toggle().catch(error => { const account = accounts[selected ?? lastActiveAccount]; if (account) account.linkStatus = error.message; publish(); });
 }
 // Passe de Batalha: o resultado de cada conta aparece na linha de status dela por um minuto.
@@ -570,7 +572,7 @@ const passe = createPasse({
   report: (id, text) => showAccountNote(id, text),
   history: (id, text) => monitor.note(id, 'reminders', text),
   auto: id => config.passeAuto[id] === true && config.enabled[id] !== false,
-  skip: id => id === selected || torreAuto.busy(id),
+  skip: id => huntExecutor.busy(id) || id === selected || torreAuto.busy(id),
   remind: all => {
     const ids = all.filter(i => config.passeRemind[i] !== false);
     if (ids.length) monitor.remind(`🎟 Passe de hoje ainda não pego (o dia vira à meia-noite e a trilha volta ao Dia 1): ${ids.map(i => config.names[i]).join(', ')}`, ids);
@@ -618,10 +620,11 @@ const torreAuto = createTorreAuto({
   report: (id, text) => showAccountNote(id, text),
   history: (id, text) => monitor.note(id, 'torre-dia', text),
   remind: (ids, text) => monitor.remind(`${text}: ${ids.map(i => config.names[i]).join(', ')}`, ids),
-  busyElsewhere: () => passe.summary().busy,
+  busyElsewhere: id => huntExecutor.busy(id) || passe.summary().busy,
   changed: () => publish()
 });
 function claimPasse() {
+  if (huntExecutor.busy()) return;
   passe.claimAll().catch(error => { const account = accounts[selected ?? lastActiveAccount]; if (account) account.linkStatus = error.message; publish(); });
 }
 function openCockpit(id) {
@@ -636,15 +639,20 @@ function refreshAccount(id, ignoreCache = false, automatic = false) {
   const account = accounts[id];
   if (!account || closing || (!account.view || account.view.webContents.isDestroyed())) return;
   const wc = account.view.webContents;
-  if (!automatic) account.health?.manual();
-  // Uma recarga solicitada pelo usuário pode prosseguir apesar de beforeunload.
-  account.reloadUntil = Date.now() + 10000;
-  account.linkStatus = '';
-  account.status = ignoreCache ? 'Buscando versão nova…' : 'Recarregando…';
-  publish();
-  if (!wc.getURL()) loadAccount(account);
-  else if (ignoreCache) wc.reloadIgnoringCache();
-  else wc.reload();
+  account.refreshing = true;
+  try {
+    const safeBase = huntExecutor.refresh(id,wc);
+    if (!automatic) account.health?.manual();
+    // Uma recarga solicitada pelo usuário pode prosseguir apesar de beforeunload.
+    account.reloadUntil = Date.now() + 10000;
+    account.linkStatus = '';
+    account.status = ignoreCache ? 'Buscando versão nova…' : 'Recarregando…';
+    publish();
+    if (safeBase) void wc.loadURL(safeBase).catch(() => { account.status = 'Falha ao recarregar.'; publish(); });
+    else if (!wc.getURL()) loadAccount(account);
+    else if (ignoreCache) wc.reloadIgnoringCache();
+    else wc.reload();
+  } finally { account.refreshing = false; }
 }
 function collapseFocus(collapsed) {
   const previous = config.focusColumn;
@@ -980,30 +988,35 @@ function publishStatus() {
   statusView.webContents.send('state', { appearance: config.appearance, total: usage?.total, count: accounts.filter(a => a.view).length,
     version: app.getVersion(), reportOpen: Boolean(reportWindow) });
 }
-// Simulação: os dados ficam no processo principal, a interface recebe só o motivo.
-// Atualizar tanto nos frames (transições breves) quanto nas publicações (sonda de XP).
-const autoHuntMemory = [], autoHuntStatus = [];
-function observeAutoHunt(i, manual = false) {
+const autoHuntStatus = [];
+const huntExecutor = createExecutor({
+  read: huntSample,
+  persist(i, attempts) { config.huntAttempts[i] = attempts; save(); },
+  // note encaminha lembretes ao celular; esta atividade é exclusivamente local.
+  note: (i, text) => monitor.localNote(i, 'reminders', 'Auto-hunt: ' + text)
+});
+function huntSample(i) {
   const enabled = config.autoHunt[i], account = accounts[i], pref = config.schedules[i];
-  if (!enabled && autoHuntStatus[i]?.enabled === false) return;
+  const wc = account?.view?.webContents;
   const active = enabled && !closing && config.enabled[i] && i < config.accountCount &&
-    !!account?.view && !account.view.webContents.isDestroyed() && !changingAccounts.has(i);
-  const game = active && gameStates.get(i);
-  const sample = game ? game.autoHuntSnapshot() : {};
-  const center = sample.place === 'centro' && !gate.locked;
-  const decision = autoHunt.decide({
-    ...sample, memory: autoHuntMemory[i], enabled, active, manual, locked: gate.locked,
+    !!wc && !wc.isDestroyed() && !changingAccounts.has(i);
+  const sample = active ? gameStates.get(i)?.autoHuntSnapshot() : null;
+  return {
+    ...sample, enabled, active, wc, base:config.url, attempts:config.huntAttempts[i],
+    document:account?.huntDocument, locked:gate.locked,
     expanded: selected === i, inSchedule: !pref.enabled || schedule.inside(pref, new Date()),
-    towerPending: center && (torreAuto.busy(i) || choiceRunner.blocked(i) ||
+    towerPending: active && (torreSwap.busy(i) || torreAuto.busy(i) || choiceRunner.blocked(i) ||
       torreAuto.dayState(i) === 'andamento' ||
       (config.torreAuto.enabled[i] && ['livre','desconhecida'].includes(torreAuto.dayState(i)))),
-    busy: center && (recovery[i] || account.health.state().problem || passe.summary().busy ||
-      ultra.summary().busy || sniper.state().busy || hunt.state().busy ||
+    busy: active && (account.refreshing || recovery[i] || account.health.state().problem ||
+      (!huntExecutor.busy(i) && (torreAuto.occupied() || wc.isLoadingMainFrame())) ||
+      passe.summary().busy || ultra.summary().busy || sniper.state().busy || hunt.state().busy ||
       sniper.cockpitOpen(i) || account.votePopups.isOpen())
-    // Sem confirmação de equipe, itens, janelas e acesso na F11a: pausa ao fim da carência.
-  }, Date.now());
-  autoHuntMemory[i] = decision.memory;
-  autoHuntStatus[i] = { enabled, paused: decision.action === 'pausar', reason: decision.reason };
+  };
+}
+function observeAutoHunt(i, manual = false) {
+  if (!config.autoHunt[i] && autoHuntStatus[i]?.enabled === false) return;
+  autoHuntStatus[i] = huntExecutor.observe(i,manual);
 }
 function publish() {
   if (gate.locked) return;
@@ -1230,6 +1243,8 @@ function createAccount(i) {
     wc.on('did-start-navigation', (_event, details, inPlace, mainFrame) => {
       if ((typeof details === 'object' ? details.isMainFrame : mainFrame) !== false) choiceRunner.forget(i);
     });
+    wc.on('did-stop-loading', () => huntExecutor.stopped(wc));
+    wc.on('did-navigate', () => { huntExecutor.committed(wc, account.huntDocument = Symbol()); });
     wc.on('did-navigate', () => { probeGeneration++; choiceRunner.forget(i); });
     account.choiceProbe = () => {
       // Diagnóstico opt-in: POKEIDLE_TORRE_SONDA=1..4 ativa somente a conta indicada.
@@ -1933,6 +1948,8 @@ else {
         try { save(); } catch (error) { config.keepAwake = previous; throw error; }
         applyKeepAwake();
       }
+      else if (['ultra','passe','daily'].includes(command) && huntExecutor.busy())
+        throw Error('Aguarde a confirmação do auto-hunt.');
       else if (command === 'ultra') { await ultra.toggle(); }
       else if (command === 'passe') { await passe.claimAll(); }
       else if (command === 'daily') {
