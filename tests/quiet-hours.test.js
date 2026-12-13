@@ -293,7 +293,7 @@ test('no processo principal, a notificação do Windows de um aviso de conta sai
     vm.runInNewContext(until(mainOf(), 'function showNotification(', '  notification.show();\n}') + '  notification.show();\n}\nglobalThis.show = showNotification;', context);
     return { show: context.show, shown, focused, context };
   }
-  const UPDATE = 'Versão 1.0.0-beta.6 baixada. Ela instala sozinha quando você fechar o app.', TEST = 'Teste: as notificações do Windows estão funcionando.';
+  const UPDATE = 'Versão 1.0.0-beta.7 baixada. Ela instala sozinha quando você fechar o app.', TEST = 'Teste: as notificações do Windows estão funcionando.';
   const plain = world();
   plain.show('Principal', '✨ Shiny capturado: Pikachu Nv 5', 0, true);
   plain.show('PokeIdle Multi', UPDATE);
@@ -480,9 +480,9 @@ test('no processo principal, o estado da interface leva a janela (e se vale agor
     const calls = [];
     const context = { appLog: { info: (...args) => logged.push(args) }, config: { alerts, quietHours }, silences, showNotification: (...args) => calls.push(args), Date: fakeDate({ now: at(23, 30).getTime() }) };
     vm.runInNewContext('globalThis.announce = ({\n' + announce + '\n}).announce;', context);
-    context.announce('1.0.0-beta.6');
+    context.announce('1.0.0-beta.7');
     assert.equal(calls.length, shown, JSON.stringify([quietHours, alerts]));
-    if (calls.length) assert.match(calls[0].join(' '), /^PokeIdle Multi Versão 1\.0\.0-beta\.6 baixada\. Clique em/, 'o aviso sai como veio: não é aviso de conta');
+    if (calls.length) assert.match(calls[0].join(' '), /^PokeIdle Multi Versão 1\.0\.0-beta\.7 baixada\. Clique em/, 'o aviso sai como veio: não é aviso de conta');
   }
   assert.equal(logged.length, 5, 'a linha do registro sai sempre, com ou sem aviso');
 });

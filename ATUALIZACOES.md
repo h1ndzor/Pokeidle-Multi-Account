@@ -2,6 +2,14 @@
 
 **Esta é uma beta e pode ter bugs.** As opções novas começam desligadas; o relatório flutuante começa fechado.
 
+## 1.0.0-beta.7 — pré-lançamento
+
+- Configure suas contas no assistente, escolha atalhos e proteja o acesso com senha.
+- Agende pausas, acompanhe a Kick e o rastreador, personalize avisos e receba resumos no celular.
+- Consulte a bandeja, o relatório mini e o histórico por conta. Exporte para CSV.
+- Escolha o canal de atualização e copie um relatório de problema.
+- O auto-hunt começa desligado e exige confirmação por conta a cada sessão.
+
 ## 1.0.0-beta.6 — pré-lançamento
 
 - A barra e o monitor mostram a RAM privada residente no Windows. A recarga avalia a mesma medida por conta; uma leitura ausente não dispara a recarga.
