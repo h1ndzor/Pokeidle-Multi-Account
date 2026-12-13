@@ -154,6 +154,22 @@ for (let id = 0; id < 4; id++) {
   row.append(label, document.createElement('small'));
   document.querySelector('#hunt-accounts').append(row);
 }
+const autoHuntRows = Array.from({ length: 4 }, (_, id) => {
+  const row = document.createElement('div'); row.className = 'sniper-account';
+  const label = document.createElement('label'), name = document.createElement('span');
+  const input = document.createElement('input'), reason = document.createElement('small');
+  input.type = 'checkbox';
+  reason.id = 'auto-hunt-reason-' + id;
+  input.setAttribute('aria-describedby', reason.id);
+  bind(input, async () => {
+    const enabled = input.checked;
+    if (!await command('auto-hunt', { id, enabled })) input.checked = !enabled;
+  });
+  label.append(input, name);
+  row.append(label, reason);
+  document.querySelector('#auto-hunt-accounts').append(row);
+  return { row, input, name, reason };
+});
 for (const action of ['import', 'folder', 'remove']) {
   document.querySelector(`#hunt-${action}`).onclick = async event => {
     const button = event.currentTarget; button.disabled = true;
@@ -981,6 +997,13 @@ function render(state) {
   document.querySelector('#health-alerts').checked = state.alerts;
   document.querySelector('#health-recover').checked = state.autoRecover;
   document.querySelector('#health-status').textContent = state.accounts.map(a => a.name + ': ' + (a.health ? a.health.message + (a.health.nextRetry ? ' · próxima tentativa às ' + new Date(a.health.nextRetry).toLocaleTimeString() : '') + (a.health.attempts ? ' · tentativas: ' + a.health.attempts + '/3' : '') : 'Desativada')).join('\n');
+  state.accounts.forEach(account => {
+    const auto = autoHuntRows[account.id], status = account.autoHunt;
+    auto.row.hidden = account.id >= state.accountCount;
+    auto.name.textContent = auto.name.title = account.name;
+    auto.input.checked = status?.enabled === true;
+    auto.reason.textContent = status?.enabled ? (status.paused ? 'Pausado · ' : '') + status.reason : 'Desligado';
+  });
   window.renderSchedule(state, command);
   renderProfiles(state);
   document.querySelector('#light-mode').checked = state.lightMode;
@@ -1166,7 +1189,7 @@ function render(state) {
   });
   browserChoices = state.accounts.map(a => a.browser);
   // Cada cartão por conta leva a cor da conta, como na barra de cima.
-  for (const selector of ['#sniper-accounts', '#hunt-accounts', '#torre-accounts', '#torre-auto-accounts', '#torre-remind-accounts', '#passe-accounts', '#account-power', '#identities', '#browser-options']) {
+  for (const selector of ['#sniper-accounts', '#hunt-accounts', '#auto-hunt-accounts', '#torre-accounts', '#torre-auto-accounts', '#torre-remind-accounts', '#passe-accounts', '#account-power', '#identities', '#browser-options']) {
     [...document.querySelector(selector).children].forEach((item, i) => {
       if (!state.accounts[i]) return;
       item.style.order = String(Math.max(0, state.order.indexOf(i))); // mesma ordem da grade

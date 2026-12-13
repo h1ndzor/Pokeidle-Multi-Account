@@ -560,3 +560,9 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 #setup button { font-size:14px; padding:9px 12px; }
 #setup-skip { margin-right:auto; background:transparent; border-color:transparent; color:var(--text-dim); }
 #setup-next { background:var(--signal); color:var(--signal-ink); font-weight:bold; }
+
+#auto-hunt-accounts {
+  margin-top: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+}
+#auto-hunt-accounts > div { align-content: start; grid-template-columns: minmax(0, 1fr); }
