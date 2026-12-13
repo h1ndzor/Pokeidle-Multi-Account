@@ -267,3 +267,12 @@ test('a tela do "Não incomodar" manda só a opção que mudou, pelo comando val
   assert.doesNotMatch(activity, /innerHTML|outerHTML|insertAdjacentHTML|\.style\b|setAttribute\('style'/);
   assert.match(css, /\.activity-silenced \{ justify-self: start;[^}]*border-radius: var\(--radius-pill\); color: var\(--text-dim\);/, 'a marca é um rótulo discreto, com os tokens da paleta');
 });
+
+test('histórico em Atividade oferece períodos, conta e exportação sem scripts inline', () => {
+  const panel = html.split('id="activity-panel"')[1].split('</section>')[0];
+  assert.match(panel, /<summary>Histórico de sessões<\/summary>/);
+  assert.match(panel, /value="daily">14 dias/);
+  assert.match(panel, /value="weekly">8 semanas/);
+  assert.match(panel, /id="history-account" aria-label="Conta"/);
+  assert.match(panel, /id="history-export"[^>]*>Exportar CSV/);
+});

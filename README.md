@@ -349,3 +349,9 @@ Em **Ajustes → Bloqueio**, defina uma senha local. O app passará a abrir bloq
 **Não há recuperação de senha.** Esquecer a senha exige apagar os dados locais do aplicativo: sessões conectadas, configurações e registros serão perdidos. O backup de configurações não contém a senha, não remove o bloqueio nem recupera logins. Isto é um bloqueio de interface, não criptografia: não protege contra alguém com acesso ao Windows e ao app fechado. Bloqueie o próprio Windows para proteger o computador.
 
 Se já usava o vigia da Kick, reinstale o script fornecido em Ajustes e recarregue as abas da Kick. A ponte para mesmo com scripts antigos, mas uma cópia antiga no Firefox pode tentar retomar o vídeo por conta própria; o app não controla código já instalado no navegador.
+
+### Histórico de sessões
+
+Em **Atividade → Histórico de sessões**, escolha 14 dias ou 8 semanas (domingo a sábado) e uma conta ou Total. Use **Atualizar** para reler o acumulado local. Compare as barras dentro de cada coluna: XP/h, ouro/h e abates. O asterisco marca o período em andamento e o traço indica dado indisponível. A retenção é de 90 dias, fora do backup e do relatório de problema.
+
+**Exportar CSV** salva os dois períodos, independentemente dos filtros, sem nicks (conta 0 = total). No modo privacidade, tanto a tela quanto o arquivo trazem apenas totais. Desbloqueie o aplicativo antes de exportar. No Excel, se necessário, importe de Texto/CSV com UTF-8, delimitador vírgula e ponto decimal.
