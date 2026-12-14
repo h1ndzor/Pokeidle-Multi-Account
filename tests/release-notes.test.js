@@ -308,7 +308,7 @@ test('no processo principal, as novidades nascem da versão do app e da versão 
       fs: { readFileSync: file => { read.push(file); return FILE; } },
       save: () => { if (fails) throw new Error('disco cheio'); saved.push(config.seenVersion); } };
     vm.runInNewContext(wiring + '\nglobalThis.notes = releaseNotes;', context);
-    assert.deepEqual(read, ['/app/ATUALIZACOES.md'], 'lê o arquivo que fica na raiz do projeto, ao lado de src');
+    assert.deepEqual(read, [path.join('/app', 'ATUALIZACOES.md')], 'lê o arquivo que fica na raiz do projeto, ao lado de src');
     const updated = seen === '1.9.0';
     assert.equal(Boolean(context.notes.view()), updated, 'só quem já tinha visto outra versão tem novidades para ver');
     assert.doesNotThrow(() => context.notes.start());

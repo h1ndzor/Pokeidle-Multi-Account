@@ -322,7 +322,7 @@ test('no processo principal, os comandos do backup: com valor nem abrem diálogo
   assert.deepEqual([await context.run('backup-export'), JSON.stringify(await context.run('backup-preview'))], ['/pessoa/Downloads/x.json', '{"ok":true,"quantas":3,"descartadas":0,"erro":""}']);
   const filter = [{ name: 'Backup do PokeIdle Multi', extensions: ['json'] }];
   assert.deepEqual(JSON.parse(JSON.stringify(calls)), [ // Por JSON: as opções do diálogo nascem dentro do trecho executado.
-    ['dialog-save', { title: 'Salvar backup das configurações', defaultPath: '/pessoa/Downloads/' + NAME, filters: filter }], ['export', '/pessoa/Downloads/x.json'],
+    ['dialog-save', { title: 'Salvar backup das configurações', defaultPath: path.join('/pessoa/Downloads', NAME), filters: filter }], ['export', '/pessoa/Downloads/x.json'],
     ['dialog-open', { title: 'Abrir backup das configurações', properties: ['openFile'], filters: filter }], ['preview', '/pessoa/Downloads/y.json']
   ]);
   calls.length = 0;
