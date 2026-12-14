@@ -4,8 +4,10 @@ A **1.0.0-beta.7 é um pré-lançamento**. Pode ter bugs. Teste primeiro no seu 
 
 ## Baixar o instalador pelo GitHub (sem PowerShell)
 
-1. No repositório, abra **Actions → Instalador Windows (beta 7) → Run workflow**. Escolha a branch com a beta 7 e confirme em **Run workflow**. Se alguém já gerou o instalador, vá direto ao passo 2.
-2. Abra a execução concluída com sucesso. No fim da página, em **Artifacts**, baixe **instalador-windows-beta-7** em até 14 dias e extraia o ZIP. Use **`PokeIdle Multi Setup 1.0.0-beta.7.exe`**, não o instalador online.
+Enviar uma branch `build/...` ao GitHub também gera o instalador automaticamente.
+
+1. No repositório, abra **Actions → Instalador Windows → Run workflow**. Escolha a branch com a beta 7 e confirme em **Run workflow**. Se alguém já gerou o instalador, vá direto ao passo 2.
+2. Abra a execução concluída com sucesso. No fim da página, em **Artifacts**, baixe **instalador-windows-1.0.0-beta.7** em até 14 dias e extraia o ZIP. Use **`PokeIdle Multi Setup 1.0.0-beta.7.exe`**, não o instalador online.
 3. Antes de abrir o EXE, se tiver o 7-Zip, clique nele com o botão direito e escolha **CRC SHA → SHA-256** (no Windows 11, talvez precise de **Mostrar mais opções**). Compare os 64 caracteres com o arquivo `.txt` e o resumo da execução no GitHub. Se não coincidirem, não instale.
 4. Feche o app e instale por cima, com o mesmo usuário e na mesma pasta. Para voltar, feche a beta e rode o instalador completo da versão anterior, sem apagar os dados. Veja a seção 2 para voltar à estável 0.4.7. Pule a seção 1: ela é só para gerar o instalador no próprio PC.
 

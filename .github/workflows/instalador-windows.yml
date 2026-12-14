@@ -1,7 +1,14 @@
-name: Instalador Windows (beta 7)
+# Roda ao enviar branch build/**; só o dono do repositório e as chaves de deploy conseguem enviar.
+name: Instalador Windows
 
 on:
   workflow_dispatch:
+  push:
+    branches: ['build/**']
+
+concurrency:
+  group: instalador-windows-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -27,7 +34,13 @@ jobs:
       - name: Calcular SHA-256 do instalador completo
         shell: pwsh
         run: |
-          $exe = 'dist/PokeIdle Multi Setup 1.0.0-beta.7.exe'
+          $version = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).version
+          $exe = "dist/PokeIdle Multi Setup $version.exe"
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+            throw "Instalador não encontrado: $exe"
+          }
+          "APP_VERSION=$version" >> $env:GITHUB_ENV
+          "INSTALLER_PATH=$exe" >> $env:GITHUB_ENV
           $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256 -ErrorAction Stop).Hash
           Set-Content -LiteralPath "$exe.sha256.txt" -Value $hash -Encoding ascii
           "SHA-256 do instalador: $hash" >> $env:GITHUB_STEP_SUMMARY
@@ -35,9 +48,9 @@ jobs:
       - name: Guardar instalador e SHA-256 por 14 dias
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: instalador-windows-beta-7
+          name: instalador-windows-${{ env.APP_VERSION }}
           path: |
-            dist/PokeIdle Multi Setup 1.0.0-beta.7.exe
-            dist/PokeIdle Multi Setup 1.0.0-beta.7.exe.sha256.txt
+            ${{ env.INSTALLER_PATH }}
+            ${{ env.INSTALLER_PATH }}.sha256.txt
           if-no-files-found: error
           retention-days: 14
