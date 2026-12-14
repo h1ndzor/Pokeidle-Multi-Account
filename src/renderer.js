@@ -1322,6 +1322,15 @@ function renderSniper(state) {
   document.querySelector('#sniper-auto').checked = sniper.autoUpdate;
   document.querySelector('#sniper-remove').hidden = !sniper.installed;
   document.querySelectorAll('#sniper-panel button, #sniper-panel select').forEach(el => { if (sniper.busy) el.disabled = true; else if (!el.matches('#sniper-accounts *')) el.disabled = false; });
+  const account = state.accounts[state.activeAccount];
+  const open = document.querySelector('#sniper-open');
+  const panelOpen = document.querySelector('#sniper-panel-open');
+  open.hidden = panelOpen.hidden = !sniper.installed;
+  open.disabled = panelOpen.disabled = sniper.busy || !account;
+  open.classList.toggle('on', Boolean(account?.sniper.loaded));
+  open.title = panelOpen.title = `Abrir o Rotom Sniper da ${account?.name ?? 'conta ativa'} (Ctrl+Alt+S)`;
+  open.setAttribute('aria-label', open.title);
+  open.onclick = panelOpen.onclick = () => command('sniper-cockpit', { id: account.id });
   const recentError = sniperError && Date.now() < sniperError.until ? sniperError.text : '';
   document.querySelector('#sniper-status').textContent = sniper.busy ? 'Trabalhando…' : recentError || sniper.message;
   document.querySelector('#sniper-status').classList.toggle('error', !sniper.busy && Boolean(recentError));

@@ -35,6 +35,7 @@
       <button id="dailies" title="Diárias de cada conta: voto, Passe e Torre"><span class="icon-slot" data-icon="diarias"></span><span class="label"><span class="dailies-label"> Diárias</span></span></button>
       <button id="lives" hidden title="Lives oficiais do PokeIdle no ar"><span class="icon-slot" data-icon="video"></span><span class="label"> 0</span></button>
       <button id="update-ready" hidden><span class="icon-slot" data-icon="atualizar"></span><span class="label"><span class="update-label"> Atualizar</span></span></button>
+      <button type="button" id="sniper-open" class="sniper" hidden title="Abrir o Rotom Sniper (Ctrl+Alt+S)" aria-label="Abrir o Rotom Sniper"><span class="icon-slot" data-icon="mira" aria-hidden="true"></span></button>
       <button id="mute-all" aria-label="Silenciar todas" title="Silenciar todas"><span class="icon-slot" data-icon="mudo"></span></button>
       <button id="commands-open" title="Buscar comandos (Ctrl+K)" aria-label="Buscar comandos">⌕</button>
       <button id="refresh-active" aria-label="Recarregar conta ativa" title="Recarregar conta ativa (Shift: sem cache)"><span class="icon-slot" data-icon="recarregar"></span></button>
@@ -324,7 +325,7 @@
             </section>
 
             <section id="sniper-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-sniper" tabindex="-1" hidden>
-              <div class="section-head"><h2>🎯 Rotom Sniper</h2><span id="sniper-version" class="pill"></span></div>
+              <div class="section-head"><h2>🎯 Rotom Sniper</h2><span id="sniper-version" class="pill"></span><button type="button" id="sniper-panel-open" hidden>Abrir painel do Sniper</button></div>
               <p class="section-desc">Sniper do Mercado da Comunidade com radar de Shiny, P5 e Nota. Cada conta tem as próprias regras; o sniper trabalha na página do jogo, com o cockpit aberto ou fechado.</p>
               <div class="card">
                 <h3>Extensão</h3>

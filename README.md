@@ -48,7 +48,7 @@ O app carrega a extensão **Rotom Sniper - Assistente PokéIdle** (sniper do Mer
 
 1. Instale o Rotom Sniper pela Chrome Web Store no Chrome, Edge, Brave, Opera ou Vivaldi.
 2. No app, abra **Automação → Rotom Sniper → Importar do navegador**. O app copia a versão mais nova que encontrar, em qualquer perfil, e recarrega as contas marcadas. Se ela estiver em outro lugar (uma versão com ajustes seus, por exemplo), use **Escolher pasta…** e selecione a pasta com o `manifest.json`.
-3. Clique em **🎯** na barra de uma conta (ou **Ctrl+Alt+S**, que abre a conta ampliada ou a última usada) para abrir o cockpit dela numa janela própria: regras, radar e liga/desliga. O sniper trabalha na página do jogo, com o cockpit aberto ou fechado.
+3. Clique no botão **🎯 na barra de cima** (ou pressione **Ctrl+Alt+S**) para abrir o painel da conta ampliada ou da última usada. Você também pode usar **Ctrl+K** e buscar “sniper” ou “mira”. O sniper trabalha na página do jogo, com o cockpit aberto ou fechado.
 
 - **Cada conta tem as próprias regras**, saldo e histórico, como em quatro navegadores separados. Para não configurar quatro vezes, use **Copiar regras e radar de** → **Copiar para as outras contas ativas**: as regras e o radar substituem os das outras contas e os contadores de compras começam do zero; liga/desliga, histórico e saldos não mudam.
 - **Contas:** desmarque uma conta para tirar o Sniper só dela. Ligar ou desligar recarrega aquela conta.
