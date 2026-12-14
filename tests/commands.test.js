@@ -24,3 +24,13 @@ test('Cada fluxo mantém todas as seções em abas que apontam para o painel cor
     for(const id of sections) { assert.ok(html.includes('data-panel="'+id+'-panel"')); assert.ok(html.includes('aria-labelledby="tab-'+id+'"')); }
   }
 });
+
+test('Rotom Sniper aparece por nome ou mira e reutiliza o botão da barra só após a instalação',()=>{
+  const rows=installed=>catalog(pages,()=>[],{accounts:[],sniper:{installed}});
+  for(const query of ['sniper','mira']){
+    assert.deepEqual(filter(rows(false),query),[]);
+    assert.deepEqual(filter(rows(true),query),[
+      {label:'Rotom Sniper: abrir painel',action:'button',value:'sniper-open',keywords:'mira'}
+    ]);
+  }
+});

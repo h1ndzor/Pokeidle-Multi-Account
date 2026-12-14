@@ -276,3 +276,28 @@ test('histórico em Atividade oferece períodos, conta e exportação sem script
   assert.match(panel, /id="history-account" aria-label="Conta"/);
   assert.match(panel, /id="history-export"[^>]*>Exportar CSV/);
 });
+
+test('barra e Automação usam o Sniper da conta ativa, sem HTML dinâmico nem handlers inline', () => {
+  const top = html.split('<div class="top">')[1].split('<dialog')[0];
+  const panel = html.split('<section id="sniper-panel"')[1].split('</section>')[0];
+  assert.match(top, /<button [^>]*id="sniper-open"[^>]*hidden[^>]*aria-label="[^"]+"[^>]*>[^<]*<span [^>]*data-icon="mira"/);
+  assert.match(panel, /<button [^>]*id="sniper-panel-open"[^>]*>Abrir painel do Sniper<\/button>/);
+  assert.doesNotMatch(top + panel, /\s(?:style|on\w+)\s*=|<script/i);
+  const renderer = fs.readFileSync(require.resolve('../src/renderer'), 'utf8');
+  assert.equal((renderer.match(/innerHTML/g) ?? []).length, 1);
+  const block = renderer.split('function renderSniper(state)')[1].split('function renderHunt')[0];
+  assert.match(block, /state\.accounts\[state\.activeAccount\]/);
+  assert.match(block, /open\.hidden = panelOpen\.hidden = !sniper\.installed/);
+  assert.match(block, /classList\.toggle\('on', Boolean\(account\?\.sniper\.loaded\)\)/);
+  assert.match(block, /open\.setAttribute\('aria-label', open\.title\)/);
+  assert.deepEqual([...block.matchAll(/command\('([^']+)'/g)].map(m => m[1]), ['sniper-cockpit']);
+  assert.match(block, /open\.onclick = panelOpen\.onclick = .*'sniper-cockpit', \{ id: account\.id \}/);
+});
+
+test('cockpit conserva a validação de conta no processo principal e o bloqueio por senha', () => {
+  const main = fs.readFileSync(require.resolve('../src/main'), 'utf8');
+  const handler = main.split("command === 'sniper-cockpit'")[1].split('else if')[0];
+  assert.match(handler, /!Number\.isInteger\(value\?\.id\) \|\| value\.id < 0 \|\| value\.id > 3\) throw [^;]+;\s*sniper\.openCockpit\(value\.id\)/);
+  const { allowed } = require('../src/command-guard');
+  for (const origin of ['ui','lock']) assert.equal(allowed(origin, 'sniper-cockpit', { id: 0 }, true), false);
+});
