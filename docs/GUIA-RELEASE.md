@@ -50,6 +50,13 @@ Enviar uma branch `build/...` ao GitHub também gera o instalador automaticament
 
 Se algo falhar, anote a **versão**, a **tela**, a **escala do Windows**, **o que você fez** em ordem, o que esperava e o que aconteceu. Tire um **print da janela inteira** (oculte dados pessoais antes de compartilhar). Se foi erro do instalador ou do PowerShell, inclua a mensagem completa.
 
-## 4. Se for publicar no GitHub
+## 4. Publicar um patch da beta (automático)
 
-Só publique quando autorizado e depois dos testes. Crie a tag `v1.0.0-beta.7` no commit exato usado para gerar o instalador, já disponível no GitHub. Anexe o EXE completo e use as notas de [ATUALIZACOES.md](../ATUALIZACOES.md). **Marque “Set as a pre-release” (PRÉ-LANÇAMENTO)** e confira o selo depois de publicar. Não substitua os arquivos da estável e não anexe o instalador online, o manifesto ou o blockmap da beta. Confira se o link da última versão e o atualizador da estável não oferecem a beta.
+1. **Alpha:** na branch da beta, fora da `main`, avance para o próximo número (ex.: `1.0.0-beta.8`, depois `1.0.0-beta.9`). Use `npm version 1.0.0-beta.8 --no-git-tag-version` para sincronizar `package.json` e `package-lock.json`. Adicione no topo de [ATUALIZACOES.md](../ATUALIZACOES.md) a seção `## 1.0.0-beta.8 — pré-lançamento` com pelo menos um item de lista (`- novidade`).
+2. Rode `npm test`, faça o commit dos três arquivos e teste o instalador no Windows. Enviar uma branch `build/**` ou executar **Run workflow** só gera artefatos, sem publicar.
+3. **Só com autorização para publicar**, no commit testado que contém este workflow, rode `git tag v1.0.0-beta.8 HEAD` e `git push origin refs/tags/v1.0.0-beta.8`. Troque o número em todos os passos. Não mova nem reutilize tags.
+4. Confira **Actions → Instalador Windows** e **Releases**: selo **Pre-release**, nunca **Latest**. Os quatro anexos são o instalador completo (espaços viram hífens), seu `.blockmap`, seu `.sha256.txt` e `beta.yml` (o manifesto local `dist/latest.yml` renomeado). A última estável deve permanecer inalterada.
+
+**No PC do amigo:** com o app instalado e desbloqueado, em **Ajustes → Atualizações**, escolha **Beta** e clique em **Verificar**. Se houver versão mais nova, o download é automático. Quando aparecer **Atualizar**, clique para reiniciar e instalar, ou escolha **Reiniciar agora** no painel.
+
+**Para retirar:** em **Releases**, abra apenas o pré-lançamento afetado e volte-o a rascunho, se disponível, ou exclua a release. Isso não reverte cópias já baixadas ou instaladas. Publique a correção com número maior ou reinstale manualmente a versão anterior (seção 2).
