@@ -25,7 +25,7 @@ input[type=checkbox] { width: auto; padding: 0; accent-color: var(--signal); }
 .segmented button:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
 .segmented button[aria-pressed="true"] { background: var(--signal-ink); color: var(--signal); }
 nav { display: grid; grid-template-columns: repeat(var(--account-count, 4), minmax(0, 1fr)); gap: 6px; flex: 1; min-width: 0; }
-.account { padding: 2px 3px; background: var(--ink-850); border: 1px solid var(--ink-700); border-radius: 6px; min-width: 0; }
+.account { padding: 1px 3px; background: var(--ink-850); border: 1px solid var(--ink-700); border-radius: 6px; min-width: 0; }
 .account.active { border-color: var(--signal); }
 .controls { display: flex; gap: 3px; }
 .select { flex: 1; font-weight: 600; }
@@ -393,7 +393,7 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
   .top { flex-wrap:wrap; align-content:center; gap:3px; }
   #accounts { flex-basis:100%; }
 }
-.controls .select { display:grid; grid-template-columns:14px minmax(0,1fr); align-items:center; gap:0 5px; padding:1px 3px; line-height:1.1; text-align:left; }
+.controls .select { display:grid; grid-template-columns:14px minmax(0,1fr); align-items:center; gap:0 5px; padding:0 3px; line-height:1.1; text-align:left; }
 .controls .pulse-ring { grid-row:span 2; align-self:center; }
 .capsule-name,.controls .xph { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .capsule-name { font-size:13px; }
@@ -500,7 +500,7 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 /* Duas taxas independentes: não cortar a segunda quando o trilho está expandido. */
 .controls .select { grid-template-rows: repeat(3, auto); line-height: 1; }
 .controls .pulse-ring { grid-row: 1; }
-.controls :is(.xph,.goldh) { display: block; grid-column: 1 / -1; font: 10px/1 var(--font-mono); color: var(--text-dim); }
+.controls :is(.xph,.goldh) { display: block; grid-column: 1 / -1; font: 12px/1 var(--font-mono); color: var(--text); }
 @media (max-width: 1100px) {
   .account { height: auto; }
   .controls { height: auto; align-items: center; }
