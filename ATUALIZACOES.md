@@ -2,6 +2,14 @@
 
 **Esta é uma beta e pode ter bugs.** As opções novas começam desligadas; o relatório flutuante começa fechado.
 
+## 1.0.0-beta.8 — pré-lançamento
+
+- Abra o Sniper da conta ativa pelo botão na barra de cima.
+- Os números de XP/h e Gold/h estão maiores nas cápsulas.
+- Se o Windows não conseguir cifrar o link ou o token dos avisos no celular, o app mostra um aviso e não salva o dado novo.
+- A documentação do backup foi corrigida e explica qual preferência da Kick tem prioridade.
+- Em Ajustes → Atualizações → Beta, o app passa a receber os patches beta publicados.
+
 ## 1.0.0-beta.7 — pré-lançamento
 
 - Configure suas contas no assistente, escolha atalhos e proteja o acesso com senha.
