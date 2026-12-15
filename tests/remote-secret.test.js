@@ -1,0 +1,80 @@
+// Exercita o ramo real do IPC e save() com safeStorage e disco simulados.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { validSecret, validChat, CHANNELS, DEFAULT_TYPES } = require('../src/remote-alerts');
+const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+const token = '12345:token-falso-so-para-teste';
+
+function setup(safeStorage, secret = '') {
+  const writes = [], config = { remote: { channel: 'telegram', secret, chat: '', types: {} } };
+  const ctx = { config, safeStorage, Buffer, path, validSecret, validChat,
+    REMOTE_CHANNELS: CHANNELS, REMOTE_DEFAULT_TYPES: DEFAULT_TYPES,
+    configPath: 'preferences.json', profiles: { active: () => null }, backup: { pin: value => value },
+    fs: { mkdirSync() {}, writeFileSync(file, data) { writes.push(data); }, renameSync() {} } };
+  const block = (start, end) => main.slice(main.indexOf(start), main.indexOf(end, main.indexOf(start)));
+  vm.runInNewContext(block('function sealSecret(', '// "Não incomodar"') +
+    block('function save()', 'function downloadsFolder(') +
+    "function submit(value) { const command = 'remote-options'; " +
+    block("if (command === 'remote-options')", '// Teste pedido pela pessoa') + '}', ctx);
+  return { ...ctx, writes };
+}
+
+for (const [name, storage] of Object.entries({
+  'cifra indisponível': { isEncryptionAvailable: () => false },
+  'erro ao consultar a cifra': { isEncryptionAvailable() { throw Error(token); } },
+  'erro ao cifrar': { isEncryptionAvailable: () => true, encryptString() { throw Error(token); } }
+})) test('Avisos: ' + name + ' não expõe o segredo nem grava o temporário', () => {
+  const { config, submit, writes, save } = setup(storage, 'enc:YWJj');
+  const previous = config.remote;
+  assert.throws(() => submit({ secret: token, chat: '123456' }), error =>
+    /Windows.*cifrar.*não foi salvo/.test(error.message) && !error.message.includes(token));
+  assert.equal(config.remote, previous);
+  assert.equal(writes.length, 0);
+  save(); // Uma gravação posterior também não pode levar o valor recusado.
+  assert.equal(writes[0].includes(token), false);
+  assert.equal(JSON.parse(writes[0]).remote.secret, 'enc:YWJj');
+});
+
+test('Avisos: só a cifra vai ao disco quando o Windows aceita o segredo', () => {
+  const { submit, writes } = setup({ isEncryptionAvailable: () => true,
+    encryptString(value) { assert.equal(value, token); return Buffer.from('abc'); } });
+  submit({ secret: token });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].includes(token), false);
+  assert.equal(JSON.parse(writes[0]).remote.secret, 'enc:YWJj');
+});
+
+test('Avisos: leitura legada e alteração de tipos continuam disponíveis sem cifra', () => {
+  const { config, openSecret, submit, writes } = setup({ isEncryptionAvailable: () => false }, token);
+  assert.equal(openSecret(config.remote.secret), token);
+  submit({ types: { shiny: false } });
+  const saved = JSON.parse(writes[0]).remote;
+  assert.equal(saved.secret, token);
+  assert.equal(saved.types.shiny, false);
+});
+
+test('Ajustes: Salvar e Descobrir meu chat mostram a recusa e não prosseguem', async () => {
+  const renderer = fs.readFileSync(path.join(__dirname, '../src/renderer.js'), 'utf8');
+  const { submit, writes } = setup({ isEncryptionAvailable: () => false });
+  const fields = { '#remote-secret': { value: token }, '#remote-chat': { value: '' } };
+  const document = { querySelector: id => fields[id] ??= {} };
+  const calls = [], message = {};
+  const window = { poke: { command(name, value) {
+    calls.push(name);
+    if (name === 'remote-options') submit(value);
+  } } };
+  vm.runInNewContext(renderer.slice(renderer.indexOf('const errorText ='), renderer.indexOf('async function sniperCommand')) +
+    renderer.slice(renderer.indexOf("document.querySelector('#remote-form').onsubmit"), renderer.indexOf('const periodField=')),
+    { document, window, message, render() {} });
+  for (const handler of [fields['#remote-form'].onsubmit, fields['#remote-discover'].onclick]) {
+    message.textContent = '';
+    calls.length = 0;
+    await handler({ preventDefault() {}, currentTarget: {} });
+    assert.match(message.textContent, /Windows.*cifrar.*não foi salvo/);
+    assert.deepEqual(calls, ['remote-options', 'state']);
+    assert.equal(writes.length, 0);
+  }
+});

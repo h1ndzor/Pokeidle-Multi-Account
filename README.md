@@ -93,7 +93,9 @@ Em **Ajustes → Alertas → Avisos no celular**, escolha para onde mandar os me
 - **Telegram:** fale com @BotFather, mande `/newbot` e cole o token no app. Mande um "oi" para o seu bot e clique em **Descobrir meu chat**: o app acha o Id do chat nas mensagens que o bot recebeu, salva e manda um teste.
 - **ntfy:** instale o app ntfy no celular, assine um tópico com nome difícil de adivinhar (quem souber o nome lê os avisos) e cole `https://ntfy.sh/seu-topico`.
 
-O link ou token fica guardado cifrado pelo Windows e não aparece de novo na tela. Um envio por vez, com intervalo de 1,5 s.
+O app só salva um novo link ou token se o Windows conseguir cifrá-lo. Se a criptografia estiver indisponível ou falhar, **Ajustes** mostra um aviso e o novo valor não é salvo. O app não volta a mostrar o segredo salvo. Um envio por vez, com intervalo de 1,5 s.
+
+Versões anteriores podiam guardar o link ou token em texto claro. O app continua lendo esses valores sem apagá-los nem convertê-los automaticamente. Para guardar o segredo cifrado, cole-o de novo e clique em **Salvar** quando a criptografia estiver disponível. Não compartilhe os arquivos de preferências nem suas cópias.
 
 ### 🔕 Não incomodar e modo privacidade
 

@@ -456,11 +456,13 @@ const torreSwap = createTorreSwap({
   remember: (i, text) => monitor.note(i, 'torre', text),
   changed: () => publish()
 });
-// Segredo dos avisos no celular (link do webhook ou token do bot): guardado cifrado pelo Windows quando dá.
+// Recusa o novo segredo antes de trocar config.remote. A leitura de versões antigas continua em openSecret.
 function sealSecret(value) {
   if (!value) return '';
-  try { if (safeStorage.isEncryptionAvailable()) return 'enc:' + safeStorage.encryptString(value).toString('base64'); } catch { /* Guarda como veio. */ }
-  return value;
+  try {
+    if (safeStorage.isEncryptionAvailable()) return 'enc:' + safeStorage.encryptString(value).toString('base64');
+  } catch { /* Não exponha detalhes do serviço de criptografia na tela. */ }
+  throw new Error('O Windows não conseguiu cifrar o link ou token dos avisos. O novo valor não foi salvo. Tente novamente mais tarde.');
 }
 function openSecret(value) {
   if (typeof value !== 'string' || !value) return '';

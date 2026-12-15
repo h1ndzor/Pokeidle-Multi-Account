@@ -80,7 +80,7 @@ Código:
   Só `main.js` (e um pouco de `vote-popups.js` e `rotom-sniper.js`) fala direto com o Electron.
 - Funções `page*` e as do `kick-userscript.js` são enviadas com `fn.toString()`: precisam ser autocontidas (sem closure, sem `require`).
 - Ações no jogo sempre pelos botões do próprio jogo; nada é enviado direto ao servidor.
-- `preferences.json` é gravado com arquivo `.tmp` + rename. Segredos (tokens de aviso) vão cifrados com `safeStorage` (`enc:`).
+- `preferences.json` é gravado com arquivo `.tmp` + rename. Novos links e tokens de aviso exigem `safeStorage` (`enc:`); se a cifra falhar, recuse a gravação. Valores antigos em texto claro continuam legíveis, sem migração automática.
 
 Testes:
 - Um arquivo por módulo: `tests/<modulo>.test.js`, com `node:test` e `node:assert/strict`, importando `../src/<modulo>`.
