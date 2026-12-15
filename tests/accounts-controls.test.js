@@ -17,6 +17,14 @@ test('CSS e geometria nativa usam a mesma largura local e as duas alturas', () =
   assert.ok(css.includes('--toolbar-height: '+height(COMPACT_WIDTH+1)+'px'));
   assert.ok(css.includes('@media (max-width: '+COMPACT_WIDTH+'px) {\n  :root { --toolbar-height: '+height(COMPACT_WIDTH)+'px;'));
 });
+test('XP/h e Gold/h usam fonte mono de pelo menos 12 px e a cor de alto contraste', () => {
+  const css = fs.readFileSync(require.resolve('../src/styles.css'), 'utf8');
+  const rule = css.match(/\.controls :is\(\.xph,\.goldh\)\s*\{([^}]+)\}/)?.[1];
+  assert.ok(rule, 'regra comum às duas taxas');
+  const size = rule.match(/font:\s*([\d.]+)px\/1\s+var\(--font-mono\)/)?.[1];
+  assert.ok(Number(size) >= 12, 'tamanho das taxas');
+  assert.match(rule, /color:\s*var\(--text\)/);
+});
 test('contraste AA dos textos, seleção e recuperação nas três paletas', () => {
   const css = fs.readFileSync(require.resolve('../src/tokens.css'), 'utf8');
   const colors = block => Object.fromEntries([...block.matchAll(/--([\w-]+): #(\w{6});/g)].map(m => [m[1],m[2]]));
@@ -24,7 +32,7 @@ test('contraste AA dos textos, seleção e recuperação nas três paletas', () 
   const base=colors(css.split('}')[0]);
   for(const theme of ['gelo','brasa','nevoa']){
     const palette={...base,...colors(css.split('data-palette="'+theme+'"]').at(1)?.split('}')[0]||'')};
-    for(const [fg,bg] of [['text','ink-850'],['text-dim','ink-850'],['signal','signal-ink'],['danger-text','danger-ink'],['ink-950','signal']]){
+    for(const [fg,bg] of [['text','ink-850'],['text','danger-ink'],['text','ink-600'],['text','signal-ink'],['text-dim','ink-850'],['signal','signal-ink'],['danger-text','danger-ink'],['ink-950','signal']]){
       const [lo,hi]=[luma(palette[fg]),luma(palette[bg])].sort((a,b)=>a-b);
       assert.ok((hi+.05)/(lo+.05)>=4.5,theme+': '+fg+'/'+bg);
     }
