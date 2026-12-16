@@ -19,7 +19,7 @@ test('Paleta alterna o relatório mini com comando booleano e rótulo do modo de
 
 test('Cada fluxo mantém todas as seções em abas que apontam para o painel correto',()=>{
   const html=require('node:fs').readFileSync(require.resolve('../src/index.html'),'utf8');
-  for(const [page,sections] of Object.entries({farming:['twitch','kick','lives'],automacao:['dailies','torre','passe','sniper','hunt']})){
+  for(const [page,sections] of Object.entries({farming:['twitch','lives-app','kick','lives'],automacao:['dailies','torre','passe','sniper','hunt']})){
     assert.deepEqual(pages.groups[page],sections.map(id=>id+'-panel'));
     for(const id of sections) { assert.ok(html.includes('data-panel="'+id+'-panel"')); assert.ok(html.includes('aria-labelledby="tab-'+id+'"')); }
   }
