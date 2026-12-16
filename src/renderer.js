@@ -626,6 +626,69 @@ twitchControl('login').onclick = () => command('twitch-login');
 twitchControl('logout').onclick = () => command('twitch-logout');
 twitchControl('watch').onclick = () => command('twitch-watch', twitchAction);
 
+// Lives no app: cada mudança envia a configuração inteira; a lista só é recriada se as lives mudarem.
+const livesAppControl = id => document.querySelector('#' + id);
+const livesAppRisk = livesAppControl('livesAppRisk'), livesAppEnabled = livesAppControl('livesAppEnabled');
+const livesAppMax = livesAppControl('livesAppMax'), livesAppQuality160 = livesAppControl('livesAppQuality160');
+let livesAppState = window.PokeLivesApp.configFrom();
+let livesAppRowKey = '';
+const livesAppStatusCells = new Map();
+function livesAppConfig(patch) {
+  command('lives-app-config', window.PokeLivesApp.configFrom({ ...livesAppState, ...patch }));
+}
+livesAppRisk.onchange = () => livesAppConfig({ acceptedRisk: livesAppRisk.checked,
+  enabled: livesAppRisk.checked ? livesAppState.enabled : false });
+livesAppEnabled.onchange = () => livesAppConfig({ enabled: livesAppEnabled.checked });
+livesAppMax.onchange = () => livesAppConfig({ max: livesAppMax.value === '2' ? 2 : 1 });
+livesAppQuality160.onchange = () => livesAppConfig({ quality160: livesAppQuality160.checked });
+livesAppControl('livesAppLoginTwitch').onclick = () => command('lives-app-login', 'twitch');
+livesAppControl('livesAppLoginKick').onclick = () => command('lives-app-login', 'kick');
+livesAppControl('livesAppOpen').onclick = () => command('lives-app-open');
+function renderLivesApp(state) {
+  const view = window.PokeLivesApp.viewOf(state.livesApp);
+  livesAppState = view;
+  livesAppRisk.checked = view.acceptedRisk;
+  livesAppEnabled.checked = view.enabled;
+  livesAppEnabled.disabled = !view.acceptedRisk;
+  livesAppMax.value = String(view.max);
+  livesAppMax.disabled = !view.enabled;
+  livesAppQuality160.checked = view.quality160;
+  livesAppQuality160.disabled = !view.enabled;
+  livesAppControl('livesAppLoginTwitch').disabled = !view.enabled;
+  livesAppControl('livesAppLoginKick').disabled = !view.enabled;
+  livesAppControl('livesAppOpen').disabled = !view.enabled;
+  livesAppControl('livesAppError').textContent = view.error;
+  const key = view.lives.map(live => live.platform + ':' + live.channel).join('|');
+  if (key !== livesAppRowKey) {
+    livesAppRowKey = key;
+    livesAppStatusCells.clear();
+    const rows = view.lives.map(live => {
+      const row = document.createElement('div'); row.className = 'lives-app-row';
+      const info = document.createElement('div'); info.className = 'lives-app-info';
+      const channel = document.createElement('strong'); channel.className = 'lives-app-channel';
+      channel.textContent = `${window.PokeLivesApp.platformName(live.platform)} · ${live.channel}`;
+      const status = document.createElement('span'); status.className = 'lives-app-status';
+      status.textContent = window.PokeLivesApp.statusText(live.status);
+      info.append(channel, status);
+      const actions = document.createElement('div'); actions.className = 'lives-app-actions';
+      const close = document.createElement('button'); close.type = 'button'; close.textContent = 'Fechar';
+      close.onclick = () => command('lives-app-close', { platform: live.platform, channel: live.channel });
+      const reload = document.createElement('button'); reload.type = 'button'; reload.textContent = 'Recarregar';
+      reload.onclick = () => command('lives-app-reload', { platform: live.platform, channel: live.channel });
+      actions.append(close, reload);
+      row.append(info, actions);
+      livesAppStatusCells.set(live.platform + ':' + live.channel, status);
+      return row;
+    });
+    livesAppControl('livesAppList').replaceChildren(...rows);
+  }
+  for (const live of view.lives) {
+    const status = livesAppStatusCells.get(live.platform + ':' + live.channel);
+    const text = window.PokeLivesApp.statusText(live.status);
+    if (status && status.textContent !== text) status.textContent = text;
+  }
+}
+
 // Objetivos usam os comandos existentes; o relógio só desenha na seção visível.
 let objectivesState = null;
 let objectivesPeriod = 'diaria';
@@ -1078,6 +1141,7 @@ function render(state) {
   }
   renderActivity(state);
   renderTwitch(state.twitch);
+  renderLivesApp(state);
   renderObjectives(state);
   renderKick(state);
   document.querySelector('#account-count').value = String(state.accountCount);

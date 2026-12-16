@@ -2,7 +2,7 @@
 (() => {
   const groups = {
     contas: [], painel: ['summary-panel'], objetivos: ['objectives-panel'], atividade: ['activity-panel'],
-    farming: ['twitch-panel', 'kick-panel', 'lives-panel'],
+    farming: ['twitch-panel', 'lives-app-panel', 'kick-panel', 'lives-panel'],
     automacao: ['dailies-panel', 'torre-panel', 'passe-panel', 'sniper-panel', 'hunt-panel'],
     ajustes: ['appearance-panel', 'identity-panel', 'account-panel', 'health-panel', 'performance', 'links-panel', 'app-updates', 'about-panel', 'log-panel', 'backup-panel', 'password-panel']
   };

@@ -84,6 +84,7 @@
             <button type="button" role="tab" id="tab-passe" data-panel="passe-panel" title="Passe" aria-label="Passe" aria-controls="passe-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="ingresso"></span><span class="tab-label">Passe</span><span class="tab-badge" id="badge-passe"></span></button>
             <span class="tab-group" role="presentation">Farming</span>
             <button type="button" role="tab" id="tab-twitch" data-panel="twitch-panel" title="Twitch (experimental)" aria-label="Twitch (experimental)" aria-controls="twitch-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="video"></span><span class="tab-label">Twitch (experimental)</span></button>
+            <button type="button" role="tab" id="tab-lives-app" data-panel="lives-app-panel" title="Lives no app (experimental)" aria-label="Lives no app (experimental)" aria-controls="lives-app-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="video"></span><span class="tab-label">Lives no app (experimental)</span></button>
             <button type="button" role="tab" id="tab-kick" data-panel="kick-panel" title="Kick" aria-label="Kick" aria-controls="kick-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="tv"></span><span class="tab-label">Kick</span><span class="tab-badge" id="badge-kick"></span></button>
             <span class="tab-group" role="presentation">Aplicativo</span>
             <span class="settings-group-label" role="presentation">Alertas e celular</span>
@@ -148,6 +149,26 @@
                 <dt>Último baú</dt><dd>—</dd>
               </dl>
               <p id="twitch-error" role="status"></p></div>
+            </section>
+            <section id="lives-app-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-lives-app" tabindex="-1" hidden>
+              <div class="section-head"><h2>Lives no app (experimental)</h2></div>
+              <div class="card lives-app-options"><h3>⚠ Ativação e risco</h3>
+                <p id="lives-app-risk">O farming/automação pode violar os termos da Twitch e da Kick. O risco para a conta é seu.</p>
+                <label><input id="livesAppRisk" type="checkbox" aria-describedby="lives-app-risk"> Entendo o risco</label>
+                <label class="setting"><span class="setting-text"><strong>Ligar Lives no app</strong><small>Abre lives oficiais nas janelas do app só quando você pedir.</small></span><input id="livesAppEnabled" type="checkbox" class="switch" role="switch" disabled></label>
+                <label class="setting"><span class="setting-text"><strong>Limite de lives</strong><small>Quantas lives oficiais podem ficar abertas ao mesmo tempo.</small></span><select id="livesAppMax" disabled><option value="1">1 live</option><option value="2">2 lives</option></select></label>
+                <label class="setting"><span class="setting-text"><strong>Qualidade 160p</strong><small>Economiza internet e memória. Mudar esta opção fecha as janelas abertas; é preciso abrir de novo.</small></span><input id="livesAppQuality160" type="checkbox" class="switch" role="switch" disabled></label>
+                <div class="lives-app-buttons">
+                  <button class="action-primary" id="livesAppLoginTwitch" type="button" disabled>Entrar na Twitch</button>
+                  <button id="livesAppLoginKick" type="button" disabled>Entrar na Kick</button>
+                  <button id="livesAppOpen" type="button" disabled>Abrir lives oficiais agora</button>
+                </div>
+                <p class="lives-app-warning">Não sabemos se os pontos contam neste modo; use uma conta de teste primeiro.</p>
+                <p id="livesAppError" role="alert"></p>
+              </div>
+              <div class="card"><h3>Lives abertas</h3>
+                <div id="livesAppList"></div>
+              </div>
             </section>
             <section id="objectives-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-objectives" tabindex="-1" hidden>
               <div class="section-head"><h2>Objetivos</h2></div>
@@ -628,6 +649,7 @@
   <script src="activity.js"></script>
   <script src="objectives-view.js"></script>
   <script src="twitch-view.js"></script>
+  <script src="lives-app-view.js"></script>
   <script src="bar.js"></script>
   <script src="light-mode.js"></script>
   <script src="home-view.js"></script>

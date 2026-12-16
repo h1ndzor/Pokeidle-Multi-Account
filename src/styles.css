@@ -319,6 +319,19 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 #twitch-risk, #twitch-error { color: var(--warn); }
 #twitch-status { display: grid; grid-template-columns: max-content auto; gap: var(--space-1) var(--space-2); }
 #twitch-status dd { margin: 0; color: var(--text-dim); }
+#lives-app-panel label:not(.setting) { display: block; margin-block: var(--space-2); }
+#lives-app-risk, #livesAppError:not(:empty) { color: var(--warn); line-height: 1.55; }
+.lives-app-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.lives-app-warning { color: var(--warn); }
+#livesAppList { display: grid; }
+#livesAppList:empty::before { content: 'Nenhuma live aberta agora.'; color: var(--text-dim); }
+.lives-app-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--ink-700); }
+.lives-app-row:first-child { padding-top: 0; }
+.lives-app-row:last-child { border-bottom: 0; }
+.lives-app-info { flex: 1 1 220px; min-width: 0; display: grid; gap: 2px; }
+.lives-app-channel { font-weight: 600; overflow-wrap: anywhere; }
+.lives-app-status { color: var(--text-dim); font-size: 12px; }
+.lives-app-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* Painel: uma coluna de contas e uma coluna de contexto, sem cores por identidade. */
 #home-status { margin: 14px 0; padding: 9px 16px; border: 1px solid var(--ink-600); border-left: 4px solid var(--signal); border-radius: 9px; background: var(--ink-900); }
@@ -471,14 +484,15 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 #commands-list [role=option] { padding:.55rem .8rem;cursor:pointer;border-radius:var(--radius-sm); }
 #commands-list [aria-selected=true] { background:var(--signal-ink);color:var(--signal);outline:1px solid currentColor;outline-offset:-1px; }
 
-:is(#twitch-panel,#kick-panel,#lives-panel,#dailies-panel,#torre-panel,#passe-panel,#sniper-panel,#hunt-panel) > .card { background:var(--ink-850);border:1px solid var(--line);border-radius:var(--radius-md);min-width:0; }
-:is(#twitch-panel,#kick-panel,#lives-panel,#dailies-panel,#torre-panel,#passe-panel,#sniper-panel,#hunt-panel) h3 { color:var(--text);margin-top:0; }
+:is(#twitch-panel,#lives-app-panel,#kick-panel,#lives-panel,#dailies-panel,#torre-panel,#passe-panel,#sniper-panel,#hunt-panel) > .card { background:var(--ink-850);border:1px solid var(--line);border-radius:var(--radius-md);min-width:0; }
+:is(#twitch-panel,#lives-app-panel,#kick-panel,#lives-panel,#dailies-panel,#torre-panel,#passe-panel,#sniper-panel,#hunt-panel) h3 { color:var(--text);margin-top:0; }
 .twitch-options { border-top:3px solid var(--warn) !important; }
+.lives-app-options { border-top:3px solid var(--warn) !important; }
 #twitch-risk { color:var(--warn);line-height:1.55; }
 @media(min-width:1100px) {
-  :is(#twitch-panel,#kick-panel,#lives-panel,#dailies-panel,#torre-panel,#passe-panel,#sniper-panel,#hunt-panel):not([hidden]) { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4);align-items:start; }
-  :is(#twitch-panel,#kick-panel,#lives-panel,#dailies-panel,#torre-panel,#passe-panel,#sniper-panel,#hunt-panel) > :is(.section-head,.section-desc) { grid-column:1/-1; }
-  :is(#twitch-panel,#kick-panel,#lives-panel,#dailies-panel,#torre-panel,#passe-panel,#sniper-panel,#hunt-panel) .card { margin:0; }
+  :is(#twitch-panel,#lives-app-panel,#kick-panel,#lives-panel,#dailies-panel,#torre-panel,#passe-panel,#sniper-panel,#hunt-panel):not([hidden]) { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-4);align-items:start; }
+  :is(#twitch-panel,#lives-app-panel,#kick-panel,#lives-panel,#dailies-panel,#torre-panel,#passe-panel,#sniper-panel,#hunt-panel) > :is(.section-head,.section-desc) { grid-column:1/-1; }
+  :is(#twitch-panel,#lives-app-panel,#kick-panel,#lives-panel,#dailies-panel,#torre-panel,#passe-panel,#sniper-panel,#hunt-panel) .card { margin:0; }
   #dailies-panel:not([hidden]) { grid-template-columns:minmax(0,2fr) minmax(15rem,1fr); }
 }
 
