@@ -9,7 +9,7 @@ O app abre em **Contas**. No trilho, os atalhos das contas ficam agrupados abaix
 - **Painel:** contas com problema primeiro, pulso das contas, próximo objetivo, CPU e RAM, e cinco avisos recentes. Passe o mouse ou use Tab para chegar a **Ampliar**, **Recarregar** e **Silenciar**.
 - **Contas:** volta aos jogos. É a única página que mostra as telas do jogo.
 - **Objetivos** e **Atividade:** tarefas diárias e semanais, e histórico de avisos da sessão, respectivamente.
-- **Farming:** Twitch (experimental), Kick e Lives e links.
+- **Farming:** Twitch (experimental), Lives no app (experimental), Kick e Lives e links.
 - **Automação:** Diárias, Torre, Passe, Rotom Sniper e /hunt.
 - **Ajustes:** opções das contas, alertas e recuperação, Desempenho, Atualizações, Sobre, Registro de erros e Backup. Troque a paleta em **Ajustes → Aparência**: **Gelo**, **Brasa** ou **Névoa**. A seção **Sobre** mostra as versões do app e dos componentes e, depois de cada atualização, as **novidades da versão**; a **Registro de erros** guarda o que aconteceu com o app e com as contas; a **Backup** salva as configurações do app num arquivo e devolve elas dele. Use **Esc** para voltar aos jogos.
 
@@ -368,3 +368,13 @@ Somente **Mostrar/ocultar o app** pode atuar em segundo plano. Começa desligado
 Em **Atividade → Histórico de sessões**, escolha 14 dias ou 8 semanas (domingo a sábado) e uma conta ou Total. Use **Atualizar** para reler o acumulado local. Compare as barras dentro de cada coluna: XP/h, ouro/h e abates. O asterisco marca o período em andamento e o traço indica dado indisponível. A retenção é de 90 dias, fora do backup e do relatório de problema.
 
 **Exportar CSV** salva os dois períodos, independentemente dos filtros, sem nicks (conta 0 = total). No modo privacidade, tanto a tela quanto o arquivo trazem apenas totais. Desbloqueie o aplicativo antes de exportar. No Excel, se necessário, importe de Texto/CSV com UTF-8, delimitador vírgula e ponto decimal.
+
+## Lives no app (experimental)
+
+Em **Farming → Lives no app (experimental)** dá para abrir lives oficiais da Twitch e da Kick em janelas escondidas do próprio app. Tudo começa desligado.
+
+Para usar, leia o aviso e marque **Entendo o risco**: o farming e a automação podem violar os termos da Twitch e da Kick, e o risco para a conta é seu. Depois ligue **Ligar Lives no app** e entre na Twitch ou na Kick pelo app, caso ainda não tenha feito login nessas janelas. Escolha o limite de **1 ou 2 lives** ao mesmo tempo. A opção **Qualidade 160p** economiza internet e memória; ao mudá-la, as janelas abertas fecham e é preciso abrir de novo.
+
+Use **Abrir lives oficiais agora** para abrir as lives oficiais disponíveis até o limite. Ligar o modo não abre nenhuma live sozinho. Cada live aberta aparece na lista com a plataforma, o canal e o estado (tocando, pausado, sem som no player ou verificando), além de **Fechar** e **Recarregar**. As lives não são abertas sozinhas de novo quando acabam.
+
+**Não sabemos se os pontos contam neste modo; use uma conta de teste primeiro.** Esta opção fica só na memória da sessão: não vai para o backup, e o app começa com ela desligada a cada abertura. Ao bloquear o app pelo bloqueio por senha, as lives abertas fecham e o aceite do risco é desfeito.
