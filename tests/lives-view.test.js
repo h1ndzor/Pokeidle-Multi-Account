@@ -1,0 +1,120 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const { EventEmitter } = require('node:events');
+const { createLivesView } = require('../src/lives-view');
+
+const tw = { platform: 'twitch', channel: 'abc' };
+const kick = { platform: 'kick', channel: 'ab-c' };
+const settle = () => new Promise(resolve => setImmediate(resolve));
+function fixture() {
+  const windows = [], closed = [], s = new EventEmitter();
+  s.setPermissionRequestHandler = f => { s.request = f; };
+  s.setPermissionCheckHandler = f => { s.check = f; };
+  s.setDisplayMediaRequestHandler = f => { s.media = f; };
+  s.webRequest = { onBeforeRequest(f) { s.before = f; } };
+  s.cancel = (webContentsId, resourceType, url) => {
+    let result;
+    s.before({ webContentsId, resourceType, url }, r => { result = r.cancel; });
+    return result;
+  };
+  function storage() {
+    const data = {};
+    return { data, getItem: k => data[k], setItem: (k,v) => { data[k] = v; }, removeItem: k => { delete data[k]; } };
+  }
+  class BrowserWindow extends EventEmitter {
+    constructor(options) {
+      super();
+      windows.push(this);
+      this.options = options;
+      this.urls = [];
+      this.context = { localStorage: storage(), sessionStorage: storage(),
+        document: { querySelector: sel => sel === 'video' ? this.video : null } };
+      this.webContents = Object.assign(new EventEmitter(), {
+        id: windows.length, mainFrame: {}, isDestroyed: () => this.dead,
+        setAudioMuted: muted => { this.muted = muted; },
+        setWindowOpenHandler: fn => { this.handler = fn; },
+        executeJavaScriptInIsolatedWorld: (world, [script]) => {
+          assert.equal(world, 1);
+          return vm.runInNewContext(script.code, this.context);
+        }
+      });
+    }
+    async loadURL(url) {
+      this.urls.push(url);
+      this.context.location = new URL(url);
+      this.webContents.mainFrame.url = url;
+      this.webContents.emit('did-navigate');
+    }
+    setTitle(title) { this.title = title; }
+    show() { this.shown = true; }
+    isDestroyed() { return !!this.dead; }
+    destroy() { this.dead = true; this.emit('closed'); }
+  }
+  const open = createLivesView({ BrowserWindow, parent: () => 'parent',
+    session: { fromPartition(partition) { s.partition = partition; return s; } } });
+  return { windows, s, closed, open: (target, quality = false) => open(target, quality, f => closed.push(f)) };
+}
+test('sessão sob demanda, sem permissões, downloads, popups, preload nem navegação cruzada', async () => {
+  const { s, open, windows, closed } = fixture();
+  assert.equal(s.partition, undefined);
+  open(tw);
+  open({ platform: 'kick' });
+  await settle();
+  const [w, login] = windows;
+  assert.equal(s.partition, 'persist:pokeidle-lives');
+  assert.equal(s.listenerCount('will-download'), 1);
+  assert.equal(s.check(null,'clipboard-write'), false);
+  s.request(null,'clipboard-read', v => assert.equal(v, false));
+  s.media(null, v => assert.equal(v, null));
+  let denied = 0;
+  const bad = { url: 'https://evil.test', preventDefault() { denied++; } };
+  s.emit('will-download', bad);
+  for (const event of ['will-navigate', 'will-redirect', 'will-frame-navigate']) w.webContents.emit(event,bad);
+  assert.equal(denied, 4);
+  assert.equal(w.handler().action, 'deny');
+  assert.equal(w.options.show, false);
+  assert.ok(!w.shown && w.muted);
+  assert.deepEqual(w.options.webPreferences, { partition:s.partition, sandbox:true, nodeIntegration:false,
+    contextIsolation:true, devTools:false, navigateOnDragDrop:false, backgroundThrottling:false,
+    autoplayPolicy:'no-user-gesture-required' });
+  assert.equal(login.shown, true);
+  assert.equal(login.title, 'kick.com');
+  assert.equal(login.options.parent, 'parent');
+  assert.equal(login.options.webPreferences.autoplayPolicy, undefined);
+  assert.equal(s.cancel(1,'mainFrame','https://www.twitch.tv/abc'), false);
+  assert.equal(s.cancel(1,'mainFrame','https://www.twitch.tv/another'), true);
+  assert.equal(s.cancel(1,'media','https://abc.ttvnw.net/'), false);
+  assert.equal(s.cancel(2,'media','https://abc.ttvnw.net/'), true);
+  assert.equal(s.cancel(2,'mainFrame','https://kick.com/'), false);
+  assert.equal(s.cancel(undefined,'mainFrame','https://kick.com/'), true);
+  w.webContents.mainFrame.url = 'https://www.twitch.tv/another';
+  w.webContents.emit('did-navigate-in-page');
+  assert.deepEqual(closed,[true]);
+  assert.equal(s.cancel(1,'media','https://abc.ttvnw.net/'), true);
+});
+test('somente qualidade, uma recarga, leitura isolada sem mudar o vídeo e sem sondar login', async () => {
+  const { windows, open } = fixture();
+  const first = open(tw, true);
+  open(kick, true);
+  const login = open({ platform:'twitch' });
+  open(kick, false);
+  await settle();
+  const [w, k, l, off] = windows;
+  assert.deepEqual(w.context.localStorage.data, { 'video-quality':'{"default":"160p30"}' });
+  assert.deepEqual(w.context.sessionStorage.data, {});
+  for (const storage of [k.context.localStorage,k.context.sessionStorage]) assert.deepEqual(storage.data,{ stream_quality:'160' });
+  assert.deepEqual(windows.map(x => x.urls.length), [2,2,1,1]);
+  assert.deepEqual(off.context.localStorage.data,{});
+  assert.deepEqual(l.context.localStorage.data,{});
+  assert.equal(login.read(), 'desconhecido');
+  for (const [attrs, expected] of [[null,'desconhecido'], [{paused:true},'pausado'], [{readyState:1},'desconhecido'],
+    [{muted:true},'mudo-no-player'], [{volume:0},'mudo-no-player'], [{},'tocando']]) {
+    w.video = attrs && Object.freeze({ readyState:3, paused:false, muted:false, volume:1, ...attrs });
+    assert.equal(await first.read(),expected);
+  }
+  w.context.location = new URL('https://www.twitch.tv/another');
+  assert.throws(() => first.read());
+  first.destroy();
+});
