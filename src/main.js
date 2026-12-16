@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const { pathToFileURL } = require('node:url');
 const { browserIds, detectBrowsers, webURL, isTwitchURL, openBrowserLink } = require('./browser-links');
+const { installAccountPermissions } = require('./permissions');
 const { isVoteURL, createVotePopups } = require('./vote-popups');
 const { recoveryOf } = require('./recovery-card');
 const { createHealth } = require('./account-health');
@@ -1231,8 +1232,7 @@ function createAccount(i) {
       });
       if (answer === 0) event.preventDefault();
     });
-    wc.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-    wc.session.setPermissionCheckHandler(() => false);
+    installAccountPermissions(wc);
     wc.on('will-navigate', (event, url) => {
       if (gate.locked || !isWebURL(url)) event.preventDefault();
       else if (i > 0 && isVoteURL(url)) { event.preventDefault(); account.votePopups.open(url); }
