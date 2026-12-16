@@ -1,0 +1,48 @@
+name: Testes
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['feat/**', 'fix/**', 'ci/**']
+
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    if: github.event_name != 'push' || !github.event.deleted
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+
+      - run: npm ci
+      - name: npm test
+        shell: bash
+        env:
+          NO_COLOR: '1'
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/npm-test.log"
+          status=0
+          npm test > "$log" 2>&1 || status=$?
+          cat "$log"
+          if (( status != 0 )); then
+            node scripts/anotar-falhas-ci.cjs "$log" || exit "$status"
+          fi
+          exit "$status"
