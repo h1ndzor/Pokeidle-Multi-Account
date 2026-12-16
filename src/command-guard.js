@@ -13,6 +13,9 @@ const QUIET_COMMANDS = ['quiet-options'];
 function allowed(origin, command, value, locked = false) {
   if (locked) return origin === 'lock' && (command === 'state' && value === undefined ||
     command === 'password-unlock' && typeof value === 'string' && value.length <= 256);
+  if (typeof command === 'string' && command.startsWith('lives-app-')) {
+    return origin === 'ui' && require('./lives-policy').validCommand(command, value);
+  }
   if (command === 'setup-open' || command === 'setup-finish') return origin === 'ui' && value === undefined;
   if (command === 'shortcut-capture') return origin === 'ui' && typeof value === 'boolean';
   if (command === 'shortcuts-save') return origin === 'ui' && require('./shortcuts').valid(value);

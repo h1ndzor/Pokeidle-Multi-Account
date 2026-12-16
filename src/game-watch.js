@@ -252,6 +252,9 @@ function createGameState({ record = () => {}, now = Date.now } = {}) {
       };
     },
     nick: () => text(probe?.nick || fields?.nick || '', 24),
+    // Mais restritivo que o monitor: a janela oculta exige os dois sinais explícitos.
+    appLives: () => socketOpen && welcomed && now() - lastFrameAt <= 120000
+      ? require('./lives-policy').officialRows(fields) : [],
     lives: () => ({ twitch: liveList(fields?.twitch, 'login'), kick: liveList(fields?.kick, 'slug') }),
     // Vínculo e bônus da Kick do treinador: login vinculado e até quando vale cada bônus (resgatado com pontos do canal).
     kick() {
