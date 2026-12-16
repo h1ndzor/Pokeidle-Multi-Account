@@ -90,6 +90,28 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # O instalador já está salvo; o portátil não entra no pré-lançamento.
+      - run: npm run dist:portatil
+
+      - name: Calcular SHA-256 do portátil
+        shell: pwsh
+        run: |
+          $exe = "dist/portatil/PokeIdle Multi Portable $env:APP_VERSION.exe"
+          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256 -ErrorAction Stop).Hash
+          Set-Content -LiteralPath "$exe.sha256.txt" -Value $hash -Encoding ascii
+          "PORTABLE_PATH=$exe" >> $env:GITHUB_ENV
+          "SHA-256 do portátil: $hash" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Guardar portátil e SHA-256 por 14 dias
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: portatil-windows-${{ env.APP_VERSION }}
+          path: |
+            ${{ env.PORTABLE_PATH }}
+            ${{ env.PORTABLE_PATH }}.sha256.txt
+          if-no-files-found: error
+          retention-days: 14
+
   publicar-beta:
     needs: build
     if: >-
