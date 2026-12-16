@@ -12,7 +12,7 @@ function isVoteURL(value) {
     return url.protocol === 'https:' && voteSites.some(site => site.hosts.includes(url.hostname) && url.pathname.startsWith(site.path));
   } catch { return false; }
 }
-function createVotePopups({ parent, session, accountId }) {
+function createVotePopups({ parent, session, accountId, watchGoogleLogin }) {
   const windows = new Set();
   function options() {
     return { parent, width: 1000, height: 760, minWidth: 500, minHeight: 400,
@@ -28,6 +28,7 @@ function createVotePopups({ parent, session, accountId }) {
     popup.setMenu(null);
     popup.on('closed', () => windows.delete(popup));
     const wc = popup.webContents;
+    watchGoogleLogin(accountId, wc);
     wc.on('page-title-updated', event => {
       event.preventDefault();
       let host = ''; try { host = new URL(wc.getURL()).hostname; } catch {}

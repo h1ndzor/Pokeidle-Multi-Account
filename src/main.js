@@ -30,6 +30,7 @@ const { createRemoteAlerts, validSecret, validChat, CHANNELS: REMOTE_CHANNELS, D
 const { createPasse } = require('./passe');
 const { createTorreAuto, TARGETS: TORRE_TARGETS, validHour, ENTRY_HOUR, REMIND_HOUR: TORRE_REMIND_HOUR } = require('./torre-auto');
 const { allowed, LOG_COMMANDS, BACKUP_COMMANDS, PROBLEM_COMMANDS } = require('./command-guard');
+const { createGoogleLoginLog } = require('./google-login-log');
 const { createAppLog, createBurstGuard, describe, gone, localStamp } = require('./app-log');
 const { createBackupSession, backupFileName } = require('./backup-session');
 const { createReleaseNotes, seenVersionOf } = require('./release-notes');
@@ -60,6 +61,7 @@ app.setPath('userData', path.join(app.getPath('appData'), devProfile ? 'PokeIdle
 const configPath = path.join(app.getPath('userData'), 'preferences.json');
 // Registro de erros e eventos (Ajustes → Registro de erros): fica em <dados do app>\logs e nunca guarda senhas.
 const appLog = createAppLog({ dir: path.join(app.getPath('userData'), 'logs'), fs, now: Date.now, stamp: localStamp });
+const watchGoogleLogin = createGoogleLoginLog(appLog);
 appLog.info('app', 'Início do PokeIdle Multi ' + app.getVersion() + ' (Electron ' + process.versions.electron + ', Node ' + process.versions.node + ', ' + process.platform + ' ' + process.arch + (app.isPackaged ? ')' : ', desenvolvimento)'));
 // Falhas do processo principal: só registram, e o app segue rodando (nada aqui o encerra). Com este ouvinte próprio em
 // uncaughtException, o Electron deixa de mostrar o diálogo padrão de erro no processo principal; e uma promessa rejeitada
@@ -1214,7 +1216,8 @@ function createAccount(i) {
     wc.on('before-input-event', interruptHunt);
     wc.on('unresponsive', () => account.health.fail('Página sem responder'));
     wc.on('responsive', () => { if (account.health.state().message === 'Página sem responder') account.health.loaded(); });
-    account.votePopups = createVotePopups({ parent: win, session: wc.session, accountId: i });
+    watchGoogleLogin(i, wc);
+    account.votePopups = createVotePopups({ parent: win, session: wc.session, accountId: i, watchGoogleLogin });
     wc.on('did-create-window', account.votePopups.register);
     wc.setAudioMuted(gate.locked || config.muted[i]);
     installReloadKeys(wc, i);
