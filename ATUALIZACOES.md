@@ -2,6 +2,13 @@
 
 **Esta é uma beta e pode ter bugs.** As opções novas começam desligadas; o relatório flutuante começa fechado.
 
+## 1.0.0-beta.9 — pré-lançamento
+
+- Os botões de copiar link ou código dentro do jogo agora funcionam só no site do PokeIdle. Nos outros sites, a cópia continua bloqueada.
+- Se o login do Google der “Erro 400”, o app anota o problema no Registro de erros, sem guardar dados pessoais, para podermos investigar.
+- Agora existe uma versão portátil do Windows para testes. Ela não se atualiza sozinha.
+- Os testes automáticos agora rodam também no Windows a cada envio de código.
+
 ## 1.0.0-beta.8 — pré-lançamento
 
 - Abra o Sniper da conta ativa pelo botão na barra de cima.
