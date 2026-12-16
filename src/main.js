@@ -43,6 +43,8 @@ const { createKickBridge } = require('./kick-bridge');
 const { buildUserscript, KICK_SCRIPT_VERSION } = require('./kick-userscript');
 const { PARTITION, validCommandConfig, normalizeConfig, isAllowedUrl, createTwitchFarm } = require('./twitch-farm');
 const { createTwitchRunner } = require('./twitch-runner');
+const { createLivesRunner } = require('./lives-runner');
+const { createLivesView } = require('./lives-view');
 const KICK_PORT = 38617;
 const VIOLENTMONKEY_URL = 'https://addons.mozilla.org/firefox/addon/violentmonkey/';
 const browsers = detectBrowsers();
@@ -249,6 +251,7 @@ const dialog = {
   showMessageBoxSync: (...args) => nativeDialog.showMessageBoxSync(...args)
 };
 function enterLock() {
+  livesApp.stop();
   capturingShortcut = false;
   try { visibilityShortcut.suspend(); }
   catch { appLog.warn('atalhos', 'O sistema não liberou o atalho; ação suspensa.'); }
@@ -536,6 +539,14 @@ const monitor = createMonitor({
   muted: (account, type) => quietHolds(account, type, ...alertChannels(account, type))
 });
 const objectiveAlerts = createObjectiveAlerts({ tasks: () => config.objectives.tasks, now: Date.now, notify: text => monitor.alert(null, 'objetivos', text) });
+// Não persistir autorização nem incluir no backup. Consultar só as contas em uso.
+const livesApp = createLivesRunner({
+  openWindow: createLivesView({ BrowserWindow, session, parent: () => win }),
+  official: () => accounts.slice(0, config.accountCount).flatMap((account, i) =>
+    account.view && !account.view.webContents.isDestroyed() ? gameStates.get(i)?.appLives() ?? [] : []),
+  changed: () => { if (!closing && !gate.locked) publish(); }
+});
+
 // Vigia da Kick: o script no Firefox manda o estado da aba (kick-bridge.js) e o app decide (kick-watch.js).
 const kickInfo = id => gameStates.get(id)?.kick?.() ?? null;
 const kickWatch = createKickWatch({
@@ -872,7 +883,7 @@ function state() {
   const kick = { priorityEnabled: config.kick.priorityEnabled, priority: config.kick.priority, enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { setupOpen, shortcuts: config.shortcuts, shortcutWarning, schedules: config.schedules, passwordLock: gate.state(), performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), kick, reportOpen: Boolean(reportWindow), miniReport: config.miniReport, order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify }, quietHours: { ...config.quietHours, active: isQuiet(config.quietHours, new Date()) }, privateAlerts: config.privateAlerts,
+  return { setupOpen, shortcuts: config.shortcuts, shortcutWarning, schedules: config.schedules, passwordLock: gate.state(), performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), livesApp: livesApp.state(), kick, reportOpen: Boolean(reportWindow), miniReport: config.miniReport, order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify }, quietHours: { ...config.quietHours, active: isQuiet(config.quietHours, new Date()) }, privateAlerts: config.privateAlerts,
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     alertRules: config.alertRules, periodSummary: { ...config.periodSummary }, remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     rareLines: rareWriteFailed ? [...rare.lines(), 'Falha ao salvar; nova tentativa automática.'] : rare.lines(), memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, page, addressOpen: page !== 'contas', headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
@@ -1481,7 +1492,7 @@ function createWindow(startHidden) {
     event.preventDefault();
     saveWindowState();
     closing = true;
-    closeTwitch();
+    livesApp.stop(); closeTwitch();
     reportWindow?.close();
     clearInterval(networkTimer); clearInterval(ultraTimer); clearInterval(dailyTimer); accounts.forEach(a => a.health?.stop());
     monitor.stopAll(); sniper.closeAll(); applyKeepAwake(); void kickBridge.stop();
@@ -1572,7 +1583,7 @@ else {
     if (gate.locked) updates.setLocked(true);
     releaseNotes.start(); // Primeira execução, ou versão sem novidades no arquivo: grava a versão atual, sem mostrar nada.
     // Permite ao instalador encerrar o app sem o fluxo normal de fechamento interceptar.
-    require('electron').autoUpdater.on('before-quit-for-update', () => { trayControl.markQuitting(); closing = true; closeTwitch(); });
+    require('electron').autoUpdater.on('before-quit-for-update', () => { trayControl.markQuitting(); closing = true; livesApp.stop(); closeTwitch(); });
     // Apenas a interface local recebe acesso a estes comandos.
     ipcMain.handle('command', async (event, command, value) => {
       const epoch = lockEpoch;
@@ -1953,6 +1964,10 @@ else {
         try { save(); } catch (error) { config.lightPinned[id] = previous; throw error; }
         layout(); publish();
       }
+      else if (typeof command === 'string' && command.startsWith('lives-app-')) {
+        if (closing || !allowed('ui', command, value, gate.locked)) throw Error('Comando inválido');
+        livesApp.command(command, value);
+      }
       else if (['twitch-config', 'twitch-watch', 'twitch-login', 'twitch-logout'].includes(command)) {
         await twitchCommand(command, value);
       }
@@ -2210,6 +2225,6 @@ else {
       updates.start();
     }
   });
-  app.on('before-quit', () => { closeTwitch(); trayControl.markQuitting(); reportWindow?.close(); });
+  app.on('before-quit', () => { livesApp.stop(); closeTwitch(); trayControl.markQuitting(); reportWindow?.close(); });
   app.on('window-all-closed', () => app.quit());
 }
