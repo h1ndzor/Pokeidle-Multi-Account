@@ -112,6 +112,10 @@ document.querySelector('#light-mode').onchange = event => command('light-mode', 
 document.querySelector('#start-with-windows').onchange = event => command('start-with-windows', event.target.checked);
 document.querySelector('#tray-mode').onchange = event => command('tray-mode', event.target.checked);
 document.querySelector('#economy').onchange = event => command('economy', event.target.checked);
+const hiddenEconomy = document.querySelector('#hidden-economy');
+bind(hiddenEconomy, () => command('hidden-economy', hiddenEconomy.checked));
+const estritoSites = document.querySelector('#estrito-sites');
+bind(estritoSites, () => command('estrito-sites', estritoSites.checked));
 document.querySelector('#keep-awake').onchange = event => command('keep-awake', event.target.checked);
 for (let id = 0; id < 4; id++) {
   const row = document.createElement('div'); row.className = 'sniper-account';
@@ -656,6 +660,7 @@ for (const [input, field] of [[livesAppQuality160, 'quality160'], [livesAppSaveD
 livesAppControl('livesAppLoginTwitch').onclick = () => command('lives-app-login', 'twitch');
 livesAppControl('livesAppLoginKick').onclick = () => command('lives-app-login', 'kick');
 livesAppControl('livesAppOpen').onclick = () => command('lives-app-open');
+livesAppControl('livesAppLogout').onclick = () => command('lives-app-logout');
 const livesAppSetText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 function renderLivesApp(state) {
   const view = window.PokeLivesApp.viewOf(state.livesApp);
@@ -675,6 +680,8 @@ function renderLivesApp(state) {
   livesAppControl('livesAppLoginTwitch').disabled = !view.enabled;
   livesAppControl('livesAppLoginKick').disabled = !view.enabled;
   livesAppControl('livesAppOpen').disabled = !view.enabled;
+  livesAppControl('livesAppLogout').disabled = view.logoutStatus === 'clearing';
+  livesAppSetText(livesAppControl('livesAppLogoutStatus'), window.PokeLivesApp.logoutText(view.logoutStatus));
   livesAppSetText(livesAppControl('livesAppError'), view.error);
   livesAppControl('livesAppMemoryWarning').hidden = !view.memoryWarning;
   const key = view.lives.map(live => live.platform + ':' + live.channel).join('|');
@@ -1236,6 +1243,8 @@ function render(state) {
   startWithWindows.closest('label').title = startWithWindows.disabled ? 'Disponível só no app instalado no Windows' : '';
   document.querySelector('#tray-mode').checked = state.trayMode;
   document.querySelector('#economy').checked = state.economy;
+  hiddenEconomy.checked = state.hiddenEconomy === true;
+  estritoSites.checked = state.estritoSites === true;
   document.querySelector('#keep-awake').checked = state.keepAwake;
   renderSniper(state);
   renderHunt(state);
