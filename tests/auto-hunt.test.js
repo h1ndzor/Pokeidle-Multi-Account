@@ -143,13 +143,13 @@ test('main e vigia: Centro sem XP exige origem autorizada, sem destino na interf
   game.socketOpened();
   game.onFrame(JSON.stringify({t:'welcome',estado:{huntSlug:'rota-secreta'}}));
   const idle = () => false, idleView = () => ({busy:false});
-  const config = {url:'https://pokeidle.io',huntAttempts:[[]],autoHunt:[true], enabled:[true], accountCount:1, torreAuto:{enabled:[false]}, schedules:[{enabled:false}]};
+  const config = {url:'https://pokeidle.io',huntV2:require('../src/hunt-v2').carregar(),huntAttempts:[[]],autoHunt:[true], enabled:[true], accountCount:1, torreAuto:{enabled:[false]}, schedules:[{enabled:false}]};
   const ctx = {
     Date:class extends Date { static now() { return at; } },
     accounts:[{view:{webContents:{isDestroyed:idle,isLoadingMainFrame:idle,getURL:()=> 'https://fora.invalid/'}}, health:{state:idleView},votePopups:{isOpen:idle}}],
     createExecutor:opts=>require('../src/hunt-executor').createExecutor({...opts,now:()=>at}),
     torreSwap:{busy:idle},
-    autoHunt:require('../src/auto-hunt'), config, closing:false, changingAccounts:new Set(),
+    huntV2:require('../src/hunt-v2'),save:idle,autoHunt:require('../src/auto-hunt'), config, closing:false, changingAccounts:new Set(),
     gameStates:new Map([[0,game]]),gate:{locked:false},selected:null,schedule:{inside:idle},
     torreAuto:{occupied:idle,busy:idle,dayState:()=> 'desconhecida'},choiceRunner:{blocked:idle},
     recovery:[],passe:{summary:idleView},ultra:{summary:idleView},sniper:{state:idleView,cockpitOpen:idle},hunt:{state:idleView}

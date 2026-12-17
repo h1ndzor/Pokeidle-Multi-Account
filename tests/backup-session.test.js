@@ -365,7 +365,7 @@ function loadMain(disk) {
   assert.ok(start > 0 && end > start, 'o carregamento das preferências está onde se espera');
   const layout = require('../src/ui-layout'), torre = require('../src/torre-auto');
   // O JSON e o validador usam o mesmo Object.prototype, como no processo principal.
-  const context = { JSON, autoHunt: require('../src/auto-hunt'), setup: require('../src/setup'), shortcuts: require('../src/shortcuts'), channels: require('../src/update-channel'), alertRules: require('../src/alert-rules'), periods: require('../src/period-summary'), validPriority: require('../src/kick-priority').validPriority, schedule: require('../src/schedule'), profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
+  const context = { JSON, huntV2:require('../src/hunt-v2'), autoHunt: require('../src/auto-hunt'), setup: require('../src/setup'), shortcuts: require('../src/shortcuts'), channels: require('../src/update-channel'), alertRules: require('../src/alert-rules'), periods: require('../src/period-summary'), validPriority: require('../src/kick-priority').validPriority, schedule: require('../src/schedule'), profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
     choicePrefs: require("../src/torre-escolha-pref").choicePrefs,
     seenVersionOf: require('../src/release-notes').seenVersionOf, // A versão já vista das novidades (release-notes.js).
     QUIET_DEFAULTS: require('../src/quiet-hours').DEFAULTS, // A janela do "Não incomodar" e o modo privacidade (quiet-hours.js).
@@ -535,4 +535,18 @@ test('auto-hunt desligado por padrão e em listas inválidas; backup nunca ativa
   b.session.previewFrom(TARGET);
   b.session.apply();
   assert.deepEqual(loadMain(b.disk).autoHunt,off);
+});
+
+test('hunt v2 é local; reinício restaura preferências e intervalo, mas não autorização',()=>{
+  const huntV2=require('../src/hunt-v2').carregar();
+  Object.assign(huntV2[0].pref,{modo:'trocar',sugerirHunt:true,carencia:1234});
+  huntV2[0].intervalo.aceitas=[NOW];
+  const a=setup({[FILE]:JSON.stringify({huntV2,names:IMPORTED.names})});
+  const loaded=loadMain(a.disk);
+  assert.equal(loaded.huntV2[0].pref.modo,'sugerir');
+  assert.equal(loaded.huntV2[0].pref.carencia,1234);
+  assert.deepEqual(loaded.huntV2[0].intervalo.aceitas,[NOW]);
+  a.session.exportTo(TARGET);
+  assert.ok(!a.disk.store.get(TARGET).includes('huntV2'));
+  assert.deepEqual(parseBackup(backupText({huntV2,names:IMPORTED.names})).preferencias,{names:IMPORTED.names});
 });
