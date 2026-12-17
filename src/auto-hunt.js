@@ -17,7 +17,8 @@ function history(rows, now = Date.now()) {
   });
 }
 
-function decide(s, now) {
+function decide(s, now, destination = null) {
+  const switching = destination !== null;
   const prev = s.memory ?? {};
   const attempts = (prev.attempts ?? []).filter(t => now - t < HOUR);
   // Cancelar reinicia a carência, mas não libera outra ação na mesma visita.
@@ -38,12 +39,21 @@ function decide(s, now) {
   if (!recent(s.readAt, now)) return cancel('Sem leitura recente');
   if (s.place === 'hunt') memory.used = false;
   if (s.tower || s.towerPending || s.place === 'torre') return cancel('Torre em andamento ou pendente');
-  if (s.arena || s.safari || s.mystic || s.home || s.place !== 'centro') return cancel('Fora do Centro ou em outra atividade');
-  if (s.busy || s.manual || s.modal || (s.problem && s.problem !== 'stuck')) return cancel('Conta ocupada ou com aviso');
+  if (s.arena || s.safari || s.mystic || s.home || s.place !== (switching ? 'hunt' : 'centro')) return cancel('Fora do Centro ou em outra atividade');
+  if (s.busy || s.manual || s.modal || (s.problem && (switching || s.problem !== 'stuck'))) return cancel('Conta ocupada ou com aviso');
   if (!validSlug(s.slug)) return cancel('Ainda não vi uma hunt válida nesta conexão');
   if (memory.used) return cancel('Retorno já solicitado nesta visita');
   if (attempts.length >= 3) return pause('Limite de três retornos por hora');
   if (!Number.isSafeInteger(s.xp) || s.xp < 0) return cancel('Sem leitura de XP');
+  // V2 só sai de uma hunt conhecida. A espera por XP parado no Centro
+  // continua exclusiva do retorno; a troca exige o aval atual do motor.
+  if (switching) {
+    if (!s.switchEnabled || !s.connection || s.welcomed !== true || !s.document ||
+        !validSlug(destination) || destination === s.slug || !s.shortcut)
+      return cancel('Troca não autorizada');
+    attempts.push(now);
+    return { ...result('agir', 'Trocar de hunt'), slug: destination };
+  }
   const grace = s.graceMs ?? GRACE;
   if (!Number.isSafeInteger(grace) || grace <= 0 || !Number.isFinite(s.placeFor) || s.placeFor < 0)
     return cancel('Tempo de espera inválido');
