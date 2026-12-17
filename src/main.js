@@ -1204,7 +1204,7 @@ async function openAccountLink(id, url) {
   if (!account?.view || closing) return;
   try {
     webURL(url);
-    if (id > 0 && isVoteURL(url)) { account.votePopups.open(url); return; }
+    if (id > 0 && isVoteURL(url, config.estritoSites)) { account.votePopups.open(url); return; }
     if (config.estritoSites && !accountURL(url) && config.browsers[id] === 'internal') {
       account.linkStatus = 'Link bloqueado pelo modo estrito de sites.';
       appLog.warn('sites', account.linkStatus);
@@ -1249,7 +1249,8 @@ function createAccount(i) {
     wc.on('unresponsive', () => account.health.fail('Página sem responder'));
     wc.on('responsive', () => { if (account.health.state().message === 'Página sem responder') account.health.loaded(); });
     watchGoogleLogin(i, wc);
-    account.votePopups = createVotePopups({ parent: win, session: wc.session, accountId: i, watchGoogleLogin });
+    account.votePopups = createVotePopups({ parent: win, session: wc.session, accountId: i, watchGoogleLogin,
+      strict: () => config.estritoSites, blocked: () => appLog.warn('sites', 'Modo estrito: link bloqueado na votação.') });
     wc.on('did-create-window', account.votePopups.register);
     wc.setAudioMuted(gate.locked || config.muted[i]);
     installReloadKeys(wc, i);
@@ -1272,7 +1273,7 @@ function createAccount(i) {
     guardAccount(wc, {
       locked: () => gate.locked, strict: () => config.estritoSites,
       external: () => config.browsers[i] !== 'internal',
-      vote: url => i > 0 && isVoteURL(url),
+      vote: url => i > 0 && isVoteURL(url, config.estritoSites),
       openVote: url => account.votePopups.open(url),
       voteResponse: () => account.votePopups.response(),
       openLink: url => void openAccountLink(i, url)
