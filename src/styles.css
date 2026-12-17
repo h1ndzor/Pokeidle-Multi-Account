@@ -331,7 +331,12 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 .lives-app-info { flex: 1 1 220px; min-width: 0; display: grid; gap: 2px; }
 .lives-app-channel { font-weight: 600; overflow-wrap: anywhere; }
 .lives-app-status { color: var(--text-dim); font-size: 12px; }
+.lives-app-details { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; color: var(--text-dim); min-width: 0; }
+.lives-app-bau { color: var(--warn); }
+.lives-app-live-error { color: var(--warn); font-size: 12px; overflow-wrap: anywhere; }
+#livesAppMemoryWarning { margin: 0 0 8px; }
 .lives-app-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+#lives-app-panel > .card:last-child { grid-column: 1/-1; }
 
 /* Painel: uma coluna de contas e uma coluna de contexto, sem cores por identidade. */
 #home-status { margin: 14px 0; padding: 9px 16px; border: 1px solid var(--ink-600); border-left: 4px solid var(--signal); border-radius: 9px; background: var(--ink-900); }

@@ -156,8 +156,6 @@
                 <p id="lives-app-risk">O farming/automação pode violar os termos da Twitch e da Kick. O risco para a conta é seu.</p>
                 <label><input id="livesAppRisk" type="checkbox" aria-describedby="lives-app-risk"> Entendo o risco</label>
                 <label class="setting"><span class="setting-text"><strong>Ligar Lives no app</strong><small>Abre lives oficiais nas janelas do app só quando você pedir.</small></span><input id="livesAppEnabled" type="checkbox" class="switch" role="switch" disabled></label>
-                <label class="setting"><span class="setting-text"><strong>Limite de lives</strong><small>Quantas lives oficiais podem ficar abertas ao mesmo tempo.</small></span><select id="livesAppMax" disabled><option value="1">1 live</option><option value="2">2 lives</option></select></label>
-                <label class="setting"><span class="setting-text"><strong>Qualidade 160p</strong><small>Economiza internet e memória. Mudar esta opção fecha as janelas abertas; é preciso abrir de novo.</small></span><input id="livesAppQuality160" type="checkbox" class="switch" role="switch" disabled></label>
                 <div class="lives-app-buttons">
                   <button class="action-primary" id="livesAppLoginTwitch" type="button" disabled>Entrar na Twitch</button>
                   <button id="livesAppLoginKick" type="button" disabled>Entrar na Kick</button>
@@ -166,7 +164,24 @@
                 <p class="lives-app-warning">Não sabemos se os pontos contam neste modo; use uma conta de teste primeiro.</p>
                 <p id="livesAppError" role="alert"></p>
               </div>
+              <div class="card"><h3>Quantas lives</h3>
+                <label class="setting"><span class="setting-text"><strong>Lives da Twitch</strong><small>0 = não abrir a Twitch.</small></span><select id="livesAppMaxTwitch" disabled><option value="0">0 lives (não abrir)</option><option value="1" selected>1 live</option><option value="2">2 lives</option></select></label>
+                <label class="setting"><span class="setting-text"><strong>Lives da Kick</strong><small>0 = não abrir a Kick.</small></span><select id="livesAppMaxKick" disabled><option value="0">0 lives (não abrir)</option><option value="1" selected>1 live</option><option value="2">2 lives</option><option value="3">3 lives</option><option value="4">4 lives</option></select></label>
+              </div>
+              <div class="card"><h3>Economia</h3>
+                <label class="setting"><span class="setting-text"><strong>Qualidade 160p</strong><small>Economiza internet e memória. Mudar esta opção fecha as janelas abertas; é preciso abrir de novo.</small></span><input id="livesAppQuality160" type="checkbox" class="switch" role="switch" disabled></label>
+                <label class="setting"><span class="setting-text"><strong>Poupar dados</strong><small>bloqueia imagens; não mexe no vídeo</small></span><input id="livesAppSaveData" type="checkbox" class="switch" role="switch" disabled></label>
+                <label class="setting"><span class="setting-text"><strong>Esconder o chat</strong><small>pode esconder também o botão do baú, então o baú automático pode deixar de funcionar</small></span><input id="livesAppHideChat" type="checkbox" class="switch" role="switch" disabled></label>
+                <label class="setting"><span class="setting-text"><strong>Vigia de memória</strong><small>recarrega uma live que passa de 500 MB e avisa se a memória do PC passar de 85%</small></span><input id="livesAppMemoryGuard" type="checkbox" class="switch" role="switch" disabled></label>
+              </div>
+              <div class="card"><h3>Recompensas</h3>
+                <label class="setting"><span class="setting-text"><strong>Pegar o baú de pontos sozinho</strong></span><input id="livesAppAutoBau" type="checkbox" class="switch" role="switch" disabled></label>
+                <label class="setting"><span class="setting-text"><strong>Mostrar o saldo de pontos</strong></span><input id="livesAppMostrarPontos" type="checkbox" class="switch" role="switch" disabled></label>
+                <label class="setting"><span class="setting-text"><strong>Pegar o Daily Reward da Kick</strong></span><input id="livesAppDailyKick" type="checkbox" class="switch" role="switch" disabled></label>
+                <p class="lives-app-warning">Não sabemos se os pontos contam neste modo; Twitch e Kick podem considerar isso automação. Use uma conta de teste primeiro.</p>
+              </div>
               <div class="card"><h3>Lives abertas</h3>
+                <p id="livesAppMemoryWarning" class="lives-app-warning" role="status" hidden>A memória do computador está acima de 85%.</p>
                 <div id="livesAppList"></div>
               </div>
             </section>
