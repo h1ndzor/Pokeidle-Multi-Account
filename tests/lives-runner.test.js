@@ -31,7 +31,7 @@ function fixture(memory) {
 
 test('nada ao iniciar, habilitar ou desbloquear; parada também fecha o login e invalida consentimento', () => {
   const f = fixture();
-  const initial = { acceptedRisk:false, enabled:false, maxTwitch:1, maxKick:1, quality160:false,
+  const initial = { autoBau:false, mostrarPontos:false, dailyKick:false, acceptedRisk:false, enabled:false, maxTwitch:1, maxKick:1, quality160:false,
     saveData:false, hideChat:false, memoryGuard:false, memoryWarning:false, error:'', lives:[] };
   assert.deepEqual(f.state(),initial);
   f.send('open');

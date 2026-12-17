@@ -12,11 +12,15 @@ function field(value, key) {
 
 const validLimit = (n, cap) => Number.isInteger(n) && n >= 0 && n <= cap;
 
+const rewardFlags = ['autoBau', 'mostrarPontos', 'dailyKick'];
+
 function normalizeConfig(value) {
   const tw = field(value, 'maxTwitch'), kick = field(value, 'maxKick');
   const acceptedRisk = field(value, 'acceptedRisk') === true;
+  const enabled = acceptedRisk && field(value, 'enabled') === true;
   return {
-    acceptedRisk, enabled: acceptedRisk && field(value, 'enabled') === true,
+    acceptedRisk, enabled,
+    ...Object.fromEntries(rewardFlags.map(k => [k, enabled && field(value, k) === true])),
     maxTwitch: validLimit(tw, 2) ? tw : 1, maxKick: validLimit(kick, 4) ? kick : 1,
     quality160: field(value, 'quality160') === true, saveData: field(value, 'saveData') === true,
     hideChat: field(value, 'hideChat') === true, memoryGuard: field(value, 'memoryGuard') === true
@@ -36,7 +40,8 @@ function validCommand(command, value) {
       if (!['acceptedRisk', 'enabled', 'quality160'].every(k => typeof field(value, k) === 'boolean')
         || (field(value, 'enabled') && !field(value, 'acceptedRisk'))) return false;
       if (Reflect.ownKeys(value).length === 4) return [1, 2].includes(field(value, 'max'));
-      return Reflect.ownKeys(value).length === 8
+      return (Reflect.ownKeys(value).length === 8 || (Reflect.ownKeys(value).length === 11
+        && rewardFlags.every(k => typeof field(value, k) === 'boolean')))
         && ['saveData', 'hideChat', 'memoryGuard'].every(k => typeof field(value, k) === 'boolean')
         && validLimit(field(value, 'maxTwitch'), 2) && validLimit(field(value, 'maxKick'), 4);
     case 'lives-app-open': return value === undefined;
