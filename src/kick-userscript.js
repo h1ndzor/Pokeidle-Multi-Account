@@ -63,6 +63,17 @@ function dailyPick(items) {
   return { claim, tracker };
 }
 
+function screenPoints() {
+  var nodes = document.querySelectorAll('[data-testid*="point" i], [aria-label*="point" i], [title*="point" i], [aria-label*="ponto" i], [class*="channel-point" i], [class*="ChannelPoint"]');
+  for (var i = 0; i < nodes.length; i++) {
+    var el = nodes[i], text = (el.textContent || '').trim() || el.getAttribute('aria-label') || el.getAttribute('title') || '';
+    if (text.length > 40) continue;
+    var p = parsePoints(text);
+    if (p) return { value: p.value, approx: p.approx, src: 'tela' };
+  }
+  return null;
+}
+
 function buildUserscript({ port, token }) {
   if (!Number.isInteger(port) || !/^[a-f0-9]{16,64}$/.test(String(token))) throw new Error('Porta ou chave inválida.');
   const scriptUrl = `http://127.0.0.1:${port}/s/${token}/pokeidle-kick.user.js`;
@@ -156,16 +167,7 @@ function buildUserscript({ port, token }) {
   } catch (e) { /* sem acesso à página: segue só com a tela */ }
 
   // Plano B: o saldo que aparece embaixo do campo do chat.
-  function screenPoints() {
-    var nodes = document.querySelectorAll('[data-testid*="point" i], [aria-label*="point" i], [title*="point" i], [aria-label*="ponto" i], [class*="channel-point" i], [class*="ChannelPoint"]');
-    for (var i = 0; i < nodes.length; i++) {
-      var el = nodes[i], text = (el.textContent || '').trim() || el.getAttribute('aria-label') || el.getAttribute('title') || '';
-      if (text.length > 40) continue;
-      var p = parsePoints(text);
-      if (p) return { value: p.value, approx: p.approx, src: 'tela' };
-    }
-    return null;
-  }
+  ${screenPoints.toString()}
 
   var liveCache = { slug: null, at: 0, live: null };
   function channelLive(slug) {
@@ -283,4 +285,4 @@ function buildUserscript({ port, token }) {
 `;
 }
 
-module.exports = { buildUserscript, channelSlug, parsePoints, findPoints, dailyPick, NOT_CHANNEL, KICK_SCRIPT_VERSION };
+module.exports = { buildUserscript, channelSlug, parsePoints, screenPoints, findPoints, dailyPick, NOT_CHANNEL, KICK_SCRIPT_VERSION };
