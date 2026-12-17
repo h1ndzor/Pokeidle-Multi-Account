@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { allowsGameCopy, installAccountPermissions } = require('../src/permissions');
+const { allowsGameCopy, installAccountPermissions, blockAccountDownloads } = require('../src/permissions');
 
 const write = 'clipboard-sanitized-write';
 const game = 'https://pokeidle.io';
@@ -39,4 +39,26 @@ test('request e check não herdam a URL da conta nem autorizam outras janelas da
   assert.equal(check(account, write, 'https://example.org', main), false);
   assert.equal(check(account, write, game, { isMainFrame: true }), true);
   request(account, write, value => assert.equal(value, false), { isMainFrame: true });
+});
+
+test('bloqueia downloads uma vez por sessão da conta', () => {
+  const makeSession = () => ({
+    handlers: [],
+    on(name, fn) { this.handlers.push([name, fn]); }
+  });
+  const session = makeSession();
+  assert.equal(blockAccountDownloads(session), true);
+  assert.equal(blockAccountDownloads(session), false);
+  assert.equal(session.handlers.length, 1);
+  assert.equal(session.handlers[0][0], 'will-download');
+  let prevented = 0;
+  session.handlers[0][1]({ preventDefault: () => { prevented += 1; } });
+  assert.equal(prevented, 1);
+
+  const other = makeSession();
+  assert.equal(blockAccountDownloads(other), true);
+  assert.equal(other.handlers.length, 1);
+  assert.equal(other.handlers[0][0], 'will-download');
+
+  assert.equal(blockAccountDownloads(null), false);
 });

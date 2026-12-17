@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const { pathToFileURL } = require('node:url');
 const { browserIds, detectBrowsers, webURL, isTwitchURL, openBrowserLink } = require('./browser-links');
-const { installAccountPermissions } = require('./permissions');
+const { installAccountPermissions, blockAccountDownloads } = require('./permissions');
 const { isVoteURL, createVotePopups } = require('./vote-popups');
 const { recoveryOf } = require('./recovery-card');
 const { createHealth } = require('./account-health');
@@ -1232,6 +1232,7 @@ function createAccount(i) {
     wc.on('did-create-window', account.votePopups.register);
     wc.setAudioMuted(gate.locked || config.muted[i]);
     installReloadKeys(wc, i);
+    blockAccountDownloads(wc.session);
     wc.on('focus', () => { lastActiveAccount = i; if (config.lightMode) { layout(); publish(); } });
     wc.on('will-prevent-unload', event => {
       if (closing || account.reloadUntil > Date.now()) { event.preventDefault(); return; }

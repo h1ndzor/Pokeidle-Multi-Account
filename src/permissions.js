@@ -15,4 +15,14 @@ function installAccountPermissions(account) {
     (details.requestingUrl === undefined || gameURL(details.requestingUrl)));
 }
 
-module.exports = { allowsGameCopy, installAccountPermissions };
+const downloadGuards = new WeakSet();
+
+// Sessões das contas (jogo, popups e extensões) não gravam arquivos em Downloads.
+function blockAccountDownloads(session) {
+  if (!session || downloadGuards.has(session)) return false;
+  downloadGuards.add(session);
+  session.on('will-download', event => event.preventDefault());
+  return true;
+}
+
+module.exports = { allowsGameCopy, installAccountPermissions, blockAccountDownloads };
