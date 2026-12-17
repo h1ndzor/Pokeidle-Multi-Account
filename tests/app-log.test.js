@@ -61,15 +61,15 @@ test('sanitize esconde Bearer, Basic, cookies, senha com nome de campo e valor c
   assert.equal(sanitize('remoto: enc:QmFzZTY0UGFyYWRvMTIzNA== resto'), 'remoto: enc:<oculto> resto');
 });
 
-test('sanitize encurta endereços: tira consulta e fragmento e guarda só o servidor com o começo do caminho', () => {
-  assert.equal(sanitize("Erro: net::ERR_NAME_NOT_RESOLVED (-105) loading 'https://pokeidle.io/?token=abc'"), "Erro: net::ERR_NAME_NOT_RESOLVED (-105) loading 'https://pokeidle.io/?…'");
-  assert.equal(sanitize('wss://pokeidle.io/socket/?EIO=4&transport=websocket#x'), 'wss://pokeidle.io/socket/?…');
-  assert.equal(sanitize('https://pokeidle.io/api/v1/estado?nick=abc'), 'https://pokeidle.io/api/v1/…?…');
-  assert.equal(sanitize('https://discord.com/api/webhooks/1234567890123456789/abcdefghijklmnopqrstuvwxyz0123456789AB'), 'https://discord.com/api/webhooks/…');
-  assert.equal(sanitize('https://ntfy.sh/pokeidle-seunome-4821 caiu'), 'https://ntfy.sh/<oculto> caiu');
-  assert.equal(sanitize('https://usuario:senha@host.com/privado?x=1'), 'https://<oculto>@host.com/privado?…');
-  assert.equal(sanitize('veja (https://pokeidle.io/ajuda).'), 'veja (https://pokeidle.io/ajuda).');
-  assert.equal(sanitize('https://pokeidle.io e HTTPS://X.IO/A?b=c#d'), 'https://pokeidle.io e HTTPS://X.IO/A?…');
+test('sanitize encurta endereços: tira consulta e fragmento e guarda só o servidor', () => {
+  assert.equal(sanitize("Erro: net::ERR_NAME_NOT_RESOLVED (-105) loading 'https://pokeidle.io/?token=abc'"), "Erro: net::ERR_NAME_NOT_RESOLVED (-105) loading 'https://pokeidle.io'");
+  assert.equal(sanitize('wss://pokeidle.io/socket/?EIO=4&transport=websocket#x'), 'wss://pokeidle.io');
+  assert.equal(sanitize('https://pokeidle.io/api/v1/estado?nick=abc'), 'https://pokeidle.io');
+  assert.equal(sanitize('https://discord.com/api/webhooks/1234567890123456789/abcdefghijklmnopqrstuvwxyz0123456789AB'), 'https://discord.com');
+  assert.equal(sanitize('https://ntfy.sh/pokeidle-seunome-4821 caiu'), 'https://ntfy.sh caiu');
+  assert.equal(sanitize('https://usuario:senha@host.com/privado?x=1'), 'https://host.com');
+  assert.equal(sanitize('veja (https://pokeidle.io/ajuda).'), 'veja (https://pokeidle.io).');
+  assert.equal(sanitize('https://pokeidle.io e HTTPS://X.IO/A?b=c#d'), 'https://pokeidle.io e HTTPS://X.IO');
 });
 
 test('sanitize troca o nome da pasta do usuário do Windows e mantém o resto do caminho', () => {
@@ -77,7 +77,7 @@ test('sanitize troca o nome da pasta do usuário do Windows e mantém o resto do
   assert.equal(sanitize(win('C:', 'Users', 'Yuri')), '<usuario>');
   assert.equal(sanitize(win('C:', 'Users', 'Yuri', '')), '<usuario>' + B);
   assert.equal(sanitize('c:/users/maria-2024/Downloads/a.txt'), '<usuario>/Downloads/a.txt');
-  assert.equal(sanitize('file:///C:/Users/Yuri/x.html?x=1'), 'file:///<usuario>/x.html?…');
+  assert.equal(sanitize('file:///C:/Users/Yuri/x.html?x=1'), 'file://');
 });
 
 test('sanitize mantém o que ajuda no diagnóstico: códigos de erro, nomes de função e caminhos do app', () => {

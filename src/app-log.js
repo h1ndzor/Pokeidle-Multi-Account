@@ -36,26 +36,18 @@ const PAIRS = { ')': '(', ']': '[', '}': '{' };
 const secretish = run => !(/^[A-Z0-9_]+$/.test(run) && run.includes('_')) && (/\d/.test(run) || (run.length >= 32 && !run.includes('/')));
 
 // Separa da ponta do endereço a pontuação da frase (ela volta depois); um fecha-parênteses só sai se estiver sobrando no texto.
-function splitURL(url, before) {
-  const count = (char, end) => [...before, ...url.slice(0, end)].filter(item => item === char).length;
+function splitURL(url) {
+  const count = (char, end) => [...url.slice(0, end)].filter(item => item === char).length;
   let end = url.length;
   while (end > 0 && (/[.,;:!?]/.test(url[end - 1]) || (')]}'.includes(url[end - 1]) && count(url[end - 1], end) > count(PAIRS[url[end - 1]], end)))) end--;
   return [url.slice(0, end), url.slice(end)];
 }
 
-// Endereço sem a parte sensível: guarda o esquema, o servidor e o começo do caminho.
-// Trechos longos do caminho (ids e tokens de links de webhook) e tudo depois de ? ou # somem.
+// Nunca preserve segmentos: até um caminho curto pode identificar uma pessoa.
 function shortURL(url) {
-  const cut = url.search(/[?#]/);
-  const parts = URL_PARTS.exec(cut === -1 ? url : url.slice(0, cut));
-  const tail = cut === -1 ? '' : url[cut] + '…';
-  if (!parts) return HIDDEN + tail;
-  const at = parts[2].lastIndexOf('@');
-  const host = at === -1 ? parts[2] : HIDDEN + '@' + parts[2].slice(at + 1);
-  if (/^file:/i.test(parts[1])) return parts[1] + host + (parts[3] ?? '') + tail; // Arquivo local: a pasta do usuário é escondida em seguida.
-  const route = parts[3] ? parts[3].slice(1).split('/') : [];
-  const kept = route.slice(0, 2).map(part => part.length > 16 ? HIDDEN : part).join('/');
-  return parts[1] + host + (route.length ? '/' + kept : '') + (route.length > 2 ? '/…' : '') + tail;
+  const parts = URL_PARTS.exec(url.split(/[?#]/, 1)[0]);
+  if (!parts) return HIDDEN;
+  return parts[1] + parts[2].slice(parts[2].lastIndexOf('@') + 1);
 }
 
 // Tira do texto tudo que pode identificar a pessoa ou dar acesso às contas. Pura: mesma entrada, mesma saída.
@@ -65,7 +57,7 @@ function sanitize(text, limit = MAX_MESSAGE) {
   const chars = Array.from(out);
   if (chars.length > MAX_INPUT) out = chars.slice(0, MAX_INPUT).join('').replace(/\S+$/, ''); // Corta descartando o último pedaço, que pode ser meio segredo.
   out = out.replace(INVISIBLES, '').replace(CONTROLS, ' ');
-  out = out.replace(URL_LIKE, (url, offset) => { const [core, rest] = splitURL(url, out.slice(0, offset)); return shortURL(core) + rest; });
+  out = out.replace(URL_LIKE, url => { const [core, rest] = splitURL(url); return shortURL(core) + rest; });
   out = out.replace(HEADER, '$1: ' + HIDDEN).replace(SCHEME, '$1 ' + HIDDEN).replace(ENCRYPTED, 'enc:' + HIDDEN);
   out = out.replace(SECRET, '$1$2' + HIDDEN).replace(EMAIL, '<e-mail>').replace(USER_FOLDER, '<usuario>$1');
   out = out.replace(LONG, run => secretish(run) ? HIDDEN : run);

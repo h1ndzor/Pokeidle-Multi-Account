@@ -11,8 +11,10 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const { pathToFileURL } = require('node:url');
-const { browserIds, detectBrowsers, webURL, isTwitchURL, openBrowserLink } = require('./browser-links');
+const { browserIds, detectBrowsers, webURL, openBrowserLink } = require('./browser-links');
 const { installAccountPermissions, blockAccountDownloads } = require('./permissions');
+const { gameURL } = require('./backup');
+const { accountURL, gameStart, guardAccount } = require('./site-policy');
 const { isVoteURL, createVotePopups } = require('./vote-popups');
 const { recoveryOf } = require('./recovery-card');
 const { createHealth } = require('./account-health');
@@ -44,7 +46,7 @@ const { buildUserscript, KICK_SCRIPT_VERSION } = require('./kick-userscript');
 const { PARTITION, validCommandConfig, normalizeConfig, isAllowedUrl, createTwitchFarm } = require('./twitch-farm');
 const { createTwitchRunner } = require('./twitch-runner');
 const { createLivesRunner } = require('./lives-runner');
-const { createLivesView } = require('./lives-view');
+const { createLivesView, clearLives } = require('./lives-view');
 const KICK_PORT = 38617;
 const VIOLENTMONKEY_URL = 'https://addons.mozilla.org/firefox/addon/violentmonkey/';
 const browsers = detectBrowsers();
@@ -96,7 +98,7 @@ const schedule = require("./schedule");
 const shortcuts = require("./shortcuts");
 let shortcutWarning = '', capturingShortcut = false;
 const setup = require('./setup');
-let config = { setupDone: setup.completed(fs.existsSync(configPath)), shortcuts: {...shortcuts.defaults}, appearance: appearanceOf(), performanceProfile: 'Equilibrado', schedules: schedule.normalize(null), rail: normalizeRail(), focusColumn: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
+let config = { estritoSites: false, setupDone: setup.completed(fs.existsSync(configPath)), shortcuts: {...shortcuts.defaults}, appearance: appearanceOf(), performanceProfile: 'Equilibrado', schedules: schedule.normalize(null), rail: normalizeRail(), focusColumn: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
   huntV2: huntV2.carregar(),
   autoHunt: [false, false, false, false], huntAttempts: [[], [], [], []],
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
@@ -126,6 +128,7 @@ const NOTIFY_KEYS = Object.keys(config.notify);
 const MEMORY_LIMITS = [400, 500, 600, 800, 1000], MEMORY_HOURS = [0, 0.5, 1, 2, 4, 6, 8, 12, 24];
 try {
   const saved = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  config.estritoSites = saved.estritoSites === true;
   config.setupDone = setup.completed(true, saved);
   if (shortcuts.valid(saved.shortcuts)) config.shortcuts = saved.shortcuts;
   if (channels.valid(saved.updateChannel)) config.updateChannel = saved.updateChannel;
@@ -634,7 +637,7 @@ const torreAuto = createTorreAuto({
     const account = accounts[id], wc = account?.view?.webContents;
     if (!wc || wc.isDestroyed() || closing) return;
     // ?hunt= é o atalho do próprio jogo: ao entrar, ele escolhe essa hunt.
-    const url = new URL('/', config.url); url.searchParams.set('hunt', slug);
+    const url = new URL('/', gameStart(config)); url.searchParams.set('hunt', slug);
     account.reloadUntil = Date.now() + 10000;
     account.status = 'Voltando para a hunt…'; publish();
     wc.loadURL(url.href).catch(() => { account.status = 'Falha ao carregar. Use ↻ para tentar novamente.'; publish(); });
@@ -671,7 +674,7 @@ function refreshAccount(id, ignoreCache = false, automatic = false) {
     account.status = ignoreCache ? 'Buscando versão nova…' : 'Recarregando…';
     publish();
     if (safeBase) void wc.loadURL(safeBase).catch(() => { account.status = 'Falha ao recarregar.'; publish(); });
-    else if (!wc.getURL()) loadAccount(account);
+    else if (!wc.getURL() || (config.estritoSites && !accountURL(wc.getURL()))) loadAccount(account);
     else if (ignoreCache) wc.reloadIgnoringCache();
     else wc.reload();
   } finally { account.refreshing = false; }
@@ -888,7 +891,7 @@ function state() {
   const kick = { priorityEnabled: config.kick.priorityEnabled, priority: config.kick.priority, enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { setupOpen, shortcuts: config.shortcuts, shortcutWarning, schedules: config.schedules, passwordLock: gate.state(), performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), livesApp: livesApp.state(), kick, reportOpen: Boolean(reportWindow), miniReport: config.miniReport, order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify }, quietHours: { ...config.quietHours, active: isQuiet(config.quietHours, new Date()) }, privateAlerts: config.privateAlerts,
+  return { estritoSites: config.estritoSites, setupOpen, shortcuts: config.shortcuts, shortcutWarning, schedules: config.schedules, passwordLock: gate.state(), performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), livesApp: livesApp.state(), kick, reportOpen: Boolean(reportWindow), miniReport: config.miniReport, order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify }, quietHours: { ...config.quietHours, active: isQuiet(config.quietHours, new Date()) }, privateAlerts: config.privateAlerts,
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     alertRules: config.alertRules, periodSummary: { ...config.periodSummary }, remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     rareLines: rareWriteFailed ? [...rare.lines(), 'Falha ao salvar; nova tentativa automática.'] : rare.lines(), memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, page, addressOpen: page !== 'contas', headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
@@ -1177,7 +1180,7 @@ function layout() {
 }
 function loadAccount(account) {
   if (!account.view) return;
-  account.view.webContents.loadURL(config.url).catch(() => {
+  account.view.webContents.loadURL(gameStart(config)).catch(() => {
     account.status = 'Falha ao carregar. Use ↻ para tentar novamente.';
     publish();
   });
@@ -1201,7 +1204,13 @@ async function openAccountLink(id, url) {
   if (!account?.view || closing) return;
   try {
     webURL(url);
-    if (id > 0 && isVoteURL(url)) { account.votePopups.open(url); return; }
+    if (id > 0 && isVoteURL(url, config.estritoSites)) { account.votePopups.open(url); return; }
+    if (config.estritoSites && !accountURL(url) && config.browsers[id] === 'internal') {
+      account.linkStatus = 'Link bloqueado pelo modo estrito de sites.';
+      appLog.warn('sites', account.linkStatus);
+      publish();
+      return;
+    }
     if (config.browsers[id] === 'internal') await account.view.webContents.loadURL(url);
     else await openBrowserLink(url, config.browsers[id], { browsers, openExternal: shell.openExternal });
     account.linkStatus = config.browsers[id] === 'internal' ? '' : 'Link enviado ao navegador';
@@ -1240,7 +1249,8 @@ function createAccount(i) {
     wc.on('unresponsive', () => account.health.fail('Página sem responder'));
     wc.on('responsive', () => { if (account.health.state().message === 'Página sem responder') account.health.loaded(); });
     watchGoogleLogin(i, wc);
-    account.votePopups = createVotePopups({ parent: win, session: wc.session, accountId: i, watchGoogleLogin });
+    account.votePopups = createVotePopups({ parent: win, session: wc.session, accountId: i, watchGoogleLogin,
+      strict: () => config.estritoSites, blocked: () => appLog.warn('sites', 'Modo estrito: link bloqueado na votação.') });
     wc.on('did-create-window', account.votePopups.register);
     wc.setAudioMuted(gate.locked || config.muted[i]);
     installReloadKeys(wc, i);
@@ -1260,20 +1270,13 @@ function createAccount(i) {
       if (answer === 0) event.preventDefault();
     });
     installAccountPermissions(wc);
-    wc.on('will-navigate', (event, url) => {
-      if (gate.locked || !isWebURL(url)) event.preventDefault();
-      else if (i > 0 && isVoteURL(url)) { event.preventDefault(); account.votePopups.open(url); }
-      else if (config.browsers[i] !== 'internal' && isTwitchURL(url)) {
-        event.preventDefault(); void openAccountLink(i, url);
-      }
-    });
-    wc.on('will-redirect', (event, url) => { if (!isWebURL(url)) event.preventDefault(); });
-    // Links de nova aba/janela usam a escolha da conta; o jogo permanece aberto.
-    wc.setWindowOpenHandler(({ url }) => {
-      if (gate.locked) return { action: 'deny' };
-      if (i > 0 && isVoteURL(url)) return account.votePopups.response();
-      void openAccountLink(i, url);
-      return { action: 'deny' };
+    guardAccount(wc, {
+      locked: () => gate.locked, strict: () => config.estritoSites,
+      external: () => config.browsers[i] !== 'internal',
+      vote: url => i > 0 && isVoteURL(url, config.estritoSites),
+      openVote: url => account.votePopups.open(url),
+      voteResponse: () => account.votePopups.response(),
+      openLink: url => void openAccountLink(i, url)
     });
     wc.on('context-menu', (_event, params) => {
       if (gate.locked) return;
@@ -2003,7 +2006,14 @@ else {
       }
       else if (typeof command === 'string' && command.startsWith('lives-app-')) {
         if (closing || !allowed('ui', command, value, gate.locked)) throw Error('Comando inválido');
-        livesApp.command(command, value);
+        if (command === 'lives-app-logout') {
+          await livesApp.logout(() => dialog.showMessageBoxSync(win, {
+            type: 'warning', buttons: ['Cancelar', 'Sair'], defaultId: 0, cancelId: 0,
+            message: 'Sair da Twitch e da Kick nas Lives do app?',
+            detail: 'As lives serão fechadas e os dados locais de login das duas plataformas serão apagados. As contas do jogo não serão alteradas.'
+          }) === 1 && !gate.locked && !closing, () => clearLives(session));
+          if (closing || gate.locked) return;
+        } else livesApp.command(command, value);
       }
       else if (['twitch-config', 'twitch-watch', 'twitch-login', 'twitch-logout'].includes(command)) {
         await twitchCommand(command, value);
@@ -2209,9 +2219,25 @@ else {
         config.browsers = [...value];
         try { save(); } catch (error) { config.browsers = previous; throw error; }
       }
+      else if (command === 'estrito-sites') {
+        if (!allowed('ui', command, value, gate.locked)) throw Error('Valor inválido.');
+        const previous = config.estritoSites;
+        config.estritoSites = value;
+        try { save(); } catch (error) { config.estritoSites = previous; throw error; }
+        if (value && !previous) for (const account of accounts) {
+          account.votePopups?.close();
+          const wc = account.view?.webContents;
+          if (!wc || wc.isDestroyed()) continue;
+          if (wc.isLoadingMainFrame() || !accountURL(wc.getURL())) {
+            wc.stop();
+            loadAccount(account);
+          }
+        }
+      }
       else if (command === 'url') {
         const url = new URL(value);
         if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Informe um endereço HTTPS válido.');
+        if (config.estritoSites && !gameURL(url.href)) throw Error('O modo estrito exige o site do jogo.');
         config.url = url.href; save(); accounts.forEach(loadAccount);
       } else {
         const id = value?.id;

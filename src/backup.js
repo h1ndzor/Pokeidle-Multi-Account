@@ -80,6 +80,10 @@ function from(value, depth, path, state) {
   if (value === null || typeof value === 'boolean') return value;
   if (typeof value === 'number') return Number.isFinite(value) ? value : drop(state);
   if (typeof value === 'string') {
+    // O Registro elimina até a barra final. Preserve no backup os caminhos curtos
+    // do jogo (sem consulta/fragmento) sujeitos aos mesmos filtros de segredos.
+    if (path === 'url' && gameURL(value) && /^https:\/\/[^/?#\\\s]+(?:\/[^/?#\\\s]{0,16}){0,2}$/i.test(value)
+      && value.length <= 500 && sanitize(value.slice(8)) === value.slice(8)) return value;
     if (IDENTIFIERS.has(path) && validId(value)) return value;
     return !value.startsWith('enc:') && sanitize(value) === value ? value : drop(state);
   }

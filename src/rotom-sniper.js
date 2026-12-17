@@ -36,26 +36,26 @@ function compareVersions(a, b) {
   return 0;
 }
 
-function readManifest(dir, fsImpl = fs) {
-  const text = fsImpl.readFileSync(path.join(dir, 'manifest.json'), 'utf8').replace(/^﻿/, '');
-  const manifest = JSON.parse(text);
-  if (![2, 3].includes(manifest.manifest_version) || typeof manifest.name !== 'string' || typeof manifest.version !== 'string') {
-    throw new Error('A pasta não contém uma extensão válida (manifest.json).');
+const guard = require('./extension-check');
+const readManifest = (dir, fsImpl = fs) => guard.read(dir, fsImpl);
+const isRotom = manifest => /^rotom\s+sniper(?:\s*[-–—]\s*assistente\s+pok[eé]idle)?$/i.test(manifest.name.trim());
+// Sem ID conhecido da Web Store para a /hunt; não confiar no short_name.
+const isHunt = manifest => /^\/?hunt\s+for\s+poke\s*idle$/i.test(manifest.name.trim());
+function verifySource(dir, manifest, storeId, match, browserId) {
+  if (!match(manifest)) throw Error('Nome de extensão inesperado.');
+  const parent = path.dirname(dir);
+  if (browserId !== undefined || path.basename(path.dirname(parent)).toLowerCase() === 'extensions') {
+    browserId = path.basename(parent);
+    if (path.basename(dir).replace(/_\d+$/, '') !== manifest.version) throw Error('Versão divergente da pasta.');
   }
-  return manifest;
+  guard.identity(manifest, storeId, browserId);
 }
-
-const isRotom = manifest => /rotom\s*sniper/i.test(`${manifest.name} ${manifest.short_name || ''}`);
-// "/hunt for PokeIdle": mostra as melhores hunts por XP/h e ouro/h acima do pokémon em campo. Sem ID conhecido da
-// Web Store aqui: reconhecida pelo nome.
-const isHunt = manifest => /\/?\s*hunt\s+for\s+poke\s*idle/i.test(`${manifest.name} ${manifest.short_name || ''}`);
 const listDirs = (dir, fsImpl) => {
-  try { return fsImpl.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name); }
+  try { guard.directory(dir, fsImpl); return fsImpl.readdirSync(dir, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => e.name); }
   catch { return []; }
 };
 
-// Procura a extensão em todos os perfis dos navegadores conhecidos. Primeiro pelo ID da Chrome Web Store;
-// sem ele (Edge Add-ons, cópia com outro ID), pelo nome no manifest.
+// Se o ID é conhecido, exigir ID e nome juntos, inclusive na atualização automática.
 function findInstalled({ env = process.env, fsImpl = fs, storeId = STORE_ID, match = isRotom } = {}) {
   const found = [];
   for (const browser of BROWSER_ROOTS) {
@@ -66,11 +66,14 @@ function findInstalled({ env = process.env, fsImpl = fs, storeId = STORE_ID, mat
     for (const profile of profiles) {
       const extensions = path.join(root, profile, 'Extensions');
       for (const id of listDirs(extensions, fsImpl)) {
+        if (storeId && id !== storeId) continue;
         for (const version of listDirs(path.join(extensions, id), fsImpl)) {
           const dir = path.join(extensions, id, version);
           let manifest;
-          try { manifest = readManifest(dir, fsImpl); } catch { continue; }
-          if (id !== storeId && !match(manifest)) continue;
+          try {
+            manifest = readManifest(dir, fsImpl);
+            verifySource(dir, manifest, storeId, match, id);
+          } catch { continue; }
           found.push({ browser: browser.name, profile: profile || 'Padrão', dir, version: manifest.version, name: manifest.name });
         }
       }
@@ -81,27 +84,42 @@ function findInstalled({ env = process.env, fsImpl = fs, storeId = STORE_ID, mat
 
 // Cópia limpa: o Chromium recusa extensões descompactadas com itens na raiz começando por "_" (como o
 // _metadata da Web Store), exceto _locales.
-function copyExtension(source, destination, fsImpl = fs) {
+function prepareExtension(source, destination, fsImpl, storeId, match) {
   const manifest = readManifest(source, fsImpl);
+  verifySource(source, manifest, storeId, match);
+  guard.inspectTree(source, fsImpl);
+  // Nunca usar o próprio destino, a área de troca ou seus ancestrais como fonte.
+  for (const target of [destination, destination + '.novo', destination + '.antigo']) {
+    const a = path.resolve(source).toLowerCase() + path.sep, b = path.resolve(target).toLowerCase() + path.sep;
+    if (a.startsWith(b) || b.startsWith(a)) throw Error('Escolha uma pasta externa ao app.');
+  }
   const fresh = `${destination}.novo`, old = `${destination}.antigo`;
-  fsImpl.rmSync(fresh, { recursive: true, force: true });
   fsImpl.mkdirSync(path.dirname(destination), { recursive: true });
+  guard.directory(path.dirname(destination), fsImpl);
+  fsImpl.rmSync(fresh, { recursive: true, force: true });
   fsImpl.cpSync(source, fresh, { recursive: true, filter: item => {
     const relative = path.relative(source, item);
     return !(relative && !relative.includes(path.sep) && relative.startsWith('_') && relative !== '_locales');
   } });
-  readManifest(fresh, fsImpl);
-  fsImpl.rmSync(old, { recursive: true, force: true });
-  if (fsImpl.existsSync(destination)) fsImpl.renameSync(destination, old);
-  try { fsImpl.renameSync(fresh, destination); }
-  catch (error) { if (fsImpl.existsSync(old)) fsImpl.renameSync(old, destination); throw error; }
-  fsImpl.rmSync(old, { recursive: true, force: true });
-  return manifest;
+  guard.inspectTree(fresh, fsImpl);
+  const staged = readManifest(fresh, fsImpl);
+  if (JSON.stringify(staged) !== JSON.stringify(manifest)) throw Error('Manifesto alterado durante a cópia.');
+  return () => {
+    fsImpl.rmSync(old, { recursive: true, force: true });
+    if (fsImpl.existsSync(destination)) fsImpl.renameSync(destination, old);
+    try { fsImpl.renameSync(fresh, destination); }
+    catch (error) { if (fsImpl.existsSync(old)) fsImpl.renameSync(old, destination); throw error; }
+    fsImpl.rmSync(old, { recursive: true, force: true });
+    return manifest;
+  };
+}
+function copyExtension(source, destination, fsImpl = fs, storeId = STORE_ID, match = isRotom) {
+  return prepareExtension(source, destination, fsImpl, storeId, match)();
 }
 
 // Página que faz o papel do cockpit: a do Rotom Sniper, ou o popup/opções de uma versão que mude o nome.
 function cockpitPage(dir, manifest, fsImpl = fs) {
-  const safe = page => typeof page === 'string' && page && !/^[a-z]+:/i.test(page) && !page.split(/[\\/]/).includes('..') ? page.replace(/^\/+/, '') : null;
+  const safe = page => guard.local(page) ? page : null;
   if (fsImpl.existsSync(path.join(dir, 'cockpit.html'))) return 'cockpit.html';
   return [manifest.action?.default_popup, manifest.browser_action?.default_popup, manifest.side_panel?.default_path,
     manifest.options_ui?.page, manifest.options_page].map(safe).find(Boolean) || null;
@@ -127,7 +145,7 @@ function withTimeout(promise, ms, message) {
 // cópia de regras); com `title`, `storeId` e `match`, qualquer outra (a /hunt for PokeIdle usa só a parte comum).
 function createRotomSniper({ folder, options, save, sessionOf, isActive, label, reload, changed,
   BrowserWindow, openExternal, env = process.env, fsImpl = fs, title = 'Rotom Sniper', article = 'o', storeId = STORE_ID, match = isRotom,
-  accepts = (manifest, dir) => match(manifest) || fsImpl.existsSync(path.join(dir, 'cockpit.html')) }) {
+  accepts = match }) {
   let installed = null; // { version, name, page }
   let message = '';
   let busy = false;
@@ -172,9 +190,10 @@ function createRotomSniper({ folder, options, save, sessionOf, isActive, label, 
   async function replace(source, sourceLabel) {
     const manifest = readManifest(source, fsImpl);
     if (!accepts(manifest, source)) throw new Error(`"${manifest.name}" não parece ser ${article} ${title}.`);
+    const commit = prepareExtension(source, folder, fsImpl, storeId, match);
     const before = installed?.version;
     for (let i = 0; i < 4; i++) await unload(i);
-    copyExtension(source, folder, fsImpl);
+    commit();
     readInstalled();
     for (let i = 0; i < 4; i++) {
       if (!isActive(i) || !options().enabled[i]) continue;
@@ -198,7 +217,7 @@ function createRotomSniper({ folder, options, save, sessionOf, isActive, label, 
     if (!best || (installed && compareVersions(best.version, installed.version) <= 0)) return;
     try {
       const before = installed?.version;
-      copyExtension(best.dir, folder, fsImpl);
+      copyExtension(best.dir, folder, fsImpl, storeId, match);
       readInstalled();
       message = before ? `Atualizado automaticamente da v${before} para a v${installed.version} (${best.browser}).` : `v${installed.version} importada automaticamente do ${best.browser}.`;
     } catch (error) { message = `Não foi possível atualizar a partir do navegador: ${error.message}`; readInstalled(); }

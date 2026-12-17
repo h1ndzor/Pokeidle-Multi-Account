@@ -6,6 +6,7 @@ const { createLivesMemory } = require('./lives-memory');
 const rewards = require('./lives-recompensas');
 
 function createLivesRunner({ openWindow, official, changed, memory, now = Date.now, rewardError = () => {}, setTimer = setInterval, clearTimer = clearInterval }) {
+  let logoutStatus = 'idle';
   const active = new Map();
   // Limites por canal, inclusive após recarregar. Daily é da sessão Kick, não do canal.
   const limits = new Map();
@@ -24,7 +25,7 @@ function createLivesRunner({ openWindow, official, changed, memory, now = Date.n
       }).filter(Boolean).join(' ');
       lives.push({ ...entry.live, status: entry.status, ...entry.rewards, erro });
     }
-    return { ...config, error, memoryWarning: guard.warning(), lives };
+    return { ...config, logoutStatus, error, memoryWarning: guard.warning(), lives };
   }
   function close(id) {
     const entry = active.get(id);
@@ -165,8 +166,24 @@ function createLivesRunner({ openWindow, official, changed, memory, now = Date.n
     catch { closed(true); }
   }
 
+  async function logout(confirm, clear) {
+    if (logoutStatus === 'clearing' || !confirm()) return;
+    logoutStatus = 'clearing';
+    try {
+      stop();
+      changed();
+      await clear();
+      logoutStatus = 'done';
+    } catch {
+      logoutStatus = 'failed';
+      error = 'Não foi possível limpar todos os dados das Lives. Tente sair novamente.';
+    } finally { changed(); }
+  }
+
   // O guard já verificou o formato. Nunca usar um destino da UI para abrir uma janela.
   function command(name, value) {
+    if (logoutStatus === 'clearing') return;
+    logoutStatus = 'idle';
     error = '';
     if (name === 'lives-app-config') {
       const next = normalizeConfig(value);
@@ -204,6 +221,6 @@ function createLivesRunner({ openWindow, official, changed, memory, now = Date.n
       }
     }
   }
-  return { command, state, stop };
+  return { command, state, stop, logout };
 }
 module.exports = { createLivesRunner };
