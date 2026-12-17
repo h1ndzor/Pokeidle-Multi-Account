@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const net = require('node:net');
 const { createKickBridge, SCRIPT_NAME } = require('../src/kick-bridge');
 
 const TOKEN = 'ab'.repeat(16);
@@ -13,6 +14,30 @@ function request(port, { method = 'GET', path = '/', headers = {}, body } = {}) 
     req.on('error', reject);
     if (body !== undefined) req.write(body);
     req.end();
+  });
+}
+
+// Use a raw loopback connection so Node's HTTP client cannot reject the Host first.
+function requestWithForeignHost(port) {
+  return new Promise((resolve, reject) => {
+    let response = '';
+    const socket = net.createConnection({ host: '127.0.0.1', port }, () => {
+      socket.write([
+        'POST /kick/status HTTP/1.1',
+        'Host: evil.example',
+        'Content-Type: application/json',
+        `X-PokeIdle-Token: ${TOKEN}`,
+        'Content-Length: 2',
+        'Connection: close',
+        '',
+        '{}',
+      ].join('\r\n'));
+    });
+    socket.setEncoding('utf8');
+    socket.setTimeout(5000, () => socket.destroy(new Error('Kick bridge response timed out')));
+    socket.on('data', chunk => { response += chunk; });
+    socket.on('end', () => resolve(response.split('\r\n', 1)[0]));
+    socket.on('error', reject);
   });
 }
 
@@ -43,7 +68,7 @@ test('relatório: exige chave, JSON e host local; responde o que o app decidiu',
     assert.equal((await request(port, { method: 'POST', path: '/kick/status', headers: { ...json, 'Content-Type': 'text/plain' }, body: '{}' })).status, 415);
     assert.equal((await request(port, { method: 'POST', path: '/kick/status', headers: json, body: '{quebrado' })).status, 400);
     assert.equal((await request(port, { method: 'GET', path: '/kick/status', headers: json })).status, 405);
-    assert.equal((await request(port, { method: 'POST', path: '/kick/status', headers: { ...json, Host: 'evil.example' }, body: '{}' })).status, 421, 'DNS rebinding');
+    assert.match(await requestWithForeignHost(port), /^HTTP\/1\.1 421(?: |$)/, 'DNS rebinding');
     assert.equal((await request(port, { method: 'POST', path: '/kick/status', headers: json, body: JSON.stringify({ x: 'a'.repeat(9000) }) })).status, 413);
   } finally { await bridge.stop(); }
 });
