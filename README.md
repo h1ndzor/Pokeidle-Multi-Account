@@ -371,10 +371,20 @@ Em **Atividade → Histórico de sessões**, escolha 14 dias ou 8 semanas (domin
 
 ## Lives no app (experimental)
 
-Em **Farming → Lives no app (experimental)** dá para abrir lives oficiais da Twitch e da Kick em janelas escondidas do próprio app. Tudo começa desligado.
+Em **Farming → Lives no app (experimental)** dá para abrir lives oficiais da Twitch e da Kick em janelas escondidas do próprio app. Tudo começa desligado: o risco não foi aceito, o modo está desligado e as opções só ficam disponíveis depois de marcar **Entendo o risco** e ligar **Ligar Lives no app**.
 
-Para usar, leia o aviso e marque **Entendo o risco**: o farming e a automação podem violar os termos da Twitch e da Kick, e o risco para a conta é seu. Depois ligue **Ligar Lives no app** e entre na Twitch ou na Kick pelo app, caso ainda não tenha feito login nessas janelas. Escolha o limite de **1 ou 2 lives** ao mesmo tempo. A opção **Qualidade 160p** economiza internet e memória; ao mudá-la, as janelas abertas fecham e é preciso abrir de novo.
+Para usar, leia o aviso e marque **Entendo o risco**: o farming e a automação podem violar os termos da Twitch e da Kick, e o risco para a conta é seu. Depois ligue **Ligar Lives no app** e entre na Twitch ou na Kick pelo app, caso ainda não tenha feito login nessas janelas.
 
-Use **Abrir lives oficiais agora** para abrir as lives oficiais disponíveis até o limite. Ligar o modo não abre nenhuma live sozinho. Cada live aberta aparece na lista com a plataforma, o canal e o estado (tocando, pausado, sem som no player ou verificando), além de **Fechar** e **Recarregar**. As lives não são abertas sozinhas de novo quando acabam.
+Em **Quantas lives** você escolhe separadamente o limite da Twitch (0 a 2) e o da Kick (0 a 4). Zero significa não abrir lives dessa plataforma.
 
-**Não sabemos se os pontos contam neste modo; use uma conta de teste primeiro.** Esta opção fica só na memória da sessão: não vai para o backup, e o app começa com ela desligada a cada abertura. Ao bloquear o app pelo bloqueio por senha, as lives abertas fecham e o aceite do risco é desfeito.
+Em **Economia** ficam as opções que gastam menos recursos: **Qualidade 160p** economiza internet e memória (ao mudá-la, as janelas abertas fecham e é preciso abrir de novo); **Poupar dados** bloqueia imagens e não mexe no vídeo; **Esconder o chat** pode esconder também o botão do baú, então o baú automático pode deixar de funcionar; e **Vigia de memória** recarrega uma live que passa de 500 MB e avisa se a memória do PC passar de 85%.
+
+Em **Recompensas** você pode ligar, cada uma de forma independente, **Pegar o baú de pontos sozinho**, **Mostrar o saldo de pontos** e **Pegar o Daily Reward da Kick**. Essas opções são experimentais e não há resgate de bônus do jogo.
+
+**Não sabemos se os pontos contam neste modo; use uma conta de teste primeiro.** Twitch e Kick podem considerar esse tipo de automação uma violação dos termos; por isso, use uma conta de teste primeiro e assuma o risco.
+
+Use **Abrir lives oficiais agora** para abrir as lives oficiais disponíveis até os limites escolhidos. Ligar o modo não abre nenhuma live sozinho. Cada live aberta aparece na lista com a plataforma, o canal, o estado (tocando, pausado, sem som no player ou verificando), o saldo de pontos (ou —), o aviso de baú pronto, o horário do último resgate, a mensagem de erro da live (quando houver), além de **Fechar** e **Recarregar**. Se a memória do computador passar de 85%, a lista mostra um aviso. As lives não são abertas sozinhas de novo quando acabam.
+
+Se uma recompensa falhar, a live mostra um aviso temporário; depois de 3 falhas seguidas, aquela ação é pausada. Desligar e religar a opção limpa a pausa. Se você tentar abrir lives e nenhuma plataforma tiver vaga, o app avisa para aumentar o limite de uma plataforma com live ativa.
+
+Todas essas opções desta seção ficam só na memória da sessão: não vão para o backup, e o app começa com elas desligadas a cada abertura. Ao bloquear o app pelo bloqueio por senha, as lives abertas fecham e o aceite do risco é desfeito.
