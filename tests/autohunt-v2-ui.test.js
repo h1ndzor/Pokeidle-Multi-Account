@@ -21,21 +21,21 @@ test('a seção fica em Por conta com os ids, textos e padrões do contrato', ()
     'Só sugerir',
     'Trocar sozinho',
     'Farmar na Outland',
-    'Priorizar XP no evento',
-    'Evento de XP mínimo (%)',
-    'Tempo mínimo restante do evento (min)',
-    'Carência entre trocas (min)',
-    'Em Só sugerir o app nunca troca de hunt. Trocar sozinho exige o retorno automático ligado e uma confirmação por conta.',
-    'Estas leituras ainda estão em teste: se o app não achar o evento ou o ranking da /hunt, ele não faz nada.'
+    'Priorizar XP',
+    'Bônus mínimo de XP (%)',
+    'Tempo restante mínimo (min)',
+    'Intervalo entre trocas (min)',
+    'Em “Só sugerir”, o app não troca de hunt. “Trocar sozinho” exige retorno automático e confirmação por conta.',
+    'Se não conseguir ler o evento ou o ranking da /hunt, o app aguarda sem trocar de hunt.'
   ]) assert.ok(panel.includes(text), text);
   const control = id => panel.match(new RegExp('<[^>]*id="' + id + '"[^>]*>'))?.[0] ?? '';
   assert.doesNotMatch(control('pa-hunt2-sugerir'), /\bchecked\b/);
   assert.match(panel, /id="pa-hunt2-modo">[\s\S]*?<option value="sugerir" selected>Só sugerir<\/option>[\s\S]*?<option value="trocar">Trocar sozinho<\/option>[\s\S]*?<\/select>/);
-  assert.match(panel, /id="pa-hunt2-plano">[\s\S]*?<option value="farm" selected>Farmar na Outland<\/option>[\s\S]*?<option value="xp">Priorizar XP no evento<\/option>[\s\S]*?<\/select>/);
+  assert.match(panel, /id="pa-hunt2-plano">[\s\S]*?<option value="farm" selected>Farmar na Outland<\/option>[\s\S]*?<option value="xp">Priorizar XP<\/option>[\s\S]*?<\/select>/);
   assert.match(control('pa-hunt2-limiar'), /type="number"[^>]*min="0"[^>]*max="10000"[^>]*value="200"/);
   assert.match(control('pa-hunt2-restante'), /type="number"[^>]*min="0"[^>]*max="10080"[^>]*value="15"/);
   assert.match(control('pa-hunt2-carencia'), /type="number"[^>]*min="2"[^>]*max="1440"[^>]*value="10"/);
-  assert.match(panel, /id="pa-hunt2-retorno-nota"[^>]*hidden[^>]*>Trocar sozinho está desativado enquanto o retorno automático desta conta estiver desligado\./);
+  assert.match(panel, /id="pa-hunt2-retorno-nota"[^>]*hidden[^>]*>Para usar “Trocar sozinho”, ative “Voltar à última hunt” para esta conta em Ajustes → Contas\./);
   assert.doesNotMatch(panel, /\s(?:style|on\w+)\s*=|<script/i);
 });
 
