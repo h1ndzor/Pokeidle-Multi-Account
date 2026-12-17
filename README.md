@@ -388,3 +388,11 @@ Use **Abrir lives oficiais agora** para abrir as lives oficiais disponíveis at�
 Se uma recompensa falhar, a live mostra um aviso temporário; depois de 3 falhas seguidas, aquela ação é pausada. Desligar e religar a opção limpa a pausa. Se você tentar abrir lives e nenhuma plataforma tiver vaga, o app avisa para aumentar o limite de uma plataforma com live ativa.
 
 Todas essas opções desta seção ficam só na memória da sessão: não vão para o backup, e o app começa com elas desligadas a cada abertura. Ao bloquear o app pelo bloqueio por senha, as lives abertas fecham e o aceite do risco é desfeito.
+
+## Auto hunt v2 (experimental)
+
+Em **Ajustes → 🧩 Por conta** cada conta tem a seção **Auto hunt v2 (experimental)**. Ela lê o evento de XP e o ranking da /hunt para sugerir a melhor hunt da conta ou, se você permitir, trocar para ela sozinha. Começa desligada por padrão, em **Só sugerir** e no plano **Farmar na Outland**.
+
+Em **Só sugerir** o app apenas mostra o evento, a melhor hunt e os minutos de hoje por objetivo; ele nunca troca de hunt. Para **Trocar sozinho**, o retorno automático da conta precisa estar ligado e o app pede uma confirmação por conta na primeira vez; a confirmação vale até fechar o app. Desligar o retorno desfaz a permissão.
+
+Essas preferências ficam fora do backup de configurações. As leituras do evento e do ranking ainda estão em teste: se o app não encontrar esses sinais, ou se a conta não estiver numa hunt segura, ele não sugere nem troca. Trocar sozinho não verifica equipe, itens, janelas nem o acesso à área da hunt.

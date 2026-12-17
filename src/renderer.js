@@ -973,6 +973,22 @@ bind(pa('#pa-alert-remote'), () => command('account-alerts', { id: paId, remote:
 bind(pa('#pa-sniper'), () => sniperCommand('sniper-enabled', { id: paId, enabled: pa('#pa-sniper').checked }));
 bind(pa('#pa-hunt'), () => huntCommand('hunt-enabled', { id: paId, enabled: pa('#pa-hunt').checked }));
 bind(pa('#pa-browser'), async () => { const choices = [...browserChoices]; choices[paId] = pa('#pa-browser').value; await saveBrowsers(choices); });
+function huntV2Config() {
+  const account = lastState?.accounts?.[paId];
+  const base = account?.autoHuntV2 && typeof account.autoHuntV2 === 'object' ? account.autoHuntV2 : window.AutohuntV2View.DEFAULTS;
+  const returnOn = account?.autoHunt?.enabled === true;
+  return window.AutohuntV2View.configFrom(paId, base, {
+    sugerirHunt: pa('#pa-hunt2-sugerir').checked,
+    modo: returnOn ? pa('#pa-hunt2-modo').value : 'sugerir',
+    plano: pa('#pa-hunt2-plano').value,
+    limiarXpEvento: pa('#pa-hunt2-limiar').value,
+    restanteMinutos: pa('#pa-hunt2-restante').value,
+    carenciaMinutos: pa('#pa-hunt2-carencia').value
+  });
+}
+for (const selector of ['#pa-hunt2-sugerir', '#pa-hunt2-modo', '#pa-hunt2-plano', '#pa-hunt2-limiar', '#pa-hunt2-restante', '#pa-hunt2-carencia']) {
+  bind(pa(selector), () => command('auto-hunt-v2-config', huntV2Config()));
+}
 function renderAccountPage(state) {
   lastState = state;
   if (!state.order.includes(paId)) paId = state.order[0] ?? 0;
@@ -988,6 +1004,7 @@ function renderAccountPage(state) {
   // Não sobrescreve o controle que a pessoa está mexendo.
   const check = (selector, value, disabled = false) => { const el = pa(selector); if (document.activeElement !== el) el.checked = value; el.disabled = disabled; };
   const choose = (selector, value, disabled = false) => { const el = pa(selector); if (document.activeElement !== el) el.value = String(value); el.disabled = disabled; };
+  const number = (selector, value, disabled = false) => { const el = pa(selector); if (document.activeElement !== el) el.value = String(value); el.disabled = disabled; };
   if (!pa('#pa-identity').contains(document.activeElement)) { pa('#pa-name').value = a.name; pa('#pa-color').value = a.color; }
   const position = pa('#pa-position');
   if (position.options.length !== state.order.length) {
@@ -1026,6 +1043,26 @@ function renderAccountPage(state) {
     });
   }
   choose('#pa-browser', a.browser);
+  // Auto hunt v2 (experimental): os seis campos do contrato + leitura do estado.
+  const view2 = window.AutohuntV2View;
+  const hv = a.autoHuntV2 && typeof a.autoHuntV2 === 'object' ? a.autoHuntV2 : view2.DEFAULTS;
+  const returnOn = a.autoHunt?.enabled === true;
+  check('#pa-hunt2-sugerir', hv.sugerirHunt === true, off);
+  const modoAtual = hv.modo === 'trocar' && returnOn ? 'trocar' : 'sugerir';
+  choose('#pa-hunt2-modo', modoAtual, off);
+  pa('#pa-hunt2-modo').querySelector('option[value="trocar"]').disabled = !returnOn;
+  choose('#pa-hunt2-plano', hv.plano === 'xp' ? 'xp' : 'farm', off);
+  const limiar = Number.isFinite(Number(hv.limiarXpEvento))
+    ? Math.min(view2.LIMIAR_MAX, Math.max(0, Math.round(Number(hv.limiarXpEvento)))) : view2.DEFAULTS.limiarXpEvento;
+  number('#pa-hunt2-limiar', limiar, off);
+  number('#pa-hunt2-restante', view2.minutosDeSegundos(hv.restanteMinimoEvento, view2.DEFAULTS.restanteMinimoEvento, 0, view2.RESTANTE_MAX / 60), off);
+  number('#pa-hunt2-carencia', view2.minutosDeSegundos(hv.carencia, view2.DEFAULTS.carencia, view2.CARENCIA_MIN / 60, view2.CARENCIA_MAX / 60), off);
+  pa('#pa-hunt2-retorno-nota').hidden = returnOn;
+  pa('#pa-hunt2-evento').textContent = view2.eventoText(hv.evento);
+  pa('#pa-hunt2-melhor').textContent = view2.melhorText(hv.melhorHunt);
+  const minutosHoje = view2.minutosText(hv.minutosHoje);
+  pa('#pa-hunt2-minutos').textContent = minutosHoje;
+  pa('#pa-hunt2-minutos').hidden = !minutosHoje;
 }
 // Vigia da Kick.
 const fmtNumber = n => Number(n).toLocaleString('pt-BR');

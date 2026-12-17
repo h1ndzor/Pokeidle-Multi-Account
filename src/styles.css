@@ -278,6 +278,11 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 .pulse-slow .pulse-ring { color: var(--warn); animation: bar-pulse var(--pulse-time) var(--ease) infinite; }
 .pulse-problem .pulse-ring { color: var(--danger); }
 .pulse-busy .pulse-ring { color: var(--text-dim); opacity: .5; }
+
+/* Auto hunt v2 (experimental) em Por conta */
+.setting input[type=number] { width: 110px; flex-shrink: 0; }
+.pa-hunt2-estado p { margin: 0 0 4px; }
+.pa-hunt2-estado p:last-child { margin-bottom: 0; }
 .pulse-waiting .pulse-ring { color: var(--text-dim); opacity: .35; stroke-dasharray: 2 3; }
 .pulse-off .pulse-ring { color: var(--text-dim); opacity: .1; }
 .xph { font-family: var(--font-mono); font-size: 12px; align-self: center; white-space: nowrap; color: var(--text-dim); }
