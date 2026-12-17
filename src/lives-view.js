@@ -4,6 +4,11 @@
 const { watchUrl, allowedPage, allowedResource } = require('./lives-policy');
 const PARTITION = 'persist:pokeidle-lives';
 
+const chatSelectors = {
+  twitch: '.right-column, .stream-chat, [data-a-target="right-column-chat-bar"]',
+  kick: '#channel-chatroom, #chatroom, #chatroom-messages'
+};
+
 function playerStatus() {
   const video = document.querySelector('video');
   if (!video || video.error || video.ended) return 'desconhecido';
@@ -41,7 +46,9 @@ function createLivesView({ BrowserWindow, session, parent }) {
     s.setDisplayMediaRequestHandler((_req, cb) => cb(null));
     s.on('will-download', event => event.preventDefault());
     s.webRequest.onBeforeRequest(({ webContentsId, resourceType, url }, done) => {
-      const target = targets.get(webContentsId);
+      const { target, saveData } = targets.get(webContentsId) || {};
+      // Imagens (inclusive emotes e banners). Não filtrar media, XHR ou CDNs compartilhadas.
+      if (saveData && resourceType === 'image') return done({ cancel: true });
       const permit = target && (resourceType === 'mainFrame'
         ? allowedPage(target, url) : allowedResource(target.platform, url));
       done({ cancel: !permit });
@@ -49,7 +56,7 @@ function createLivesView({ BrowserWindow, session, parent }) {
     isolated = s;
   }
 
-  return function open(target, quality160, onClosed) {
+  return function open(target, quality160, onClosed, options = {}) {
     const login = !target.channel;
     const url = login ? (target.platform === 'kick' ? 'https://kick.com/' : 'https://www.twitch.tv/login') : watchUrl(target);
     if (!allowedPage(target, url)) throw Error('Destino inválido.');
@@ -69,7 +76,32 @@ function createLivesView({ BrowserWindow, session, parent }) {
     const destroy = () => { if (!popup.isDestroyed()) popup.destroy(); };
     const fail = () => { failed = true; destroy(); };
     popup.once('closed', () => { targets.delete(id); onClosed(failed); });
-    targets.set(id, target);
+    const policy = { target, saveData: !login && options.saveData === true };
+    targets.set(id, policy);
+    let hideChat = !login && options.hideChat === true;
+    let cssKey, revision = 0;
+    async function styleChat() {
+      const current = ++revision;
+      if (!alive() || !allowedPage(target, wc.mainFrame.url)) return;
+      try {
+        if (cssKey) {
+          const previous = cssKey;
+          cssKey = undefined;
+          await wc.removeInsertedCSS(previous);
+        }
+        if (!hideChat || current !== revision || !alive()) return;
+        const key = await wc.insertCSS(chatSelectors[target.platform] + ' { display: none !important; }');
+        if (current === revision) cssKey = key;
+        else if (alive()) await wc.removeInsertedCSS(key);
+      } catch {} // A navegação pode invalidar a folha; tentar novamente no próximo documento.
+    }
+    function setOptions(next) {
+      if (login) return;
+      policy.saveData = next.saveData === true;
+      if (hideChat === next.hideChat) return;
+      hideChat = next.hideChat === true;
+      void styleChat();
+    }
     // Revalidar também no mundo isolado: a página pode ter navegado após a consulta.
     function run(expression) {
       if (login || !alive() || !allowedPage(target, wc.mainFrame.url)) throw Error('Destino inválido.');
@@ -105,13 +137,23 @@ function createLivesView({ BrowserWindow, session, parent }) {
       wc.on('did-navigate', check);
       wc.on('did-navigate-in-page', check);
       if (login) popup.show();
+      else wc.on('did-finish-load', () => {
+        cssKey = undefined; // A folha anterior pertencia ao outro documento.
+        void styleChat();
+      });
       void start().catch(fail);
     } catch {
       destroy();
       throw Error('Falha ao abrir a janela.');
     }
     return {
-      destroy,
+      destroy, setOptions,
+      pid: () => !login && ready && alive() ? wc.getOSProcessId() : null,
+      reload() {
+        if (login || !ready || !alive() || !allowedPage(target, wc.mainFrame.url) || wc.isLoadingMainFrame()) return false;
+        wc.reload();
+        return true;
+      },
       read: () => ready ? run('(' + playerStatus.toString() + ')()') : 'desconhecido'
     };
   };

@@ -1,11 +1,14 @@
 // Só um comando explícito abre lives. A sondagem pode fechar, nunca abrir ou substituir.
 'use strict';
-const { normalizeConfig, key, select, channel } = require('./lives-policy');
+const { normalizeConfig, key, capacity, select, channel } = require('./lives-policy');
 
-function createLivesRunner({ openWindow, official, changed, setTimer = setInterval, clearTimer = clearInterval }) {
+const { createLivesMemory } = require('./lives-memory');
+
+function createLivesRunner({ openWindow, official, changed, memory, setTimer = setInterval, clearTimer = clearInterval }) {
   const active = new Map();
+  const guard = createLivesMemory(memory);
   let config = normalizeConfig(), error = '', login = null, timer = null;
-  const state = () => ({ ...config, error, lives: Array.from(active.values(), entry => ({
+  const state = () => ({ ...config, error, memoryWarning: guard.warning(), lives: Array.from(active.values(), entry => ({
     ...entry.live, status: entry.status
   })) });
   function close(id) {
@@ -13,6 +16,7 @@ function createLivesRunner({ openWindow, official, changed, setTimer = setInterv
     if (!entry) return;
     active.delete(id);
     if (!active.size && timer !== null) {
+      guard.reset();
       clearTimer(timer);
       timer = null;
     }
@@ -50,7 +54,8 @@ function createLivesRunner({ openWindow, official, changed, setTimer = setInterv
     return size !== active.size;
   }
   function tick() {
-    if (prune(official())) changed();
+    const removed = prune(official());
+    if (guard.tick(active) || removed) changed();
     for (const [id, entry] of active) void probe(id, entry);
   }
 
@@ -65,8 +70,11 @@ function createLivesRunner({ openWindow, official, changed, setTimer = setInterv
       changed();
     }
     try {
-      entry.window = openWindow(live, config.quality160, closed);
-      if (active.has(id) && timer === null) timer = setTimer(tick, 5000);
+      entry.window = openWindow(live, config.quality160, closed, config);
+      if (active.has(id) && timer === null) {
+        timer = setTimer(tick, 5000);
+        if (config.memoryGuard) guard.start();
+      }
     } catch { closed(true); }
   }
   function enter(platform) {
@@ -90,8 +98,16 @@ function createLivesRunner({ openWindow, official, changed, setTimer = setInterv
     if (name === 'lives-app-config') {
       const next = normalizeConfig(value);
       if (!next.enabled || next.quality160 !== config.quality160) stop();
+      // Somente o formato legado conserva max para a tela anterior.
+      if (Object.hasOwn(value, 'max')) next.max = value.max;
       config = next;
-      for (const id of Array.from(active.keys()).slice(config.max)) close(id);
+      const reserve = capacity(config);
+      for (const [id, entry] of active) {
+        if (!reserve(entry.live.platform)) close(id);
+        else entry.window.setOptions(config);
+      }
+      if (!config.memoryGuard) guard.reset();
+      else if (active.size) guard.start();
     } else if (!config.enabled) {
       error = 'Aceite o risco e ligue Lives no app.';
     } else if (name === 'lives-app-login') {
@@ -100,7 +116,8 @@ function createLivesRunner({ openWindow, official, changed, setTimer = setInterv
       const rows = official();
       prune(rows);
       const choices = select(config, rows, state().lives);
-      if (!choices.length && !active.size) error = 'Nenhuma live oficial ativa no momento.';
+      if (!choices.length && !active.size) error = rows.length
+        ? 'Aumente o limite de uma plataforma com live ativa.' : 'Nenhuma live oficial ativa no momento.';
       for (const live of choices) start(live);
     } else if (name === 'lives-app-close' || name === 'lives-app-reload') {
       const id = key({ platform: value.platform, channel: channel(value.platform, value.channel) });
