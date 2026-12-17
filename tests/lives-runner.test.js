@@ -31,7 +31,8 @@ function fixture() {
 
 test('nada ao iniciar, habilitar ou desbloquear; parada também fecha o login e invalida consentimento', () => {
   const f = fixture();
-  const initial = { acceptedRisk:false, enabled:false, max:1, quality160:false, error:'', lives:[] };
+  const initial = { acceptedRisk:false, enabled:false, maxTwitch:1, maxKick:1, quality160:false,
+    saveData:false, hideChat:false, memoryGuard:false, error:'', lives:[] };
   assert.deepEqual(f.state(),initial);
   f.send('open');
   f.send('login','kick');
@@ -122,4 +123,22 @@ test('integração do main: guard, estado da UI, bloqueio, saída e atualizaçã
   assert.match(main,/app\.on\('before-quit'.*livesApp\.stop/);
   assert.match(main,/closing = true;\s*livesApp\.stop/);
   assert.doesNotMatch(main,/config\.livesApp|saved\.livesApp/);
+});
+
+const v2 = { acceptedRisk:true, enabled:true, quality160:false, maxTwitch:2, maxKick:4,
+  saveData:false, hideChat:false, memoryGuard:false };
+
+test('config v2 só reduz as janelas excedentes da plataforma, sem abrir novas', () => {
+  const f = fixture();
+  f.rows.push({ ...tw, channel:'xyz' });
+  f.send('config',v2);
+  f.send('open');
+  assert.equal(f.windows.length,3);
+  f.send('config',{ ...v2, maxTwitch:0 });
+  assert.deepEqual(f.state().lives, [{ ...kick, status:'desconhecido' }]);
+  f.send('config',{ ...v2, maxTwitch:0, maxKick:0 });
+  f.send('open');
+  assert.match(f.state().error,/limite/);
+  f.send('config',v2);
+  assert.equal(f.windows.length,3);
 });

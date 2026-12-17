@@ -1,6 +1,6 @@
 // Só um comando explícito abre lives. A sondagem pode fechar, nunca abrir ou substituir.
 'use strict';
-const { normalizeConfig, key, select, channel } = require('./lives-policy');
+const { normalizeConfig, key, capacity, select, channel } = require('./lives-policy');
 
 function createLivesRunner({ openWindow, official, changed, setTimer = setInterval, clearTimer = clearInterval }) {
   const active = new Map();
@@ -90,8 +90,11 @@ function createLivesRunner({ openWindow, official, changed, setTimer = setInterv
     if (name === 'lives-app-config') {
       const next = normalizeConfig(value);
       if (!next.enabled || next.quality160 !== config.quality160) stop();
+      // Somente o formato legado conserva max para a tela anterior.
+      if (Object.hasOwn(value, 'max')) next.max = value.max;
       config = next;
-      for (const id of Array.from(active.keys()).slice(config.max)) close(id);
+      const reserve = capacity(config);
+      for (const [id, entry] of active) if (!reserve(entry.live.platform)) close(id);
     } else if (!config.enabled) {
       error = 'Aceite o risco e ligue Lives no app.';
     } else if (name === 'lives-app-login') {
@@ -100,7 +103,8 @@ function createLivesRunner({ openWindow, official, changed, setTimer = setInterv
       const rows = official();
       prune(rows);
       const choices = select(config, rows, state().lives);
-      if (!choices.length && !active.size) error = 'Nenhuma live oficial ativa no momento.';
+      if (!choices.length && !active.size) error = rows.length
+        ? 'Aumente o limite de uma plataforma com live ativa.' : 'Nenhuma live oficial ativa no momento.';
       for (const live of choices) start(live);
     } else if (name === 'lives-app-close' || name === 'lives-app-reload') {
       const id = key({ platform: value.platform, channel: channel(value.platform, value.channel) });

@@ -10,11 +10,16 @@ function field(value, key) {
   }
 }
 
+const validLimit = (n, cap) => Number.isInteger(n) && n >= 0 && n <= cap;
+
 function normalizeConfig(value) {
+  const tw = field(value, 'maxTwitch'), kick = field(value, 'maxKick');
   const acceptedRisk = field(value, 'acceptedRisk') === true;
   return {
     acceptedRisk, enabled: acceptedRisk && field(value, 'enabled') === true,
-    max: field(value, 'max') === 2 ? 2 : 1, quality160: field(value, 'quality160') === true
+    maxTwitch: validLimit(tw, 2) ? tw : 1, maxKick: validLimit(kick, 4) ? kick : 1,
+    quality160: field(value, 'quality160') === true, saveData: field(value, 'saveData') === true,
+    hideChat: field(value, 'hideChat') === true, memoryGuard: field(value, 'memoryGuard') === true
   };
 }
 
@@ -28,9 +33,12 @@ function channel(platform, name) {
 function validCommand(command, value) {
   switch (command) {
     case 'lives-app-config':
-      return typeof field(value, 'acceptedRisk') === 'boolean' && typeof field(value, 'enabled') === 'boolean'
-        && typeof field(value, 'quality160') === 'boolean' && [1, 2].includes(field(value, 'max'))
-        && Reflect.ownKeys(value).length === 4 && (!value.enabled || value.acceptedRisk);
+      if (!['acceptedRisk', 'enabled', 'quality160'].every(k => typeof field(value, k) === 'boolean')
+        || (field(value, 'enabled') && !field(value, 'acceptedRisk'))) return false;
+      if (Reflect.ownKeys(value).length === 4) return [1, 2].includes(field(value, 'max'));
+      return Reflect.ownKeys(value).length === 8
+        && ['saveData', 'hideChat', 'memoryGuard'].every(k => typeof field(value, k) === 'boolean')
+        && validLimit(field(value, 'maxTwitch'), 2) && validLimit(field(value, 'maxKick'), 4);
     case 'lives-app-open': return value === undefined;
     case 'lives-app-login': return value === 'twitch' || value === 'kick';
     case 'lives-app-close':
@@ -58,18 +66,31 @@ function officialRows(estado) {
 
 const key = live => live.platform + ':' + live.channel;
 
+// Comando legado: uma vaga por plataforma, respeitando também o teto total antigo.
+function capacity(config) {
+  const { maxTwitch, maxKick } = normalizeConfig(config);
+  const slots = { twitch: maxTwitch, kick: maxKick };
+  let total = field(config, 'max') === 1 ? 1 : maxTwitch + maxKick;
+  return platform => {
+    if (!total || !slots[platform]) return false;
+    slots[platform]--;
+    total--;
+    return true;
+  };
+}
+
 function select(config, rows, active = []) {
-  const { enabled, max } = normalizeConfig(config);
-  if (!enabled || active.length >= max) return [];
+  if (!normalizeConfig(config).enabled) return [];
+  const reserve = capacity(config);
+  for (const live of active) reserve(live.platform);
   const seen = new Set(active.map(key)), chosen = [];
   for (const row of [...rows].sort((a, b) => b.viewers - a.viewers)) {
     const name = channel(row.platform, row.channel);
     if (!name) continue;
     const live = { platform: row.platform, channel: name };
-    if (seen.has(key(live))) continue;
+    if (seen.has(key(live)) || !reserve(live.platform)) continue;
     seen.add(key(live));
     chosen.push(live);
-    if (chosen.length + active.length === max) break;
   }
   return chosen;
 }
@@ -96,4 +117,4 @@ function allowedResource(platform, url) {
     && /^https:\/\/(?:(?:web\.|files\.|assets\.)?kick\.com|(?:[a-z0-9-]+\.)*playback\.live-video\.net)(?:[/?#]|$)/.test(url);
 }
 
-module.exports = { normalizeConfig, channel, validCommand, officialRows, key, select, watchUrl, allowedPage, allowedResource };
+module.exports = { normalizeConfig, channel, validCommand, officialRows, key, capacity, select, watchUrl, allowedPage, allowedResource };

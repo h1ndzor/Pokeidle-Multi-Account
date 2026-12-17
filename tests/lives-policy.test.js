@@ -9,12 +9,12 @@ const config = { acceptedRisk: true, enabled: true, max: 2, quality160: false };
 const tw = { platform: 'twitch', channel: 'abc' }, kick = { platform: 'kick', channel: 'ab-c' };
 
 test('sem consentimento, sem coerção e sem autorização herdada', () => {
-  const off = { acceptedRisk: false, enabled: false, max: 1, quality160: false };
+  const off = { acceptedRisk: false, enabled: false, maxTwitch: 1, maxKick: 1, quality160: false, saveData: false, hideChat: false, memoryGuard: false };
   for (const x of [undefined, null, [], Object.create(config), { acceptedRisk: 1, enabled: true, max: 3, quality160: 'true' }]) {
     assert.deepEqual(p.normalizeConfig(x), off);
   }
-  assert.deepEqual(p.normalizeConfig(config), config);
-  assert.equal(p.normalizeConfig({ ...config, max: '2' }).max, 1);
+  assert.deepEqual(p.normalizeConfig(config), { ...off, acceptedRisk:true, enabled:true });
+  assert.equal(p.normalizeConfig({ ...config, max: '2' }).maxKick, 1);
 });
 
 test('IPC só da UI desbloqueada; formatos exatos, sem aceitar endereços nem getters', () => {
@@ -89,4 +89,32 @@ test('página exata, login restrito, CDN só como recurso e sem mistura de plata
     assert.ok(!p.allowedPage({ platform },url));
     assert.ok(!p.allowedResource(platform === 'kick' ? 'twitch' : 'kick',url));
   }
+});
+
+const v2 = { acceptedRisk:true, enabled:true, maxTwitch:2, maxKick:4, quality160:true,
+  saveData:true, hideChat:true, memoryGuard:true };
+
+test('IPC v2 estrito, sem coerção, campos mistos, faltantes ou acessores', () => {
+  const accepts = x => allowed('ui','lives-app-config',x);
+  assert.deepEqual(p.normalizeConfig(v2), v2);
+  assert.ok(accepts(v2) && accepts({ ...v2, maxTwitch:0, maxKick:0 }));
+  for (const k of Object.keys(v2)) {
+    const partial = { ...v2 };
+    delete partial[k];
+    assert.ok(!accepts(partial));
+    assert.ok(!accepts({ ...v2, [k]:'1' }));
+    Object.defineProperty(partial, k, { get() { throw Error(); } });
+    assert.ok(!accepts(partial));
+  }
+  for (const patch of [{ max:1 }, { extra:false }, { maxTwitch:3 }, { maxKick:5 }, { maxKick:-1 },
+    { maxTwitch:0.5 }, { acceptedRisk:false }]) assert.ok(!accepts({ ...v2, ...patch }));
+  assert.deepEqual(p.normalizeConfig({ maxTwitch:-1, maxKick:5, saveData:1, memoryGuard:'true' }), p.normalizeConfig());
+});
+
+test('até 2 Twitch e 4 Kick, vagas independentes e zero desativa a plataforma', () => {
+  const rows = [tw,kick].flatMap(l => Array.from({ length:5 }, (_,i) => ({ ...l, channel:l.channel+i })));
+  assert.deepEqual(p.select(v2, rows), [...rows.slice(0,2), ...rows.slice(5,9)]);
+  assert.deepEqual(p.select({ ...v2, maxTwitch:0 }, rows, [rows[5]]), rows.slice(6,9));
+  assert.deepEqual(p.select({ ...v2, maxKick:0 }, rows, [rows[0]]), [rows[1]]);
+  assert.deepEqual(p.select({ ...config, max:1 }, rows.slice(5)), [rows[5]]);
 });
