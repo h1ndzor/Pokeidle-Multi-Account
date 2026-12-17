@@ -629,39 +629,58 @@ twitchControl('watch').onclick = () => command('twitch-watch', twitchAction);
 // Lives no app: cada mudança envia a configuração inteira; a lista só é recriada se as lives mudarem.
 const livesAppControl = id => document.querySelector('#' + id);
 const livesAppRisk = livesAppControl('livesAppRisk'), livesAppEnabled = livesAppControl('livesAppEnabled');
-const livesAppMax = livesAppControl('livesAppMax'), livesAppQuality160 = livesAppControl('livesAppQuality160');
+const livesAppMaxTwitch = livesAppControl('livesAppMaxTwitch'), livesAppMaxKick = livesAppControl('livesAppMaxKick');
+const livesAppQuality160 = livesAppControl('livesAppQuality160');
+const livesAppSaveData = livesAppControl('livesAppSaveData'), livesAppHideChat = livesAppControl('livesAppHideChat');
+const livesAppMemoryGuard = livesAppControl('livesAppMemoryGuard');
+const livesAppAutoBau = livesAppControl('livesAppAutoBau'), livesAppMostrarPontos = livesAppControl('livesAppMostrarPontos');
+const livesAppDailyKick = livesAppControl('livesAppDailyKick');
+const livesAppSettings = [livesAppMaxTwitch, livesAppMaxKick, livesAppQuality160, livesAppSaveData, livesAppHideChat,
+  livesAppMemoryGuard, livesAppAutoBau, livesAppMostrarPontos, livesAppDailyKick];
 let livesAppState = window.PokeLivesApp.configFrom();
 let livesAppRowKey = '';
-const livesAppStatusCells = new Map();
+const livesAppCells = new Map();
 function livesAppConfig(patch) {
   command('lives-app-config', window.PokeLivesApp.configFrom({ ...livesAppState, ...patch }));
 }
 livesAppRisk.onchange = () => livesAppConfig({ acceptedRisk: livesAppRisk.checked,
   enabled: livesAppRisk.checked ? livesAppState.enabled : false });
 livesAppEnabled.onchange = () => livesAppConfig({ enabled: livesAppEnabled.checked });
-livesAppMax.onchange = () => livesAppConfig({ max: livesAppMax.value === '2' ? 2 : 1 });
-livesAppQuality160.onchange = () => livesAppConfig({ quality160: livesAppQuality160.checked });
+livesAppMaxTwitch.onchange = () => livesAppConfig({ maxTwitch: Number(livesAppMaxTwitch.value) });
+livesAppMaxKick.onchange = () => livesAppConfig({ maxKick: Number(livesAppMaxKick.value) });
+for (const [input, field] of [[livesAppQuality160, 'quality160'], [livesAppSaveData, 'saveData'],
+  [livesAppHideChat, 'hideChat'], [livesAppMemoryGuard, 'memoryGuard'], [livesAppAutoBau, 'autoBau'],
+  [livesAppMostrarPontos, 'mostrarPontos'], [livesAppDailyKick, 'dailyKick']]) {
+  input.onchange = () => livesAppConfig({ [field]: input.checked });
+}
 livesAppControl('livesAppLoginTwitch').onclick = () => command('lives-app-login', 'twitch');
 livesAppControl('livesAppLoginKick').onclick = () => command('lives-app-login', 'kick');
 livesAppControl('livesAppOpen').onclick = () => command('lives-app-open');
+const livesAppSetText = (el, text) => { if (el.textContent !== text) el.textContent = text; };
 function renderLivesApp(state) {
   const view = window.PokeLivesApp.viewOf(state.livesApp);
   livesAppState = view;
-  livesAppRisk.checked = view.acceptedRisk;
-  livesAppEnabled.checked = view.enabled;
+  if (livesAppRisk.checked !== view.acceptedRisk) livesAppRisk.checked = view.acceptedRisk;
+  if (livesAppEnabled.checked !== view.enabled) livesAppEnabled.checked = view.enabled;
   livesAppEnabled.disabled = !view.acceptedRisk;
-  livesAppMax.value = String(view.max);
-  livesAppMax.disabled = !view.enabled;
-  livesAppQuality160.checked = view.quality160;
-  livesAppQuality160.disabled = !view.enabled;
+  for (const el of livesAppSettings) el.disabled = !view.enabled;
+  const selectValue = (el, value) => { if (el.value !== String(value)) el.value = String(value); };
+  selectValue(livesAppMaxTwitch, view.maxTwitch);
+  selectValue(livesAppMaxKick, view.maxKick);
+  const check = (el, value) => { if (el.checked !== value) el.checked = value; };
+  check(livesAppQuality160, view.quality160); check(livesAppSaveData, view.saveData);
+  check(livesAppHideChat, view.hideChat); check(livesAppMemoryGuard, view.memoryGuard);
+  check(livesAppAutoBau, view.autoBau); check(livesAppMostrarPontos, view.mostrarPontos);
+  check(livesAppDailyKick, view.dailyKick);
   livesAppControl('livesAppLoginTwitch').disabled = !view.enabled;
   livesAppControl('livesAppLoginKick').disabled = !view.enabled;
   livesAppControl('livesAppOpen').disabled = !view.enabled;
-  livesAppControl('livesAppError').textContent = view.error;
+  livesAppSetText(livesAppControl('livesAppError'), view.error);
+  livesAppControl('livesAppMemoryWarning').hidden = !view.memoryWarning;
   const key = view.lives.map(live => live.platform + ':' + live.channel).join('|');
   if (key !== livesAppRowKey) {
     livesAppRowKey = key;
-    livesAppStatusCells.clear();
+    livesAppCells.clear();
     const rows = view.lives.map(live => {
       const row = document.createElement('div'); row.className = 'lives-app-row';
       const info = document.createElement('div'); info.className = 'lives-app-info';
@@ -669,7 +688,14 @@ function renderLivesApp(state) {
       channel.textContent = `${window.PokeLivesApp.platformName(live.platform)} · ${live.channel}`;
       const status = document.createElement('span'); status.className = 'lives-app-status';
       status.textContent = window.PokeLivesApp.statusText(live.status);
-      info.append(channel, status);
+      const details = document.createElement('div'); details.className = 'lives-app-details';
+      const points = document.createElement('span'); points.className = 'lives-app-points';
+      const bau = document.createElement('span'); bau.className = 'lives-app-bau';
+      const resgate = document.createElement('span'); resgate.className = 'lives-app-resgate';
+      details.append(points, bau, resgate);
+      const error = document.createElement('span'); error.className = 'lives-app-live-error';
+      error.setAttribute('role', 'status');
+      info.append(channel, status, details, error);
       const actions = document.createElement('div'); actions.className = 'lives-app-actions';
       const close = document.createElement('button'); close.type = 'button'; close.textContent = 'Fechar';
       close.onclick = () => command('lives-app-close', { platform: live.platform, channel: live.channel });
@@ -677,15 +703,23 @@ function renderLivesApp(state) {
       reload.onclick = () => command('lives-app-reload', { platform: live.platform, channel: live.channel });
       actions.append(close, reload);
       row.append(info, actions);
-      livesAppStatusCells.set(live.platform + ':' + live.channel, status);
+      livesAppCells.set(live.platform + ':' + live.channel, { status, points, bau, resgate, error });
       return row;
     });
     livesAppControl('livesAppList').replaceChildren(...rows);
   }
   for (const live of view.lives) {
-    const status = livesAppStatusCells.get(live.platform + ':' + live.channel);
-    const text = window.PokeLivesApp.statusText(live.status);
-    if (status && status.textContent !== text) status.textContent = text;
+    const cells = livesAppCells.get(live.platform + ':' + live.channel);
+    if (!cells) continue;
+    livesAppSetText(cells.status, window.PokeLivesApp.statusText(live.status));
+    livesAppSetText(cells.points, window.PokeLivesApp.pointsText(live.pontos));
+    livesAppSetText(cells.bau, live.bauPronto ? 'baú pronto' : '');
+    cells.bau.hidden = !live.bauPronto;
+    const time = window.PokeLivesApp.timeText(live.ultimoResgate);
+    livesAppSetText(cells.resgate, time ? 'último resgate: ' + time : '');
+    cells.resgate.hidden = !time;
+    livesAppSetText(cells.error, live.erro);
+    cells.error.hidden = !live.erro;
   }
 }
 
