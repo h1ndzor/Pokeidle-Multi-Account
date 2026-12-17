@@ -3,18 +3,37 @@
 const { normalizeConfig, key, capacity, select, channel } = require('./lives-policy');
 
 const { createLivesMemory } = require('./lives-memory');
+const rewards = require('./lives-recompensas');
 
-function createLivesRunner({ openWindow, official, changed, memory, setTimer = setInterval, clearTimer = clearInterval }) {
+function createLivesRunner({ openWindow, official, changed, memory, now = Date.now, rewardError = () => {}, setTimer = setInterval, clearTimer = clearInterval }) {
   const active = new Map();
+  // Limites por canal, inclusive após recarregar. Daily é da sessão Kick, não do canal.
+  const limits = new Map();
   const guard = createLivesMemory(memory);
   let config = normalizeConfig(), error = '', login = null, timer = null;
-  const state = () => ({ ...config, error, memoryWarning: guard.warning(), lives: Array.from(active.values(), entry => ({
-    ...entry.live, status: entry.status
-  })) });
+  const limitKey = (id, action) => action === 'dailyKick' ? action : action + ':' + id;
+  function state() {
+    const lives = [];
+    let firstKick = true;
+    for (const [id, entry] of active) {
+      const daily = firstKick && entry.live.platform === 'kick';
+      if (daily) firstKick = false;
+      const erro = rewards.actions.map(action => {
+        if (!config[action] || (action === 'dailyKick' && !daily)) return '';
+        return rewards.failure(action, limits.get(limitKey(id, action))?.failures);
+      }).filter(Boolean).join(' ');
+      lives.push({ ...entry.live, status: entry.status, ...entry.rewards, erro });
+    }
+    return { ...config, error, memoryWarning: guard.warning(), lives };
+  }
   function close(id) {
     const entry = active.get(id);
     if (!entry) return;
     active.delete(id);
+    for (const action of rewards.actions) {
+      const gate = limits.get(limitKey(id, action));
+      if (gate?.owner === entry) cancel(gate);
+    }
     if (!active.size && timer !== null) {
       guard.reset();
       clearTimer(timer);
@@ -27,8 +46,29 @@ function createLivesRunner({ openWindow, official, changed, memory, setTimer = s
     login = null;
     previous?.window?.destroy();
   }
+  function cancel(gate) {
+    // Mesmo cancelado, um script já enviado pode ter clicado.
+    if (gate.follow) gate.next = Math.max(gate.next, now() + rewards.interval(gate.action));
+    gate.owner = null;
+    gate.follow = false;
+    gate.request = null;
+  }
+  function disableActions(next) {
+    for (const gate of limits.values()) {
+      if (!next[gate.action]) {
+        cancel(gate);
+        gate.failures = 0;
+      }
+    }
+    for (const entry of active.values()) {
+      if (!next.mostrarPontos) entry.rewards.pontos = null;
+      if (!next.autoBau) entry.rewards.bauPronto = false;
+      if (!next.autoBau && !next.dailyKick) entry.rewards.ultimoResgate = null;
+    }
+  }
   function stop() {
     config = normalizeConfig();
+    disableActions(config);
     error = '';
     closeLogin();
     for (const id of active.keys()) close(id);
@@ -53,15 +93,48 @@ function createLivesRunner({ openWindow, official, changed, memory, setTimer = s
     for (const id of active.keys()) if (!valid.has(id)) close(id);
     return size !== active.size;
   }
+  async function reward(id, entry, action) {
+    if (!config[action]) return;
+    const key = limitKey(id, action);
+    if (!limits.has(key)) limits.set(key, { ...rewards.initial(), action });
+    const gate = limits.get(key);
+    if (gate.request || !rewards.due(action, config, gate, now())) return;
+    const request = gate.request = Symbol();
+    gate.owner = entry;
+    gate.next = now() + rewards.interval(action);
+    let result;
+    try { result = await entry.window.reward(action, gate.follow); } catch {} // Não propagar erro remoto.
+    if (gate.request !== request) return;
+    gate.request = null;
+    const { patch, ...outcome } = rewards.finish(action, gate, result, now());
+    const previous = gate.failures;
+    Object.assign(gate, outcome);
+    if (!gate.follow) gate.owner = null;
+    if (active.get(id) !== entry || !config[action]) return;
+    if (gate.failures === 3) rewardError(rewards.failure(action, gate.failures));
+    if (previous !== gate.failures || Object.keys(patch).some(k => entry.rewards[k] !== patch[k])) {
+      Object.assign(entry.rewards, patch);
+      changed();
+    }
+  }
   function tick() {
     const removed = prune(official());
     if (guard.tick(active) || removed) changed();
-    for (const [id, entry] of active) void probe(id, entry);
+    let daily = true;
+    for (const [id, entry] of active) {
+      void probe(id, entry);
+      void reward(id, entry, 'mostrarPontos');
+      void reward(id, entry, 'autoBau');
+      if (daily && entry.live.platform === 'kick') {
+        daily = false;
+        void reward(id, entry, 'dailyKick');
+      }
+    }
   }
 
   function start(live) {
     const id = key(live);
-    const entry = { live, busy: false, status: 'desconhecido' };
+    const entry = { live, rewards: rewards.empty(), busy: false, status: 'desconhecido' };
     active.set(id, entry);
     function closed(failed) {
       if (active.get(id) !== entry) return;
@@ -100,6 +173,7 @@ function createLivesRunner({ openWindow, official, changed, memory, setTimer = s
       if (!next.enabled || next.quality160 !== config.quality160) stop();
       // Somente o formato legado conserva max para a tela anterior.
       if (Object.hasOwn(value, 'max')) next.max = value.max;
+      disableActions(next);
       config = next;
       const reserve = capacity(config);
       for (const [id, entry] of active) {
