@@ -705,8 +705,10 @@ function renderLivesApp(state) {
       info.append(channel, status, details, error);
       const actions = document.createElement('div'); actions.className = 'lives-app-actions';
       const close = document.createElement('button'); close.type = 'button'; close.textContent = 'Fechar';
+      close.setAttribute('aria-label', 'Fechar live: ' + channel.textContent);
       close.onclick = () => command('lives-app-close', { platform: live.platform, channel: live.channel });
       const reload = document.createElement('button'); reload.type = 'button'; reload.textContent = 'Recarregar';
+      reload.setAttribute('aria-label', 'Recarregar live: ' + channel.textContent);
       reload.onclick = () => command('lives-app-reload', { platform: live.platform, channel: live.channel });
       actions.append(close, reload);
       row.append(info, actions);

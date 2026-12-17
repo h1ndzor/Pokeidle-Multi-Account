@@ -39,6 +39,10 @@ nav { display: grid; grid-template-columns: repeat(var(--account-count, 4), minm
 .account.attention { background: var(--danger-ink); }
 .select { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sniper { padding: 3px; min-width: 25px; font-size: 13px; }
+#sniper-open { min-width: 26px; min-height: 24px; padding: 2px; }
+#sniper-open .icon { width: 16px; height: 16px; }
+#sniper-open:focus-visible { outline-color: var(--text); outline-offset: 0; }
+.controls .more, #commands-open, #view-modes button { min-width: 24px; min-height: 24px; }
 .sniper.on { border-color: var(--signal); background: var(--signal-ink); }
 #ultra { font-weight: 600; }
 #ultra.on { border-color: var(--warn); background: var(--warn-ink); color: var(--warn); }
@@ -282,7 +286,7 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 /* Auto hunt v2 (experimental) em Por conta */
 .setting input[type=number] { width: 110px; flex-shrink: 0; }
 #pa-hunt2 :is(select, input[type=number]) { width: 170px; font-variant-numeric: tabular-nums; }
-#pa-hunt2-aviso-modo { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--line); }
+#pa-hunt2-aviso-modo { max-width: none; margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid var(--line); }
 .pa-hunt2-estado { display: grid; gap: var(--space-1); padding: var(--space-3); white-space: normal; }
 .pa-hunt2-estado p { margin: 0; font-variant-numeric: tabular-nums; }
 #pa-hunt2-melhor { font-weight: 600; }
@@ -327,7 +331,11 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 #twitch-risk, #twitch-error { color: var(--warn); }
 #twitch-status { display: grid; grid-template-columns: max-content auto; gap: var(--space-1) var(--space-2); }
 #twitch-status dd { margin: 0; color: var(--text-dim); }
-#lives-app-panel label:not(.setting) { display: block; margin-block: var(--space-2); }
+#lives-app-panel label:not(.setting) {
+  display: flex; align-items: center; gap: var(--space-2); min-height: 32px; margin-block: var(--space-2); cursor: pointer;
+}
+#livesAppRisk { width: 18px; height: 18px; margin: 0; accent-color: var(--signal); }
+#livesAppRisk:focus-visible, :is(#lives-app-panel, #pa-hunt2, #estrito-sites-card, #performance) input.switch:focus-visible { outline-offset: 2px; }
 #lives-app-risk { color: var(--warn); line-height: 1.55; }
 .lives-app-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 #livesAppMemoryWarning { color: var(--warn); }
