@@ -88,7 +88,7 @@ test('o texto final passa pelo filtro do registro: e-mail, token, senha, cookie,
     'abcdefgh123456', 'Yuri', 'Silva', win('Users') + B, '<usuario>']) assert.ok(!out.includes(secret), secret + ' vazou');
   assert.equal(out.split('\n').filter(line => /^\d{4}-\d{2}-\d{2}T/.test(line)).length, 8, 'as oito linhas do registro entraram');
   for (const kept of ['login de <e-mail> recusado', 'token <oculto>', 'salvar em ' + PROFILE + win('', 'AppData', 'Roaming', 'PokeIdleMulti', 'preferences.json'),
-    'Conta 01 (<conta>): senha=<oculto>', "falha ao abrir 'https://pokeidle.io/?…'", 'Cookie: <oculto>', 'perfil de <conta> em ' + PROFILE + win('', 'x'),
+    'Conta 01 (<conta>): senha=<oculto>', "falha ao abrir 'https://pokeidle.io'", 'Cookie: <oculto>', 'perfil de <conta> em ' + PROFILE + win('', 'x'),
     'Authorization: <oculto>']) assert.ok(out.includes(kept), 'falta ' + kept);
 });
 
@@ -97,7 +97,7 @@ test('a pasta do usuário do Windows vira %USERPROFILE%: qualquer usuário em C:
   assert.equal(cleaned('em ' + win('C:', 'Users', 'Yuri Silva', 'AppData', 'Roaming', 'x.js') + ':10:5'), 'em ' + PROFILE + win('', 'AppData', 'Roaming', 'x.js') + ':10:5');
   assert.equal(cleaned(win('C:', 'Users', 'Yuri')), PROFILE, 'sem a barra final e sem mais nada depois');
   assert.equal(cleaned('c:/users/maria-2024/Downloads/a.txt'), PROFILE + '/Downloads/a.txt', 'sem diferenciar maiúsculas, com a outra barra');
-  assert.equal(cleaned('file:///C:/Users/Yuri/x.html?x=1'), 'file:///' + PROFILE + '/x.html?…');
+  assert.equal(cleaned('file:///C:/Users/Yuri/x.html?x=1'), 'file://');
   assert.equal(cleaned('já no registro: <usuario>' + win('', 'AppData', 'x')), 'já no registro: ' + PROFILE + win('', 'AppData', 'x'), 'uma notação só no relatório');
   assert.equal(cleaned('em ' + win('D:', 'Perfis', 'João da Silva', 'AppData', 'x'), { home: joao }), 'em ' + PROFILE + win('', 'AppData', 'x'), 'perfil fora de Users, pela pasta real');
   assert.equal(cleaned('em D:/Perfis/João da Silva/AppData/x', { home: joao }), 'em ' + PROFILE + '/AppData/x', 'a pasta real também aceita a outra barra');
