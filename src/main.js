@@ -90,12 +90,14 @@ const privateSet = windowsMemory.sampler(() => app.getAppMetrics(),
   () => appLog.warn('memoria', 'Não foi possível ler o working set privado.'));
 let profileUndo = null;
 const autoHunt = require('./auto-hunt');
+const huntV2 = require('./hunt-v2');
 const { createExecutor } = require('./hunt-executor');
 const schedule = require("./schedule");
 const shortcuts = require("./shortcuts");
 let shortcutWarning = '', capturingShortcut = false;
 const setup = require('./setup');
 let config = { setupDone: setup.completed(fs.existsSync(configPath)), shortcuts: {...shortcuts.defaults}, appearance: appearanceOf(), performanceProfile: 'Equilibrado', schedules: schedule.normalize(null), rail: normalizeRail(), focusColumn: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
+  huntV2: huntV2.carregar(),
   autoHunt: [false, false, false, false], huntAttempts: [[], [], [], []],
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, kick: true, objetivos: true },
@@ -133,6 +135,7 @@ try {
   config.twitch = normalizeConfig(saved.twitch);
   config.objectives = { tasks: sanitizeTasks(saved.objectives?.tasks) };
   // A simulação antiga e backups nunca autorizam navegar. Consentimento só nesta sessão.
+  config.huntV2 = huntV2.carregar(saved.huntV2);
   config.huntAttempts = autoHunt.history(saved.huntAttempts);
   config.schedules = schedule.normalize(saved.schedules);
   config.accountCount = saved.accountCount === 3 ? 3 : 4;
@@ -891,7 +894,7 @@ function state() {
     rareLines: rareWriteFailed ? [...rare.lines(), 'Falha ao salvar; nova tentativa automática.'] : rare.lines(), memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, page, addressOpen: page !== 'contas', headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
     id: i, manualEnabled: config.enabled[i], hibernated: config.enabled[i] && !a.view, name: config.names[i], color: config.colors[i], recovery: recovery[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
     sniper: { enabled: config.sniper.enabled[i], loaded: sniper.loaded(i) }, hunt: { enabled: config.hunt.enabled[i], loaded: hunt.loaded(i) },
-    autoHunt: autoHuntStatus[i],
+    autoHunt: autoHuntStatus[i], autoHuntV2: huntMotor.estado(i),
     ultra: ultra.stateOf(i), passe: passe.stateOf(i), passeAuto: config.passeAuto[i], passeRemind: config.passeRemind[i] !== false, daily: dailyOf(i), game: a.view ? monitor.accountState(i) : null,
     torreAuto: { enabled: config.torreAuto.enabled[i], alvo: config.torreAuto.alvo[i], hour: config.torreAuto.hour[i], remind: config.torreAuto.remind[i] !== false, remindHour: config.torreAuto.remindHour[i], status: torreAuto.status(i) },
     alerts: { windows: config.accountAlerts.windows[i] !== false, remote: config.accountAlerts.remote[i] !== false }, position: config.order.indexOf(i),
@@ -943,7 +946,7 @@ function publishCards() {
       view.webContents.send('state', { appearance: config.appearance, column: { ...config.focusColumn, rows, shortcut: config.shortcuts.collapse } }); return;
     }
     view.webContents.send('state', {
-      appearance: config.appearance, cards: selected === null && plan.cards.includes(id) ? [cardOf({ id, name: config.names[id], color: config.colors[id], state: monitor.accountState(id) })] : []
+      appearance: config.appearance, cards: selected === null && plan.cards.includes(id) ? [{ ...cardOf({ id, name: config.names[id], color: config.colors[id], state: monitor.accountState(id) }), autoHuntV2: huntMotor.estado(id) }] : []
     });
   });
 }
@@ -1033,14 +1036,20 @@ const huntExecutor = createExecutor({
   // note encaminha lembretes ao celular; esta atividade é exclusivamente local.
   note: (i, text) => monitor.localNote(i, 'reminders', 'Auto-hunt: ' + text)
 });
+const huntMotor = huntV2.criar({
+  rows:config.huntV2, read:huntSample, executor:huntExecutor, save,
+  alert:(id,text)=>monitor.alert(id,'reminders',text)
+});
 function huntSample(i) {
   const enabled = config.autoHunt[i], account = accounts[i], pref = config.schedules[i];
   const wc = account?.view?.webContents;
-  const active = enabled && !closing && config.enabled[i] && i < config.accountCount &&
+  const v2 = config.huntV2[i].pref;
+  const active = (enabled || v2.sugerirHunt) && !closing && config.enabled[i] && i < config.accountCount &&
     !!wc && !wc.isDestroyed() && !changingAccounts.has(i);
   const sample = active ? gameStates.get(i)?.autoHuntSnapshot() : null;
   return {
     ...sample, enabled, active, wc, base:config.url, attempts:config.huntAttempts[i],
+    switchEnabled:enabled && v2.sugerirHunt && v2.modo === 'trocar' && config.hunt.enabled[i] && hunt.loaded(i),
     document:account?.huntDocument, locked:gate.locked,
     expanded: selected === i, inSchedule: !pref.enabled || schedule.inside(pref, new Date()),
     towerPending: active && (torreSwap.busy(i) || torreAuto.busy(i) || choiceRunner.blocked(i) ||
@@ -1053,6 +1062,7 @@ function huntSample(i) {
   };
 }
 function observeAutoHunt(i, manual = false) {
+  if (manual || gate.locked) huntMotor.interromper(i);
   if (!config.autoHunt[i] && autoHuntStatus[i]?.enabled === false) return;
   autoHuntStatus[i] = huntExecutor.observe(i,manual);
 }
@@ -1897,10 +1907,34 @@ else {
         if (value ?? (page === 'contas')) openSection('settings'); else page = 'contas';
         layout(); updateMetrics(); if (page !== 'contas') void monitor.probeAll(); else railView?.webContents.focus();
       }
+      else if (command === 'auto-hunt-v2-config') {
+        if (!allowed('ui',command,value,gate.locked) || value.id >= config.accountCount)
+          throw Error('Conta ou preferência inválida');
+        const {id,...pref} = value;
+        if (pref.modo === 'trocar') {
+          if (!config.autoHunt[id] || !pref.sugerirHunt) throw Error('Ative o retorno e as sugestões nesta conta.');
+          const atual = config.huntV2[id].pref, conta = accounts[id];
+          const resposta = await dialog.showMessageBox(win,{
+            type:'warning', title:'Auto-hunt · Conta '+(id+1),
+            message:'Permitir trocas automáticas nesta conta até fechar o app?',
+            detail:'O app pode interromper sua hunt e recarregar o jogo pelo destino indicado pela /hunt. Os sinais são experimentais e podem estar errados. Não verifica equipe, itens, janelas nem acesso à área. Até 3 tentativas por hora, incluindo retornos.',
+            buttons:['Cancelar','Permitir trocas'], defaultId:0, cancelId:0
+          });
+          if (resposta.response !== 1) return state();
+          if (gate.locked || closing || id >= config.accountCount || accounts[id] !== conta ||
+              !config.autoHunt[id] || config.huntV2[id].pref !== atual) throw Error('Conta ou preferência alterada.');
+        }
+        huntMotor.configurar(id,pref);
+      }
       else if (command === 'auto-hunt') {
         if (!allowed('ui', command, value, gate.locked) || value.id >= config.accountCount)
           throw Error('Conta ou preferência inválida');
         config.autoHunt[value.id] = value.enabled;
+        if (!value.enabled) {
+          const row = config.huntV2[value.id];
+          row.pref = {...row.pref,modo:'sugerir'};
+          huntMotor.interromper(value.id);
+        }
         observeAutoHunt(value.id);
       }
       else if (command === 'torre-escolha') {
@@ -2219,6 +2253,16 @@ else {
     idleTimer.unref(); app.once('will-quit', () => clearInterval(idleTimer));
     trayControl.sync();
     monitor.start();
+    const huntTimer = setInterval(() => {
+      if (closing || gate.locked || !config.huntV2.some(row=>row.pref.sugerirHunt)) return;
+      accounts.forEach((_,i) => {
+        if (config.huntV2[i].pref.sugerirHunt) void huntMotor.tick(i).then(()=>{
+          if (!closing && !gate.locked) publish();
+        }).catch(()=>huntMotor.interromper(i));
+      });
+    },30000);
+    huntTimer.unref();
+    app.once('will-quit',()=>clearInterval(huntTimer));
     // Chave do vigia da Kick: criada uma vez e guardada (o script instalado no Firefox usa a mesma).
     if (!config.kick.token) { config.kick.token = crypto.randomBytes(16).toString('hex'); try { save(); } catch { /* Tenta de novo na próxima abertura. */ } }
     void applyKick();

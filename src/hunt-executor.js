@@ -91,6 +91,8 @@ function createExecutor({ read, persist, note, now = Date.now, later = setTimeou
     return t.base;
   }
   function check(t, x, at) {
+    if (t.switching && (!x.switchEnabled || x.tower || x.arena || x.safari || x.mystic || x.home || x.modal || x.problem))
+      return fail(t,'Troca interrompida.');
     if (!x.enabled || !x.active || x.locked || !x.inSchedule || x.manual || x.expanded ||
         x.wc !== t.wc || t.wc.isDestroyed() || x.towerPending || x.busy)
       return fail(t,'Retorno interrompido.');
@@ -122,7 +124,7 @@ function createExecutor({ read, persist, note, now = Date.now, later = setTimeou
       t.deadline = at + 300000;
       owner = null;
       watch(t);
-      note(t.id,'Volta à hunt confirmada. Aguardando XP.');
+      note(t.id,t.switching ? 'Troca confirmada. Aguardando XP.' : 'Volta à hunt confirmada. Aguardando XP.');
     } else if (x.readAt > t.readAt && x.xp > t.xp) end(t,false,'XP voltou a subir.');
   }
   function watch(t) {
@@ -131,7 +133,7 @@ function createExecutor({ read, persist, note, now = Date.now, later = setTimeou
       if (current(t) && deadline === t.deadline) check(t,read(t.id),now());
     }, Math.max(1,deadline-now()))?.unref?.();
   }
-  function observe(id,manual=false) {
+  function observe(id,manual=false,request=null) {
     const x = read(id), at = now();
     if (!states.has(id)) states.set(id,{memory:{attempts:x.attempts || []}});
     const s = states.get(id);
@@ -140,9 +142,12 @@ function createExecutor({ read, persist, note, now = Date.now, later = setTimeou
       check(s.token,{...x,manual},at);
       if (s.token) return status(false,s.token.confirmed ? 'Aguardando XP' : 'Confirmando retorno');
     }
+    if (request && (!request.slug || typeof request.accepted !== 'function'))
+      return status(false,'Pedido inválido');
     const previous = s.memory;
     const evaluate = (sample, reservation) => decide({...sample, manual, memory:previous,
-      busy:sample.busy || (busy() && owner !== reservation) || armed.has(sample.wc), shortcut:true},now());
+      switchEnabled: sample.switchEnabled && !!request && request.valid(sample,now()),
+      busy:sample.busy || (busy() && owner !== reservation) || armed.has(sample.wc), shortcut:true},now(),request?.slug);
     const unchanged = sample => sample.base === x.base && sample.wc === x.wc &&
       sample.document === x.document && sample.connection === x.connection && sample.slug === x.slug &&
       validPage(x.wc,x.base) && !x.wc.isLoadingMainFrame() && !new URL(x.wc.getURL()).searchParams.has('hunt');
@@ -155,7 +160,7 @@ function createExecutor({ read, persist, note, now = Date.now, later = setTimeou
         return status(false,'Retorno cancelado na conferência.');
       }
       const base = new URL('/',x.base).href;
-      const t = {id,wc:x.wc,base,url:base+'?hunt='+d.slug,slug:d.slug,connection:x.connection,
+      const t = {id,switching:!!request,wc:x.wc,base,url:base+'?hunt='+d.slug,slug:d.slug,connection:x.connection,
         start:at,deadline:at+60000,stamp:require('node:crypto').randomUUID()};
       s.memory = d.memory;
       owner = s.token = t;
@@ -171,8 +176,14 @@ function createExecutor({ read, persist, note, now = Date.now, later = setTimeou
         armed.set(t.wc,t);
         watch(t);
         Promise.resolve(t.wc.loadURL(t.url)).then(()=>settled(t,true),()=>settled(t,false));
-        note(id,'Retorno à última hunt solicitado.');
-      } catch { settled(t,false); }
+        // loadURL aceitou o pedido (não é confirmação de chegada).
+        t.accepted = true;
+        request?.accepted(now());
+        note(id,request ? 'Troca de hunt solicitada.' : 'Retorno à última hunt solicitado.');
+      } catch {
+        if (armed.get(t.wc) === t && request && t.accepted) fail(t,'Falha ao salvar a troca.');
+        else settled(t,false);
+      }
       return status(s.memory.failed,s.memory.failed ? s.reason : 'Confirmando retorno');
     }
     s.memory = d.memory;
@@ -182,6 +193,7 @@ function createExecutor({ read, persist, note, now = Date.now, later = setTimeou
     const t = armed.get(wc);
     if (t && (t.loaded || !current(t))) void clean(t);
   }
-  return {busy,observe,refresh,committed,stopped};
+  const available = id => !busy() && !states.get(id)?.token && !states.get(id)?.memory.failed;
+  return {busy,available,observe,refresh,committed,stopped};
 }
 module.exports = { createExecutor, validPage };

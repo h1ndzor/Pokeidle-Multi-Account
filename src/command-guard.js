@@ -36,6 +36,7 @@ function allowed(origin, command, value, locked = false) {
   if (command === 'release-notes-dismiss') return origin === 'ui' && value === undefined;
   if (command === 'profile-apply') return origin === 'ui' && require('./performance-profiles').valid(value);
   if (command === 'profile-undo') return origin === 'ui' && value === undefined;
+  if (command === 'auto-hunt-v2-config') return origin === 'ui' && require('./hunt-v2').comando(value);
   if (command === 'auto-hunt') return origin === 'ui' && !!value && typeof value === 'object' &&
     !Array.isArray(value) && Object.keys(value).length === 2 && Object.hasOwn(value, 'id') && Object.hasOwn(value, 'enabled') &&
     Number.isInteger(value.id) && value.id >= 0 && value.id < 4 && typeof value.enabled === 'boolean';

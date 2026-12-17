@@ -188,3 +188,43 @@ test('sem nova leitura válida não confirma retorno',async()=>{
   h.tick(10,0,{connection:Symbol(),place:'hunt',readAt:undefined});assert.ok(h.e.busy());
   assert.ok(h.tick(60000).paused);
 });
+
+test('troca compartilha reserva, limpeza, confirmação por slug e vigia de XP', async()=>{
+  const h=setup(), stamps=[];
+  Object.assign(h.x,{place:'hunt',welcomed:true,switchEnabled:true});
+  const request={slug:'nova',valid:()=>true,accepted:t=>stamps.push(t)};
+  h.e.observe(0,false,request);
+  assert.deepEqual(h.events,['saved',base+'?hunt=nova']);
+  assert.deepEqual(stamps,[1000000]);
+  assert.equal(h.e.available(1),false);
+  h.tick(10,1,{place:'hunt',welcomed:true,switchEnabled:true});
+  h.e.observe(1,false,request);
+  assert.equal(stamps.length,1);
+  await h.finish();
+  assert.equal(h.w.url,base);
+  h.tick(10,0,{connection:Symbol(),slug:'nova'});
+  assert.equal(h.e.available(1),true);
+  assert.equal(h.e.available(0),false);
+  h.tick(10,0,{xp:11});
+  assert.ok(h.e.available(0));
+});
+test('veto na última conferência não carimba troca; falha pausa',()=>{
+  const h=setup();
+  Object.assign(h.x,{place:'hunt',welcomed:true,switchEnabled:true});
+  let accepted=false;
+  const result=h.e.observe(0,false,{slug:'nova',valid:()=>!h.events.length,accepted:()=>{accepted=true;}});
+  assert.deepEqual(h.events,['saved']);
+  assert.equal(accepted,false);
+  assert.ok(result.paused);
+  assert.ok(!h.e.available(0));
+});
+test('troca exige consentimento, hunt atual, amostra recente e mesmos vetos',()=>{
+  for(const patch of [{switchEnabled:false},{enabled:false},{place:'centro'},{welcomed:false},
+    {arena:true},{tower:true},{towerPending:true},{safari:true},{mystic:true},{home:true},
+    {locked:true},{busy:true},{inSchedule:false},{expanded:true},{readAt:1},{xp:null},{slug:'nova'}]){
+    const h=setup();
+    Object.assign(h.x,{place:'hunt',welcomed:true,switchEnabled:true},patch);
+    h.e.observe(0,false,{slug:'nova',valid:()=>true,accepted:()=>{}});
+    assert.deepEqual(h.events,[],JSON.stringify(patch));
+  }
+});
