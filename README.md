@@ -9,7 +9,7 @@ O app abre em **Contas**. No trilho, os atalhos das contas ficam agrupados abaix
 - **Painel:** contas com problema primeiro, pulso das contas, próximo objetivo, CPU e RAM, e cinco avisos recentes. Passe o mouse ou use Tab para chegar a **Ampliar**, **Recarregar** e **Silenciar**.
 - **Contas:** volta aos jogos. É a única página que mostra as telas do jogo.
 - **Objetivos** e **Atividade:** tarefas diárias e semanais, e histórico de avisos da sessão, respectivamente.
-- **Farming:** Twitch (experimental), Lives no app (experimental), Kick e Lives e links.
+- **Farming:** Twitch (experimental), Lives no app (experimental), Kick e Lives e links. Lives no app começa desligado.
 - **Automação:** Diárias, Torre, Passe, Rotom Sniper e /hunt.
 - **Ajustes:** opções das contas, alertas e recuperação, Desempenho, Atualizações, Sobre, Registro de erros e Backup. Troque a paleta em **Ajustes → Aparência**: **Gelo**, **Brasa** ou **Névoa**. A seção **Sobre** mostra as versões do app e dos componentes e, depois de cada atualização, as **novidades da versão**; a **Registro de erros** guarda o que aconteceu com o app e com as contas; a **Backup** salva as configurações do app num arquivo e devolve elas dele. Use **Esc** para voltar aos jogos.
 

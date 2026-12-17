@@ -2,6 +2,17 @@
 
 **Esta é uma beta e pode ter bugs.** As opções novas começam desligadas; o relatório flutuante começa fechado.
 
+## 1.1.0-beta.1 — pré-lançamento
+
+- As novas opções começam desligadas.
+- **Lives no app (experimental):** abra lives oficiais em janelas ocultas e sem som, com até 2 na Twitch e 4 na Kick. Dá para usar 160p, ligar a economia de dados, esconder o chat e ativar o vigia de memória.
+- **Recompensas e login:** baú automático, saldo de pontos e Daily Reward da Kick são opcionais. Há um botão para sair da Twitch e da Kick no app. Ainda não sabemos se os pontos contam.
+- **Auto hunt v2 (experimental):** por conta, mostra a melhor hunt e o evento de XP. Por padrão, só sugere; trocar sozinho exige confirmação. Ainda está em teste.
+- **Modo estrito de sites:** opção para restringir os sites que as contas podem abrir.
+- **Ocultar jogos ao minimizar:** opção experimental para esconder os jogos quando o app é minimizado.
+- **Segurança:** Electron atualizado, downloads bloqueados nas contas, importação de extensões mais rígida e Registro de erros sem endereços.
+- **Visual:** textos mais claros, contraste melhor e revisão da navegação pelo teclado.
+
 ## 1.0.0-beta.9 — pré-lançamento
 
 - Os botões de copiar link ou código dentro do jogo agora funcionam só no site do PokeIdle. Nos outros sites, a cópia continua bloqueada.
