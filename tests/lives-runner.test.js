@@ -33,7 +33,7 @@ function fixture(memory) {
 
 test('nada ao iniciar, habilitar ou desbloquear; parada também fecha o login e invalida consentimento', () => {
   const f = fixture();
-  const initial = { autoBau:false, mostrarPontos:false, dailyKick:false, acceptedRisk:false, enabled:false, maxTwitch:1, maxKick:1, quality160:false,
+  const initial = { logoutStatus:'idle', autoBau:false, mostrarPontos:false, dailyKick:false, acceptedRisk:false, enabled:false, maxTwitch:1, maxKick:1, quality160:false,
     saveData:false, hideChat:false, memoryGuard:false, memoryWarning:false, error:'', lives:[] };
   assert.deepEqual(f.state(),initial);
   f.send('open');
@@ -120,7 +120,8 @@ test('integração do main: guard, estado da UI, bloqueio, saída e atualizaçã
   const main = fs.readFileSync(require.resolve('../src/main'), 'utf8');
   assert.match(main,/function enterLock\(\) \{\s*livesApp\.stop\(\)/);
   assert.match(main,/livesApp: livesApp\.state\(\)/);
-  assert.match(main,/closing \|\| !allowed\('ui', command, value, gate\.locked\).*\n\s*livesApp\.command/);
+  assert.match(main,/closing \|\| !allowed\('ui', command, value, gate\.locked\).*\n\s*if \(command === 'lives-app-logout'\) \{\s*await livesApp\.logout\(\(\) => dialog\.showMessageBoxSync/);
+  assert.match(main,/defaultId: 0, cancelId: 0,[\s\S]*?clearLives\(session\)[\s\S]*?else livesApp\.command/);
   assert.match(main,/before-quit-for-update.*livesApp\.stop/);
   assert.match(main,/app\.on\('before-quit'.*livesApp\.stop/);
   assert.match(main,/closing = true;\s*livesApp\.stop/);
@@ -356,4 +357,37 @@ test('revogar aceite entre rastreador e confirmação fecha a live e cancela o D
   f.tick();
   await settle();
   assert.equal(calls, 1);
+});
+
+test('Sair exige confirmação, fecha players e login antes de limpar e impede reabertura', async () => {
+  const f = fixture();
+  f.send('config', config); f.send('login','kick'); f.send('open');
+  let cleared = 0;
+  await f.logout(() => false, () => cleared++);
+  assert.equal(cleared, 0);
+  assert.ok(f.windows.length && f.windows.every(w => !w.dead));
+  await f.logout(() => true, async () => {
+    cleared++;
+    assert.ok(f.windows.every(w => w.dead));
+    assert.equal(f.state().logoutStatus, 'clearing');
+    f.send('config', config);
+    assert.equal(f.state().enabled, false);
+    await f.logout(() => true, () => cleared++);
+  });
+  assert.equal(cleared, 1);
+  assert.equal(f.state().logoutStatus, 'done');
+  await f.logout(() => true, async () => { throw Error('interno'); });
+  assert.equal(f.state().logoutStatus, 'failed');
+  assert.match(f.state().error, /Tente sair/);
+});
+
+test('Sair limpa apenas a partição compartilhada das Lives e detecta falha parcial', async () => {
+  const { clearLives } = require('../src/lives-view');
+  const calls = [];
+  await assert.rejects(clearLives({ fromPartition(id) {
+    calls.push(id);
+    return { clearStorageData: () => calls.push('storage'), clearCache: () => Promise.reject(Error()),
+      clearAuthCache: () => calls.push('auth') };
+  } }), /Falha/);
+  assert.deepEqual(calls, ['persist:pokeidle-lives','storage','auth']);
 });

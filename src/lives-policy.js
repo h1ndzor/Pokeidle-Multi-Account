@@ -44,6 +44,7 @@ function validCommand(command, value) {
         && rewardFlags.every(k => typeof field(value, k) === 'boolean')))
         && ['saveData', 'hideChat', 'memoryGuard'].every(k => typeof field(value, k) === 'boolean')
         && validLimit(field(value, 'maxTwitch'), 2) && validLimit(field(value, 'maxKick'), 4);
+    case 'lives-app-logout':
     case 'lives-app-open': return value === undefined;
     case 'lives-app-login': return value === 'twitch' || value === 'kick';
     case 'lives-app-close':

@@ -164,4 +164,9 @@ function createLivesView({ BrowserWindow, session, parent }) {
   };
 }
 
-module.exports = { createLivesView };
+async function clearLives(session) {
+  const isolated = session.fromPartition(PARTITION);
+  const result = await Promise.allSettled([isolated.clearStorageData(), isolated.clearCache(), isolated.clearAuthCache()]);
+  if (result.some(item => item.status === 'rejected')) throw Error('Falha ao limpar Lives');
+}
+module.exports = { createLivesView, clearLives };

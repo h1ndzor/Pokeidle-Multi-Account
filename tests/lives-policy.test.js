@@ -18,7 +18,7 @@ test('sem consentimento, sem coerção e sem autorização herdada', () => {
 });
 
 test('IPC só da UI desbloqueada; formatos exatos, sem aceitar endereços nem getters', () => {
-  for (const [action, value] of [['config', config], ['open', undefined], ['login','kick'], ['login','twitch'], ['close',tw], ['reload',kick]]) {
+  for (const [action, value] of [['config', config], ['open', undefined], ['logout', undefined], ['login','kick'], ['login','twitch'], ['close',tw], ['reload',kick]]) {
     const cmd = 'lives-app-' + action;
     assert.equal(allowed('ui', cmd, value), true);
     assert.equal(allowed('ui', cmd, value, true), false);

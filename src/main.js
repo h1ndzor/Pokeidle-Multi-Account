@@ -44,7 +44,7 @@ const { buildUserscript, KICK_SCRIPT_VERSION } = require('./kick-userscript');
 const { PARTITION, validCommandConfig, normalizeConfig, isAllowedUrl, createTwitchFarm } = require('./twitch-farm');
 const { createTwitchRunner } = require('./twitch-runner');
 const { createLivesRunner } = require('./lives-runner');
-const { createLivesView } = require('./lives-view');
+const { createLivesView, clearLives } = require('./lives-view');
 const KICK_PORT = 38617;
 const VIOLENTMONKEY_URL = 'https://addons.mozilla.org/firefox/addon/violentmonkey/';
 const browsers = detectBrowsers();
@@ -2003,7 +2003,14 @@ else {
       }
       else if (typeof command === 'string' && command.startsWith('lives-app-')) {
         if (closing || !allowed('ui', command, value, gate.locked)) throw Error('Comando inválido');
-        livesApp.command(command, value);
+        if (command === 'lives-app-logout') {
+          await livesApp.logout(() => dialog.showMessageBoxSync(win, {
+            type: 'warning', buttons: ['Cancelar', 'Sair'], defaultId: 0, cancelId: 0,
+            message: 'Sair da Twitch e da Kick nas Lives do app?',
+            detail: 'As lives serão fechadas e os dados locais de login das duas plataformas serão apagados. As contas do jogo não serão alteradas.'
+          }) === 1 && !gate.locked && !closing, () => clearLives(session));
+          if (closing || gate.locked) return;
+        } else livesApp.command(command, value);
       }
       else if (['twitch-config', 'twitch-watch', 'twitch-login', 'twitch-logout'].includes(command)) {
         await twitchCommand(command, value);
