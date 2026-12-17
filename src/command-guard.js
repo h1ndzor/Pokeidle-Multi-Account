@@ -17,7 +17,7 @@ function allowed(origin, command, value, locked = false) {
     return origin === 'ui' && require('./lives-policy').validCommand(command, value);
   }
   if (command === 'setup-open' || command === 'setup-finish') return origin === 'ui' && value === undefined;
-  if (command === 'estrito-sites') return origin === 'ui' && typeof value === 'boolean';
+  if (command === 'estrito-sites' || command === 'hidden-economy') return origin === 'ui' && typeof value === 'boolean';
   if (command === 'shortcut-capture') return origin === 'ui' && typeof value === 'boolean';
   if (command === 'shortcuts-save') return origin === 'ui' && require('./shortcuts').valid(value);
   if (command === 'update-channel') return origin === 'ui' && require('./update-channel').valid(value);

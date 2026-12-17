@@ -366,6 +366,7 @@ function loadMain(disk) {
   const layout = require('../src/ui-layout'), torre = require('../src/torre-auto');
   // O JSON e o validador usam o mesmo Object.prototype, como no processo principal.
   const context = { JSON, huntV2:require('../src/hunt-v2'), autoHunt: require('../src/auto-hunt'), setup: require('../src/setup'), shortcuts: require('../src/shortcuts'), channels: require('../src/update-channel'), alertRules: require('../src/alert-rules'), periods: require('../src/period-summary'), validPriority: require('../src/kick-priority').validPriority, schedule: require('../src/schedule'), profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
+    hiddenEconomy: require('../src/hidden-economy'),
     choicePrefs: require("../src/torre-escolha-pref").choicePrefs,
     seenVersionOf: require('../src/release-notes').seenVersionOf, // A versão já vista das novidades (release-notes.js).
     QUIET_DEFAULTS: require('../src/quiet-hours').DEFAULTS, // A janela do "Não incomodar" e o modo privacidade (quiet-hours.js).
@@ -430,6 +431,14 @@ test('o carregamento real das preferências (src/main.js) guarda a versão já v
   assert.deepEqual(session.previewFrom(TARGET), { ok: true, quantas: 1, descartadas: 1, erro: '' }, 'a chave é descartada e contada');
   session.apply(onDisk());
   assert.equal(loadMain(disk).seenVersion, '1.0.0-beta.4');
+});
+
+test('hiddenEconomy só liga com true no arquivo local e não muda o modo econômico existente', () => {
+  for (const value of [undefined, false, true, 1, 'true', { enabled: true }]) {
+    const loaded = loadMain(fakeDisk({ [FILE]: JSON.stringify({ hiddenEconomy: value, economy: false }) }));
+    assert.equal(loaded.hiddenEconomy, value === true);
+    assert.equal(loaded.economy, false);
+  }
 });
 
 test('miniReport carrega só booleano verdadeiro e faz a volta pelo backup sem levar a posição', () => {
