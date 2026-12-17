@@ -31,6 +31,7 @@ const periods = require('./period-summary');
 const { createRemoteAlerts, validSecret, validChat, CHANNELS: REMOTE_CHANNELS, DEFAULT_TYPES: REMOTE_DEFAULT_TYPES } = require('./remote-alerts');
 const { createPasse } = require('./passe');
 const { createTorreAuto, TARGETS: TORRE_TARGETS, validHour, ENTRY_HOUR, REMIND_HOUR: TORRE_REMIND_HOUR } = require('./torre-auto');
+const hiddenEconomy = require('./hidden-economy');
 const { allowed, LOG_COMMANDS, BACKUP_COMMANDS, PROBLEM_COMMANDS } = require('./command-guard');
 const { createGoogleLoginLog } = require('./google-login-log');
 const { createAppLog, createBurstGuard, describe, gone, localStamp } = require('./app-log');
@@ -99,6 +100,7 @@ const shortcuts = require("./shortcuts");
 let shortcutWarning = '', capturingShortcut = false;
 const setup = require('./setup');
 let config = { estritoSites: false, setupDone: setup.completed(fs.existsSync(configPath)), shortcuts: {...shortcuts.defaults}, appearance: appearanceOf(), performanceProfile: 'Equilibrado', schedules: schedule.normalize(null), rail: normalizeRail(), focusColumn: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
+  hiddenEconomy: false,
   huntV2: huntV2.carregar(),
   autoHunt: [false, false, false, false], huntAttempts: [[], [], [], []],
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
@@ -151,6 +153,7 @@ try {
   config.startWithWindows = saved.startWithWindows === true;
   config.trayMode = saved.trayMode === true;
   config.economy = saved.economy === true;
+  config.hiddenEconomy = hiddenEconomy.normalize(saved.hiddenEconomy);
   config.keepAwake = saved.keepAwake === true;
   if (saved.sniper && typeof saved.sniper === 'object') {
     if (Array.isArray(saved.sniper.enabled) && saved.sniper.enabled.length === 4) config.sniper.enabled = saved.sniper.enabled.map(v => v !== false);
@@ -892,6 +895,7 @@ function state() {
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
   return { estritoSites: config.estritoSites, setupOpen, shortcuts: config.shortcuts, shortcutWarning, schedules: config.schedules, passwordLock: gate.state(), performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), livesApp: livesApp.state(), kick, reportOpen: Boolean(reportWindow), miniReport: config.miniReport, order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify }, quietHours: { ...config.quietHours, active: isQuiet(config.quietHours, new Date()) }, privateAlerts: config.privateAlerts,
+    hiddenEconomy: config.hiddenEconomy,
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     alertRules: config.alertRules, periodSummary: { ...config.periodSummary }, remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
     rareLines: rareWriteFailed ? [...rare.lines(), 'Falha ao salvar; nova tentativa automática.'] : rare.lines(), memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, page, addressOpen: page !== 'contas', headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
@@ -1151,6 +1155,7 @@ function layout() {
   const order = visibleOrder();
   const plan = lightPlan();
   if (config.lightMode && selected === null) lastActiveAccount = plan.focus;
+  const hideGames = hiddenEconomy.shouldHide(config.hiddenEconomy, win);
   cardsViews.forEach(view => view.setVisible(false));
   accounts.forEach(({ view }, id) => {
     const i = order.indexOf(id); // posição na grade
@@ -1160,7 +1165,7 @@ function layout() {
     if (view.webContents.getZoomFactor() !== zoom) view.webContents.setZoomFactor(zoom);
     const card = selected === null && (recovery[id] || plan.cards.includes(id));
     const visible = (selected === null && !card && plan.draw.includes(id)) || selected === id;
-    view.setVisible(visible);
+    hiddenEconomy.apply(view, visible, hideGames);
     if (card) {
       const target = cardsViews[id];
       target.setBounds(slotRect({ mode: config.viewMode, count: config.accountCount === 3 ? 3 : 4, index: i, ...slot }));
@@ -1325,6 +1330,7 @@ function createAccount(i) {
       if (isMainFrame && code !== -3) { account.loadFailed = true; account.status = `Erro: ${description}`; account.health.fail(account.status, code > -200, 'código ' + code); publish(); }
     });
     wc.on('render-process-gone', (_event, details) => { if (closing) return; account.health.fail('Página interrompida', true, gone(details)); account.status = 'Página interrompida. Use ↻.'; publish(); });
+    if (hiddenEconomy.shouldHide(config.hiddenEconomy, win)) view.setVisible(false);
     win.contentView.addChildView(view);
     return account;
 }
@@ -2038,6 +2044,12 @@ else {
         try { save(); } catch (error) { config.trayMode = previous; throw error; }
         trayPopup?.closePopup();
         trayControl.sync();
+      }
+      else if (command === 'hidden-economy') {
+        if (!allowed('ui', command, value, gate.locked)) throw Error('Valor inválido.');
+        const previous = config.hiddenEconomy; config.hiddenEconomy = value;
+        try { save(); } catch (error) { config.hiddenEconomy = previous; throw error; }
+        layout();
       }
       else if (command === 'economy') {
         if (typeof value !== 'boolean') throw new Error('Valor inválido');
