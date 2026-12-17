@@ -48,14 +48,23 @@ function coletar(campos) {
 }
 const code = '(' + coletar.toString() + ')(' + JSON.stringify(CAMPOS) + ')';
 
-async function ler({wc,base}) {
+// A API não cancela scripts já enviados. Expirar a espera sem empilhar
+// novas chamadas no mesmo documento se o renderer deixar de responder.
+const pendentes = new WeakMap();
+async function ler({wc,base,document}) {
   try {
     if (!validPage(wc,base)) return null;
     const frame = wc.mainFrame, href = wc.getURL();
     const ok = () => validPage(wc,base) && wc.mainFrame === frame && wc.getURL() === href &&
       !wc.isLoadingMainFrame() && !new URL(href).searchParams.has('hunt');
-    if (!ok()) return null;
-    const raw = await wc.executeJavaScriptInIsolatedWorld(1,[{code}]);
+    if (!ok() || (pendentes.has(wc) && pendentes.get(wc) === document)) return null;
+    const leitura = wc.executeJavaScriptInIsolatedWorld(1,[{code}]);
+    pendentes.set(wc,document);
+    const liberar = () => { if (pendentes.get(wc) === document) pendentes.delete(wc); };
+    let timer;
+    const limite = new Promise(resolve => { timer = setTimeout(resolve,10000,null); });
+    const raw = await Promise.race([Promise.resolve(leitura).finally(liberar),limite])
+      .finally(()=>clearTimeout(timer));
     if (!ok() || !raw) return null;
     const evento = parseEvento(raw.evento);
     const ranking = normalizarRanking(raw.ranking);
@@ -69,7 +78,10 @@ async function ler({wc,base}) {
     // "id" pode ser de área, não de hunt. Para navegar só aceitamos slug
     // explícito e unívoco, com viabilidade também explícita.
     const slugs = new Set();
-    let confiavel = true;
+    let confiavel = semEvento || (legivel &&
+      (raw.evento.texto.match(/xp/gi) ?? []).length === Number(evento.bonusXp > 0) &&
+      (raw.evento.texto.match(/%/g) ?? []).length ===
+        [evento.bonusXp,evento.bonusFarm,evento.bonusShiny].filter(n=>n>0).length);
     for (const row of raw.ranking ?? []) {
       const unico = key => CAMPOS[key].filter(k=>Object.hasOwn(row,k)).length === 1;
       if (!unico('liberada')) confiavel = false;
@@ -79,6 +91,11 @@ async function ler({wc,base}) {
       if (!CAMPOS.inviavel.some(k=>[0,'0','false'].includes(row[k])) ||
           !unico('slug') || !row.slug || slugs.has(row.slug) ||
           !unico('regiao') || !unico('nivel') || !unico('xpH') || !unico('abatesH')) confiavel = false;
+      const numeros = CAMPOS.outland.filter(k=>Object.hasOwn(row,k));
+      const regiao = String(row[CAMPOS.regiao.find(k=>Object.hasOwn(row,k))]);
+      const sufixo = /^outland[-\s]+(\d+)$/i.exec(regiao.trim());
+      if (numeros.length && (numeros.length !== 1 || !/^[1-9]\d{0,3}$/.test(row[numeros[0]]) ||
+          (sufixo && Number(sufixo[1]) !== Number(row[numeros[0]])))) confiavel = false;
       slugs.add(row.slug);
     }
     confiavel = confiavel && slugs.size === ranking.length &&

@@ -56,3 +56,16 @@ test('valida origem, frame e URL nos dois lados da espera',async()=>{
   assert.equal(await ler(p),null);
   assert.equal(p.wc.raw,undefined);
 });
+test('não empilha leitura no documento pendente nem autoriza Outland ou bônus ambíguos',async()=>{
+  const p=page();
+  const espera=Promise.withResolvers();
+  let chamadas=0;
+  p.wc.executeJavaScriptInIsolatedWorld=()=>{chamadas++;return espera.promise;};
+  const primeira=ler(p);
+  assert.equal(await ler(p),null);
+  assert.equal(chamadas,1);
+  espera.resolve(null);
+  assert.equal(await primeira,null);
+  assert.ok(!(await ler(page([{...row,outland:2}]))).confiavel);
+  assert.ok(!(await ler(page([row],'Evento! +500% XP e +10% XP'))).confiavel);
+});

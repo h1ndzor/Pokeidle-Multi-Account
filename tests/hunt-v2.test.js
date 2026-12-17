@@ -119,3 +119,15 @@ test('veto durante leitura, intervenção, troca de documento ou sinal duvidoso:
   h.leitor=()=>null;
   assert.equal((await h.tick()).acao,'esperar');
 });
+test('relógio parado, outra conexão ou autorização revogada nunca executam troca',async()=>{
+  for (const veto of ['parado','conexao','consentimento','limite']) {
+    const h=setup();h.arm();
+    if (veto==='parado') h.override={evento:{ativo:true,bonusXp:500,bonusFarm:0,bonusShiny:0,restaSegundos:5000}};
+    await h.tick();
+    if (veto==='conexao') h.x.connection=Symbol();
+    if (veto==='consentimento') h.x.enabled=false;
+    if (veto==='limite') h.rows[0].intervalo.aceitas=Array(3).fill(inicio-900000);
+    assert.equal((await h.tick()).acao,'esperar');
+    assert.deepEqual(h.urls,[]);
+  }
+});

@@ -123,7 +123,14 @@ function criar({rows,read,executor,save,alert,now=Date.now,leitor=ler}) {
           let aceito = false;
           const status = executor.observe(id,false,{
             slug:decisao.destino,
-            valid:(sample,t)=>mesmo(sample,t) && analisar(row,sinal,sample,t).acao === 'trocar',
+            valid(sample,t) {
+              if (!mesmo(sample,t)) return false;
+              const restante = evento.restaSegundos - Math.floor((t-inicio)/1000);
+              if (evento.ativo && restante <= 0) return false;
+              const atualizado = evento.ativo ? {...sinal,evento:{...evento,restaSegundos:restante}} : sinal;
+              const nova = analisar(row,atualizado,sample,t);
+              return nova.acao === 'trocar' && nova.objetivo === decisao.objetivo && nova.destino === decisao.destino;
+            },
             accepted(t) {
               aceito = true;
               row.intervalo = intervalo.registrarAceite(row.intervalo,t);
