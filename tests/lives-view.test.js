@@ -153,3 +153,26 @@ test('economia e CSS só nas lives; preservam APIs, mídia e login e podem mudar
   assert.ok(!s.cancel(2,'image',image));
   assert.ok(s.cancel(2,'image','https://evil.test/a.png'));
 });
+
+test('PID lido a cada consulta e recarga só na própria página pronta da live', async () => {
+  const { windows, open } = fixture();
+  const live = open(tw), login = open({ platform:'kick' });
+  assert.equal(live.pid(),null);
+  await settle();
+  const wc = windows[0].webContents;
+  let count = 0, pid = 81;
+  wc.getOSProcessId = () => pid;
+  wc.isLoadingMainFrame = () => false;
+  wc.reload = () => count++;
+  assert.equal(login.pid(),null);
+  assert.equal(login.reload(),false);
+  assert.equal(live.pid(),81);
+  pid = 101;
+  assert.equal(live.pid(),101);
+  assert.ok(live.reload());
+  wc.mainFrame.url = 'https://www.twitch.tv/other';
+  assert.equal(live.reload(),false);
+  assert.equal(count,1);
+  live.destroy();
+  assert.equal(live.pid(),null);
+});

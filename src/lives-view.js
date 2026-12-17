@@ -148,6 +148,12 @@ function createLivesView({ BrowserWindow, session, parent }) {
     }
     return {
       destroy, setOptions,
+      pid: () => !login && ready && alive() ? wc.getOSProcessId() : null,
+      reload() {
+        if (login || !ready || !alive() || !allowedPage(target, wc.mainFrame.url) || wc.isLoadingMainFrame()) return false;
+        wc.reload();
+        return true;
+      },
       read: () => ready ? run('(' + playerStatus.toString() + ')()') : 'desconhecido'
     };
   };
