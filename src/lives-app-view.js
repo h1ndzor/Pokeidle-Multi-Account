@@ -2,6 +2,8 @@
 (() => {
   const PLATFORMS = { twitch: 'Twitch', kick: 'Kick' };
   const STATUS = { tocando: 'tocando', pausado: 'pausado', 'mudo-no-player': 'sem som no player', desconhecido: 'verificando' };
+  const LOGOUT = { clearing: 'Saindo…', done: 'Pronto: logins apagados.', failed: 'Não foi possível sair. Tente de novo.' };
+  const logoutStatusOf = value => value === 'clearing' || value === 'done' || value === 'failed' ? value : 'idle';
   const limit = (value, cap) => Number.isInteger(value) && value >= 0 && value <= cap ? value : 1;
   const points = value => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
   const iso = value => typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : null;
@@ -31,6 +33,7 @@
         }))
       : [];
     return { ...config, canUse: config.enabled, lives,
+      logoutStatus: logoutStatusOf(state.logoutStatus),
       memoryWarning: state.memoryWarning === true,
       error: typeof state.error === 'string' ? state.error : '' };
   }
@@ -45,6 +48,7 @@
     return String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0');
   }
   const api = { configFrom, viewOf, pointsText, timeText,
+    logoutText: status => LOGOUT[status] ?? '',
     platformName: platform => PLATFORMS[platform] ?? '',
     statusText: status => STATUS[status] ?? STATUS.desconhecido };
   if (typeof module !== 'undefined') module.exports = api;

@@ -184,6 +184,10 @@
                 <p id="livesAppMemoryWarning" class="lives-app-warning" role="status" hidden>A memória do computador está acima de 85%.</p>
                 <div id="livesAppList"></div>
               </div>
+              <div class="card" id="livesAppLogoutCard"><h3>Sair das Lives no app</h3>
+                <p>Apaga o login da Twitch e da Kick guardado só para as Lives no app.</p>
+                <div class="settings-actions"><button type="button" id="livesAppLogout">Sair da Twitch e da Kick</button><span id="livesAppLogoutStatus" role="status" aria-live="polite"></span></div>
+              </div>
             </section>
             <section id="objectives-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-objectives" tabindex="-1" hidden>
               <div class="section-head"><h2>Objetivos</h2></div>
@@ -575,6 +579,7 @@
               </div>
               <div class="card">
                 <label class="setting"><span class="setting-text"><strong>Modo econômico (experimental)</strong><small>Reduz animações e temporizadores das páginas em segundo plano ou com o app minimizado. Pode afetar a caça e conexões; desative se notar atrasos.</small></span><input id="economy" type="checkbox" class="switch"></label>
+                <label class="setting"><span class="setting-text"><strong>Ocultar jogos ao minimizar ou esconder a janela (experimental)</strong><small>Oculta as telas das contas enquanto a janela está minimizada ou na bandeja. Pode reduzir o uso de recursos.</small></span><input id="hidden-economy" type="checkbox" class="switch"></label>
                 <label class="setting"><span class="setting-text"><strong>Modo leve (experimental)</strong><small>No grid, só a conta em foco mostra o jogo; as outras viram um cartão com os números. A caça continua nas contas escondidas. Clique no cartão para trocar a conta em foco.</small></span><input id="light-mode" type="checkbox" class="switch"></label>
                 <label class="setting"><span class="setting-text"><strong>Impedir que o PC suspenda com o app aberto</strong><small>Mantém o Windows acordado para a caça continuar à noite. A tela ainda pode apagar normalmente; vale enquanto o app estiver aberto.</small></span><input id="keep-awake" type="checkbox" class="switch"></label>
                 <label class="setting"><span class="setting-text"><strong>Fechar = esconder na bandeja</strong><small>Fechar a janela só esconde o app: as contas continuam caçando. Para fechar de verdade, use Sair no ícone perto do relógio do Windows.</small></span><input id="tray-mode" type="checkbox" class="switch"></label>
@@ -656,6 +661,10 @@
                 <div class="settings-actions"><button class="action-primary">Salvar</button><button type="button" id="pw-lock">Bloquear agora</button><button type="button" id="pw-remove">Remover senha</button></div>
                 <output id="pw-result" role="status"></output>
               </form><p class="password-warning">Se esquecer a senha, será preciso apagar os dados locais do app. Você perderá as sessões conectadas, configurações e registros. O bloqueio não protege os arquivos de quem acessa o Windows com o app fechado.</p>
+              <div class="card" id="estrito-sites-card">
+                <h3>Segurança dos sites</h3>
+                <label class="setting"><span class="setting-text"><strong>Modo estrito de sites (experimental)</strong><small>Quando ligado, as contas só abrem o site do jogo e os logins conhecidos (Google, Discord, Twitch e Kick). Outros endereços são bloqueados. Se um login ou o voto não funcionar, desligue.</small></span><input id="estrito-sites" type="checkbox" class="switch"></label>
+              </div>
             </section>
             <section id="backup-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-backup" tabindex="-1" hidden>
               <div class="section-head"><h2>Backup</h2></div>
