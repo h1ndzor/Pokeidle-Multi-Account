@@ -2,6 +2,7 @@
 'use strict';
 
 const { watchUrl, allowedPage, allowedResource } = require('./lives-policy');
+const { rewardScript } = require('./lives-recompensas');
 const PARTITION = 'persist:pokeidle-lives';
 
 const chatSelectors = {
@@ -153,6 +154,10 @@ function createLivesView({ BrowserWindow, session, parent }) {
         if (login || !ready || !alive() || !allowedPage(target, wc.mainFrame.url) || wc.isLoadingMainFrame()) return false;
         wc.reload();
         return true;
+      },
+      reward(action, follow) {
+        if (login || !ready || !alive() || wc.isLoadingMainFrame()) throw Error('Live indisponível.');
+        return run(rewardScript(target.platform, action, follow));
       },
       read: () => ready ? run('(' + playerStatus.toString() + ')()') : 'desconhecido'
     };

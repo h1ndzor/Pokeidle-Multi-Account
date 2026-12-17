@@ -541,6 +541,7 @@ const monitor = createMonitor({
 const objectiveAlerts = createObjectiveAlerts({ tasks: () => config.objectives.tasks, now: Date.now, notify: text => monitor.alert(null, 'objetivos', text) });
 // Não persistir autorização nem incluir no backup. Consultar só as contas em uso.
 const livesApp = createLivesRunner({
+  rewardError: message => appLog.error('lives', message),
   memory: { metrics: () => app.getAppMetrics(), os, privateSet, warn: message => appLog.warn('lives', message) },
   openWindow: createLivesView({ BrowserWindow, session, parent: () => win }),
   official: () => accounts.slice(0, config.accountCount).flatMap((account, i) =>

@@ -9,7 +9,7 @@ const config = { acceptedRisk: true, enabled: true, max: 2, quality160: false };
 const tw = { platform: 'twitch', channel: 'abc' }, kick = { platform: 'kick', channel: 'ab-c' };
 
 test('sem consentimento, sem coerção e sem autorização herdada', () => {
-  const off = { acceptedRisk: false, enabled: false, maxTwitch: 1, maxKick: 1, quality160: false, saveData: false, hideChat: false, memoryGuard: false };
+  const off = { autoBau:false, mostrarPontos:false, dailyKick:false, acceptedRisk: false, enabled: false, maxTwitch: 1, maxKick: 1, quality160: false, saveData: false, hideChat: false, memoryGuard: false };
   for (const x of [undefined, null, [], Object.create(config), { acceptedRisk: 1, enabled: true, max: 3, quality160: 'true' }]) {
     assert.deepEqual(p.normalizeConfig(x), off);
   }
@@ -96,7 +96,7 @@ const v2 = { acceptedRisk:true, enabled:true, maxTwitch:2, maxKick:4, quality160
 
 test('IPC v2 estrito, sem coerção, campos mistos, faltantes ou acessores', () => {
   const accepts = x => allowed('ui','lives-app-config',x);
-  assert.deepEqual(p.normalizeConfig(v2), v2);
+  assert.deepEqual(p.normalizeConfig(v2), { ...v2, autoBau:false, mostrarPontos:false, dailyKick:false });
   assert.ok(accepts(v2) && accepts({ ...v2, maxTwitch:0, maxKick:0 }));
   for (const k of Object.keys(v2)) {
     const partial = { ...v2 };
@@ -117,4 +117,27 @@ test('até 2 Twitch e 4 Kick, vagas independentes e zero desativa a plataforma',
   assert.deepEqual(p.select({ ...v2, maxTwitch:0 }, rows, [rows[5]]), rows.slice(6,9));
   assert.deepEqual(p.select({ ...v2, maxKick:0 }, rows, [rows[0]]), [rows[1]]);
   assert.deepEqual(p.select({ ...config, max:1 }, rows.slice(5)), [rows[5]]);
+});
+
+test('IPC de recompensas: flags exatas, sem autorização herdada nem modo parcial', () => {
+  const flags = { autoBau:true, mostrarPontos:true, dailyKick:true };
+  const full = { ...v2, ...flags };
+  const accepts = value => allowed('ui', 'lives-app-config', value);
+  assert.ok(accepts(full));
+  assert.deepEqual(p.normalizeConfig(full), full);
+  assert.ok(!allowed('ui', 'lives-app-config', full, true));
+  assert.ok(!accepts({ ...full, resgatarBonus:true }));
+  assert.ok(!accepts({ ...full, acceptedRisk:false }));
+  for (const k of Object.keys(flags)) {
+    const partial = { ...full };
+    delete partial[k];
+    assert.ok(!accepts(partial));
+    assert.ok(!accepts({ ...full, [k]:1 }));
+    Object.defineProperty(partial, k, { get() { throw Error(); } });
+    assert.ok(!accepts(partial));
+    for (const value of [config, v2, Object.assign(Object.create(flags), v2),
+      { ...full, enabled:false }, { ...full, acceptedRisk:false }]) {
+      assert.equal(p.normalizeConfig(value)[k], false);
+    }
+  }
 });

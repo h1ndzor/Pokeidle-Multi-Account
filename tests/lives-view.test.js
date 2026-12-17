@@ -176,3 +176,83 @@ test('PID lido a cada consulta e recarga só na própria página pronta da live'
   live.destroy();
   assert.equal(live.pid(),null);
 });
+
+async function rewardPage(target) {
+  const { open, windows } = fixture();
+  const view = open(target);
+  await settle();
+  const w = windows[0], buttons = [];
+  w.webContents.isLoadingMainFrame = () => false;
+  const root = { textContent:'2,5K', querySelectorAll: s => s === 'button[aria-label]' ? buttons : [] };
+  const doc = w.context.document = {
+    querySelector: s => s.includes(target === tw ? 'community-points-summary' : 'channel-points') ? root : null,
+    querySelectorAll: s => s === 'button' ? buttons : s.includes('point') ? [root] : [],
+    elementFromPoint: x => buttons[x - 5]
+  };
+  function button(label, textContent = '', title = '') {
+    const left = buttons.length;
+    const b = { clicks:0, textContent, click() { this.clicks++; }, contains: hit => hit === b,
+      getAttribute: name => name === 'aria-label' ? label : '',
+      matches: () => false, checkVisibility: () => true,
+      closest: s => s.includes('section') && title ? { getAttribute: () => title } : null,
+      getBoundingClientRect: () => ({ left, top:0, width:10, height:10 }) };
+    buttons.push(b);
+    return b;
+  }
+  return { button, view, doc, w };
+}
+
+for (const platform of [tw, kick]) {
+  test(platform.platform + ': só saldo da tela e baú de pontos visível com rótulo exato', async () => {
+    const { button, view, doc } = await rewardPage(platform);
+    assert.equal(view.reward('mostrarPontos'), 2500);
+    assert.equal(view.reward('autoBau'), 'idle');
+    const bad = [button('Claim Reward'), button('Claim Bonus','Comprar XP'), button('Claim'), button('Claim Bonus!')];
+    for (const patch of [{ checkVisibility: () => false }, { matches: () => true }, { closest: () => ({}) },
+      { form:{} }, { contains: () => false }, { getBoundingClientRect: () => ({ width:0, height:2 }) }]) {
+      bad.push(Object.assign(button('Claim Bonus'), patch));
+    }
+    assert.equal(view.reward('autoBau'), 'idle');
+    const a = button('Resgatar bônus'), b = button('Claim Bonus');
+    assert.equal(view.reward('autoBau'), 'clicked');
+    assert.equal(a.clicks, 1);
+    doc.querySelector = () => null;
+    assert.equal(view.reward('autoBau'), 'idle');
+    assert.equal(a.clicks, 1);
+    assert.ok([...bad,b].every(x => !x.clicks));
+  });
+}
+
+test('Daily: não clica em anúncio, compra, painel errado ou botão desabilitado; só abre uma vez', async () => {
+  const { view, button } = await rewardPage(kick);
+  const bad = [button('', 'Claim Reward', 'Promotion'), button('', 'Claim'), button('Buy', 'Claim Reward', 'Daily Reward'),
+    button('', 'Claim Reward for XP', 'Daily Reward'), button('Daily Reward', 'Comprar')];
+  bad.push(Object.assign(button('', 'Claim Reward', 'Daily Reward'), { matches: () => true }));
+  assert.equal(view.reward('dailyKick'), 'idle');
+  const tracker = button('Daily Reward');
+  assert.equal(view.reward('dailyKick'), 'tracker');
+  assert.equal(view.reward('dailyKick', true), 'idle');
+  const claim = button('', 'Claim Reward', 'Daily Reward');
+  assert.equal(view.reward('dailyKick', true), 'clicked');
+  assert.equal(tracker.clicks, 1);
+  assert.equal(claim.clicks, 1);
+  assert.ok(bad.every(x => !x.clicks));
+});
+
+test('revalida URL antes e dentro do mundo isolado; nunca opera em login ou durante carga', async () => {
+  const { w, view, button } = await rewardPage(kick);
+  const b = button('Claim Bonus');
+  const wc = w.webContents;
+  wc.isLoadingMainFrame = () => true;
+  assert.throws(() => view.reward('autoBau'));
+  wc.isLoadingMainFrame = () => false;
+  const original = wc.mainFrame.url;
+  wc.mainFrame.url += '/other';
+  assert.throws(() => view.reward('autoBau'));
+  wc.mainFrame.url = original;
+  w.context.location = new URL(original + '/other');
+  assert.throws(() => view.reward('autoBau'));
+  assert.equal(b.clicks, 0);
+  const login = fixture().open({ platform:'kick' });
+  assert.throws(() => login.reward('dailyKick'));
+});

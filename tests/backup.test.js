@@ -281,3 +281,10 @@ test('atalhos: só combinações válidas, sem ativação global nem campos extr
     assert.equal(mergeInto({}, { shortcuts: bad }).shortcuts, undefined);
   }
 });
+
+test('Lives no app: aceite, recompensas e saldo da sessão não entram no backup', () => {
+  const livesApp = { acceptedRisk:true, enabled:true, autoBau:true, mostrarPontos:true, dailyKick:true,
+    lives:[{ pontos:123, bauPronto:true }] };
+  const exported = exportOf({ ...saved(), livesApp }, options);
+  assert.doesNotMatch(JSON.stringify(exported), /livesApp|autoBau|mostrarPontos|dailyKick|bauPronto/);
+});
