@@ -328,9 +328,18 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 #twitch-status { display: grid; grid-template-columns: max-content auto; gap: var(--space-1) var(--space-2); }
 #twitch-status dd { margin: 0; color: var(--text-dim); }
 #lives-app-panel label:not(.setting) { display: block; margin-block: var(--space-2); }
-#lives-app-risk, #livesAppError:not(:empty) { color: var(--warn); line-height: 1.55; }
+#lives-app-risk { color: var(--warn); line-height: 1.55; }
 .lives-app-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.lives-app-warning { color: var(--warn); }
+#livesAppMemoryWarning { color: var(--warn); }
+#livesAppError:not(:empty) { color: var(--danger-text); }
+#lives-app-panel :is(button, select):disabled, #pa-hunt2 :is(select, input[type=number]):disabled {
+  opacity: 1; background: var(--ink-800); color: var(--text-dim); border-color: var(--line); cursor: not-allowed;
+}
+#livesAppLogout:disabled { cursor: wait; }
+#lives-app-panel .setting:has(:disabled), #pa-hunt2 .setting:has(:disabled) { cursor: not-allowed; }
+#pa-hunt2-melhor, #livesAppLogoutStatus { color: var(--text); }
+#pa-hunt2-retorno-nota { color: var(--warn); }
+#sniper-open.on { color: var(--signal); }
 #livesAppList { display: grid; }
 #livesAppList:empty::before { content: 'Nenhuma live aberta agora.'; color: var(--text-dim); }
 .lives-app-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--ink-700); }
@@ -538,6 +547,7 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 .controls .select { grid-template-rows: repeat(3, auto); line-height: 1; }
 .controls .pulse-ring { grid-row: 1; }
 .controls :is(.xph,.goldh) { display: block; grid-column: 1 / -1; font: 12px/1 var(--font-mono); color: var(--text); }
+.controls .goldh { color: var(--text-dim); }
 @media (max-width: 1100px) {
   .account { height: auto; }
   .controls { height: auto; align-items: center; }
