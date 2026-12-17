@@ -152,41 +152,40 @@
             </section>
             <section id="lives-app-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-lives-app" tabindex="-1" hidden>
               <div class="section-head"><h2>Lives no app (experimental)</h2></div>
-              <div class="card lives-app-options"><h3>⚠ Ativação e risco</h3>
-                <p id="lives-app-risk">O farming/automação pode violar os termos da Twitch e da Kick. O risco para a conta é seu.</p>
-                <label><input id="livesAppRisk" type="checkbox" aria-describedby="lives-app-risk"> Entendo o risco</label>
-                <label class="setting"><span class="setting-text"><strong>Ligar Lives no app</strong><small>Abre lives oficiais nas janelas do app só quando você pedir.</small></span><input id="livesAppEnabled" type="checkbox" class="switch" role="switch" disabled></label>
+              <div class="card lives-app-options"><h3>Ativação</h3>
+                <p id="lives-app-risk">Automatizar as lives pode violar os termos da Twitch e da Kick e colocar sua conta em risco.</p>
+                <p id="lives-app-points">Os pontos podem não ser creditados. Use uma conta de teste primeiro.</p>
+                <label><input id="livesAppRisk" type="checkbox" aria-describedby="lives-app-risk lives-app-points"> Entendo o risco</label>
+                <label class="setting"><span class="setting-text"><strong>Ligar Lives no app</strong><small>Ative para entrar nas plataformas e abrir as lives oficiais quando quiser.</small></span><input id="livesAppEnabled" type="checkbox" class="switch" role="switch" disabled></label>
                 <div class="lives-app-buttons">
-                  <button class="action-primary" id="livesAppLoginTwitch" type="button" disabled>Entrar na Twitch</button>
+                  <button id="livesAppLoginTwitch" type="button" disabled>Entrar na Twitch</button>
                   <button id="livesAppLoginKick" type="button" disabled>Entrar na Kick</button>
-                  <button id="livesAppOpen" type="button" disabled>Abrir lives oficiais agora</button>
+                  <button class="action-primary" id="livesAppOpen" type="button" disabled>Abrir lives oficiais agora</button>
                 </div>
-                <p class="lives-app-warning">Não sabemos se os pontos contam neste modo; use uma conta de teste primeiro.</p>
                 <p id="livesAppError" role="alert"></p>
               </div>
               <div class="card"><h3>Quantas lives</h3>
-                <label class="setting"><span class="setting-text"><strong>Lives da Twitch</strong><small>0 = não abrir a Twitch.</small></span><select id="livesAppMaxTwitch" disabled><option value="0">0 lives (não abrir)</option><option value="1" selected>1 live</option><option value="2">2 lives</option></select></label>
-                <label class="setting"><span class="setting-text"><strong>Lives da Kick</strong><small>0 = não abrir a Kick.</small></span><select id="livesAppMaxKick" disabled><option value="0">0 lives (não abrir)</option><option value="1" selected>1 live</option><option value="2">2 lives</option><option value="3">3 lives</option><option value="4">4 lives</option></select></label>
+                <label class="setting"><span class="setting-text"><strong>Lives da Twitch</strong><small>Escolha 0 para não abrir a Twitch.</small></span><select id="livesAppMaxTwitch" disabled><option value="0">0 lives (não abrir)</option><option value="1" selected>1 live</option><option value="2">2 lives</option></select></label>
+                <label class="setting"><span class="setting-text"><strong>Lives da Kick</strong><small>Escolha 0 para não abrir a Kick.</small></span><select id="livesAppMaxKick" disabled><option value="0">0 lives (não abrir)</option><option value="1" selected>1 live</option><option value="2">2 lives</option><option value="3">3 lives</option><option value="4">4 lives</option></select></label>
               </div>
               <div class="card"><h3>Economia</h3>
-                <label class="setting"><span class="setting-text"><strong>Qualidade 160p</strong><small>Economiza internet e memória. Mudar esta opção fecha as janelas abertas; é preciso abrir de novo.</small></span><input id="livesAppQuality160" type="checkbox" class="switch" role="switch" disabled></label>
-                <label class="setting"><span class="setting-text"><strong>Poupar dados</strong><small>bloqueia imagens; não mexe no vídeo</small></span><input id="livesAppSaveData" type="checkbox" class="switch" role="switch" disabled></label>
-                <label class="setting"><span class="setting-text"><strong>Esconder o chat</strong><small>pode esconder também o botão do baú, então o baú automático pode deixar de funcionar</small></span><input id="livesAppHideChat" type="checkbox" class="switch" role="switch" disabled></label>
-                <label class="setting"><span class="setting-text"><strong>Vigia de memória</strong><small>recarrega uma live que passa de 500 MB e avisa se a memória do PC passar de 85%</small></span><input id="livesAppMemoryGuard" type="checkbox" class="switch" role="switch" disabled></label>
+                <label class="setting"><span class="setting-text"><strong>Qualidade de vídeo em 160p</strong><small>Reduz o uso de dados e memória. Se mudar esta opção, você precisará reabrir as lives.</small></span><input id="livesAppQuality160" type="checkbox" class="switch" role="switch" disabled></label>
+                <label class="setting"><span class="setting-text"><strong>Poupar dados</strong><small>Bloqueia imagens sem alterar o vídeo.</small></span><input id="livesAppSaveData" type="checkbox" class="switch" role="switch" disabled></label>
+                <label class="setting"><span class="setting-text"><strong>Ocultar o chat</strong><small>Pode ocultar o botão do baú e impedir o resgate automático.</small></span><input id="livesAppHideChat" type="checkbox" class="switch" role="switch" disabled></label>
+                <label class="setting"><span class="setting-text"><strong>Monitorar a memória</strong><small>Recarrega lives que usam mais de 500 MB e avisa se o uso de memória do PC passar de 85%.</small></span><input id="livesAppMemoryGuard" type="checkbox" class="switch" role="switch" disabled></label>
               </div>
               <div class="card"><h3>Recompensas</h3>
-                <label class="setting"><span class="setting-text"><strong>Pegar o baú de pontos sozinho</strong></span><input id="livesAppAutoBau" type="checkbox" class="switch" role="switch" disabled></label>
+                <label class="setting"><span class="setting-text"><strong>Resgatar o baú de pontos automaticamente</strong></span><input id="livesAppAutoBau" type="checkbox" class="switch" role="switch" disabled></label>
                 <label class="setting"><span class="setting-text"><strong>Mostrar o saldo de pontos</strong></span><input id="livesAppMostrarPontos" type="checkbox" class="switch" role="switch" disabled></label>
-                <label class="setting"><span class="setting-text"><strong>Pegar o Daily Reward da Kick</strong></span><input id="livesAppDailyKick" type="checkbox" class="switch" role="switch" disabled></label>
-                <p class="lives-app-warning">Não sabemos se os pontos contam neste modo; Twitch e Kick podem considerar isso automação. Use uma conta de teste primeiro.</p>
+                <label class="setting"><span class="setting-text"><strong>Resgatar a recompensa diária da Kick</strong></span><input id="livesAppDailyKick" type="checkbox" class="switch" role="switch" disabled></label>
               </div>
               <div class="card"><h3>Lives abertas</h3>
-                <p id="livesAppMemoryWarning" class="lives-app-warning" role="status" hidden>A memória do computador está acima de 85%.</p>
+                <p id="livesAppMemoryWarning" class="lives-app-warning" role="status" hidden>O uso de memória do PC passou de 85%.</p>
                 <div id="livesAppList"></div>
               </div>
-              <div class="card" id="livesAppLogoutCard"><h3>Sair das Lives no app</h3>
-                <p>Apaga o login da Twitch e da Kick guardado só para as Lives no app.</p>
-                <div class="settings-actions"><button type="button" id="livesAppLogout">Sair da Twitch e da Kick</button><span id="livesAppLogoutStatus" role="status" aria-live="polite"></span></div>
+              <div class="card" id="livesAppLogoutCard"><h3>Sair das plataformas</h3>
+                <p id="lives-app-logout-note">Apaga apenas os logins da Twitch e da Kick salvos para as Lives no app.</p>
+                <div class="settings-actions"><button type="button" id="livesAppLogout" aria-describedby="lives-app-logout-note">Sair da Twitch e da Kick</button><span id="livesAppLogoutStatus" role="status" aria-live="polite"></span></div>
               </div>
             </section>
             <section id="objectives-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-objectives" tabindex="-1" hidden>
@@ -287,14 +286,14 @@
               </div>
               <div class="card" id="pa-hunt2">
                 <h3>Auto hunt v2 (experimental)</h3>
-                <label class="setting" for="pa-hunt2-sugerir"><span class="setting-text"><strong>Sugerir a melhor hunt</strong><small>Lê o evento de XP e o ranking da /hunt e indica uma hunt para esta conta. Desligado por padrão.</small></span><input type="checkbox" id="pa-hunt2-sugerir" class="switch"></label>
-                <label class="setting" for="pa-hunt2-modo"><span class="setting-text"><strong>Modo</strong><small id="pa-hunt2-retorno-nota" hidden>Trocar sozinho está desativado enquanto o retorno automático desta conta estiver desligado. Ligue o retorno em Ajustes → Contas.</small></span><select id="pa-hunt2-modo"><option value="sugerir" selected>Só sugerir</option><option value="trocar">Trocar sozinho</option></select></label>
-                <label class="setting" for="pa-hunt2-plano"><span class="setting-text"><strong>Plano</strong><small>No plano de farm, o evento só muda o destino quando passa do mínimo e ainda falta tempo.</small></span><select id="pa-hunt2-plano"><option value="farm" selected>Farmar na Outland</option><option value="xp">Priorizar XP no evento</option></select></label>
-                <label class="setting" for="pa-hunt2-limiar"><span class="setting-text"><strong>Evento de XP mínimo (%)</strong><small>De 0 a 10000%.</small></span><input type="number" id="pa-hunt2-limiar" min="0" max="10000" step="1" value="200"></label>
-                <label class="setting" for="pa-hunt2-restante"><span class="setting-text"><strong>Tempo mínimo restante do evento (min)</strong><small>De 0 a 10080 minutos (7 dias).</small></span><input type="number" id="pa-hunt2-restante" min="0" max="10080" step="1" value="15"></label>
-                <label class="setting" for="pa-hunt2-carencia"><span class="setting-text"><strong>Carência entre trocas (min)</strong><small>De 2 minutos a 24 horas.</small></span><input type="number" id="pa-hunt2-carencia" min="2" max="1440" step="1" value="10"></label>
-                <p class="card-desc" id="pa-hunt2-aviso-modo">Em Só sugerir o app nunca troca de hunt. Trocar sozinho exige o retorno automático ligado e uma confirmação por conta.</p>
-                <p class="card-desc" id="pa-hunt2-aviso-leitura">Estas leituras ainda estão em teste: se o app não achar o evento ou o ranking da /hunt, ele não faz nada.</p>
+                <label class="setting" for="pa-hunt2-sugerir"><span class="setting-text"><strong>Sugerir a melhor hunt</strong><small>Usa o evento de XP e o ranking da /hunt para sugerir um destino para esta conta.</small></span><input type="checkbox" id="pa-hunt2-sugerir" class="switch" role="switch"></label>
+                <label class="setting" for="pa-hunt2-modo"><span class="setting-text"><strong>Modo</strong><small id="pa-hunt2-retorno-nota" hidden>Para usar “Trocar sozinho”, ative “Voltar à última hunt” para esta conta em Ajustes → Contas.</small></span><select id="pa-hunt2-modo"><option value="sugerir" selected>Só sugerir</option><option value="trocar">Trocar sozinho</option></select></label>
+                <label class="setting" for="pa-hunt2-plano"><span class="setting-text"><strong>Plano</strong><small>No plano de farm, o app prioriza XP se o bônus e o tempo restante atingirem os mínimos abaixo.</small></span><select id="pa-hunt2-plano"><option value="farm" selected>Farmar na Outland</option><option value="xp">Priorizar XP</option></select></label>
+                <label class="setting" for="pa-hunt2-limiar"><span class="setting-text"><strong>Bônus mínimo de XP (%)</strong><small>De 0 a 10.000%.</small></span><input type="number" id="pa-hunt2-limiar" min="0" max="10000" step="1" value="200"></label>
+                <label class="setting" for="pa-hunt2-restante"><span class="setting-text"><strong>Tempo restante mínimo (min)</strong><small>De 0 a 10.080 minutos (7 dias).</small></span><input type="number" id="pa-hunt2-restante" min="0" max="10080" step="1" value="15"></label>
+                <label class="setting" for="pa-hunt2-carencia"><span class="setting-text"><strong>Intervalo entre trocas (min)</strong><small>De 2 a 1.440 minutos (24 horas).</small></span><input type="number" id="pa-hunt2-carencia" min="2" max="1440" step="1" value="10"></label>
+                <p class="card-desc" id="pa-hunt2-aviso-modo">Em “Só sugerir”, o app não troca de hunt. “Trocar sozinho” exige retorno automático e confirmação por conta.</p>
+                <p class="card-desc" id="pa-hunt2-aviso-leitura">Se não conseguir ler o evento ou o ranking da /hunt, o app aguarda sem trocar de hunt.</p>
                 <div class="status-box pa-hunt2-estado" id="pa-hunt2-estado" role="status" aria-live="polite">
                   <p id="pa-hunt2-evento"></p>
                   <p id="pa-hunt2-melhor"></p>
@@ -579,7 +578,7 @@
               </div>
               <div class="card">
                 <label class="setting"><span class="setting-text"><strong>Modo econômico (experimental)</strong><small>Reduz animações e temporizadores das páginas em segundo plano ou com o app minimizado. Pode afetar a caça e conexões; desative se notar atrasos.</small></span><input id="economy" type="checkbox" class="switch"></label>
-                <label class="setting"><span class="setting-text"><strong>Ocultar jogos ao minimizar ou esconder a janela (experimental)</strong><small>Oculta as telas das contas enquanto a janela está minimizada ou na bandeja. Pode reduzir o uso de recursos.</small></span><input id="hidden-economy" type="checkbox" class="switch"></label>
+                <label class="setting"><span class="setting-text"><strong>Ocultar jogos ao minimizar ou esconder a janela (experimental)</strong><small>Pode reduzir o uso de recursos enquanto a janela estiver minimizada ou na bandeja.</small></span><input id="hidden-economy" type="checkbox" class="switch" role="switch"></label>
                 <label class="setting"><span class="setting-text"><strong>Modo leve (experimental)</strong><small>No grid, só a conta em foco mostra o jogo; as outras viram um cartão com os números. A caça continua nas contas escondidas. Clique no cartão para trocar a conta em foco.</small></span><input id="light-mode" type="checkbox" class="switch"></label>
                 <label class="setting"><span class="setting-text"><strong>Impedir que o PC suspenda com o app aberto</strong><small>Mantém o Windows acordado para a caça continuar à noite. A tela ainda pode apagar normalmente; vale enquanto o app estiver aberto.</small></span><input id="keep-awake" type="checkbox" class="switch"></label>
                 <label class="setting"><span class="setting-text"><strong>Fechar = esconder na bandeja</strong><small>Fechar a janela só esconde o app: as contas continuam caçando. Para fechar de verdade, use Sair no ícone perto do relógio do Windows.</small></span><input id="tray-mode" type="checkbox" class="switch"></label>
@@ -663,7 +662,7 @@
               </form><p class="password-warning">Se esquecer a senha, será preciso apagar os dados locais do app. Você perderá as sessões conectadas, configurações e registros. O bloqueio não protege os arquivos de quem acessa o Windows com o app fechado.</p>
               <div class="card" id="estrito-sites-card">
                 <h3>Segurança dos sites</h3>
-                <label class="setting"><span class="setting-text"><strong>Modo estrito de sites (experimental)</strong><small>Quando ligado, as contas só abrem o site do jogo e os logins conhecidos (Google, Discord, Twitch e Kick). Outros endereços são bloqueados. Se um login ou o voto não funcionar, desligue.</small></span><input id="estrito-sites" type="checkbox" class="switch"></label>
+                <label class="setting"><span class="setting-text"><strong>Modo estrito de sites (experimental)</strong><small>Permite apenas o site do jogo e os logins do Google, Discord, Twitch e Kick. Desative este modo se não conseguir entrar ou votar.</small></span><input id="estrito-sites" type="checkbox" class="switch" role="switch"></label>
               </div>
             </section>
             <section id="backup-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-backup" tabindex="-1" hidden>

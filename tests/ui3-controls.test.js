@@ -11,9 +11,9 @@ const { logoutText, viewOf, configFrom } = require('../src/lives-app-view');
 
 const panel = id => html.split('id="' + id + '"')[1].split('</section>')[0];
 const STRICT = 'Modo estrito de sites (experimental)';
-const STRICT_DESC = 'Quando ligado, as contas só abrem o site do jogo e os logins conhecidos (Google, Discord, Twitch e Kick). Outros endereços são bloqueados. Se um login ou o voto não funcionar, desligue.';
+const STRICT_DESC = 'Permite apenas o site do jogo e os logins do Google, Discord, Twitch e Kick. Desative este modo se não conseguir entrar ou votar.';
 const HIDDEN = 'Ocultar jogos ao minimizar ou esconder a janela (experimental)';
-const HIDDEN_DESC = 'Oculta as telas das contas enquanto a janela está minimizada ou na bandeja. Pode reduzir o uso de recursos.';
+const HIDDEN_DESC = 'Pode reduzir o uso de recursos enquanto a janela estiver minimizada ou na bandeja.';
 
 test('a guarda aceita estrito-sites e hidden-economy só com booleano da interface, e lives-app-logout sem valor', () => {
   for (const command of ['estrito-sites', 'hidden-economy']) {
@@ -57,7 +57,7 @@ test('ocultar jogos fica junto do Modo econômico, com texto e descrição do co
 test('Lives no app ganha o botão de sair com o texto, a descrição e o status do contrato', () => {
   const area = panel('lives-app-panel');
   assert.ok(area.includes('Sair da Twitch e da Kick'));
-  assert.ok(area.includes('Apaga o login da Twitch e da Kick guardado só para as Lives no app.'));
+  assert.ok(area.includes('Apaga apenas os logins da Twitch e da Kick salvos para as Lives no app.'));
   const button = area.match(/<button[^>]*id="livesAppLogout"[^>]*>([^<]*)<\/button>/);
   assert.ok(button);
   assert.equal(button[1], 'Sair da Twitch e da Kick');

@@ -6,9 +6,8 @@ const path = require('node:path');
 const html = fs.readFileSync(path.join(__dirname, '../src/index.html'), 'utf8');
 const renderer = fs.readFileSync(path.join(__dirname, '../src/renderer.js'), 'utf8');
 const { configFrom, viewOf, statusText, platformName, pointsText, timeText } = require('../src/lives-app-view');
-const WARNING = 'Não sabemos se os pontos contam neste modo; use uma conta de teste primeiro.';
-const NEW_WARNING = 'Não sabemos se os pontos contam neste modo; Twitch e Kick podem considerar isso automação. Use uma conta de teste primeiro.';
-const RISK = 'O farming/automação pode violar os termos da Twitch e da Kick. O risco para a conta é seu.';
+const WARNING = 'Os pontos podem não ser creditados. Use uma conta de teste primeiro.';
+const RISK = 'Automatizar as lives pode violar os termos da Twitch e da Kick e colocar sua conta em risco.';
 const FIELDS = ['acceptedRisk', 'enabled', 'maxTwitch', 'maxKick', 'quality160', 'saveData', 'hideChat',
   'memoryGuard', 'autoBau', 'mostrarPontos', 'dailyKick'];
 
@@ -27,14 +26,16 @@ test('a seção fica em Farming, logo após a Twitch, com os ids do contrato', (
   for (const id of ids) assert.equal(html.split('id="' + id + '"').length - 1, 1, id + ' aparece uma única vez');
   assert.equal(html.split('id="livesAppMax"').length - 1, 0, 'o antigo seletor único de limite saiu da tela');
   const panel = html.split('id="lives-app-panel"')[1].split('</section>')[0];
-  for (const text of [RISK, WARNING, NEW_WARNING, 'Poupar dados', 'bloqueia imagens; não mexe no vídeo',
-    'Esconder o chat', 'pode esconder também o botão do baú, então o baú automático pode deixar de funcionar',
-    'Vigia de memória', 'recarrega uma live que passa de 500 MB e avisa se a memória do PC passar de 85%',
-    'Pegar o baú de pontos sozinho', 'Mostrar o saldo de pontos', 'Pegar o Daily Reward da Kick',
-    'A memória do computador está acima de 85%.']) assert.ok(panel.includes(text), text);
+  assert.equal(panel.split(WARNING).length - 1, 1);
+  assert.ok(panel.indexOf(WARNING) < panel.indexOf('id="livesAppRisk"'));
+  for (const text of [RISK, WARNING, 'Poupar dados', 'Bloqueia imagens sem alterar o vídeo.',
+    'Ocultar o chat', 'Pode ocultar o botão do baú e impedir o resgate automático.',
+    'Monitorar a memória', 'Recarrega lives que usam mais de 500 MB e avisa se o uso de memória do PC passar de 85%.',
+    'Resgatar o baú de pontos automaticamente', 'Mostrar o saldo de pontos', 'Resgatar a recompensa diária da Kick',
+    'O uso de memória do PC passou de 85%.']) assert.ok(panel.includes(text), text);
   assert.doesNotMatch(panel, /resgatar b[oô]nus|b[oô]nus do jogo/i);
   assert.ok(panel.includes('<p id="livesAppError" role="alert"></p>'));
-  assert.match(panel, /id="livesAppMemoryWarning"[^>]*hidden[^>]*>A memória do computador está acima de 85%\.<\/p>/);
+  assert.match(panel, /id="livesAppMemoryWarning"[^>]*hidden[^>]*>O uso de memória do PC passou de 85%\.<\/p>/);
   assert.match(panel, /id="livesAppMaxTwitch"[^>]*>[\s\S]*?value="0"[\s\S]*?value="1"[\s\S]*?value="2"[\s\S]*?<\/select>/);
   assert.match(panel, /id="livesAppMaxKick"[^>]*>[\s\S]*?value="0"[\s\S]*?value="1"[\s\S]*?value="2"[\s\S]*?value="3"[\s\S]*?value="4"[\s\S]*?<\/select>/);
   assert.doesNotMatch(panel, /\s(?:style|on\w+)\s*=|<script/i);
