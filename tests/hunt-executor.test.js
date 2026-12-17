@@ -154,7 +154,7 @@ for(const [cache,auto] of [[false,false],[true,false],[false,true]]) {
     if(mode==='recusada'){h.w.reject=true;await h.finish();assert.ok(h.tick().paused);}
     const account={view:{webContents:h.w},health:{manual(){}}};
     vm.runInNewContext(refresh+';refreshAccount(0,cache,auto)',{
-      accounts:[account],cache,auto,closing:false,huntExecutor:h.e,
+      accounts:[account],cache,auto,config:{},closing:false,huntExecutor:h.e,
       publish(){assert.ok(account.refreshing);}
     });
     if(mode==='desligado')assert.deepEqual(h.events,[cache?'ignore':'reload']);
@@ -173,7 +173,7 @@ test('bloqueio após reservar em disco consome a autorização sem navegar',()=>
 test('F5 em URL da Torre sem reserva do executor preserva reload normal',()=>{
   const h=setup();h.w.url=base+'?hunt=torre';
   vm.runInNewContext(refresh+';refreshAccount(0)',{
-    accounts:[{view:{webContents:h.w}}],closing:false,huntExecutor:h.e,publish(){}
+    accounts:[{view:{webContents:h.w}}],config:{},closing:false,huntExecutor:h.e,publish(){}
   });
   assert.deepEqual(h.events,['reload']);
 });

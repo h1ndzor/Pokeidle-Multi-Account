@@ -550,3 +550,12 @@ test('hunt v2 é local; reinício restaura preferências e intervalo, mas não a
   assert.ok(!a.disk.store.get(TARGET).includes('huntV2'));
   assert.deepEqual(parseBackup(backupText({huntV2,names:IMPORTED.names})).preferencias,{names:IMPORTED.names});
 });
+
+test('modo estrito só aceita true local e não via backup', () => {
+  for (const estritoSites of [undefined, 'true', 1, false, true]) {
+    assert.equal(loadMain(fakeDisk({[FILE]:JSON.stringify({estritoSites})})).estritoSites, estritoSites === true);
+  }
+  const { exportOf, mergeInto } = require('../src/backup');
+  assert.deepEqual(exportOf({ estritoSites: true }).preferencias, {});
+  assert.equal(mergeInto({ estritoSites: true }, { estritoSites: false }).estritoSites, true);
+});
