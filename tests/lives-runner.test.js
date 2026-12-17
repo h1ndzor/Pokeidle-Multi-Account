@@ -15,7 +15,7 @@ function fixture() {
     changed: () => f.changes++,
     openWindow(target, quality160, closed) {
       if (f.fail) throw Error('erro interno');
-      const w = { target, quality160, closed, read: () => 'tocando', destroy() { this.dead = true; closed(false); } };
+      const w = { target, quality160, closed, setOptions(options) { this.options = options; }, read: () => 'tocando', destroy() { this.dead = true; closed(false); } };
       windows.push(w);
       return w;
     },

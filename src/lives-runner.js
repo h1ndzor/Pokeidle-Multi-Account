@@ -65,7 +65,7 @@ function createLivesRunner({ openWindow, official, changed, setTimer = setInterv
       changed();
     }
     try {
-      entry.window = openWindow(live, config.quality160, closed);
+      entry.window = openWindow(live, config.quality160, closed, config);
       if (active.has(id) && timer === null) timer = setTimer(tick, 5000);
     } catch { closed(true); }
   }
@@ -94,7 +94,10 @@ function createLivesRunner({ openWindow, official, changed, setTimer = setInterv
       if (Object.hasOwn(value, 'max')) next.max = value.max;
       config = next;
       const reserve = capacity(config);
-      for (const [id, entry] of active) if (!reserve(entry.live.platform)) close(id);
+      for (const [id, entry] of active) {
+        if (!reserve(entry.live.platform)) close(id);
+        else entry.window.setOptions(config);
+      }
     } else if (!config.enabled) {
       error = 'Aceite o risco e ligue Lives no app.';
     } else if (name === 'lives-app-login') {

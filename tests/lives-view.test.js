@@ -29,10 +29,13 @@ function fixture() {
       windows.push(this);
       this.options = options;
       this.urls = [];
+      this.styles = new Map();
       this.context = { localStorage: storage(), sessionStorage: storage(),
         document: { querySelector: sel => sel === 'video' ? this.video : null } };
       this.webContents = Object.assign(new EventEmitter(), {
         id: windows.length, mainFrame: {}, isDestroyed: () => this.dead,
+        insertCSS: async css => { const key = Symbol(); this.styles.set(key,css); return key; },
+        removeInsertedCSS: async key => this.styles.delete(key),
         setAudioMuted: muted => { this.muted = muted; },
         setWindowOpenHandler: fn => { this.handler = fn; },
         executeJavaScriptInIsolatedWorld: (world, [script]) => {
@@ -45,7 +48,9 @@ function fixture() {
       this.urls.push(url);
       this.context.location = new URL(url);
       this.webContents.mainFrame.url = url;
+      this.styles.clear();
       this.webContents.emit('did-navigate');
+      this.webContents.emit('did-finish-load');
     }
     setTitle(title) { this.title = title; }
     show() { this.shown = true; }
@@ -54,7 +59,7 @@ function fixture() {
   }
   const open = createLivesView({ BrowserWindow, parent: () => 'parent',
     session: { fromPartition(partition) { s.partition = partition; return s; } } });
-  return { windows, s, closed, open: (target, quality = false) => open(target, quality, f => closed.push(f)) };
+  return { windows, s, closed, open: (target, quality = false, options) => open(target, quality, f => closed.push(f), options) };
 }
 test('sessão sob demanda, sem permissões, downloads, popups, preload nem navegação cruzada', async () => {
   const { s, open, windows, closed } = fixture();
@@ -117,4 +122,34 @@ test('somente qualidade, uma recarga, leitura isolada sem mudar o vídeo e sem s
   w.context.location = new URL('https://www.twitch.tv/another');
   assert.throws(() => first.read());
   first.destroy();
+});
+
+test('economia e CSS só nas lives; preservam APIs, mídia e login e podem mudar em uso', async () => {
+  const { windows, open, s } = fixture();
+  const options = { saveData:true, hideChat:true };
+  const a = open(tw,false,options);
+  const b = open(kick);
+  open({ platform:'kick' },false,options);
+  await settle();
+  const image = 'https://files.kick.com/a.png';
+  assert.ok(s.cancel(1,'image','https://static-cdn.jtvnw.net/emote.png'));
+  assert.ok(!s.cancel(2,'image',image));
+  assert.ok(!s.cancel(3,'image',image));
+  assert.equal(windows[2].styles.size,0);
+  assert.equal(windows[1].styles.size,0);
+  assert.match([...windows[0].styles.values()][0],/stream-chat.*display: none/);
+  b.setOptions(options);
+  assert.ok(s.cancel(2,'image',image));
+  for (const [id,url] of [[1,'https://gql.twitch.tv/gql'],[1,'https://usher.ttvnw.net/play.m3u8'],
+    [2,'https://web.kick.com/api'],[2,'https://a.playback.live-video.net/seg.ts']]) {
+    for (const type of ['xhr','media','other']) assert.ok(!s.cancel(id,type,url));
+  }
+  await windows[1].loadURL('https://kick.com/ab-c');
+  await settle();
+  assert.match([...windows[1].styles.values()][0],/chatroom.*display: none/);
+  for (const live of [a,b]) live.setOptions({ saveData:false, hideChat:false });
+  await settle();
+  assert.ok(windows.every(w => !w.styles.size));
+  assert.ok(!s.cancel(2,'image',image));
+  assert.ok(s.cancel(2,'image','https://evil.test/a.png'));
 });
