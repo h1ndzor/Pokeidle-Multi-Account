@@ -937,7 +937,9 @@ bind(pa('#pa-alert-remote'), () => command('account-alerts', { id: paId, remote:
 bind(pa('#pa-sniper'), () => sniperCommand('sniper-enabled', { id: paId, enabled: pa('#pa-sniper').checked }));
 bind(pa('#pa-hunt'), () => huntCommand('hunt-enabled', { id: paId, enabled: pa('#pa-hunt').checked }));
 bind(pa('#pa-browser'), async () => { const choices = [...browserChoices]; choices[paId] = pa('#pa-browser').value; await saveBrowsers(choices); });
+let huntV2Edicao = 0;
 function huntV2Nota(text) {
+  huntV2Edicao++;
   const el = pa('#pa-hunt2-ajuste');
   if (el.textContent !== text) el.textContent = text;
   el.hidden = !text;
@@ -956,14 +958,19 @@ function huntV2Config() {
   });
 }
 for (const selector of ['#pa-hunt2-sugerir', '#pa-hunt2-modo', '#pa-hunt2-plano', '#pa-hunt2-limiar']) {
-  bind(pa(selector), () => { huntV2Nota(''); command('auto-hunt-v2-config', huntV2Config()); });
+  bind(pa(selector), () => { huntV2Nota(''); return command('auto-hunt-v2-config', huntV2Config()); });
 }
 // Minutos digitados: se o valor for arredondado ou limitado, a tela diz qual foi aplicado.
 for (const [selector, campo, chave] of [['#pa-hunt2-restante', 'restante', 'restanteMinimoEvento'], ['#pa-hunt2-carencia', 'carencia', 'carencia']]) {
-  bind(pa(selector), () => {
+  bind(pa(selector), async () => {
     const config = huntV2Config();
-    huntV2Nota(window.AutohuntV2View.ajusteMinutosText(campo, pa(selector).value, config[chave]));
-    command('auto-hunt-v2-config', config);
+    const digitado = pa(selector).value;
+    huntV2Nota('');
+    const edicao = huntV2Edicao;
+    if (!await command('auto-hunt-v2-config', config) || edicao !== huntV2Edicao || paId !== config.id) return;
+    // Cancelar a confirmação de troca também devolve sucesso, mas mantém o estado anterior.
+    const aplicado = lastState?.accounts?.[paId]?.autoHuntV2?.[chave];
+    if (aplicado === config[chave]) huntV2Nota(window.AutohuntV2View.ajusteMinutosText(campo, digitado, aplicado));
   });
 }
 // Estoque (bolas, poções e revives): texto do contrato, sem números inventados.

@@ -124,7 +124,33 @@ test('a tela tem a região do aviso de minutos, escondida, e o renderer a preenc
   const css = fs.readFileSync(path.join(__dirname, '../src/styles.css'), 'utf8');
   assert.match(css, /#pa-hunt2-ajuste \{ color: var\(--warn\); \}/);
   assert.match(renderer, /function huntV2Nota\(text\) \{/);
-  assert.match(renderer, /huntV2Nota\(window\.AutohuntV2View\.ajusteMinutosText\(campo, pa\(selector\)\.value, config\[chave\]\)\);/);
   assert.match(renderer, /for \(const \[selector, campo, chave\] of \[\['#pa-hunt2-restante', 'restante', 'restanteMinimoEvento'\], \['#pa-hunt2-carencia', 'carencia', 'carencia'\]\]\)/);
   assert.match(renderer, /if \(huntV2NotaConta !== paId\) \{ huntV2NotaConta = paId; huntV2Nota\(''\); \}/, 'trocar de conta limpa o aviso');
+});
+
+test('aviso só aparece após o estado confirmar o ajuste, não em erro ou cancelamento', async () => {
+  const fields = {};
+  const pa = key => fields[key] ??= {};
+  const nota = pa('#pa-hunt2-ajuste'), restante = pa('#pa-hunt2-restante');
+  const account = { autoHuntV2: { ...view.DEFAULTS }, autoHunt: { enabled: true } };
+  pa('#pa-hunt2-modo').value = 'trocar';
+  pa('#pa-hunt2-sugerir').checked = true;
+  let resultado;
+  const command = async (_, config) => {
+    assert.equal(nota.hidden, true);
+    if (resultado === 'salvo') account.autoHuntV2 = config;
+    restante.value = String(account.autoHuntV2.restanteMinimoEvento / 60);
+    return resultado !== 'erro';
+  };
+  const trecho = renderer.slice(renderer.indexOf('let huntV2Edicao'), renderer.indexOf('// Estoque (bolas'));
+  require('node:vm').runInNewContext(trecho, {
+    pa, paId: 0, window: { AutohuntV2View: view }, lastState: { accounts: [account] },
+    bind: (el, send) => { el.onchange = send; }, command
+  });
+  for (resultado of ['cancelado', 'salvo', 'erro']) {
+    restante.value = '15.5';
+    await restante.onchange();
+    assert.equal(nota.hidden, resultado !== 'salvo');
+    if (!nota.hidden) assert.match(nota.textContent, /usei 16 min/);
+  }
 });
