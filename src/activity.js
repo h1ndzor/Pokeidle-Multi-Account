@@ -2,12 +2,12 @@
 (() => {
   const FILTERS = {
     todos: { label: 'Tudo', types: null },
-    farming: { label: 'Farming', types: ['lives', 'kick'] },
+    farming: { label: 'Farming', types: ['lives', 'liveEnded', 'kick'] },
     jogo: { label: 'Jogos', types: ['shiny', 'p5', 'drop', 'sniper'] },
     contas: { label: 'Contas', types: ['quedas', 'lenta', 'memoria'] },
     app: { label: 'App', types: [] },
   };
-  const ICON_OF = { shiny: 'pokebola', p5: 'pokebola', drop: 'pokebola', sniper: 'mira', quedas: 'sino', lenta: 'atividade', memoria: 'memoria', reminders: 'relogio', lives: 'video', kick: 'video' };
+  const ICON_OF = { shiny: 'pokebola', p5: 'pokebola', drop: 'pokebola', sniper: 'mira', quedas: 'sino', lenta: 'atividade', memoria: 'memoria', reminders: 'relogio', lives: 'video', liveEnded: 'video', kick: 'video' };
   const merge = (recent = [], recentKick = []) => [...recent, ...recentKick]
     .filter(item => item && Number.isFinite(item.at) && typeof item.text === 'string')
     .sort((a, b) => b.at - a.at).slice(0, 150);

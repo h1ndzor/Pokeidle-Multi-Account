@@ -255,6 +255,23 @@ function createGameState({ record = () => {}, now = Date.now } = {}) {
     // Mais restritivo que o monitor: a janela oculta exige os dois sinais explícitos.
     appLives: () => socketOpen && welcomed && now() - lastFrameAt <= 120000
       ? require('./lives-policy').officialRows(fields) : [],
+    // Só sinais explícitos da conexão atual. Sumir da lista não significa sair do ar.
+    liveSignals() {
+      const age = now() - lastFrameAt;
+      if (!socketOpen || !welcomed || age < 0 || age > 120000) return null;
+      const { channel } = require('./lives-policy');
+      const online = new Set(), offline = new Set();
+      for (const platform of ['twitch', 'kick']) {
+        const rows = fields?.[platform]?.oficiais;
+        if (!Array.isArray(rows)) continue;
+        for (const row of rows) {
+          if (row?.ativo !== true || typeof row.aoVivo !== 'boolean') continue;
+          const name = channel(platform, platform === 'twitch' ? row.login : row.slug);
+          if (name) (row.aoVivo ? online : offline).add(platform + ':' + name);
+        }
+      }
+      return { connection, online, offline };
+    },
     lives: () => ({ twitch: liveList(fields?.twitch, 'login'), kick: liveList(fields?.kick, 'slug') }),
     // Vínculo e bônus da Kick do treinador: login vinculado e até quando vale cada bônus (resgatado com pontos do canal).
     kick() {

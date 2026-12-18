@@ -62,7 +62,8 @@ function createMonitor({ ruleSample = () => [], ruleForget = () => {}, periodSam
 
   const opt = () => options();
   const game = i => { if (!games.has(i)) games.set(i, createGameState({ now, record: key => recordRare(i, key) })); return games.get(i); };
-  const allowed = type => opt().alerts !== false && opt().notify?.[type] !== false;
+  const allowed = type => opt().alerts !== false &&
+    (type === 'liveEnded' ? opt().notify?.liveEnded === true : opt().notify?.[type] !== false);
 
   // Um aviso de "Últimos avisos". Com `silenced`, o "Não incomodar" está valendo para ele (decisão de quem chama, em quiet-hours.js):
   // fica registrado com a marca e não sai do app.
@@ -238,10 +239,38 @@ function createMonitor({ ruleSample = () => [], ruleForget = () => {}, periodSam
     }));
   }
 
+  // A mesma conexão precisa ter visto o canal ao vivo e depois fora do ar.
+  // Várias contas podem receber a mudança em consultas diferentes.
+  let previousLive = new Map();
+  function updateEnded(sources) {
+    const { notify, remote } = opt();
+    if (notify?.liveEnded !== true && remote?.types?.liveEnded !== true) {
+      previousLive.clear();
+      return;
+    }
+    const next = new Map(), online = new Set(), ended = new Set();
+    for (const { id } of sources) {
+      const signals = game(id).liveSignals();
+      if (!signals) continue;
+      const { connection, online: current, offline } = signals;
+      next.set(connection, current);
+      for (const key of current) online.add(key);
+      for (const key of offline) if (previousLive.get(connection)?.has(key)) ended.add(key);
+    }
+    previousLive = next;
+    for (const key of ended) {
+      if (online.has(key)) continue;
+      const platform = key.startsWith('kick:') ? 'Kick' : 'Twitch';
+      push(null, 'liveEnded', '🎥 Uma live oficial do PokeIdle terminou na ' + platform + '.');
+    }
+  }
+
   function updateLives() {
     const seen = new Map();
     let known = false;
-    for (const { id } of accounts()) {
+    const sources = accounts();
+    updateEnded(sources);
+    for (const { id } of sources) {
       const { twitch, kick } = game(id).lives();
       if (twitch || kick) known = true;
       for (const c of twitch ?? []) if (!seen.has(`twitch:${c.name}`)) seen.set(`twitch:${c.name}`, { platform: 'twitch', ...c });
