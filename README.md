@@ -17,7 +17,7 @@ A barra inferior mostra CPU, RAM do app, contas abertas e versão. Abra ou feche
 
 ## Instalar
 
-**Teste da 1.0.0-beta.7 sobre a beta 5 ou 4:** use o instalador completo `PokeIdle Multi Setup 1.0.0-beta.7.exe`. O [guia de release](docs/GUIA-RELEASE.md) explica como gerá-lo e conferir as quatro contas. O topo e o Painel mostram XP/h e Gold/h; “—” significa que a taxa ainda não foi medida.
+**Testar esta beta (1.1.0-beta.1):** use o instalador completo `PokeIdle Multi Setup 1.1.0-beta.1.exe`. O [guia de release](docs/GUIA-RELEASE.md) explica como gerá-lo e conferir as quatro contas; o [checklist no Windows](docs/CHECKLIST-WINDOWS-1-1.md) traz os testes das opções novas. O topo e o Painel mostram XP/h e Gold/h; “—” significa que a taxa ainda não foi medida.
 
 Baixe o [instalador online](https://github.com/h1ndzor/Pokeidle-Multi-Account/releases/latest/download/PokeIdle-Multi-Install.exe), execute e clique em **Baixar e instalar**. Ele busca a última versão estável. Depois abra o app e faça login em cada conta que deseja usar.
 
@@ -25,7 +25,7 @@ Disponível para Windows x64. Não precisa de Node.js para usar. O instalador ai
 
 O **instalador online** `PokeIdle-Multi-Install.exe` está disponível nas releases. Ao clicar em **Baixar e instalar**, ele busca a última versão estável no GitHub, mostra o progresso, verifica a integridade do download e abre a instalação normal. Você pode cancelar o download. Requer internet e .NET Framework 4.5 ou superior (incluído nas versões modernas do Windows). O arquivo inicial é pequeno, mas baixa o instalador completo; o tamanho do app instalado não muda.
 
-Para instalar a beta manualmente, siga o [guia da beta 3](docs/GUIA-RELEASE.md). Ela é um pré-lançamento, não a versão oferecida pelo instalador online.
+Para instalar a beta manualmente, siga o [guia de release](docs/GUIA-RELEASE.md). Ela é um pré-lançamento, não a versão oferecida pelo instalador online. Para atualizar de uma beta anterior, como a 1.0.0-beta.9, use **Ajustes → Atualizações** e clique em **Atualizar**.
 
 ## Como usar
 
