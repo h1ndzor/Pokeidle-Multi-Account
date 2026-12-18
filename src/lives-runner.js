@@ -1,4 +1,4 @@
-// Só um comando explícito abre lives. A sondagem pode fechar, nunca abrir ou substituir.
+// Só um comando explícito escolhe lives. Uma janela travada pode repetir o mesmo canal uma vez.
 'use strict';
 const { normalizeConfig, key, capacity, select, channel } = require('./lives-policy');
 
@@ -19,11 +19,15 @@ function createLivesRunner({ openWindow, official, changed, memory, now = Date.n
     for (const [id, entry] of active) {
       const daily = firstKick && entry.live.platform === 'kick';
       if (daily) firstKick = false;
+      let seletorNaoEncontrado = false;
       const erro = rewards.actions.map(action => {
         if (!config[action] || (action === 'dailyKick' && !daily)) return '';
-        return rewards.failure(action, limits.get(limitKey(id, action))?.failures);
+        const gate = limits.get(limitKey(id, action));
+        const warning = rewards.missingWarning(action, gate?.misses);
+        if (warning) seletorNaoEncontrado = true;
+        return warning || rewards.failure(action, gate?.failures);
       }).filter(Boolean).join(' ');
-      lives.push({ ...entry.live, status: entry.status, ...entry.rewards, erro });
+      lives.push({ ...entry.live, status: entry.status, ...entry.rewards, erro, seletorNaoEncontrado });
     }
     return { ...config, logoutStatus, error, memoryWarning: guard.warning(), lives };
   }
@@ -59,6 +63,7 @@ function createLivesRunner({ openWindow, official, changed, memory, now = Date.n
       if (!next[gate.action]) {
         cancel(gate);
         gate.failures = 0;
+        gate.misses = 0;
       }
     }
     for (const entry of active.values()) {
@@ -109,11 +114,14 @@ function createLivesRunner({ openWindow, official, changed, memory, now = Date.n
     gate.request = null;
     const { patch, ...outcome } = rewards.finish(action, gate, result, now());
     const previous = gate.failures;
+    const previousWarning = rewards.missingWarning(action, gate.misses);
     Object.assign(gate, outcome);
     if (!gate.follow) gate.owner = null;
     if (active.get(id) !== entry || !config[action]) return;
     if (gate.failures === 3) rewardError(rewards.failure(action, gate.failures));
-    if (previous !== gate.failures || Object.keys(patch).some(k => entry.rewards[k] !== patch[k])) {
+    const warning = rewards.missingWarning(action, gate.misses);
+    if (warning && !previousWarning) rewardError(warning);
+    if (previousWarning !== warning || previous !== gate.failures || Object.keys(patch).some(k => entry.rewards[k] !== patch[k])) {
       Object.assign(entry.rewards, patch);
       changed();
     }
@@ -123,24 +131,36 @@ function createLivesRunner({ openWindow, official, changed, memory, now = Date.n
     if (guard.tick(active) || removed) changed();
     let daily = true;
     for (const [id, entry] of active) {
+      const firstKick = daily && entry.live.platform === 'kick';
+      if (firstKick) daily = false;
+      if (entry.window.isReady?.() === false) continue;
       void probe(id, entry);
       void reward(id, entry, 'mostrarPontos');
       void reward(id, entry, 'autoBau');
-      if (daily && entry.live.platform === 'kick') {
-        daily = false;
-        void reward(id, entry, 'dailyKick');
-      }
+      if (firstKick) void reward(id, entry, 'dailyKick');
     }
   }
 
-  function start(live) {
+  function start(live, retry = false, previouslyReady = false) {
     const id = key(live);
     const entry = { live, rewards: rewards.empty(), busy: false, status: 'desconhecido' };
     active.set(id, entry);
-    function closed(failed) {
+    function closed(failed, { ready, stalled } = {}) {
       if (active.get(id) !== entry) return;
       close(id);
-      if (failed) error = 'Não foi possível abrir a live.';
+      // Fechar, desligar ou remover um canal já retirou a entrada do mapa.
+      // Se ainda estava ativa, até um 'closed' sem crash foi inesperado.
+      if (failed || ready) {
+        const opened = previouslyReady || ready;
+        const message = opened ? 'A live fechou ou travou depois de abrir.' : 'Não foi possível abrir a live.';
+        if (stalled && !retry && config.enabled && config.acceptedRisk && official().some(row => key(row) === id)) {
+          rewardError(message + ' Sem resposta. Tentando de novo.');
+          start(live, true, opened);
+        } else {
+          error = message + (stalled ? ' Sem resposta. Tente abrir de novo.' : '');
+          rewardError(error);
+        }
+      }
       changed();
     }
     try {

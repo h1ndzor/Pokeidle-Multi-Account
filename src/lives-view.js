@@ -72,11 +72,35 @@ function createLivesView({ BrowserWindow, session, parent }) {
       }
     });
     const wc = popup.webContents, id = wc.id;
-    let failed = false, ready = false;
+    let failed = false, ready = false, stalled = false;
+    const pending = new Set();
     const alive = () => !popup.isDestroyed() && !wc.isDestroyed();
     const destroy = () => { if (!popup.isDestroyed()) popup.destroy(); };
     const fail = () => { failed = true; destroy(); };
-    popup.once('closed', () => { targets.delete(id); onClosed(failed); });
+    const stall = () => {
+      if (failed || popup.isDestroyed()) return;
+      stalled = true;
+      fail();
+    };
+    popup.once('closed', () => {
+      targets.delete(id);
+      for (const cancel of pending) cancel();
+      onClosed(failed, { ready, stalled });
+    });
+    // O Electron não cancela o script. Destruir a janela antes de tentar de novo,
+    // inclusive se houver outras leituras ou cliques pendentes na mesma página.
+    function bounded(operation, ms) {
+      let timer, cancel;
+      const deadline = new Promise((_, reject) => {
+        cancel = () => reject(Error('Live indisponível.'));
+        pending.add(cancel);
+        timer = setTimeout(() => { stall(); cancel(); }, ms);
+      });
+      return Promise.race([operation, deadline]).finally(() => {
+        clearTimeout(timer);
+        pending.delete(cancel);
+      });
+    }
     const policy = { target, saveData: !login && options.saveData === true };
     targets.set(id, policy);
     let hideChat = !login && options.hideChat === true;
@@ -106,16 +130,17 @@ function createLivesView({ BrowserWindow, session, parent }) {
     // Revalidar também no mundo isolado: a página pode ter navegado após a consulta.
     function run(expression) {
       if (login || !alive() || !allowedPage(target, wc.mainFrame.url)) throw Error('Destino inválido.');
-      return wc.executeJavaScriptInIsolatedWorld(1, [{
+      return bounded(wc.executeJavaScriptInIsolatedWorld(1, [{
         code: `if (location.href !== ${JSON.stringify(url)}) throw Error(); ${expression}`
-      }]);
+      }]), 10000);
     }
     async function start() {
-      await popup.loadURL(url);
-      if (!alive() || login) return;
+      if (login) return popup.loadURL(url);
+      await bounded(popup.loadURL(url), 30000);
+      if (!alive()) return;
       // O player pode ter lido a preferência durante o carregamento. Recarregar no máximo uma vez.
       const changed = await run('(' + qualityPreference.toString() + ')(' + (quality160 ? 'true' : 'false') + ')');
-      if (alive() && changed === true) await popup.loadURL(url);
+      if (alive() && changed === true) await bounded(popup.loadURL(url), 30000);
       ready = true;
     }
     try {
@@ -123,6 +148,7 @@ function createLivesView({ BrowserWindow, session, parent }) {
       wc.setWindowOpenHandler(() => ({ action: 'deny' }));
       popup.on('page-title-updated', event => event.preventDefault());
       wc.on('render-process-gone', fail);
+      if (!login) wc.on('unresponsive', stall);
       const guard = event => {
         if (event.isMainFrame === false ? !allowedResource(target.platform, event.url) : !allowedPage(target, event.url)) {
           event.preventDefault();
@@ -148,7 +174,7 @@ function createLivesView({ BrowserWindow, session, parent }) {
       throw Error('Falha ao abrir a janela.');
     }
     return {
-      destroy, setOptions,
+      destroy, setOptions, isReady: () => ready && alive(),
       pid: () => !login && ready && alive() ? wc.getOSProcessId() : null,
       reload() {
         if (login || !ready || !alive() || !allowedPage(target, wc.mainFrame.url) || wc.isLoadingMainFrame()) return false;
