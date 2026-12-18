@@ -180,6 +180,9 @@ input.switch:disabled { opacity: .45; cursor: not-allowed; }
 .status-box { margin-top: 12px; padding: 8px 10px; border-radius: 8px; background: var(--ink-900); color: var(--text); white-space: pre-line; overflow-wrap: anywhere; }
 .status-box:empty { display: none; }
 .status-box.error { background: var(--danger-ink); color: var(--danger); }
+#notify-options + p, #remote-types + p { margin-top: var(--space-3); }
+:is(#notify-options, #remote-types) label:has(input:focus-visible) { outline: 2px solid var(--warn); outline-offset: 1px; }
+:is(#notify-options, #remote-types) input { flex-shrink: 0; width: 16px; height: 16px; }
 #notify-options, .chip-options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 #notify-options label, .chip-options label { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid var(--ink-700); border-radius: 999px; background: var(--ink-900); cursor: pointer; }
 #notify-options label:has(input:disabled), .chip-options label:has(input:disabled) { opacity: .5; cursor: not-allowed; }
@@ -257,6 +260,11 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 [hidden] { display: none !important; }
 
 /* Vigia da Kick */
+#kick-panel .setting:has(:disabled) { cursor: not-allowed; }
+#kick-panel input.switch:focus-visible { outline-offset: 2px; }
+#kick-priority-help b { color: var(--text); }
+#kick-panel [for="kick-priority-list"] { display: grid; gap: var(--space-2); grid-template-columns: minmax(0, 1fr); }
+#kick-priority-list { width: 100%; min-width: 0; }
 .kick-status { display: grid; gap: 4px; margin: 0; }
 .kick-status > div { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--ink-800); }
 .kick-status dt { color: var(--text-dim); }
@@ -348,6 +356,10 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 #pa-hunt2-melhor, #livesAppLogoutStatus { color: var(--text); }
 #pa-hunt2-retorno-nota { color: var(--warn); }
 #pa-hunt2-ajuste { color: var(--warn); }
+#pa-hunt2-ajuste:not([hidden]), .lives-app-live-error:not(:empty) {
+  margin-top: var(--space-2); padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--warn); background: var(--warn-ink); line-height: 1.5;
+}
 #sniper-open.on { color: var(--signal); }
 #livesAppList { display: grid; }
 #livesAppList:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
@@ -360,7 +372,7 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 .lives-app-status { color: var(--text-dim); font-size: 12px; }
 .lives-app-details { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 12px; color: var(--text-dim); min-width: 0; }
 .lives-app-bau { color: var(--warn); }
-.lives-app-missing { color: var(--warn); font-style: italic; }
+.lives-app-missing { color: var(--warn); font-weight: 600; }
 .lives-app-live-error { color: var(--warn); font-size: 12px; overflow-wrap: anywhere; }
 #livesAppMemoryWarning { margin: 0 0 8px; }
 .lives-app-actions { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -371,7 +383,10 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 #lives-app-panel h3, #pa-hunt2 h3 { font-size: 15px; margin-bottom: var(--space-3); }
 #lives-app-panel .lives-app-options p { max-width: 75ch; }
 #livesAppError:empty { display: none; }
-#livesAppError:not(:empty) { margin-top: var(--space-3); overflow-wrap: anywhere; }
+#livesAppError:not(:empty) {
+  margin-top: var(--space-3); padding: var(--space-2) var(--space-3); overflow-wrap: anywhere;
+  border-left: 3px solid var(--danger); background: var(--danger-ink);
+}
 .lives-app-details > :empty, .lives-app-live-error:empty { display: none; }
 #livesAppLogoutCard .settings-actions { gap: var(--space-2) var(--space-3); }
 #livesAppLogoutStatus:empty { display: none; }
@@ -401,7 +416,7 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 #home-measures small, #home-news p { border-top: 1px solid var(--ink-600); padding-top: 6px; margin: 4px 0; overflow-wrap: anywhere; }
 #home-all { margin-top: 8px; }
 /* Estoque: resumo na linha do Painel e no card de Por conta. */
-.home-estoque { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin-top: -2px; font-size: 12px; color: var(--text-dim); }
+.home-estoque { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin-top: -2px; font-size: 12px; line-height: 1.4; color: var(--text-dim); }
 .home-estoque small { font-size: 12px; }
 .estoque-resumo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 4px 0 8px; font-size: 14px; }
 .estoque-resumo small, .estoque-indisponivel small { color: var(--text-dim); font-size: 13px; }
@@ -410,7 +425,9 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 .estoque-aviso { font-weight: 650; }
 .estoque-aviso-baixo { color: var(--warn); }
 .estoque-aviso-zerado, .estoque-aviso-desligado { color: var(--danger-text); background: var(--danger-ink); border-radius: 4px; padding: 0 4px; }
-.estoque-indisponivel { opacity: .85; }
+#pa-estoque:not(.estoque-indisponivel) { display: grid; justify-items: start; line-height: 1.5; }
+#pa-estoque :is(.estoque-titulo, .estoque-sep) { display: none; }
+#pa-estoque .estoque-item { overflow-wrap: anywhere; }
 #summary-panel button:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
 @media (max-width: 810px) { .home-layout { grid-template-columns: 1fr; } .home-layout aside { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } }
 @media (max-width: 660px) { .home-layout aside { display: block; } .home-row { grid-template-columns: minmax(0, 1fr) auto; } .home-actions { position: static; grid-column: 1/-1; flex-wrap: wrap; opacity: 1; pointer-events: auto; } }

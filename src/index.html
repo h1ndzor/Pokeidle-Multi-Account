@@ -257,9 +257,9 @@
                 <label class="setting" for="pa-light-pin"><span class="setting-text"><strong>Manter o jogo aberto no modo leve</strong><small>Com o Modo leve ligado, esta conta continua mostrando o jogo em vez de virar um cartão. Gasta mais memória e desenho.</small></span><input type="checkbox" id="pa-light-pin" class="switch"></label>
               </div>
               <div class="card" id="pa-estoque-card">
-                <h3>📦 Estoque</h3>
+                <h3>Estoque</h3>
                 <div id="pa-estoque" class="estoque-resumo" role="status" aria-live="polite"></div>
-                <small>Bolas, poções e revives usados pela automação do jogo. Avisos de estoque baixo, zerado ou desligado ficam em Ajustes → Alertas.</small>
+                <small>Bolas, poções e revives: a duração é uma estimativa. Em Ajustes → Alertas, ative os avisos para quando o estoque estiver baixo, acabar ou a automação desligar por falta de itens.</small>
               </div>
               <div class="card">
                 <h3>🗼 Torre</h3>
@@ -320,9 +320,15 @@
                 <h3>Opções</h3>
                 <label class="setting" for="kick-enabled"><span class="setting-text"><strong>Vigia ligado</strong><small id="kick-bridge-note">O app escuta o script só neste PC (127.0.0.1).</small></span><input type="checkbox" id="kick-enabled" class="switch"></label>
                 <label class="setting" for="kick-account"><span class="setting-text"><strong>Conta</strong><small>A que recebe os avisos e cujo vínculo com a Kick é conferido.</small></span><select id="kick-account"></select></label>
-                <label class="setting" for="kick-switch"><span class="setting-text"><strong>Trocar de live sozinho</strong><small>Quando a live acaba (ou a Kick leva a aba para outro canal), por padrão vai para a live oficial mais vista no ar que não esteja aberta na outra aba. Duas abas na mesma live: uma muda de live.</small></span><input type="checkbox" id="kick-switch" class="switch"></label>
-                <label class="setting" for="kick-priority-on"><span class="setting-text"><strong>Priorizar meus canais</strong><small>Na troca, tenta sua lista em ordem. Se nenhum canal oficial da lista estiver disponível, usa a live oficial mais vista.</small></span><input type="checkbox" id="kick-priority-on" class="switch"></label>
-                <label class="setting" for="kick-priority-list"><span class="setting-text"><strong>Ordem de prioridade</strong><small>Até 10 canais, separados por vírgula. Use o nome que aparece no endereço da live, sem kick.com/.</small></span><input type="text" id="kick-priority-list" maxlength="268" placeholder="canal_um, canal_dois"></label>
+                <label class="setting" for="kick-switch"><span class="setting-text"><strong>Trocar de live sozinho</strong><small>Se a live acabar ou a Kick mudar o canal, por padrão o vigia busca a live oficial mais vista que não esteja em outra aba. Se duas abas estiverem na mesma live, uma delas troca de canal.</small></span><input type="checkbox" id="kick-switch" class="switch"></label>
+                <label class="setting" for="kick-priority-on">
+                  <span class="setting-text">
+                    <strong id="kick-priority-label">Priorizar meus canais</strong>
+                    <small id="kick-priority-help"><b>Mesmo uma lista já salva só funciona com esta opção ligada.</b> O vigia e a troca automática precisam estar ligados.</small>
+                  </span>
+                  <input type="checkbox" id="kick-priority-on" class="switch" aria-labelledby="kick-priority-label" aria-describedby="kick-priority-help">
+                </label>
+                <label class="setting" for="kick-priority-list"><span class="setting-text"><strong>Ordem de prioridade</strong><small>Separe até 10 canais por vírgulas, sem kick.com/. O vigia tenta os canais oficiais na ordem da lista. Se nenhum estiver disponível, usa a live oficial mais vista.</small></span><input type="text" id="kick-priority-list" maxlength="268" placeholder="canal_um, canal_dois"></label>
                 <label class="setting" for="kick-reload"><span class="setting-text"><strong>Recarregar a aba se o player travar</strong><small>Antes, o script tenta dar play de novo. Recarrega depois de 3 min parado.</small></span><input type="checkbox" id="kick-reload" class="switch"></label>
                 <label class="setting" for="kick-daily"><span class="setting-text"><strong>Pegar o Daily Reward sozinho</strong><small>A Kick libera um prêmio por dia (emotes e selos) depois de 1 h assistindo. A primeira aba confere a cada 10 min e clica em "Claim Reward" assim que ele libera; depois de pegar, só volta a conferir 20 h depois.</small></span><input type="checkbox" id="kick-daily" class="switch"></label>
               </div>
@@ -472,12 +478,12 @@
               <p class="section-desc">Avisos do Windows e do celular, o horário para não incomodar e o que o app faz quando uma página para de responder.</p>
               <div class="card">
                 <label class="setting"><span class="setting-text"><strong>Notificações do Windows</strong><small>Escolha abaixo o que deve avisar.</small></span><input type="checkbox" id="health-alerts" class="switch"></label>
-                <div id="notify-options" aria-label="Avisar quando"></div>
+                <div id="notify-options" role="group" aria-label="Avisar quando"></div>
                 <p class="card-desc">O aviso “Live oficial terminou” só aparece quando o jogo confirma que a live oficial acabou.</p>
                 <button type="button" id="notify-test">Testar notificação</button>
               </div>
               <div class="card" id="remote-card">
-                <h3>📱 Avisos no celular</h3>
+                <h3>Avisos no celular</h3>
                 <p class="card-desc">Os mesmos avisos de "Últimos avisos", mandados para o Discord, o Telegram ou o app ntfy. Funciona mesmo com as notificações do Windows desligadas.</p>
                 <label class="setting"><span class="setting-text"><strong>Mandar para</strong></span>
                   <select id="remote-channel"><option value="off">Desligado</option><option value="discord">Discord (webhook)</option><option value="telegram">Telegram (bot)</option><option value="ntfy">ntfy (app no celular)</option></select></label>
@@ -490,8 +496,8 @@
                 </form>
                 <small id="remote-help" class="remote-help"></small>
                 <small id="remote-status" class="remote-status" role="status"></small>
-                <div id="remote-types" class="chip-options" aria-label="Mandar quando"></div>
-                <p class="card-desc">O aviso “Live oficial terminou” também só aparece quando o jogo confirma que a live oficial acabou.</p>
+                <div id="remote-types" role="group" class="chip-options" aria-label="Mandar quando"></div>
+                <p class="card-desc">“Live oficial” avisa quando a live começa. O aviso “Live oficial terminou” só aparece quando o jogo confirma que a live oficial acabou.</p>
               </div>
               <div class="card" id="rules-card">
                 <h3>Regras de aviso personalizadas</h3>
