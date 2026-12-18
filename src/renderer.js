@@ -642,8 +642,7 @@ const livesAppDailyKick = livesAppControl('livesAppDailyKick');
 const livesAppSettings = [livesAppMaxTwitch, livesAppMaxKick, livesAppQuality160, livesAppSaveData, livesAppHideChat,
   livesAppMemoryGuard, livesAppAutoBau, livesAppMostrarPontos, livesAppDailyKick];
 let livesAppState = window.PokeLivesApp.configFrom();
-let livesAppRowKey = '';
-const livesAppCells = new Map();
+const livesAppList = window.PokeLivesApp.createLivesListView({ document, command });
 function livesAppConfig(patch) {
   command('lives-app-config', window.PokeLivesApp.configFrom({ ...livesAppState, ...patch }));
 }
@@ -684,52 +683,7 @@ function renderLivesApp(state) {
   livesAppSetText(livesAppControl('livesAppLogoutStatus'), window.PokeLivesApp.logoutText(view.logoutStatus));
   livesAppSetText(livesAppControl('livesAppError'), view.error);
   livesAppControl('livesAppMemoryWarning').hidden = !view.memoryWarning;
-  const key = view.lives.map(live => live.platform + ':' + live.channel).join('|');
-  if (key !== livesAppRowKey) {
-    livesAppRowKey = key;
-    livesAppCells.clear();
-    const rows = view.lives.map(live => {
-      const row = document.createElement('div'); row.className = 'lives-app-row';
-      const info = document.createElement('div'); info.className = 'lives-app-info';
-      const channel = document.createElement('strong'); channel.className = 'lives-app-channel';
-      channel.textContent = `${window.PokeLivesApp.platformName(live.platform)} · ${live.channel}`;
-      const status = document.createElement('span'); status.className = 'lives-app-status';
-      status.textContent = window.PokeLivesApp.statusText(live.status);
-      const details = document.createElement('div'); details.className = 'lives-app-details';
-      const points = document.createElement('span'); points.className = 'lives-app-points';
-      const bau = document.createElement('span'); bau.className = 'lives-app-bau';
-      const resgate = document.createElement('span'); resgate.className = 'lives-app-resgate';
-      details.append(points, bau, resgate);
-      const error = document.createElement('span'); error.className = 'lives-app-live-error';
-      error.setAttribute('role', 'status');
-      info.append(channel, status, details, error);
-      const actions = document.createElement('div'); actions.className = 'lives-app-actions';
-      const close = document.createElement('button'); close.type = 'button'; close.textContent = 'Fechar';
-      close.setAttribute('aria-label', 'Fechar live: ' + channel.textContent);
-      close.onclick = () => command('lives-app-close', { platform: live.platform, channel: live.channel });
-      const reload = document.createElement('button'); reload.type = 'button'; reload.textContent = 'Recarregar';
-      reload.setAttribute('aria-label', 'Recarregar live: ' + channel.textContent);
-      reload.onclick = () => command('lives-app-reload', { platform: live.platform, channel: live.channel });
-      actions.append(close, reload);
-      row.append(info, actions);
-      livesAppCells.set(live.platform + ':' + live.channel, { status, points, bau, resgate, error });
-      return row;
-    });
-    livesAppControl('livesAppList').replaceChildren(...rows);
-  }
-  for (const live of view.lives) {
-    const cells = livesAppCells.get(live.platform + ':' + live.channel);
-    if (!cells) continue;
-    livesAppSetText(cells.status, window.PokeLivesApp.statusText(live.status));
-    livesAppSetText(cells.points, window.PokeLivesApp.pointsText(live.pontos));
-    livesAppSetText(cells.bau, live.bauPronto ? 'baú pronto' : '');
-    cells.bau.hidden = !live.bauPronto;
-    const time = window.PokeLivesApp.timeText(live.ultimoResgate);
-    livesAppSetText(cells.resgate, time ? 'último resgate: ' + time : '');
-    cells.resgate.hidden = !time;
-    livesAppSetText(cells.error, live.erro);
-    cells.error.hidden = !live.erro;
-  }
+  livesAppList.render(livesAppControl('livesAppList'), view.lives);
 }
 
 // Objetivos usam os comandos existentes; o relógio só desenha na seção visível.
@@ -951,6 +905,7 @@ const pa = selector => document.querySelector(selector);
 let lastState = null;
 const storedAccount = () => { try { return Number(localStorage.getItem('per-account')); } catch { return NaN; } };
 let paId = [0, 1, 2, 3].includes(storedAccount()) ? storedAccount() : null; // sem escolha salva: a 1ª da grade
+let huntV2NotaConta = null;
 for (let id = 0; id < 4; id++) {
   const button = document.createElement('button'); button.type = 'button'; button.className = 'pa-pick';
   button.onclick = () => { paId = id; try { localStorage.setItem('per-account', String(id)); } catch { /* Vale até fechar. */ } if (lastState) renderAccountPage(lastState); };
@@ -982,6 +937,11 @@ bind(pa('#pa-alert-remote'), () => command('account-alerts', { id: paId, remote:
 bind(pa('#pa-sniper'), () => sniperCommand('sniper-enabled', { id: paId, enabled: pa('#pa-sniper').checked }));
 bind(pa('#pa-hunt'), () => huntCommand('hunt-enabled', { id: paId, enabled: pa('#pa-hunt').checked }));
 bind(pa('#pa-browser'), async () => { const choices = [...browserChoices]; choices[paId] = pa('#pa-browser').value; await saveBrowsers(choices); });
+function huntV2Nota(text) {
+  const el = pa('#pa-hunt2-ajuste');
+  if (el.textContent !== text) el.textContent = text;
+  el.hidden = !text;
+}
 function huntV2Config() {
   const account = lastState?.accounts?.[paId];
   const base = account?.autoHuntV2 && typeof account.autoHuntV2 === 'object' ? account.autoHuntV2 : window.AutohuntV2View.DEFAULTS;
@@ -995,8 +955,16 @@ function huntV2Config() {
     carenciaMinutos: pa('#pa-hunt2-carencia').value
   });
 }
-for (const selector of ['#pa-hunt2-sugerir', '#pa-hunt2-modo', '#pa-hunt2-plano', '#pa-hunt2-limiar', '#pa-hunt2-restante', '#pa-hunt2-carencia']) {
-  bind(pa(selector), () => command('auto-hunt-v2-config', huntV2Config()));
+for (const selector of ['#pa-hunt2-sugerir', '#pa-hunt2-modo', '#pa-hunt2-plano', '#pa-hunt2-limiar']) {
+  bind(pa(selector), () => { huntV2Nota(''); command('auto-hunt-v2-config', huntV2Config()); });
+}
+// Minutos digitados: se o valor for arredondado ou limitado, a tela diz qual foi aplicado.
+for (const [selector, campo, chave] of [['#pa-hunt2-restante', 'restante', 'restanteMinimoEvento'], ['#pa-hunt2-carencia', 'carencia', 'carencia']]) {
+  bind(pa(selector), () => {
+    const config = huntV2Config();
+    huntV2Nota(window.AutohuntV2View.ajusteMinutosText(campo, pa(selector).value, config[chave]));
+    command('auto-hunt-v2-config', config);
+  });
 }
 // Estoque (bolas, poções e revives): texto do contrato, sem números inventados.
 function renderEstoqueResumo(root, estoque) {
@@ -1027,6 +995,7 @@ function renderEstoqueResumo(root, estoque) {
 function renderAccountPage(state) {
   lastState = state;
   if (!state.order.includes(paId)) paId = state.order[0] ?? 0;
+  if (huntV2NotaConta !== paId) { huntV2NotaConta = paId; huntV2Nota(''); }
   const a = state.accounts[paId];
   [...pa('#pa-picker').children].forEach((button, id) => {
     const account = state.accounts[id];

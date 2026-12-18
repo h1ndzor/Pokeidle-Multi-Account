@@ -95,3 +95,36 @@ test('textos de estado: evento, melhor hunt e minutos; sem dados não quebra', (
   assert.equal(view.minutosDeSegundos(900, 600, 0, 10080), 15);
   assert.equal(view.minutosDeSegundos(undefined, 600, 2, 1440), 10);
 });
+
+test('minutos digitados com vírgula são lidos; limites e arredondamento ganham frase curta', () => {
+  assert.equal(view.configFrom(1, view.DEFAULTS, { restanteMinutos: '15,5' }).restanteMinimoEvento, 16 * 60);
+  assert.equal(view.configFrom(1, view.DEFAULTS, { carenciaMinutos: '2,4' }).carencia, 120);
+  assert.equal(view.configFrom(1, view.DEFAULTS, { restanteMinutos: 'x' }).restanteMinimoEvento, 900, 'texto inválido mantém o valor anterior');
+  const restante = valor => view.configFrom(0, view.DEFAULTS, { restanteMinutos: valor }).restanteMinimoEvento;
+  const carencia = valor => view.configFrom(0, view.DEFAULTS, { carenciaMinutos: valor }).carencia;
+  assert.equal(view.ajusteMinutosText('restante', '15', restante('15')), '', 'valor exato não gera aviso');
+  assert.equal(view.ajusteMinutosText('restante', '15,5', restante('15,5')),
+    'Tempo restante mínimo: usei 16 min, porque o campo aceita minutos inteiros.');
+  assert.equal(view.ajusteMinutosText('restante', '20000', restante('20000')),
+    'Tempo restante mínimo: usei 10080 min, porque o máximo é 10080 min.');
+  assert.equal(view.ajusteMinutosText('carencia', '1', carencia('1')),
+    'Intervalo entre trocas: usei 2 min, porque o mínimo é 2 min.');
+  assert.equal(view.ajusteMinutosText('carencia', '99999', carencia('99999')),
+    'Intervalo entre trocas: usei 1440 min, porque o máximo é 1440 min.');
+  assert.equal(view.ajusteMinutosText('restante', '-5', restante('-5')),
+    'Tempo restante mínimo: usei 0 min, porque o valor não pode ser negativo.');
+  assert.equal(view.ajusteMinutosText('restante', 'abc', restante('abc')),
+    'Tempo restante mínimo: não entendi o valor; usei 15 min.');
+  assert.equal(view.ajusteMinutosText('restante', '', restante('')), '', 'campo vazio não gera aviso');
+  assert.equal(view.ajusteMinutosText('outro', '15', 900), '');
+});
+
+test('a tela tem a região do aviso de minutos, escondida, e o renderer a preenche com o valor aplicado', () => {
+  assert.match(panel, /<p class="card-desc" id="pa-hunt2-ajuste" role="status" aria-live="polite" hidden><\/p>/);
+  const css = fs.readFileSync(path.join(__dirname, '../src/styles.css'), 'utf8');
+  assert.match(css, /#pa-hunt2-ajuste \{ color: var\(--warn\); \}/);
+  assert.match(renderer, /function huntV2Nota\(text\) \{/);
+  assert.match(renderer, /huntV2Nota\(window\.AutohuntV2View\.ajusteMinutosText\(campo, pa\(selector\)\.value, config\[chave\]\)\);/);
+  assert.match(renderer, /for \(const \[selector, campo, chave\] of \[\['#pa-hunt2-restante', 'restante', 'restanteMinimoEvento'\], \['#pa-hunt2-carencia', 'carencia', 'carencia'\]\]\)/);
+  assert.match(renderer, /if \(huntV2NotaConta !== paId\) \{ huntV2NotaConta = paId; huntV2Nota\(''\); \}/, 'trocar de conta limpa o aviso');
+});
