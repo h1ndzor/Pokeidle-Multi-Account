@@ -59,7 +59,7 @@ function fixture() {
   }
   const open = createLivesView({ BrowserWindow, parent: () => 'parent',
     session: { fromPartition(partition) { s.partition = partition; return s; } } });
-  return { windows, s, closed, open: (target, quality = false, options) => open(target, quality, f => closed.push(f), options) };
+  return { windows, s, closed, openWindow:open, BrowserWindow, open: (target, quality = false, options) => open(target, quality, f => closed.push(f), options) };
 }
 test('sessão sob demanda, sem permissões, downloads, popups, preload nem navegação cruzada', async () => {
   const { s, open, windows, closed } = fixture();
@@ -205,19 +205,19 @@ async function rewardPage(target) {
 for (const platform of [tw, kick]) {
   test(platform.platform + ': só saldo da tela e baú de pontos visível com rótulo exato', async () => {
     const { button, view, doc } = await rewardPage(platform);
-    assert.equal(view.reward('mostrarPontos'), 2500);
-    assert.equal(view.reward('autoBau'), 'idle');
+    assert.equal(await view.reward('mostrarPontos'), 2500);
+    assert.equal(await view.reward('autoBau'), 'missing');
     const bad = [button('Claim Reward'), button('Claim Bonus','Comprar XP'), button('Claim'), button('Claim Bonus!')];
     for (const patch of [{ checkVisibility: () => false }, { matches: () => true }, { closest: () => ({}) },
       { form:{} }, { contains: () => false }, { getBoundingClientRect: () => ({ width:0, height:2 }) }]) {
       bad.push(Object.assign(button('Claim Bonus'), patch));
     }
-    assert.equal(view.reward('autoBau'), 'idle');
+    assert.equal(await view.reward('autoBau'), 'idle');
     const a = button('Resgatar bônus'), b = button('Claim Bonus');
-    assert.equal(view.reward('autoBau'), 'clicked');
+    assert.equal(await view.reward('autoBau'), 'clicked');
     assert.equal(a.clicks, 1);
     doc.querySelector = () => null;
-    assert.equal(view.reward('autoBau'), 'idle');
+    assert.equal(await view.reward('autoBau'), 'missing');
     assert.equal(a.clicks, 1);
     assert.ok([...bad,b].every(x => !x.clicks));
   });
@@ -228,12 +228,12 @@ test('Daily: não clica em anúncio, compra, painel errado ou botão desabilitad
   const bad = [button('', 'Claim Reward', 'Promotion'), button('', 'Claim'), button('Buy', 'Claim Reward', 'Daily Reward'),
     button('', 'Claim Reward for XP', 'Daily Reward'), button('Daily Reward', 'Comprar')];
   bad.push(Object.assign(button('', 'Claim Reward', 'Daily Reward'), { matches: () => true }));
-  assert.equal(view.reward('dailyKick'), 'idle');
+  assert.equal(await view.reward('dailyKick'), 'idle');
   const tracker = button('Daily Reward');
-  assert.equal(view.reward('dailyKick'), 'tracker');
-  assert.equal(view.reward('dailyKick', true), 'idle');
+  assert.equal(await view.reward('dailyKick'), 'tracker');
+  assert.equal(await view.reward('dailyKick', true), 'idle');
   const claim = button('', 'Claim Reward', 'Daily Reward');
-  assert.equal(view.reward('dailyKick', true), 'clicked');
+  assert.equal(await view.reward('dailyKick', true), 'clicked');
   assert.equal(tracker.clicks, 1);
   assert.equal(claim.clicks, 1);
   assert.ok(bad.every(x => !x.clicks));
@@ -255,4 +255,179 @@ test('revalida URL antes e dentro do mundo isolado; nunca opera em login ou dura
   assert.equal(b.clicks, 0);
   const login = fixture().open({ platform:'kick' });
   assert.throws(() => login.reward('dailyKick'));
+});
+
+test('Daily: sem painel ou confirmação não equivale a prêmio indisponível reconhecido', async () => {
+  const { view, button } = await rewardPage(kick);
+  const ad = button('', 'Claim Reward', 'Promotion');
+  assert.equal(await view.reward('dailyKick'), 'missing');
+  const tracker = button('Daily Reward');
+  assert.equal(await view.reward('dailyKick'), 'tracker');
+  assert.equal(await view.reward('dailyKick', true), 'missing');
+  const disabled = button('', 'Claim Reward', 'Daily Reward');
+  disabled.matches = () => true;
+  assert.equal(await view.reward('dailyKick', true), 'idle');
+  assert.deepEqual([tracker.clicks, ad.clicks, disabled.clicks], [1, 0, 0]);
+});
+
+function monitored(t) {
+  t.mock.timers.enable({ apis:['setTimeout'] });
+  const f = fixture();
+  const { createLivesRunner } = require('../src/lives-runner');
+  const logs = [];
+  f.rows = [kick];
+  const runner = createLivesRunner({
+    official: () => f.rows, openWindow:f.openWindow, changed() {},
+    now: () => f.time ?? 0, rewardError: message => logs.push(message),
+    setTimer: tick => f.tick = tick, clearTimer: () => { f.tick = null; }
+  });
+  runner.command('lives-app-config', { acceptedRisk:true, enabled:true, dailyKick:true });
+  t.after(() => runner.stop());
+  return Object.assign(f, runner, { logs, start: () => runner.command('lives-app-open') });
+}
+
+for (const phase of ['loadURL', 'quality', 'read', 'reward']) {
+  test('promessa pendurada: ' + phase + ' tem prazo e no máximo uma reabertura', async t => {
+    const f = monitored(t);
+    const timeout = phase === 'loadURL' ? 30000 : 10000;
+    const hang = () => new Promise(() => {});
+    if (phase === 'loadURL') f.BrowserWindow.prototype.loadURL = hang;
+    f.start();
+    for (let i = 0; i < 2; ++i) {
+      const w = f.windows[i], wc = w.webContents;
+      if (phase === 'quality') wc.executeJavaScriptInIsolatedWorld = hang;
+      await settle();
+      if (phase === 'read' || phase === 'reward') {
+        wc.isLoadingMainFrame = () => false;
+        let calls = 0;
+        wc.executeJavaScriptInIsolatedWorld = () => {
+          calls++;
+          if (calls === 1) return phase === 'read' ? hang() : 'tocando';
+          return phase === 'reward' ? hang() : 'idle';
+        };
+        f.time = i * 700000;
+        f.tick();
+        await settle();
+        assert.equal(calls, 2);
+      }
+      t.mock.timers.tick(timeout - 1);
+      assert.equal(w.isDestroyed(), false);
+      t.mock.timers.tick(1);
+      assert.equal(w.isDestroyed(), true);
+      assert.equal(f.logs.length, i + 1);
+    }
+    await settle();
+    assert.equal(f.windows.length, 2);
+    assert.equal(f.tick, null);
+    assert.deepEqual(f.state().lives, []);
+    const reason = phase === 'read' || phase === 'reward'
+      ? 'A live fechou ou travou depois de abrir.' : 'Não foi possível abrir a live.';
+    assert.equal(f.state().error, reason + ' Sem resposta. Tente abrir de novo.');
+  });
+}
+
+test('unresponsive invalida leitura e Daily; resultado tardio não chega ao novo player nem encurta a carência', async t => {
+  const f = monitored(t);
+  f.start();
+  await settle();
+  const wc = f.windows[0].webContents;
+  wc.isLoadingMainFrame = () => false;
+  const resolve = [];
+  wc.executeJavaScriptInIsolatedWorld = () => new Promise(done => resolve.push(done));
+  f.tick();
+  assert.equal(resolve.length, 2);
+  wc.emit('unresponsive');
+  await settle();
+  resolve[0]('pausado');
+  resolve[1]('clicked');
+  const next = f.windows[1].webContents;
+  next.isLoadingMainFrame = () => false;
+  let calls = 0;
+  next.executeJavaScriptInIsolatedWorld = () => (++calls === 3 ? 'clicked' : 'tocando');
+  f.tick();
+  await settle();
+  assert.equal(calls, 1);
+  assert.equal(f.state().lives[0].status, 'tocando');
+  assert.equal(f.state().lives[0].ultimoResgate, null);
+  f.time = 600000;
+  f.tick();
+  await settle();
+  assert.equal(calls, 3);
+  assert.equal(f.state().lives[0].ultimoResgate, new Date(f.time).toISOString());
+  t.mock.timers.tick(60000);
+  assert.equal(f.logs.length, 1);
+  assert.equal(f.windows[1].isDestroyed(), false);
+});
+
+test('não reabre canal que deixou de ser oficial e ignora eventos após parada', async t => {
+  const f = monitored(t);
+  f.start();
+  await settle();
+  f.rows = [];
+  f.windows[0].webContents.emit('unresponsive');
+  assert.equal(f.windows.length, 1);
+  f.rows = [kick];
+  f.start();
+  f.stop();
+  f.windows[1].webContents.emit('unresponsive');
+  t.mock.timers.tick(60000);
+  assert.equal(f.windows.length, 2);
+  assert.equal(f.logs.length, 1);
+  assert.equal(f.state().error, '');
+});
+
+test('crash antes e depois da abertura tem texto distinto, sem detalhes remotos', async t => {
+  const f = monitored(t);
+  f.start();
+  f.windows[0].webContents.emit('render-process-gone', { reason:'privado' });
+  assert.equal(f.state().error, 'Não foi possível abrir a live.');
+  f.start();
+  await settle();
+  f.windows[1].webContents.emit('render-process-gone', { reason:'privado' });
+  assert.equal(f.state().error, 'A live fechou ou travou depois de abrir.');
+  assert.deepEqual(f.logs, ['Não foi possível abrir a live.', 'A live fechou ou travou depois de abrir.']);
+  assert.equal(f.tick, null);
+});
+
+test('fechamento externo sem crash após abrir gera erro; Fechar pelo app não gera', async t => {
+  const f = monitored(t);
+  f.start();
+  await settle();
+  f.command('lives-app-close', kick);
+  assert.deepEqual(f.logs, []);
+  f.start();
+  await settle();
+  f.windows[1].destroy();
+  assert.equal(f.state().error, 'A live fechou ou travou depois de abrir.');
+  assert.deepEqual(f.logs, [f.state().error]);
+});
+
+test('a segunda carga ao mudar qualidade também tem prazo', async t => {
+  const f = monitored(t);
+  f.command('lives-app-config', { acceptedRisk:true, enabled:true, quality160:true });
+  f.start();
+  const first = f.windows[0];
+  let reloads = 0;
+  first.loadURL = () => { reloads++; return new Promise(() => {}); };
+  await settle();
+  assert.equal(reloads, 1);
+  t.mock.timers.tick(30000);
+  await settle();
+  assert.equal(first.isDestroyed(), true);
+  assert.equal(f.windows.length, 2);
+  assert.equal(f.logs.length, 1);
+  assert.equal(f.state().error, '');
+});
+
+test('parada durante carga pendente cancela prazo, sem erro nem reabertura', async t => {
+  const f = monitored(t);
+  f.BrowserWindow.prototype.loadURL = () => new Promise(() => {});
+  f.start();
+  f.tick();
+  f.stop();
+  await settle();
+  t.mock.timers.tick(60000);
+  assert.deepEqual(f.logs, []);
+  assert.equal(f.windows.length, 1);
+  assert.equal(f.tick, null);
 });

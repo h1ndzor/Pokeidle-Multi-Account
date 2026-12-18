@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { createLivesRunner } = require('../src/lives-runner');
 const config = { acceptedRisk:true, enabled:true, max:2, quality160:true };
-const noRewards = { pontos:null, bauPronto:false, ultimoResgate:null, erro:'' };
+const noRewards = { seletorNaoEncontrado:false, pontos:null, bauPronto:false, ultimoResgate:null, erro:'' };
 const tw = { platform:'twitch', channel:'abc' };
 const kick = { platform:'kick', channel:'xyz' };
 const settle = () => new Promise(resolve => setImmediate(resolve));
@@ -390,4 +390,50 @@ test('Sair limpa apenas a partição compartilhada das Lives e detecta falha par
       clearAuthCache: () => calls.push('auth') };
   } }), /Falha/);
   assert.deepEqual(calls, ['persist:pokeidle-lives','storage','auth']);
+});
+
+test('ausência repetida do botão avisa uma vez por sequência e se recupera sem pausar a ação', async () => {
+  const f = fixture();
+  f.rows = [kick];
+  f.send('config', { ...v2, autoBau:true });
+  f.send('open');
+  async function check(result, warning, logCount) {
+    f.windows[0].reward = () => result;
+    f.time = (f.time ?? 0) + 30000;
+    f.tick();
+    await settle();
+    const live = f.state().lives[0];
+    assert.equal(live.seletorNaoEncontrado, warning);
+    assert.equal(live.erro, warning ? 'Baú: botão não encontrado em 3 buscas seguidas. Pode não haver prêmio agora.' : '');
+    assert.equal(f.logs.length, logCount);
+    if (warning) assert.equal(f.logs.at(-1), live.erro);
+  }
+  await check('missing', false, 0);
+  await check('idle', false, 0);
+  await check('missing', false, 0);
+  await check('missing', false, 0);
+  await check('missing', true, 1);
+  await check('missing', true, 1);
+  await check('clicked', false, 1);
+  await check('missing', false, 1);
+  await check('missing', false, 1);
+  await check('missing', true, 2);
+  f.send('config', v2);
+  assert.equal(f.state().lives[0].seletorNaoEncontrado, false);
+  assert.equal(f.state().lives[0].erro, '');
+});
+
+test('abrir o painel não zera a ausência do botão Daily, que só aparece na primeira Kick', async () => {
+  const f = fixture();
+  f.rows = [kick, { ...kick, channel:'outra' }];
+  f.send('config', { ...v2, dailyKick:true });
+  f.send('open');
+  f.windows[0].reward = (_, follow) => follow ? 'missing' : 'tracker';
+  for (const time of [0,5000,605000,610000,1210000,1215000]) {
+    f.time = time;
+    f.tick();
+    await settle();
+  }
+  assert.deepEqual(f.state().lives.map(l => l.seletorNaoEncontrado), [true,false]);
+  assert.deepEqual(f.logs, ['Daily Kick: botão não encontrado em 3 buscas seguidas. Pode não haver prêmio agora.']);
 });

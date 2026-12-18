@@ -60,3 +60,17 @@ test('expressões fechadas, sem rede, credenciais, eventos ou scripts externos',
   assert.throws(() => r.rewardScript('kick','resgatarBonus'));
   assert.throws(() => r.rewardScript('other','autoBau'));
 });
+
+for (const action of ['autoBau','dailyKick']) {
+  test(action + ': busca vazia não apaga falha de execução, não simula resgate e respeita carência', () => {
+    const failed = r.finish(action, r.initial(), undefined, 0);
+    const miss = r.finish(action, failed, 'missing', failed.next);
+    assert.equal(miss.failures, 1);
+    assert.equal(miss.misses, 1);
+    assert.ok(miss.next >= failed.next + r.interval(action));
+    assert.equal(miss.patch.ultimoResgate, undefined);
+    const idle = r.finish(action, miss, 'idle', miss.next);
+    assert.equal(idle.misses, 0);
+    assert.equal(idle.failures, 0);
+  });
+}
