@@ -104,7 +104,7 @@ let config = { estritoSites: false, setupDone: setup.completed(fs.existsSync(con
   huntV2: huntV2.carregar(),
   autoHunt: [false, false, false, false], huntAttempts: [[], [], [], []],
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
-  notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, liveEnded: false, kick: true, objetivos: true },
+  notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, liveEnded: false, estoque: false, kick: true, objetivos: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null, reportBounds: null, miniReport: false,
   torreEscolha: [false, false, false, false],
   torreSwap: { enabled: [false, false, false, false] }, passeAuto: [false, false, false, false],

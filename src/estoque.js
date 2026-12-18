@@ -381,6 +381,41 @@ function registrar(estado, entrada, agora, config) {
   if (!entrada || typeof entrada !== 'object' || Array.isArray(entrada)) return s;
   let norm;
   try { norm = lerEntrada(entrada); } catch { return s; }
+  return registrarGrupos(s, norm, agora, cfg);
+}
+
+// Caminho estrito do monitor. Não usar apelidos nem inferir "ligado" pelos IDs.
+// Cada leitor confirmado entrega {ativo, itens:[{id,qtd}]} só dos IDs selecionados,
+// com quantidade explícita inclusive para zero. Ausência não é desligamento.
+function registrarConfirmado(estado, entrada, agora, leitores = {}) {
+  const s = sanear(estado);
+  if (!tempoValido(agora)) return base();
+  const norm = {};
+  for (const chave of GRUPOS) {
+    norm[chave] = grupoVazio();
+    try {
+      const lista = chave === 'bolas' ? entrada?.balls : entrada?.items;
+      if (lista != null && entrada.automation != null) {
+        const g = leitores[chave]?.(lista, entrada.automation);
+        if (typeof g?.ativo === 'boolean' && Array.isArray(g.itens) && g.itens.length && g.itens.length <= MAX_ITENS &&
+            g.itens.every(it => Number.isSafeInteger(it?.qtd) && it.qtd >= 0 && it.qtd <= MAX_QTD)) {
+          const itens = sanearItens(g.itens);
+          if (new Set(itens.map(it => it.id)).size === g.itens.length) {
+            itens.sort((a, b) => a.id.localeCompare(b.id));
+            norm[chave] = { ativo: g.ativo, estoque: Math.min(MAX_QTD, itens.reduce((n, it) => n + it.qtd, 0)), itens };
+          }
+        }
+      }
+    } catch { /* Formato desconhecido: indisponível. */ }
+    const antes = s.grupos[chave].itens, atual = norm[chave].itens;
+    if (!atual.length || antes.length !== atual.length || antes.some((it, i) => it.id !== atual[i].id)) {
+      s.grupos[chave] = grupoEstadoVazio(); // troca de seleção não é consumo
+    }
+  }
+  return registrarGrupos(s, norm, agora, PADRAO);
+}
+
+function registrarGrupos(s, norm, agora, cfg) {
   const limiarMs = cfg.limiarHoras * HORA_MS;
   const corte = agora - (JANELA_LONGA_MS + LACUNA_MAX_MS);
   const grupos = {};
@@ -481,6 +516,6 @@ function calcular(estado, agora, config) {
 
 module.exports = {
   GRUPOS, PADRAO, VERSAO, HORA_MS, DIA_MS, JANELA_CURTA_MS, JANELA_LONGA_MS,
-  LACUNA_MAX_MS, estadoInicial, lerEntrada, registrar, calcular,
+  LACUNA_MAX_MS, estadoInicial, lerEntrada, registrar, registrarConfirmado, calcular,
   formatarDuracao, sanear, serializar, desserializar, lerConfig
 };

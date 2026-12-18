@@ -62,6 +62,7 @@ function createGameState({ record = () => {}, now = Date.now } = {}) {
   let fields = null; // os campos do estado que importam aqui, já juntados
   let team = new Map(); // equipe (pokémon com slot), atualizada como o jogo junta: lista inteira, pkMud e pkFora
   let typeChart = null, amplification = 1.5, towerRotation = null;
+  let sessaoEstoque = null, estoqueLidoEm = 0;
   let lastHunt = '', huntReadAt = null, connection = null;
   // Mesma origem de hunt() usada pela Torre. Nunca validar depois de cortar o texto.
   const hunt = () => typeof fields?.huntSlug === 'string' ? text(fields.huntSlug, 40) : '';
@@ -108,6 +109,7 @@ function createGameState({ record = () => {}, now = Date.now } = {}) {
     }
     if (Array.isArray(pkMud)) for (const p of pkMud) updateChoice(p);
     if (Array.isArray(pkFora)) for (const id of pkFora) choiceTeam.delete(id);
+    if (!Array.isArray(partial)) estoqueLidoEm = now();
     fields = restart ? rest : Object.assign(fields, rest);
     if (restart || Array.isArray(pokemons)) team = new Map((Array.isArray(pokemons) ? pokemons : []).map(teamMember).filter(Boolean).map(m => [m.id, m]));
     for (const p of Array.isArray(pkMud) ? pkMud : []) { const m = teamMember(p); if (m) team.set(m.id, m); else if (p?.id != null) team.delete(p.id); }
@@ -153,6 +155,7 @@ function createGameState({ record = () => {}, now = Date.now } = {}) {
       }
         if (message.tabelaTipos && typeof message.tabelaTipos === 'object') typeChart = message.tabelaTipos;
         if (Number(message.ampliacaoHunt) > 0) amplification = Number(message.ampliacaoHunt);
+        sessaoEstoque = message.estado && typeof message.estado === 'object' && !Array.isArray(message.estado) ? Symbol() : null;
         merge(message.estado, true);
         break;
       case 'torre':
@@ -252,6 +255,13 @@ function createGameState({ record = () => {}, now = Date.now } = {}) {
       };
     },
     nick: () => text(probe?.nick || fields?.nick || '', 24),
+    // Só para o monitor local: nunca publicar o estado bruto na tela.
+    entradaEstoque() {
+      const age = now() - estoqueLidoEm;
+      if (!socketOpen || !welcomed || !sessaoEstoque || !fields || age < 0 || age > 120000) return null;
+      const { balls, items, automation } = fields;
+      return { sessao: sessaoEstoque, balls, items, automation };
+    },
     // Mais restritivo que o monitor: a janela oculta exige os dois sinais explícitos.
     appLives: () => socketOpen && welcomed && now() - lastFrameAt <= 120000
       ? require('./lives-policy').officialRows(fields) : [],
