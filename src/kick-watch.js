@@ -1,9 +1,10 @@
-const { chooseLive } = require('./kick-priority');
 // Vigia das lives da Kick. Um script na página da Kick (no Firefox, pelo Violentmonkey) manda o estado de cada aba a
 // cada 30 s para o app (ver kick-bridge.js e kick-userscript.js). A Kick dá pontos em até 2 lives ao mesmo tempo, então
 // cada aba é vigiada separada. Aqui o app decide se está tudo certo, avisa quando para e, quando uma live acaba,
 // escolhe outra live oficial do PokeIdle que esteja no ar e que não esteja aberta na outra aba.
 'use strict';
+
+const { chooseLive } = require('./kick-priority');
 
 const SILENT_MS = 3 * 60000; // aba sem notícia
 const FRESH_MS = 75000; // aba que mandou notícia agora há pouco (o script manda a cada 30 s)
@@ -53,7 +54,8 @@ const newer = (a, b) => {
   return false;
 };
 
-// settings(): { enabled, autoSwitch, autoReload }. officialLives(): lives oficiais da Kick no ar ([{ name, viewers }],
+// settings(): { enabled, autoSwitch, autoReload, priorityEnabled, priority }.
+// officialLives(): lives oficiais da Kick no ar ([{ name, viewers }],
 // mais vistas primeiro) ou null se o jogo ainda não contou. linkedLogin(): login da Kick vinculado ao treinador da conta.
 // alert(text, notify): registra nos últimos avisos e, com notify, manda notificação (Windows e celular).
 // scriptVersion: versão do script que o app instala hoje (para avisar quando a instalada estiver velha).
@@ -148,11 +150,15 @@ function createKickWatch({ now = Date.now, settings, officialLives, linkedLogin 
     return moved;
   }
 
-  // Live oficial no ar mais vista que não esteja aberta em outra aba.
+  // A lista só reordena as oficiais elegíveis; nunca fornece o destino diretamente.
   function pick(id, lives, t, priority) {
     const open = new Set(active(t).filter(([other]) => other !== id).map(([, o]) => o.last.slug).filter(Boolean));
     const current = tabs.get(id)?.last.slug;
-    const eligible = lives.filter(l => { const name = String(l.name).toLowerCase(); return SLUG.test(name) && name !== current && !open.has(name); });
+    const eligible = lives.filter(l => {
+      if (typeof l.name !== 'string' || !SLUG.test(l.name)) return false;
+      const name = l.name.toLowerCase();
+      return name !== current && !open.has(name);
+    });
     return chooseLive(eligible, priority);
   }
 
@@ -190,7 +196,7 @@ function createKickWatch({ now = Date.now, settings, officialLives, linkedLogin 
         const raided = r.slug && tab.lastOfficial && r.slug !== tab.lastOfficial && !names.includes(r.slug) && !names.includes(tab.lastOfficial);
         const twin = r.slug && names.includes(r.slug) && fresh(t).some(([other, o]) => other !== r.tab && o.last.slug === r.slug && o.firstAt < tab.firstAt);
         if (ended || raided || twin) {
-          const target = pick(r.tab, lives, t, s.priorityEnabled ? s.priority : []);
+          const target = pick(r.tab, lives, t, s.priorityEnabled === true ? s.priority : []);
           if (target) {
             go = String(target.name);
             tab.lastSwitchAt = t;

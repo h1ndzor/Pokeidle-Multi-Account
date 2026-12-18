@@ -258,3 +258,40 @@ test('aba de fundo travada não entra em ciclo de recarga', () => {
   t.now += 4 * min; assert.equal(report({ playing: false, hidden: true }).reload, false);
   t.now += 10 * min; assert.equal(report({ playing: false, hidden: true }).reload, false);
 });
+
+test('prioridade é opt-in: só true ativa a lista e não liga a troca por conta própria', () => {
+  const priority = ['canal3'];
+  for (const priorityEnabled of [undefined, false, 1, 'true']) {
+    const { report } = setup({ settings: { priority, priorityEnabled } });
+    assert.equal(report({ live: false }).go, 'canal2');
+  }
+  const { report } = setup({ settings: { priority, priorityEnabled: true, autoSwitch: false } });
+  assert.equal(report({ live: false }).go, null);
+});
+
+test('na troca, ignora canal atual e offline e segue a ordem manual, não a audiência', () => {
+  const { report } = setup({ settings: { priorityEnabled: true, priority: ['canal1', 'offline', 'canal3', 'canal2'] } });
+  assert.equal(report().go, null, 'não interrompe a live atual');
+  assert.equal(report({ live: false }).go, 'canal3');
+});
+
+test('sem prioridade disponível, volta à mais vista elegível; sem oficiais não navega', () => {
+  for (const priority of [[], ['offline'], ['https://kick.com/canal3', 'canal3']]) {
+    const { report } = setup({ settings: { priorityEnabled: true, priority } });
+    assert.equal(report({ live: false }).go, 'canal2');
+  }
+  const { report } = setup({ settings: { priorityEnabled: true, priority: ['canal3'] }, lives: [] });
+  assert.equal(report({ live: false }).go, null);
+});
+
+test('prioridade pula canal em outra aba antes de recorrer à maior audiência', () => {
+  const { report } = setup({ settings: { priorityEnabled: true, priority: ['canal2', 'canal3'] } });
+  report({ tab: 'aaaaaa', slug: 'canal2' });
+  assert.equal(report({ tab: 'bbbbbb', slug: 'fim', live: false }).go, 'canal3');
+});
+
+test('destino vem de um nome oficial válido, não de um valor convertido em texto', () => {
+  const { report } = setup({ settings: { priorityEnabled: true, priority: ['123', 'canal3'] },
+    lives: [{ name: 123 }, { name: 'canal2' }, { name: 'Canal3' }] });
+  assert.equal(report({ live: false }).go, 'Canal3');
+});
