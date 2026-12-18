@@ -107,3 +107,15 @@ test('pausa cancela envio em andamento e descarta mensagens na fila', async () =
   assert.equal(remote.forward(message),false); assert.ok(signals[0].aborted);
   locked = false; await new Promise(r=>setImmediate(r)); assert.equal(signals.length,1);
 });
+
+test('fim de live no celular começa desligado e tem filtro próprio', () => {
+  const types = { ...DEFAULT_TYPES, lives: true };
+  const { remote, sent } = setup({ channel: 'discord', secret: DISCORD, types });
+  const event = { type: 'liveEnded', text: 'Uma live terminou na Kick.' };
+  assert.equal(REMOTE_TYPES.liveEnded, 'Live oficial terminou');
+  assert.equal(types.liveEnded, false);
+  assert.equal(remote.forward(event), false);
+  types.liveEnded = true;
+  assert.equal(remote.forward(event), true);
+  assert.equal(sent.length, 1);
+});

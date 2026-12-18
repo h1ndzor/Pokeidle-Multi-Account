@@ -446,3 +446,75 @@ test('memória: última leitura alta não recarrega se a atual falhar', async ()
   assert.equal(reloads.length, 0);
   monitor.stopAll();
 });
+
+function liveSetup(config, count = 1, muted) {
+  const pages = Array.from({ length: count }, () => fakePage(inGame()));
+  const forwarded = [];
+  const ctx = setup({ pages, config, muted, forward: item => forwarded.push(item) });
+  pages.forEach((page, i) => { ctx.monitor.attach(i, page); page.open(); });
+  const read = async (page, estado, t = 'estado') => {
+    page.frame({ t, estado });
+    await ctx.monitor.probeAll();
+  };
+  return { ...ctx, pages, read, forwarded, ended: () => ctx.monitor.state().recent.filter(e => e.type === 'liveEnded') };
+}
+const twitchLive = (aoVivo, ativo = true) => ({ twitch: { oficiais: [{ login: 'CanalPrivado', aoVivo, ativo }] } });
+const kickLive = aoVivo => ({ kick: { oficiais: [{ slug: 'canalprivado', aoVivo, ativo: true }] } });
+
+test('fim de live é opt-in e não reutiliza a opção de início', async () => {
+  const { pages: [page], read, notes, ended, forwarded } = liveSetup({ notify: { lives: true } });
+  await read(page, twitchLive(true), 'welcome');
+  await read(page, twitchLive(false));
+  assert.deepEqual([notes, ended(), forwarded], [[], [], []]);
+});
+
+test('fim de live: uma vez entre contas, só quando nenhuma vê o canal no ar', async () => {
+  const { pages: [a,b], read, notes, ended } = liveSetup({ notify: { liveEnded: true, lives: false } }, 2);
+  await read(a, twitchLive(true), 'welcome');
+  await read(b, twitchLive(true), 'welcome');
+  await read(a, twitchLive(false));
+  assert.equal(notes.length, 0);
+  await read(b, twitchLive(false));
+  await read(b, twitchLive(false));
+  assert.equal(notes.length, 1);
+  assert.equal(ended().length, 1);
+  assert.equal(ended()[0].account, null);
+  assert.equal(notes[0].body, '🎥 Uma live oficial do PokeIdle terminou na Twitch.');
+  await read(b, twitchLive(true));
+  await read(b, twitchLive(false));
+  assert.equal(notes.length, 2);
+});
+
+test('fim de live: só celular, sem nomes, plataformas independentes', async () => {
+  const { pages: [page], read, notes, forwarded } = liveSetup({ remote: { types: { liveEnded: true } } });
+  await read(page, { ...kickLive(true), ...twitchLive(true) }, 'welcome');
+  await read(page, kickLive(false));
+  assert.deepEqual(forwarded, [{ account: null, type: 'liveEnded', text: '🎥 Uma live oficial do PokeIdle terminou na Kick.' }]);
+  assert.equal(notes.length, 0);
+});
+
+test('fim de live: Não incomodar guarda só na Atividade, em Farming', async () => {
+  const { silences } = require('../src/quiet-hours');
+  const { filterItems } = require('../src/activity');
+  const { pages: [page], read, notes, forwarded, ended } = liveSetup({ notify: { liveEnded: true } }, 1,
+    (id, type) => silences({ enabled: true, start: '23:00', end: '07:00' }, [type], new Date(2026, 1, 2, 1)));
+  await read(page, kickLive(true), 'welcome');
+  await read(page, kickLive(false));
+  assert.equal(filterItems(ended(), 'farming')[0].silenced, true);
+  assert.deepEqual([notes, forwarded], [[], []]);
+});
+
+test('fim de live: ausência, valores inválidos, inatividade e nova conexão não provam encerramento', async () => {
+  const { pages: [page], read, ended } = liveSetup({ notify: { liveEnded: true, lives: false } });
+  await read(page, twitchLive(false), 'welcome');
+  for (const state of [{ twitch: null }, { twitch: { oficiais: [] } }, twitchLive(0), twitchLive(false, false)]) {
+    await read(page, twitchLive(true));
+    await read(page, state);
+    await read(page, twitchLive(false));
+  }
+  await read(page, twitchLive(true));
+  page.debugger.emit('message', {}, 'Network.webSocketClosed', { requestId: 'ws1' });
+  page.open();
+  await read(page, twitchLive(false), 'welcome');
+  assert.deepEqual(ended(), []);
+});
