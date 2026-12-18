@@ -20,8 +20,10 @@
   const CARENCIA_MIN = 120; // 2 min
   const CARENCIA_MAX = 86400; // 24 h
 
+  const numeroLido = valor => typeof valor === 'number' ? valor
+    : typeof valor === 'string' ? Number(valor.trim().replace(',', '.')) : NaN;
   const numeroInteiro = (valor, min, max, padrao) => {
-    const n = typeof valor === 'number' ? valor : Number(valor);
+    const n = numeroLido(valor);
     if (!Number.isFinite(n)) return padrao;
     return Math.min(max, Math.max(min, Math.round(n)));
   };
@@ -55,6 +57,33 @@
   function minutosDeSegundos(segundos, padraoSegundos, min, max) {
     const s = typeof segundos === 'number' && Number.isFinite(segundos) && segundos >= 0 ? segundos : padraoSegundos;
     return Math.min(max, Math.max(min, Math.round(s / 60)));
+  }
+
+  const CAMPOS_MINUTOS = Object.freeze({
+    restante: { nome: 'Tempo restante mínimo', min: 0, max: RESTANTE_MAX / 60 },
+    carencia: { nome: 'Intervalo entre trocas', min: CARENCIA_MIN / 60, max: CARENCIA_MAX / 60 }
+  });
+  const numeroDigitado = valor => {
+    if (typeof valor === 'number') return Number.isFinite(valor) ? valor : NaN;
+    const texto = typeof valor === 'string' ? valor.trim().replace(',', '.') : '';
+    if (texto === '') return null;
+    const n = Number(texto);
+    return Number.isFinite(n) ? n : NaN;
+  };
+  // Frase curta quando o valor digitado em minutos foi arredondado ou limitado.
+  function ajusteMinutosText(campo, digitado, aplicadoSegundos) {
+    const def = CAMPOS_MINUTOS[campo];
+    if (!def) return '';
+    const aplicado = Math.round(Number(aplicadoSegundos) / 60);
+    if (!Number.isFinite(aplicado)) return '';
+    const n = numeroDigitado(digitado);
+    if (n === null) return '';
+    if (!Number.isFinite(n)) return def.nome + ': não entendi o valor; usei ' + aplicado + ' min.';
+    if (n === aplicado) return '';
+    if (n < 0) return def.nome + ': usei ' + aplicado + ' min, porque o valor não pode ser negativo.';
+    if (n < def.min) return def.nome + ': usei ' + aplicado + ' min, porque o mínimo é ' + def.min + ' min.';
+    if (n > def.max) return def.nome + ': usei ' + aplicado + ' min, porque o máximo é ' + def.max + ' min.';
+    return def.nome + ': usei ' + aplicado + ' min, porque o campo aceita minutos inteiros.';
   }
 
   function tempoRestante(segundos) {
@@ -94,5 +123,5 @@
     return partes.length ? `Hoje: ${partes.join(' · ')}` : '';
   }
 
-  return { DEFAULTS, LIMIAR_MAX, RESTANTE_MAX, CARENCIA_MIN, CARENCIA_MAX, configFrom, minutosDeSegundos, tempoRestante, eventoText, melhorText, minutosText };
+  return { DEFAULTS, LIMIAR_MAX, RESTANTE_MAX, CARENCIA_MIN, CARENCIA_MAX, configFrom, minutosDeSegundos, ajusteMinutosText, tempoRestante, eventoText, melhorText, minutosText };
 });

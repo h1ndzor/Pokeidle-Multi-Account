@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const html = fs.readFileSync(path.join(__dirname, '../src/index.html'), 'utf8');
 const renderer = fs.readFileSync(path.join(__dirname, '../src/renderer.js'), 'utf8');
-const { configFrom, viewOf, statusText, platformName, pointsText, timeText } = require('../src/lives-app-view');
+const { configFrom, viewOf, createLivesListView, statusText, platformName, pointsText, timeText } = require('../src/lives-app-view');
 const WARNING = 'Os pontos podem não ser creditados. Use uma conta de teste primeiro.';
 const RISK = 'Automatizar as lives pode violar os termos da Twitch e da Kick e colocar sua conta em risco.';
 const FIELDS = ['acceptedRisk', 'enabled', 'maxTwitch', 'maxKick', 'quality160', 'saveData', 'hideChat',
@@ -31,7 +31,8 @@ test('a seção fica em Farming, logo após a Twitch, com os ids do contrato', (
   for (const text of [RISK, WARNING, 'Poupar dados', 'Bloqueia imagens sem alterar o vídeo.',
     'Ocultar o chat', 'Pode ocultar o botão do baú e impedir o resgate automático.',
     'Monitorar a memória', 'Recarrega lives que usam mais de 500 MB e avisa se o uso de memória do PC passar de 85%.',
-    'Resgatar o baú de pontos automaticamente', 'Mostrar o saldo de pontos', 'Resgatar a recompensa diária da Kick',
+    'Resgatar o Baú de pontos automaticamente', 'Mostrar o Saldo de pontos',
+    'Resgatar o Daily Kick (recompensa diária da Kick)',
     'O uso de memória do PC passou de 85%.']) assert.ok(panel.includes(text), text);
   assert.doesNotMatch(panel, /resgatar b[oô]nus|b[oô]nus do jogo/i);
   assert.ok(panel.includes('<p id="livesAppError" role="alert"></p>'));
@@ -107,12 +108,23 @@ test('estado da tela traduz status, números, horário e protege campos inespera
   assert.equal(view.error, 'Aumente o limite de uma plataforma com live ativa.');
   assert.deepEqual(view.lives, [
     { platform: 'twitch', channel: 'abc', status: 'mudo-no-player', pontos: 1234, bauPronto: true,
-      ultimoResgate: when, erro: '' },
+      ultimoResgate: when, erro: '', seletorNaoEncontrado: false },
     { platform: 'kick', channel: 'xyz', status: 'tocando', pontos: null, bauPronto: false,
-      ultimoResgate: null, erro: 'Daily Kick: ação pausada após 3 falhas.' }]);
+      ultimoResgate: null, erro: 'Daily Kick: ação pausada após 3 falhas.', seletorNaoEncontrado: false }]);
   assert.doesNotMatch(JSON.stringify(view), /segredo/);
   assert.deepEqual(viewOf({ acceptedRisk: false, enabled: true }).lives, []);
   assert.equal(viewOf({ acceptedRisk: true, enabled: true, memoryWarning: 'sim' }).memoryWarning, false);
+});
+
+test('estado da tela repassa o seletor não encontrado e as duas mensagens de fechamento', () => {
+  const view = viewOf({ acceptedRisk: true, enabled: true,
+    error: 'A live fechou ou travou depois de abrir.', lives: [
+      { platform: 'kick', channel: 'a', status: 'tocando', seletorNaoEncontrado: true, erro: 'Baú: botão não encontrado em 3 buscas seguidas. Pode não haver prêmio agora.' },
+      { platform: 'twitch', channel: 'b', status: 'tocando', seletorNaoEncontrado: 'sim' }] });
+  assert.equal(view.error, 'A live fechou ou travou depois de abrir.');
+  assert.deepEqual(view.lives.map(live => live.seletorNaoEncontrado), [true, false]);
+  assert.equal(viewOf({ error: 'Não foi possível abrir a live. Sem resposta. Tente abrir de novo.' }).error,
+    'Não foi possível abrir a live. Sem resposta. Tente abrir de novo.');
 });
 
 test('o renderer usa o contrato de comandos e não cria innerHTML novo', () => {
@@ -132,31 +144,119 @@ test('o renderer usa o contrato de comandos e não cria innerHTML novo', () => {
   assert.match(block, /command\('lives-app-login', 'twitch'\)/);
   assert.match(block, /command\('lives-app-login', 'kick'\)/);
   assert.match(block, /command\('lives-app-open'\)/);
-  assert.match(block, /command\('lives-app-close', \{ platform: live\.platform, channel: live\.channel \}\)/);
-  assert.match(block, /command\('lives-app-reload', \{ platform: live\.platform, channel: live\.channel \}\)/);
   assert.doesNotMatch(block, /innerHTML|outerHTML|insertAdjacentHTML|\.style\b|setAttribute\('style'|onclick=/);
   assert.match(renderer, /renderTwitch\(state\.twitch\);\n  renderLivesApp\(state\);/);
   assert.equal((renderer.match(/innerHTML/g) ?? []).length, 1, 'continua sendo o único innerHTML do renderer');
   assert.equal((html.match(/innerHTML/g) ?? []).length, 0);
   assert.doesNotMatch(html, /style="|onclick=/i);
+  const module = fs.readFileSync(path.join(__dirname, '../src/lives-app-view.js'), 'utf8');
+  assert.match(module, /command\(action, \{ platform: live\.platform, channel: live\.channel \}\)/);
+  assert.match(module, /actionButton\('Fechar', 'lives-app-close', live\)/);
+  assert.match(module, /actionButton\('Recarregar', 'lives-app-reload', live\)/);
 });
 
-test('a lista mostra os dados de cada live e só é recriada quando as lives mudam, preservando o foco', () => {
+test('o renderer entrega a lista ao módulo de Lives, sem innerHTML novo', () => {
   const start = renderer.indexOf('// Lives no app:');
   const end = renderer.indexOf('// Objetivos usam os comandos existentes;', start);
   const block = renderer.slice(start, end);
-  assert.match(block, /const key = view\.lives\.map\(live => live\.platform \+ ':' \+ live\.channel\)\.join\('\|'\);/);
-  assert.match(block, /if \(key !== livesAppRowKey\) \{[\s\S]*?replaceChildren\(\.\.\.rows\);/);
-  assert.match(block, /livesAppCells\.get\(/);
-  for (const cls of ['lives-app-points', 'lives-app-bau', 'lives-app-resgate', 'lives-app-live-error']) {
-    assert.ok(block.includes(cls), cls);
-  }
-  assert.match(block, /error\.setAttribute\('role', 'status'\)/);
-  assert.match(block, /livesAppSetText\(cells\.points, window\.PokeLivesApp\.pointsText\(live\.pontos\)\)/);
-  assert.match(block, /live\.bauPronto \? 'baú pronto' : ''/);
-  assert.match(block, /window\.PokeLivesApp\.timeText\(live\.ultimoResgate\)/);
-  assert.match(block, /'último resgate: ' \+ time/);
-  assert.match(block, /livesAppSetText\(cells\.error, live\.erro\)/);
+  assert.match(block, /window\.PokeLivesApp\.createLivesListView\(\{ document, command \}\)/);
+  assert.match(block, /livesAppList\.render\(livesAppControl\('livesAppList'\), view\.lives\);/);
   assert.match(block, /livesAppControl\('livesAppMemoryWarning'\)\.hidden = !view\.memoryWarning/);
-  assert.match(block, /if \(status\.textContent !== text\) status\.textContent = text;|livesAppSetText\(cells\.status/);
+  assert.match(html, /<div id="livesAppList" tabindex="-1"><\/div>/, 'a lista pode receber o foco quando a live focada fecha');
+  assert.doesNotMatch(block, /innerHTML|outerHTML|insertAdjacentHTML|\.style\b|setAttribute\('style'/);
+});
+
+// DOM falso que imita o browser: remover o elemento focado joga o foco para fora,
+// e focus() devolve o foco ao elemento. Nada de HTML interpretado nem estilo inline.
+function fakeLivesList() {
+  const document = { activeElement: null };
+  class Element {
+    constructor(tag) { this.tag = tag; this.children = []; this.attrs = {}; this.textContent = ''; this.className = ''; this.hidden = false; this.parentNode = null; }
+    append(...nodes) { for (const node of nodes) node.parentNode = this; this.children.push(...nodes); }
+    replaceChildren(...nodes) {
+      const old = this.children;
+      for (const child of old) child.parentNode = null;
+      if (old.some(child => child === document.activeElement || child.contains(document.activeElement))) document.activeElement = null;
+      for (const node of nodes) node.parentNode = this;
+      this.children = nodes;
+    }
+    contains(node) { return this === node || this.children.some(child => child.contains(node)); }
+    setAttribute(key, value) { if (key === 'style') throw Error('proibido'); this.attrs[key] = value; }
+    focus() { document.activeElement = this; }
+    set innerHTML(_) { throw Error('proibido'); }
+    set outerHTML(_) { throw Error('proibido'); }
+    insertAdjacentHTML() { throw Error('proibido'); }
+  }
+  document.createElement = tag => new Element(tag);
+  const list = document.createElement('div'), calls = [];
+  const view = createLivesListView({ document, command: (name, value) => { calls.push([name, value]); return true; } });
+  const all = node => [node, ...node.children.flatMap(all)];
+  return { document, list, calls, view, elements: () => all(list).slice(1) };
+}
+const liveUi = (extra = {}) => ({ platform: 'twitch', channel: 'abc', status: 'tocando', pontos: 1234,
+  bauPronto: true, ultimoResgate: new Date(2026, 0, 1, 9, 5).toISOString(), erro: '', seletorNaoEncontrado: false, ...extra });
+
+test('a lista mostra os dados de cada live e os botões mandam o comando da live certa', () => {
+  const { document, list, calls, view, elements } = fakeLivesList();
+  view.render(list, [liveUi(), liveUi({ platform: 'kick', channel: 'xyz', pontos: null, bauPronto: false,
+    ultimoResgate: null, erro: 'Daily Kick: ação pausada após 3 falhas.', seletorNaoEncontrado: true })]);
+  assert.equal(list.children.length, 2);
+  const texts = elements().filter(node => node.textContent).map(node => node.textContent);
+  for (const text of ['Twitch · abc', 'tocando', '1 234 pontos', 'baú pronto', 'último resgate: 09:05',
+    'Kick · xyz', '—', 'Daily Kick: ação pausada após 3 falhas.', 'recompensa não encontrada']) {
+    assert.ok(texts.includes(text), text);
+  }
+  const missing = elements().filter(node => node.className === 'lives-app-missing');
+  assert.deepEqual(missing.map(node => node.hidden), [true, false], 'só a live sem botão mostra o estado');
+  assert.ok(elements().filter(node => node.className === 'lives-app-live-error').every(node => node.attrs.role === 'status'));
+  const buttons = elements().filter(node => node.tag === 'button');
+  assert.deepEqual(buttons.map(button => button.textContent), ['Fechar', 'Recarregar', 'Fechar', 'Recarregar']);
+  assert.equal(buttons[0].attrs['aria-label'], 'Fechar live: Twitch · abc');
+  assert.equal(buttons[3].attrs['aria-label'], 'Recarregar live: Kick · xyz');
+  buttons[1].onclick(); buttons[2].onclick();
+  assert.deepEqual(calls, [['lives-app-reload', { platform: 'twitch', channel: 'abc' }],
+    ['lives-app-close', { platform: 'kick', channel: 'xyz' }]]);
+  assert.equal(document.activeElement, null, 'desenhar não mexe no foco');
+});
+
+test('estado repetido não recria as linhas nem perde o foco', () => {
+  const { document, list, view, elements } = fakeLivesList();
+  view.render(list, [liveUi()]);
+  const row = list.children[0], close = elements().find(node => node.tag === 'button');
+  close.focus();
+  view.render(list, [liveUi({ pontos: 2222, bauPronto: false, erro: 'Baú: falha temporária.' })]);
+  assert.equal(list.children[0], row, 'a mesma live continua no mesmo nó');
+  assert.equal(document.activeElement, close, 'o foco fica no mesmo botão');
+  const texts = elements().filter(node => node.textContent).map(node => node.textContent);
+  assert.ok(texts.includes('2 222 pontos') && texts.includes('Baú: falha temporária.'));
+  assert.ok(!texts.includes('baú pronto'));
+});
+
+test('quando outra live entra, o foco volta ao botão equivalente da live que estava focada', () => {
+  const { document, list, view, elements } = fakeLivesList();
+  view.render(list, [liveUi(), liveUi({ channel: 'segunda' })]);
+  const before = elements().filter(node => node.tag === 'button');
+  before[3].focus(); // Recarregar da segunda live
+  assert.equal(document.activeElement, before[3]);
+  view.render(list, [liveUi({ channel: 'nova' }), liveUi(), liveUi({ channel: 'segunda' })]);
+  const after = elements().filter(node => node.tag === 'button');
+  assert.notEqual(after[0], before[0], 'as linhas foram recriadas');
+  assert.equal(document.activeElement, after[5], 'o foco foi para o Recarregar da mesma live');
+  assert.equal(document.activeElement.textContent, 'Recarregar');
+  assert.equal(document.activeElement.attrs['aria-label'], 'Recarregar live: Twitch · segunda');
+});
+
+test('se a live focada fechar, o foco vai para a lista; foco fora da lista não é roubado', () => {
+  const { document, list, view, elements } = fakeLivesList();
+  view.render(list, [liveUi(), liveUi({ channel: 'segunda' })]);
+  const before = elements().filter(node => node.tag === 'button');
+  before[0].focus(); // Fechar da primeira live
+  view.render(list, [liveUi({ channel: 'segunda' })]);
+  assert.equal(document.activeElement, list, 'a live saiu: o foco fica na lista, não no body');
+  assert.equal(list.children.length, 1);
+  // Foco em outro lugar do app: reconstruir a lista não o tira de lá.
+  const outside = { focus() { document.activeElement = this; } };
+  outside.focus();
+  view.render(list, [liveUi({ channel: 'terceira' }), liveUi({ channel: 'segunda' })]);
+  assert.equal(document.activeElement, outside);
 });
