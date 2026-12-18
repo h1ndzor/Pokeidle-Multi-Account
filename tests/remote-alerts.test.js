@@ -119,3 +119,15 @@ test('fim de live no celular começa desligado e tem filtro próprio', () => {
   assert.equal(remote.forward(event), true);
   assert.equal(sent.length, 1);
 });
+
+test('estoque no celular exige opt-in próprio', () => {
+  const types = { ...DEFAULT_TYPES };
+  const { remote, sent } = setup({ channel: 'discord', secret: DISCORD, types });
+  const event = { type: 'estoque', text: 'Conta 1: Estoque de bolas zerado.' };
+  assert.ok(REMOTE_TYPES.estoque);
+  assert.equal(types.estoque, false);
+  assert.equal(remote.forward(event), false);
+  types.estoque = true;
+  assert.equal(remote.forward(event), true);
+  assert.equal(sent.length, 1);
+});

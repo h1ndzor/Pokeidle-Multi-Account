@@ -7,6 +7,8 @@
 // automática da Torre, em torre-swap.js, é a única ação, e só quando ligada).
 const { createGameState, PROBE, purchaseText } = require('./game-watch');
 
+const { criarEstoque, painelDe } = require('./estoque-monitor');
+
 const PROBE_MS = 20000;
 const PACE_MIN = 30; // abates em 15 min na hora anterior: abaixo disso, o ritmo é baixo demais para comparar
 const PACE_DROP = 0.4;
@@ -41,9 +43,10 @@ const memoryLimit = (limitMb, baseline) => Math.max(limitMb, baseline ? Math.rou
 const PLACE_NAMES = { hunt: 'Caçando', centro: 'Centro Pokémon', casa: 'Casa', arena: 'Arena do Boss', torre: 'Torre Eterna',
   mistico: 'Místico', safari: 'Safari', login: 'Tela de login', outro: 'No jogo' };
 
-function createMonitor({ ruleSample = () => [], ruleForget = () => {}, periodSample = () => {}, recordRare = () => {}, accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, diagnose = () => {}, observe = () => {}, disconnect = () => {}, forward = () => {}, muted = () => false, now = Date.now,
+function createMonitor({ leitoresEstoque, ruleSample = () => [], ruleForget = () => {}, periodSample = () => {}, recordRare = () => {}, accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, diagnose = () => {}, observe = () => {}, disconnect = () => {}, forward = () => {}, muted = () => false, now = Date.now,
   every = (fn, ms) => { const t = setInterval(fn, ms); t.unref?.(); return t; }, stop = clearInterval,
   at = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, cancel = clearTimeout }) {
+  const estoques = new Map();
   const games = new Map(); // conta -> createGameState()
   const debuggers = new Map(); // conta -> webContents com o depurador ligado
   const pending = new Map(); // conta -> { kind, count }: problema visto nas últimas consultas
@@ -63,7 +66,7 @@ function createMonitor({ ruleSample = () => [], ruleForget = () => {}, periodSam
   const opt = () => options();
   const game = i => { if (!games.has(i)) games.set(i, createGameState({ now, record: key => recordRare(i, key) })); return games.get(i); };
   const allowed = type => opt().alerts !== false &&
-    (type === 'liveEnded' ? opt().notify?.liveEnded === true : opt().notify?.[type] !== false);
+    (type === 'liveEnded' || type === 'estoque' ? opt().notify?.[type] === true : opt().notify?.[type] !== false);
 
   // Um aviso de "Últimos avisos". Com `silenced`, o "Não incomodar" está valendo para ele (decisão de quem chama, em quiet-hours.js):
   // fica registrado com a marca e não sai do app.
@@ -83,6 +86,17 @@ function createMonitor({ ruleSample = () => [], ruleForget = () => {}, periodSam
     try { forward({ account, type, text, ...(fixedTitle ? {fixedTitle:true} : {}) }); } catch { /* O envio nunca atrapalha o monitor. */ }
     return item;
   }
+  function lerEstoque(id, state) {
+    if (!estoques.has(id)) estoques.set(id, criarEstoque(leitoresEstoque));
+    const ligado = allowed('estoque') || opt().remote?.types?.estoque === true;
+    const mensagens = estoques.get(id).ler(state.entradaEstoque(), now(), ligado);
+    for (const mensagem of mensagens) {
+      const text = 'Conta ' + (id + 1) + ': ' + mensagem;
+      const item = remember(id, 'estoque', text, false, true);
+      if (!item.silenced && allowed('estoque')) notify({ title: 'PokeIdle Multi', body: text, account: id });
+    }
+  }
+
   function evaluateRules(id,wc,data) {
     for (const {type,text} of ruleSample(id,wc,data)) {
       const entry = remember(id,type,text,false,true);
@@ -225,6 +239,7 @@ function createMonitor({ ruleSample = () => [], ruleForget = () => {}, periodSam
         report(id, !result?.inGame ? 'fora do jogo' : !result.session ? 'sem sessão de caça' : 'sessão disponível');
         const state = game(id);
         state.setProbe(result);
+        lerEstoque(id, state);
         evaluateRules(id,wc,{...(result?.inGame ? state.summary() : {}),missing:!result?.inGame});
         periodSample(id,result,wc);
         for (const p of Array.isArray(result?.purchases) ? result.purchases.slice(0, 20) : []) push(id, 'sniper', purchaseText(p));
@@ -357,7 +372,7 @@ function createMonitor({ ruleSample = () => [], ruleForget = () => {}, periodSam
       probing.delete(i); readings.delete(i);
       paceAlerted.delete(i);
       detach(i);
-      for (const map of [games, pending, active, voteShown, lastVote, loadedAt, baseline, lastMemory, reloads]) map.delete(i);
+      for (const map of [games, estoques, pending, active, voteShown, lastVote, loadedAt, baseline, lastMemory, reloads]) map.delete(i);
       const batch = batches.get(i); if (batch) { cancel(batch.timer); batches.delete(i); }
       changed();
     },
@@ -377,7 +392,8 @@ function createMonitor({ ruleSample = () => [], ruleForget = () => {}, periodSam
       const g = games.get(i);
       if (!g) return null;
       const place = g.place(), settings = opt().memory;
-      return { nick: g.nick(), place, placeName: place ? PLACE_NAMES[place] : '', hunt: g.hunt(), summary: g.summary(), vote: g.vote(),
+      const estoque = estoques.get(i)?.painel(g.entradaEstoque()) ?? painelDe(null);
+      return { estoque, nick: g.nick(), place, placeName: place ? PLACE_NAMES[place] : '', hunt: g.hunt(), summary: g.summary(), vote: g.vote(),
         slow: isSlow(g.pace?.()), problem: active.get(i)?.text ?? null, memory: lastMemory.get(i) ?? null,
         memoryLimit: settings ? memoryLimit(settings.limitMb, baseline.get(i)) : null,
         reload: reloads.get(i) ? { at: reloads.get(i).at, mb: reloads.get(i).mb } : null, watching: debuggers.has(i), stats: g.stats() };

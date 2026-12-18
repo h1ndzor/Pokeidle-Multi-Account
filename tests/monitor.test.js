@@ -41,12 +41,12 @@ function fakePage(probe) {
 }
 const inGame = (extra = {}) => ({ inGame: true, taken: false, alert: null, vote: false, nick: 'Ash', session: null, purchases: [], ...extra });
 
-function setup({ pages, config = {}, memory = new Map(), focused, forward, muted } = {}) {
+function setup({ pages, leitoresEstoque, config = {}, memory = new Map(), focused, forward, muted } = {}) {
   const time = fakeTime();
   const notes = [], reloads = [];
   const options = { alerts: true, notify: { quedas: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false },
     memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], ...config };
-  const monitor = createMonitor({ accounts: () => pages.map((wc, id) => ({ id, wc })), label: i => `Conta ${i + 1}`, options: () => options,
+  const monitor = createMonitor({ leitoresEstoque, accounts: () => pages.map((wc, id) => ({ id, wc })), label: i => `Conta ${i + 1}`, options: () => options,
     notify: n => notes.push(n), reload: (id, reason) => reloads.push({ id, reason }), memory: () => memory, changed: () => {},
     forward, muted, focused, now: time.now, every: time.every, at: time.at, stop: time.stop, cancel: time.cancel });
   return { time, notes, reloads, options, monitor };
@@ -517,4 +517,115 @@ test('fim de live: ausência, valores inválidos, inatividade e nova conexão n�
   page.open();
   await read(page, twitchLive(false), 'welcome');
   assert.deepEqual(ended(), []);
+});
+
+// Leitores sintéticos injetados apenas nos testes; não documentam o protocolo.
+function estoqueSetup(config, { real = false, muted } = {}) {
+  const page = fakePage(inGame()), enviados = [];
+  const leitor = k => (lista, automacao) => ({ ativo: automacao[k], itens: lista[k] });
+  const ctx = setup({ pages: [page], config, muted, forward: e => enviados.push(e),
+    leitoresEstoque: real ? undefined : { bolas: leitor(0), pocoes: leitor(1), revives: leitor(2) } });
+  ctx.monitor.attach(0, page);
+  page.open();
+  const itens = qtd => [{ id: 'sigilo', qtd }];
+  const estado = { balls: [itens(10)], items: [null, itens(30), itens(60)], automation: [true, true, true] };
+  async function ler(delta = estado, t = 'estado', ms = 20000) {
+    await ctx.time.tick(ms);
+    page.frame({ t, estado: delta });
+    await ctx.monitor.probeAll();
+  }
+  return { ...ctx, ler, page, estado, enviados, bolas: qtd => ({ balls: [itens(qtd)] }),
+    painel: () => ctx.monitor.accountState(0)?.estoque,
+    recentes: () => ctx.monitor.state().recent.filter(e => e.type === 'estoque') };
+}
+
+test('estoque real: aliases tentativos e IDs não provam interruptores nem contagens', async () => {
+  const { ler, painel, recentes } = estoqueSetup({ notify: { estoque: true } }, { real: true });
+  await ler({ balls: {1: 0}, items: {2: 0, 3: 0},
+    automation: { ballIds: [1], potionIds: [2], reviveIds: [3], lancar: true, potionOn: true, reviveOn: true } }, 'welcome');
+  await ler({}, 'estado', 21600000);
+  for (const g of Object.values(painel().grupos)) {
+    assert.deepEqual(g, { disponivel: false, ativo: null, duracaoMs: null, duracaoTexto: 'indisponível', aviso: null });
+  }
+  assert.equal(painel().alerta, false);
+  assert.deepEqual(recentes(), []);
+});
+
+test('estoque: painel mesmo sem opt-in; nunca notifica ou resume por padrão', async () => {
+  const { ler, painel, bolas, recentes, enviados, notes } = estoqueSetup({});
+  await ler(undefined, 'welcome');
+  await ler(bolas(9));
+  assert.equal(painel().grupos.bolas.duracaoMs, 180000);
+  assert.equal(painel().grupos.bolas.aviso, 'baixo');
+  assert.equal(painel().alerta, true);
+  assert.equal(painel().grupos.pocoes.duracaoMs, null);
+  await ler(bolas(0), 'estado', 21600000);
+  assert.equal(painel().grupos.bolas.duracaoMs, 0);
+  assert.deepEqual([...recentes(), ...notes, ...enviados], []);
+});
+
+test('estoque: baixo, zerado e desligou só uma vez por transição; reposição rearma', async () => {
+  const { ler, bolas, painel, recentes, notes } = estoqueSetup({ notify: { estoque: true } });
+  await ler(undefined, 'welcome');
+  await ler(bolas(9));
+  await ler(bolas(8));
+  await ler(bolas(0));
+  await ler({ automation: [false,true,true] });
+  assert.equal(painel().grupos.bolas.aviso, 'desligado');
+  await ler({});
+  assert.equal(painel().alerta, false);
+  assert.equal(recentes().length, 3);
+  assert.match(notes[0].body, /acaba em/);
+  assert.match(notes[1].body, /zerado/);
+  assert.match(notes[2].body, /desligou/);
+  await ler({ ...bolas(50), automation: [true,true,true] });
+  await ler(bolas(0));
+  assert.equal(notes.length, 4);
+});
+
+test('estoque: celular independente, resumo sem nomes a cada 6 h e cancelamento', async () => {
+  const { ler, enviados, notes, options, recentes, painel } = estoqueSetup({ remote: { types: { estoque: true } } });
+  await ler(undefined, 'welcome');
+  await ler({ items: [null, [{ id: 'sigilo', qtd: 0 }], [{ id: 'sigilo', qtd: 59 }]] });
+  assert.equal(painel().grupos.pocoes.aviso, 'zerado');
+  assert.equal(painel().grupos.revives.aviso, 'baixo');
+  await ler({}, 'estado', 21600000 - 20001);
+  assert.equal(enviados.length, 2);
+  await ler({}, 'estado', 1);
+  assert.match(enviados[2].text, /Conta 1: Estoque .*Bolas: .*Poções: .*Revives:/);
+  await ler({}, 'estado', 21600000);
+  assert.equal(enviados.length, 4);
+  options.remote.types.estoque = false;
+  await ler({}, 'estado', 21600000);
+  assert.equal(recentes().length, 4);
+  assert.ok(enviados.every(e => e.fixedTitle && !/Ash|sigilo/.test(e.text)));
+  assert.deepEqual(notes, []);
+});
+
+test('estoque: Não incomodar conserva apenas histórico marcado, inclusive resumo', async () => {
+  const { ler, bolas, notes, enviados, recentes } = estoqueSetup({ notify: { estoque: true }, remote: { types: { estoque: true } } },
+    { muted: (id, type) => id === 0 && type === 'estoque' });
+  await ler(undefined, 'welcome');
+  await ler(bolas(0), 'estado', 21600000);
+  assert.equal(recentes().length, 2);
+  assert.ok(recentes().every(e => e.silenced));
+  assert.deepEqual([...notes, ...enviados], []);
+});
+
+test('estoque: seleção, falha parcial, leitura velha e novo welcome não inventam transições', async () => {
+  const { ler, painel, recentes, time, monitor, page } = estoqueSetup({ notify: { estoque: true } });
+  await ler(undefined, 'welcome');
+  await ler({ balls: [[{ id: 'outro', qtd: 1 }]] });
+  assert.equal(painel().grupos.bolas.duracaoMs, null);
+  await ler({ balls: [[{ id: 'outro', qtd: null }]] });
+  assert.equal(painel().grupos.bolas.disponivel, false);
+  assert.equal(painel().grupos.revives.disponivel, true);
+  await time.tick(120001);
+  page.frame({ t: 'batalha', ev: [] });
+  assert.equal(painel().grupos.revives.disponivel, false);
+  await ler({ automation: [false,false,false] }, 'welcome');
+  assert.equal(painel().grupos.pocoes.disponivel, false);
+  assert.deepEqual(recentes(), []);
+  monitor.forget(0);
+  assert.equal(painel(), undefined);
 });
