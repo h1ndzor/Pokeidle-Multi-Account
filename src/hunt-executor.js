@@ -14,11 +14,16 @@ function validPage(wc, base) {
 // A reserva global cobre navegação e confirmação. A vigilância de XP é
 // passiva e independente por conta. A proteção de recarga vive na própria
 // webContents, mesmo depois de pausar/desligar, até a URL ficar segura.
-function createExecutor({ read, persist, note, now = Date.now, later = setTimeout }) {
+function createExecutor({ read, persist, note, paused = () => {}, now = Date.now, later = setTimeout }) {
   const states = new Map(), armed = new WeakMap();
   let owner = null;
   const busy = id => owner !== null && (id === undefined || owner.id === id);
   const current = t => states.get(t.id)?.token === t;
+  function pause(id, s, reason) {
+    if (s.pause === reason) return;
+    s.pause = reason;
+    if (reason) paused(id, reason);
+  }
   function end(t, failed, reason) {
     if (!current(t)) return;
     const s = states.get(t.id);
@@ -27,6 +32,7 @@ function createExecutor({ read, persist, note, now = Date.now, later = setTimeou
     s.memory.failed = failed;
     s.memory.used = failed;
     s.reason = reason;
+    if (failed) pause(t.id, s, reason);
     note(t.id, reason);
   }
   function fail(t, reason) {
@@ -130,14 +136,19 @@ function createExecutor({ read, persist, note, now = Date.now, later = setTimeou
   function watch(t) {
     const deadline = t.deadline;
     later(() => {
-      if (current(t) && deadline === t.deadline) check(t,read(t.id),now());
+      if (!current(t) || deadline !== t.deadline) return;
+      try { check(t,read(t.id),now()); }
+      catch { fail(t,'Falha no temporizador de confirmação.'); }
     }, Math.max(1,deadline-now()))?.unref?.();
   }
   function observe(id,manual=false,request=null) {
     const x = read(id), at = now();
     if (!states.has(id)) states.set(id,{memory:{attempts:x.attempts || []}});
     const s = states.get(id);
-    const status = (paused,reason) => ({enabled:x.enabled,paused,reason});
+    const status = (paused,reason) => {
+      pause(id, s, paused ? reason : null);
+      return {enabled:x.enabled,paused,reason};
+    };
     if (s.token) {
       check(s.token,{...x,manual},at);
       if (s.token) return status(false,s.token.confirmed ? 'Aguardando XP' : 'Confirmando retorno');
@@ -194,6 +205,6 @@ function createExecutor({ read, persist, note, now = Date.now, later = setTimeou
     if (t && (t.loaded || !current(t))) void clean(t);
   }
   const available = id => !busy() && !states.get(id)?.token && !states.get(id)?.memory.failed;
-  return {busy,available,observe,refresh,committed,stopped};
+  return {busy,available,observe,refresh,committed,stopped,pauseReason:id=>states.get(id)?.pause};
 }
 module.exports = { createExecutor, validPage };

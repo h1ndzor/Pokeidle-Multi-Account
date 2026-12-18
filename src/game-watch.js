@@ -48,7 +48,7 @@ function choiceMember(p) {
 
 const PACE_KEEP_MS = 80 * 60000;
 
-function createGameState({ record = () => {}, now = Date.now } = {}) {
+function createGameState({ discarded = () => {}, record = () => {}, now = Date.now } = {}) {
   let handshake = null, calibration = null, welcomed = false;
   function choiceClock() {
     if (!socketOpen || !calibration) return null;
@@ -76,7 +76,7 @@ function createGameState({ record = () => {}, now = Date.now } = {}) {
   let placeSince = 0, lastPlace = null;
   // Abates da sessão de caça (o contador do próprio jogo), a cada leitura: mostra se a conta parou ou ficou lenta.
   let paceSamples = [];
-  const stats = { frames: 0, captures: 0, kills: 0 }; // desde que o vigia ligou: mostra que as mensagens estão chegando
+  const stats = { frames: 0, ignored: 0, invalidJson: 0, unknownTypes: 0, captures: 0, kills: 0 }; // desde que o vigia ligou: mostra que as mensagens estão chegando
 
   // Há quanto tempo o contador de abates não sobe (só na hunt, com leituras suficientes).
   function idleFor() {
@@ -133,15 +133,25 @@ function createGameState({ record = () => {}, now = Date.now } = {}) {
     return 'outro';
   }
 
+  function discard(kind, expected = false) {
+    stats.ignored++;
+    if (kind) stats[kind]++;
+    discarded(stats, expected);
+    return [];
+  }
+
   // Devolve os eventos que merecem aviso, já em texto.
   function onFrame(payload) {
     if (now() < lastFrameAt || now() - lastFrameAt >= FRESH) forgetHunt();
     lastFrameAt = now();
     stats.frames++;
-    if (typeof payload !== 'string' || payload.length > 4_000_000 || SKIP_TYPES.test(payload)) return [];
+    if (typeof payload !== 'string' || payload.length > 4_000_000) return discard();
+    if (SKIP_TYPES.test(payload)) return discard(null, true);
     let message;
-    try { message = JSON.parse(payload); } catch { return []; }
-    if (!message || typeof message !== 'object') return [];
+    try { message = JSON.parse(payload); } catch { return discard('invalidJson'); }
+    if (!message || typeof message !== 'object' || typeof message.t !== 'string' || !message.t) return discard();
+    if (['estado', 'welcome'].includes(message.t) &&
+        (!message.estado || typeof message.estado !== 'object' || Array.isArray(message.estado))) discard();
     const events = [];
     const nick = String(fields?.nick ?? '').toLowerCase();
     switch (message.t) {
@@ -194,7 +204,7 @@ function createGameState({ record = () => {}, now = Date.now } = {}) {
           events.push({ type: 'shiny', text: `👑 Lendário capturado: ${text(message.pokemon?.nome, 30)}` });
         }
         break;
-      default: break;
+      default: discard('unknownTypes'); break;
     }
     rememberHunt();
     return events;

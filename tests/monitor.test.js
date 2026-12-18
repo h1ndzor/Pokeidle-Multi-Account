@@ -41,12 +41,12 @@ function fakePage(probe) {
 }
 const inGame = (extra = {}) => ({ inGame: true, taken: false, alert: null, vote: false, nick: 'Ash', session: null, purchases: [], ...extra });
 
-function setup({ pages, leitoresEstoque, config = {}, memory = new Map(), focused, forward, muted } = {}) {
+function setup({ pages, discarded, leitoresEstoque, config = {}, memory = new Map(), focused, forward, muted } = {}) {
   const time = fakeTime();
   const notes = [], reloads = [];
   const options = { alerts: true, notify: { quedas: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false },
     memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], ...config };
-  const monitor = createMonitor({ leitoresEstoque, accounts: () => pages.map((wc, id) => ({ id, wc })), label: i => `Conta ${i + 1}`, options: () => options,
+  const monitor = createMonitor({ discarded, leitoresEstoque, accounts: () => pages.map((wc, id) => ({ id, wc })), label: i => `Conta ${i + 1}`, options: () => options,
     notify: n => notes.push(n), reload: (id, reason) => reloads.push({ id, reason }), memory: () => memory, changed: () => {},
     forward, muted, focused, now: time.now, every: time.every, at: time.at, stop: time.stop, cancel: time.cancel });
   return { time, notes, reloads, options, monitor };
@@ -628,4 +628,47 @@ test('estoque: seleção, falha parcial, leitura velha e novo welcome não inven
   assert.deepEqual(recentes(), []);
   monitor.forget(0);
   assert.equal(painel(), undefined);
+});
+
+test('quadros ignorados: totais por conta, filtros normais separados e avisos limitados sem payload', async () => {
+  const pages = [fakePage(inGame()), fakePage(inGame())], log = [], info = [];
+  const {createDiagnostics} = require('../src/diagnostics');
+  const diag = createDiagnostics({warn: (_, s) => log.push(s), info: (_, s) => info.push(s)}, () => time.now());
+  const {monitor,time} = setup({pages, discarded:diag.frames});
+  pages.forEach((page, i) => { monitor.attach(i, page); page.open(); });
+  const p = pages[0];
+  p.frame({t:'chat', texto:'NickPrivado'});
+  p.frame({t:'pong'});
+  p.debugger.emit('message', {}, 'Network.webSocketFrameReceived', {requestId:'ws1', response:{opcode:1,payloadData:'{NickPrivado'}});
+  p.frame({nick:'NickPrivado'});
+  for (let i = 0; i < 100; i++) p.frame({t:'NickPrivado'});
+  pages[1].frame({t:'NickPrivado'});
+  assert.equal(log.length,2);
+  assert.equal(info.length,1);
+  assert.match(log[0], /JSON inválido: 1/);
+  assert.match(log[1], /Conta 2: .*tipos desconhecidos: 1/);
+  assert.deepEqual(monitor.accountState(0).stats, {frames:104, ignored:104, invalidJson:1, unknownTypes:100, captures:0, kills:0});
+  await time.tick(300000);
+  p.frame({t:'NickPrivado'});
+  assert.equal(log.length,3);
+  assert.match(log[2], /ignorados: 105; JSON inválido: 1; tipos desconhecidos: 101/);
+  assert.doesNotMatch([...log,...info].join(' '), /NickPrivado/);
+});
+
+test('memória das Lives: Atividade sempre, Windows só com opt-in e sem silêncio, sem celular', () => {
+  const sent = [];
+  let quiet = false;
+  const {monitor, options, notes} = setup({pages:[], forward:v=>sent.push(v), muted:()=>quiet});
+  monitor.liveMemory('Uso alto');
+  options.notify.lives = true;
+  monitor.liveMemory('Recarga');
+  quiet = true;
+  monitor.liveMemory('Retido');
+  quiet = false;
+  options.alerts = false;
+  monitor.liveMemory('Desligado');
+  assert.deepEqual(notes.map(n=>n.body), ['Recarga']);
+  assert.deepEqual(monitor.state().recent.map(r=>r.text), ['Desligado','Retido','Recarga','Uso alto']);
+  assert.equal(monitor.state().recent[1].silenced, true);
+  assert.deepEqual(sent, []);
 });

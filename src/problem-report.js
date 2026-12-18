@@ -144,6 +144,7 @@ function buildProblemReport(data) {
       ...environment(key(data, 'app'), key(data, 'os'), key(data, 'memory')), accounts.summary,
       performanceLine(key(data, 'performance')), windowLine(key(data, 'window')), '',
       'Estado das contas', ...accounts.lines, '',
+      ...(key(data, 'diagnostics') ?? []),
       heading, ...events, '',
       'Fim do relatório.'
     ].map(line => line ? sanitize(line, LINE_LIMIT) : '').join('\n');

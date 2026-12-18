@@ -14,17 +14,17 @@ function setup(disco) {
     isLoadingMainFrame:()=>false,loadURL:url=>{urls.push(url);return new Promise(()=>{});}};
   const x={base,wc,active:true,enabled:false,inSchedule:true,online:true,welcomed:true,
     document:Symbol(),connection:Symbol(),place:'hunt',slug:'rota',xp:11,attempts:[]};
-  const h={rows,x,alerts,urls,at:inicio};
+  const h={rows,x,alerts,urls,at:inicio,log:[]};
   const now=()=>h.at;
   const read=id=>({...x,readAt:now(),frameAt:now(),switchEnabled:x.enabled && rows[id].pref.modo==='trocar'});
   const save=()=>{h.disco=structuredClone(rows);};
-  const executor=createExecutor({read,now,note:()=>{},later:()=>{},persist:(_,v)=>{x.attempts=v;save();}});
+  const executor=createExecutor({read,now,paused:(...a)=>h.log.push(a),note:()=>{},later:fn=>{h.timer=fn;},persist:(_,v)=>{x.attempts=v;save();}});
   const leitor=async()=>({
     evento:{ativo:true,bonusFarm:0,bonusXp:500,bonusShiny:0,restaSegundos:5000-(now()-inicio)/1000},
     ranking:[{regiao:'outland-1',slug:'ilha',liberada:true,inviavel:false,nivel:1,xpH:12,abatesH:10}],
     legivel:true,confiavel:true,...h.override
   });
-  const m=h.m=criar({rows,read,now,executor,save,alert:(...a)=>alerts.push(a),
+  const m=h.m=criar({rows,read,now,executor,save,diagnose:(...a)=>h.log.push(a),alert:(...a)=>alerts.push(a),
     leitor:async()=>{h.reads=(h.reads||0)+1;return h.leitor ? h.leitor() : leitor();}});
   h.tick=async(ms=30000)=>{h.at+=ms;await m.tick(0);return m.estado(0).melhorHunt;};
   h.arm=()=>{x.enabled=true;m.configurar(0,troca);};
@@ -130,4 +130,54 @@ test('relógio parado, outra conexão ou autorização revogada nunca executam t
     assert.equal((await h.tick()).acao,'esperar');
     assert.deepEqual(h.urls,[]);
   }
+});
+
+test('v2: leituras nulas por conta, exceção sem conteúdo e sem troca',async()=>{
+  const h=setup();h.arm();
+  h.leitor=()=>null;
+  await h.tick();await h.tick();
+  h.leitor=()=>{throw Error('segredo');};
+  await h.tick();
+  assert.equal(h.m.estado(0).leiturasNulas,2);
+  assert.equal(h.m.estado(1).leiturasNulas,0);
+  assert.deepEqual(h.log,[[0,'nula',1],[0,'nula',2],[0,'falha']]);
+  assert.deepEqual(h.urls,[]);
+});
+
+test('v2: pausa do executor e falha de navegação geram motivos curtos',async()=>{
+  const h=setup();h.arm();
+  h.x.attempts=[inicio-3,inicio-2,inicio-1];
+  await h.tick();await h.tick();await h.tick();
+  assert.deepEqual(h.log,[[0,'Limite de três retornos por hora']]);
+  const b=setup();b.arm();
+  b.x.wc.loadURL=()=>Promise.reject(Error('segredo'));
+  await b.tick();await b.tick();
+  assert.match(b.log[0][1],/^Falha ao navegar/);
+  assert.doesNotMatch(JSON.stringify(b.log),/segredo/);
+});
+
+test('v2: rejeição no temporizador interrompe e registra sem repetir nem revelar exceção',async()=>{
+  const src=require('node:fs').readFileSync(require.resolve('../src/main'),'utf8');
+  const block=src.slice(src.indexOf('const huntTimer ='),src.indexOf('huntTimer.unref'));
+  const log=[],stops=[];
+  const diagnostics=require('../src/diagnostics').createDiagnostics({warn:(_,m)=>log.push(m)},()=>0);
+  const ctx={diagnostics,config:{huntV2:[{pref}]},accounts:[{}],closing:false,gate:{locked:false},
+    setInterval:f=>{ctx.run=f;},huntMotor:{tick:async()=>{throw Error('segredo');},interromper:id=>stops.push(id)}};
+  require('node:vm').runInNewContext(block,ctx);
+  ctx.run();ctx.run();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(stops,[0,0]);
+  assert.deepEqual(log,['Conta 1: falha no temporizador']);
+  diagnostics.hunt(0,'nula',1);diagnostics.hunt(0,'nula',2);
+  diagnostics.pause(0,'segredo');
+  assert.deepEqual(log.slice(1),['Conta 1: leituras nulas da /hunt: 1','Conta 1: pausa: Sem confirmação']);
+});
+
+test('v2: falha no temporizador de confirmação pausa sem repetir a navegação',async()=>{
+  const h=setup();h.arm();
+  await h.tick();await h.tick();
+  Object.defineProperty(h.x,'online',{get(){throw Error('nome privado');}});
+  h.timer();h.timer();
+  assert.deepEqual(h.log,[[0,'Falha no temporizador de confirmação. Confira e desligue/ligue a opção.']]);
+  assert.equal(h.urls.length,1);
 });

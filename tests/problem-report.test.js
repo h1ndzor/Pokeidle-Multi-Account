@@ -337,7 +337,7 @@ function mainWorld(prepare = () => {}) {
     summary: id === 2 ? null : { minutes: 30, xpH: 10, goldH: id === 1 ? null : 5, kills: 300 }, vote: false, slow: false,
     problem: id === 1 ? 'Na tela de login: entre de novo nesta conta.' : null, memory: 100, watching: true }) };
   let handed;
-  const context = { accounts, config, monitor, gameStates,
+  const context = { accounts, config, monitor, gameStates, supportLines: require('../src/diagnostics').supportLines,
     win: { getBounds: () => ({ x: 10, y: 20, width: 1360, height: 900 }), isMaximized: () => false },
     os: { release: () => '10.0.26100', totalmem: () => 8 * 2 ** 30 }, process: { platform: 'win32', arch: 'x64', versions: { electron: '44.12.0' } },
     app: { getVersion: () => '1.0.0-beta.5', getPath: () => PROFILE_FOLDER },
@@ -354,7 +354,7 @@ test('no processo principal, o relatório reúne só o diagnóstico: números e 
   assert.equal(context.out, 'texto', 'devolve o texto que o módulo montou');
   assert.deepEqual(reads, [50], 'pede ao registro só os últimos 50 eventos (o limite é o do módulo)');
   // O que chega ao módulo: campos de diagnóstico, mais a lista do que apagar e a pasta do perfil.
-  assert.deepEqual(Object.keys(handed).sort(), ['accountCount', 'accounts', 'app', 'home', 'log', 'memory', 'os', 'performance', 'private', 'window']);
+  assert.deepEqual(Object.keys(handed).sort(), ['accountCount', 'accounts', 'app', 'diagnostics', 'home', 'log', 'memory', 'os', 'performance', 'private', 'window']);
   assert.deepEqual(Object.keys(handed.accounts[0]).sort(), ['game', 'inMode', 'number', 'on', 'pageProblem', 'rates', 'readMs', 'visible'], 'da conta não sai nome, nick, cor nem preferência');
   assert.deepEqual(handed.accounts[1], { number: 2, inMode: true, on: true, pageProblem: true, game: { problem: 'Na tela de login: entre de novo nesta conta.', slow: false, place: 'login' },
     readMs: 60_000, rates: [10, null], visible: false });
@@ -375,7 +375,7 @@ test('no processo principal, o relatório reúne só o diagnóstico: números e 
     'Versão do app: 1.0.0-beta.5', 'Electron: 44.12.0', 'Sistema operacional: Windows 10.0.26100', 'Arquitetura: x64', 'RAM total: 8,0 GB',
     'Contas configuradas: 3 (3 ligadas)', 'Desempenho: modo leve desligado; economia ligada; vista Colunas', 'Janela: 1360 × 900', '', 'Estado das contas',
     'Conta 1: pulso caçando; última leitura há 0 s; com métricas; visível', 'Conta 2: pulso problema; última leitura há 1 min; com métricas; oculta',
-    'Conta 3: pulso caçando; última leitura há 2 min; sem métricas; visível', '', 'Últimos eventos do Registro de erros (1)',
+    'Conta 3: pulso caçando; última leitura há 2 min; sem métricas; visível', '', ...handed.diagnostics, 'Últimos eventos do Registro de erros (1)',
     '2026-12-12T01:00:00.000-03:00 [info] [vigia] Conta 1: sessão disponível', '', 'Fim do relatório.'].join('\n')), 'depois do cabeçalho, o relatório é exatamente este');
   assert.ok(text.includes('Conta 3: pulso caçando'), 'o nome padrão (Conta 3) não é pessoal: a conta aparece pelo número, como no registro');
   assert.ok(!text.includes('Conta 4:'), 'a quarta conta, fora do modo de 3, não tem linha');
@@ -434,4 +434,51 @@ test('o relatório omite eventos do bloqueio e nomes dos canais prioritários at
   const text = buildProblemReport(handed);
   assert.doesNotMatch(text,/bloqueio|proteção removida|canal_privado/i);
   assert.match(text,/ficou offline/);
+});
+
+test('processo principal: opções, pausas e forma do estoque sem chaves/valores privados, nem no objeto de suporte', () => {
+  const {handed} = mainWorld(ctx => {
+    Object.assign(ctx.config, {estritoSites:true,hiddenEconomy:false,notify:{estoque:true}});
+    ctx.config.remote.types = {estoque:false};
+    ctx.livesApp = {state:()=>({enabled:true,maxTwitch:2,maxKick:4,memoryGuard:true,memoryWarning:true,
+      lives:[{name:'CanalPrivado',erro:'https://url.privada',token:'MeuToken'}],error:'MeuToken'})};
+    ctx.huntExecutor = {pauseReason:id=>id===0?'Falha ao navegar. Confira e desligue/ligue a opção.':null};
+    ctx.huntMotor = {estado:()=>({modo:'trocar',plano:'xp',sugerirHunt:true,leiturasNulas:7,
+      melhorHunt:{motivo:'MeuToken',destino:'DestinoPrivado'}})};
+    const game = require('../src/game-watch').createGameState();
+    game.socketOpened();
+    game.onFrame(JSON.stringify({t:'welcome',estado:{nick:'NickPrivado',balls:{9876543:457891,NickPrivado:123456},
+      items:[{nome:'OutroNick',qtd:123456}],automation:{ballIds:[876543],usarPocoes:false,autoCatch:true,
+        reviveIds:['MeuToken'],potionIds:[],token:'MeuToken',accountIds:[9876543],NickPrivado:true,'https://url.privada':true}}}));
+    game.onFrame(JSON.stringify({t:'estado',estado:{balls:{9876543:457891,NickPrivado:123456,MeuToken:457891}}}));
+    game.onFrame('{"t":"TipoPrivado"}');
+    ctx.gameStates.set(0,game);
+    ctx.monitor.accountState=()=>({stats:game.stats(),estoque:{grupos:{bolas:{disponivel:true,ativo:true}}}});
+  });
+  const report = buildProblemReport(handed);
+  for (const part of ['Modo estrito: sim; ocultar jogos: não','Lives no app: ligado: sim','limites Twitch/Kick: 2/4',
+    'memoryWarning: sim; abertas: 1; com erro: 1; erro geral: sim','Windows: sim; remoto: não','tipos desconhecidos: 1',
+    'modo: trocar; plano: xp; pausa: sim; motivo: Falha ao navegar.','leituras nulas da /hunt: 7',
+    'bolas ativo: sim; pocoes indisponível','Formato do estoque (amostra)','balls: objeto{chaves:3, valores:número}',
+    'items: lista{chaves:1, valores:objeto}','ballIds: lista','potionIds: lista','reviveIds: lista','autoCatch: booleano','usarPocoes: booleano'])
+    assert.ok(report.includes(part),part);
+  assert.doesNotMatch(report + JSON.stringify(handed.diagnostics),
+    /CanalPrivado|MeuToken|DestinoPrivado|NickPrivado|TipoPrivado|OutroNick|accountIds|9876543|457891|123456|876543|url\.privada|https:|Conta 4:/);
+});
+
+test('amostra de estoque só usa estado recente da conexão atual', () => {
+  let now=0;
+  const game=require('../src/game-watch').createGameState({now:()=>now});
+  const sample=()=>require('../src/diagnostics').supportLines({rows:[{stock:game.entradaEstoque()}]}).at(-2);
+  game.socketOpened();
+  game.onFrame(JSON.stringify({t:'welcome',estado:{balls:[],items:{},automation:{ballIds:[]}}}));
+  assert.match(sample(),/ballIds: lista/);
+  now+=120001;
+  assert.match(sample(),/sem estado recente/);
+  game.onFrame(JSON.stringify({t:'estado',estado:{items:[]}}));
+  assert.match(sample(),/items: lista/);
+  game.socketClosed();
+  assert.match(sample(),/sem estado recente/);
+  game.socketOpened();
+  assert.match(sample(),/sem estado recente/);
 });
