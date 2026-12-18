@@ -2,6 +2,16 @@
 
 **Esta é uma beta e pode ter bugs.** As opções novas começam desligadas; o relatório flutuante começa fechado.
 
+## 1.2.0-beta.1 — pré-lançamento
+
+- **Avisos:** opção para avisar quando o jogo confirma que uma live oficial terminou.
+- **Estoque:** acompanhamento opcional de bolas, poções e revives. Fica como “ainda não disponível” até confirmarmos o formato real do jogo.
+- **Lives no app:** o app lida melhor com travamentos e botões de recompensa não encontrados, mostra mensagens mais claras e mantém o foco do teclado na lista.
+- **Auto hunt v2:** se o app ajustar os minutos informados, explica o valor aplicado só depois de salvar.
+- **Registro de erros e Relatório de problema:** trazem mais detalhes; o relatório inclui uma amostra do formato do estoque, sem valores.
+- **Kick:** a prioridade só vale com o interruptor ligado. Se você já tinha uma lista salva, ligue o interruptor para usá-la.
+- **Documentação:** guia e checklist de testes no Windows atualizados.
+
 ## 1.1.0-beta.1 — pré-lançamento
 
 - As novas opções começam desligadas.
