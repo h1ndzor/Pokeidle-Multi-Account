@@ -61,8 +61,8 @@ function analisar(row,sinal,x,agora) {
   return {...d,objetivo};
 }
 
-function criar({rows,read,executor,save,alert,now=Date.now,leitor=ler}) {
-  const slots = rows.map(()=>({avisos:new Set(),rev:0}));
+function criar({rows,read,executor,save,alert,diagnose=()=>{},now=Date.now,leitor=ler}) {
+  const slots = rows.map(()=>({avisos:new Set(),rev:0,nulas:0}));
   function interromper(id) {
     const s = slots[id];
     s.rev++;
@@ -82,7 +82,7 @@ function criar({rows,read,executor,save,alert,now=Date.now,leitor=ler}) {
     const atual = r && agora >= r.at && agora-r.at < 45000 ? r : null;
     const hoje = cotas.registrar(row.cotas,{agora,objetivo:null}).acumulado;
     const minutosHoje = Object.fromEntries(Object.entries(hoje).map(([k,v])=>[k,Math.floor(v/60000)]));
-    return {...row.pref,evento:atual?.evento ?? parseEvento(null),minutosHoje,
+    return {...row.pref,leiturasNulas:s.nulas,evento:atual?.evento ?? parseEvento(null),minutosHoje,
       melhorHunt:atual?.decisao ?? esperar(row.pref.sugerirHunt ? 'Aguardando leitura segura' : 'Desligado')};
   }
   async function tick(id) {
@@ -96,9 +96,11 @@ function criar({rows,read,executor,save,alert,now=Date.now,leitor=ler}) {
     s.pendente = true;
     try {
       const sinal = await leitor(x);
+      if (sinal == null) diagnose(id,'nula',++s.nulas);
       const y = read(id), agora = now();
       if (!mesmo(y,agora) || !executor.available(id)) return interromper(id);
       let decisao = analisar(row,sinal,y,agora);
+      if (decisao.motivo === 'Limite de trocas') diagnose(id,'limite');
       const evento = sinal?.evento ?? parseEvento(null);
       // Não creditar o destino apenas sugerido. Só entre observações da
       // mesma hunt, na mesma conexão e com objetivo correspondente.
@@ -141,7 +143,7 @@ function criar({rows,read,executor,save,alert,now=Date.now,leitor=ler}) {
         }
       }
       if (rev === s.rev) s.resultado = {at:agora,evento,decisao};
-    } catch { interromper(id); }
+    } catch { interromper(id); diagnose(id,'falha'); }
     finally { s.pendente = false; }
   }
   return {tick,estado,configurar,interromper};

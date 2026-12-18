@@ -43,7 +43,7 @@ const memoryLimit = (limitMb, baseline) => Math.max(limitMb, baseline ? Math.rou
 const PLACE_NAMES = { hunt: 'Caçando', centro: 'Centro Pokémon', casa: 'Casa', arena: 'Arena do Boss', torre: 'Torre Eterna',
   mistico: 'Místico', safari: 'Safari', login: 'Tela de login', outro: 'No jogo' };
 
-function createMonitor({ leitoresEstoque, ruleSample = () => [], ruleForget = () => {}, periodSample = () => {}, recordRare = () => {}, accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, diagnose = () => {}, observe = () => {}, disconnect = () => {}, forward = () => {}, muted = () => false, now = Date.now,
+function createMonitor({ discarded = () => {}, leitoresEstoque, ruleSample = () => [], ruleForget = () => {}, periodSample = () => {}, recordRare = () => {}, accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, diagnose = () => {}, observe = () => {}, disconnect = () => {}, forward = () => {}, muted = () => false, now = Date.now,
   every = (fn, ms) => { const t = setInterval(fn, ms); t.unref?.(); return t; }, stop = clearInterval,
   at = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, cancel = clearTimeout }) {
   const estoques = new Map();
@@ -64,7 +64,7 @@ function createMonitor({ leitoresEstoque, ruleSample = () => [], ruleForget = ()
   const probing = new Map(), readings = new Map();
 
   const opt = () => options();
-  const game = i => { if (!games.has(i)) games.set(i, createGameState({ now, record: key => recordRare(i, key) })); return games.get(i); };
+  const game = i => { if (!games.has(i)) games.set(i, createGameState({ now, discarded: (stats, expected) => discarded(i, stats, expected), record: key => recordRare(i, key) })); return games.get(i); };
   const allowed = type => opt().alerts !== false &&
     (type === 'liveEnded' || type === 'estoque' ? opt().notify?.[type] === true : opt().notify?.[type] !== false);
 
@@ -378,6 +378,14 @@ function createMonitor({ leitoresEstoque, ruleSample = () => [], ruleForget = ()
     },
     probeAll,
     checkMemory,
+    // Eventos internos do vigia de memória: Atividade e Windows, nunca encaminhar ao celular.
+    liveMemory(text) {
+      const windows = opt().notify?.lives === true && allowed('lives');
+      const silenced = windows && muted(null, 'lives') === true;
+      record(null, 'lives', text, silenced);
+      if (windows && !silenced) notify({ title: 'PokeIdle Multi', body: text });
+      changed();
+    },
     localNote: (i, type, text) => { remember(i, type, text, true); changed(); },
     // Aviso de fora do jogo (saúde da página) que o "Não incomodar" segurou, decidido por quem chama: fica só na lista, marcado como silenciado.
     held: (i, type, text) => { record(i, type, text, true); changed(); },

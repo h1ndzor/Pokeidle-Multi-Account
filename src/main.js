@@ -37,6 +37,7 @@ const { createGoogleLoginLog } = require('./google-login-log');
 const { createAppLog, createBurstGuard, describe, gone, localStamp } = require('./app-log');
 const { createBackupSession, backupFileName } = require('./backup-session');
 const { createReleaseNotes, seenVersionOf } = require('./release-notes');
+const { createDiagnostics, supportLines } = require('./diagnostics');
 const { buildProblemReport, MAX_EVENTS: REPORT_EVENTS } = require('./problem-report');
 const { DEFAULTS: QUIET_DEFAULTS, quietOf, privacyOf, isQuiet, silences, outing, withOptions } = require('./quiet-hours');
 const { focusRects, frame, COMPACT_WIDTH, normalizeRail, normalizeViewMode, slotRect } = require('./ui-layout');
@@ -513,7 +514,9 @@ function flushRare() {
 }
 setInterval(flushRare, 5000).unref();
 app.on('before-quit', flushRare);
+const diagnostics = createDiagnostics(appLog);
 const monitor = createMonitor({
+  discarded: diagnostics.frames,
   ruleSample: (id,wc,data) => !closing && !gate.locked && accounts[id]?.view?.webContents === wc ? ruleEngine.sample(config.alertRules,id,data,performance.now()) : [],
   ruleForget: id => ruleEngine.interrupt(id),
   recordRare: (id,key)=>{ rare.record(id,key); periodStats.record(id,key,Date.now()); },
@@ -551,7 +554,10 @@ const objectiveAlerts = createObjectiveAlerts({ tasks: () => config.objectives.t
 // Não persistir autorização nem incluir no backup. Consultar só as contas em uso.
 const livesApp = createLivesRunner({
   rewardError: message => appLog.error('lives', message),
-  memory: { metrics: () => app.getAppMetrics(), os, privateSet, warn: message => appLog.warn('lives', message) },
+  memory: { metrics: () => app.getAppMetrics(), os, privateSet, warn: message => {
+    appLog.warn('lives', message);
+    monitor.liveMemory(message);
+  } },
   openWindow: createLivesView({ BrowserWindow, session, parent: () => win }),
   official: () => accounts.slice(0, config.accountCount).flatMap((account, i) =>
     account.view && !account.view.webContents.isDestroyed() ? gameStates.get(i)?.appLives() ?? [] : []),
@@ -929,6 +935,15 @@ function problemReport() {
       visible: attempt(() => a.view.getVisible()) })),
     performance: { light: config.lightMode === true, economy: config.economy === true, view: config.viewMode },
     window: { width: bounds?.width, height: bounds?.height, maximized: Boolean(attempt(() => win.isMaximized())) },
+    diagnostics: attempt(() => supportLines({
+      strict: config.estritoSites, hidden: config.hiddenEconomy, windows: config.notify?.estoque,
+      remote: config.remote?.types?.estoque, lives: attempt(() => livesApp.state()),
+      rows: states.slice(0, config.accountCount).map((state, i) => ({
+        stats: state?.stats, groups: state?.estoque?.grupos,
+        stock: state && attempt(() => gameStates.get(i)?.entradaEstoque()),
+        hunt: attempt(() => huntMotor.estado(i)), pause: attempt(() => huntExecutor.pauseReason(i))
+      }))
+    })),
     log: appLog.read(REPORT_EVENTS),
     private: [...config.names, ...(config.kick?.priority ?? []), ...states.map(state => state?.nick ?? '')],
     home: attempt(() => app.getPath('home'))
@@ -1039,11 +1054,13 @@ function publishStatus() {
 const autoHuntStatus = [];
 const huntExecutor = createExecutor({
   read: huntSample,
+  paused: (id, reason) => diagnostics.pause(id, reason),
   persist(i, attempts) { config.huntAttempts[i] = attempts; save(); },
   // note encaminha lembretes ao celular; esta atividade é exclusivamente local.
   note: (i, text) => monitor.localNote(i, 'reminders', 'Auto-hunt: ' + text)
 });
 const huntMotor = huntV2.criar({
+  diagnose: (...args) => diagnostics.hunt(...args),
   rows:config.huntV2, read:huntSample, executor:huntExecutor, save,
   alert:(id,text)=>monitor.alert(id,'reminders',text)
 });
@@ -2293,10 +2310,15 @@ else {
     monitor.start();
     const huntTimer = setInterval(() => {
       if (closing || gate.locked || !config.huntV2.some(row=>row.pref.sugerirHunt)) return;
-      accounts.forEach((_,i) => {
-        if (config.huntV2[i].pref.sugerirHunt) void huntMotor.tick(i).then(()=>{
+      accounts.forEach(async (_,i) => {
+        if (!config.huntV2[i].pref.sugerirHunt) return;
+        try {
+          await huntMotor.tick(i);
           if (!closing && !gate.locked) publish();
-        }).catch(()=>huntMotor.interromper(i));
+        } catch {
+          diagnostics.hunt(i,'temporizador');
+          huntMotor.interromper(i);
+        }
       });
     },30000);
     huntTimer.unref();
