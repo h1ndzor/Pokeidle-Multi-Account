@@ -255,7 +255,7 @@ for (let id = 0; id < 4; id++) {
   row.append(label, document.createElement('small'));
   document.querySelector('#passe-accounts').append(row);
 }
-const NOTIFY_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo de abates caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', sniper: 'Compras do Rotom Sniper', reminders: 'Lembretes (18h, voto, Passe e Torre)', lives: 'Live oficial começou', kick: 'Vigia da Kick', objetivos: 'Objetivos vencendo' };
+const NOTIFY_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo de abates caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', sniper: 'Compras do Rotom Sniper', reminders: 'Lembretes (18h, voto, Passe e Torre)', lives: 'Live oficial começou', liveEnded: 'Live oficial terminou', kick: 'Vigia da Kick', objetivos: 'Objetivos vencendo' };
 for (const [key, text] of Object.entries(NOTIFY_LABELS)) {
   const label = document.createElement('label');
   const input = document.createElement('input'); input.type = 'checkbox'; input.dataset.key = key;
@@ -264,7 +264,7 @@ for (const [key, text] of Object.entries(NOTIFY_LABELS)) {
   document.querySelector('#notify-options').append(label);
 }
 // Avisos no celular.
-const REMOTE_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', reminders: 'Lembretes', 'torre-dia': 'Torre diária', sniper: 'Rotom Sniper', lives: 'Live oficial', kick: 'Vigia da Kick', objetivos: 'Objetivos vencendo' };
+const REMOTE_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', reminders: 'Lembretes', 'torre-dia': 'Torre diária', sniper: 'Rotom Sniper', lives: 'Live oficial', liveEnded: 'Live oficial terminou', kick: 'Vigia da Kick', objetivos: 'Objetivos vencendo' };
 const REMOTE_HELP = {
   off: '',
   discord: 'No Discord: Editar canal → Integrações → Webhooks → Novo webhook → Copiar URL do webhook. Cole aqui e clique em Salvar.',
@@ -1312,7 +1312,7 @@ function render(state) {
   renderQuiet(state);
   renderDailies(state);
   renderGame(state);
-  document.querySelectorAll('#notify-options input').forEach(input => { input.checked = state.notify[input.dataset.key] !== false; input.disabled = !state.alerts; });
+  document.querySelectorAll('#notify-options input').forEach(input => { input.checked = state.notify[input.dataset.key] === true; input.disabled = !state.alerts; });
   document.querySelector('#memory-enabled').checked = state.memory.enabled;
   document.querySelector('#memory-limit').value = String(state.memory.limitMb);
   document.querySelector('#memory-hours').value = String(state.memory.hours);
