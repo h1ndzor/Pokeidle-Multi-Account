@@ -4,6 +4,7 @@
   const { cardOf } = node ? require('./light-mode') : window.PokeLight;
   const format = node ? require('./format') : window.PokeFormat;
   const activity = node ? require('./activity') : window.PokeActivity;
+  const estoqueView = node ? require('./estoque-view') : window.PokeEstoqueView;
   const labels = { ok: 'caçando', slow: 'ritmo caindo', problem: 'problema', busy: 'ocupada', waiting: 'aguardando' };
   const valid = n => Number.isFinite(n) && n >= 0;
   function accountsOf(state) {
@@ -12,7 +13,8 @@
       const card = cardOf({ id, name, color, state: (game || recovery) && { ...game, problem: recovery?.reason || game?.problem, memoryLimit: state.memory?.limitMb } });
       return { ...card, hibernated: state.accounts[id].hibernated, since: recovery?.since, muted, enabled: enabled === true, xpH: valid(game?.summary?.xpH) ? game.summary.xpH : null,
         goldH: valid(game?.summary?.goldH) ? game.summary.goldH : null,
-        minutes: valid(game?.summary?.minutes) ? Math.floor(game.summary.minutes) : null };
+        minutes: valid(game?.summary?.minutes) ? Math.floor(game.summary.minutes) : null,
+        estoque: estoqueView.viewOf(game?.estoque) };
     });
   }
   function headline(rows) {
@@ -94,6 +96,19 @@
         metric.setAttribute('aria-label', metric.title); box.append(metric);
       }
       box.append(el('small', r.memoryMb === null ? '— MB' : format.full(r.memoryMb) + ' MB'));
+      const stock = el('div');
+      stock.className = 'home-estoque' + (r.estoque.alerta ? ' estoque-alerta' : '') + (!r.estoque.disponivel ? ' estoque-indisponivel' : '');
+      if (!r.estoque.disponivel) stock.append(el('small', estoqueView.INDISPONIVEL));
+      else {
+        stock.append(el('small', 'Estoque'));
+        for (const part of estoqueView.partes(r.estoque)) {
+          stock.append(el('span', '·'));
+          const item = el('span', part.texto);
+          if (part.aviso) { item.className = 'estoque-aviso estoque-aviso-' + part.aviso; item.title = estoqueView.avisoTexto(part.aviso); }
+          stock.append(item);
+        }
+      }
+      box.append(stock);
       const actions = el('div'); actions.className = 'home-actions';
       for (const [label, action] of [['Ampliar', 'focus'], ['Recarregar', 'refresh'], [r.muted ? 'Ativar som' : 'Silenciar', 'mute']])
         actions.append(button(label, action, r.id, action + '-' + r.id, r.name));

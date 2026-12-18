@@ -255,7 +255,7 @@ for (let id = 0; id < 4; id++) {
   row.append(label, document.createElement('small'));
   document.querySelector('#passe-accounts').append(row);
 }
-const NOTIFY_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo de abates caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', sniper: 'Compras do Rotom Sniper', reminders: 'Lembretes (18h, voto, Passe e Torre)', lives: 'Live oficial começou', liveEnded: 'Live oficial terminou', kick: 'Vigia da Kick', objetivos: 'Objetivos vencendo' };
+const NOTIFY_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo de abates caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', sniper: 'Compras do Rotom Sniper', reminders: 'Lembretes (18h, voto, Passe e Torre)', lives: 'Live oficial começou', liveEnded: 'Live oficial terminou', estoque: 'Estoque de bolas, poções e revives', kick: 'Vigia da Kick', objetivos: 'Objetivos vencendo' };
 for (const [key, text] of Object.entries(NOTIFY_LABELS)) {
   const label = document.createElement('label');
   const input = document.createElement('input'); input.type = 'checkbox'; input.dataset.key = key;
@@ -264,7 +264,7 @@ for (const [key, text] of Object.entries(NOTIFY_LABELS)) {
   document.querySelector('#notify-options').append(label);
 }
 // Avisos no celular.
-const REMOTE_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', reminders: 'Lembretes', 'torre-dia': 'Torre diária', sniper: 'Rotom Sniper', lives: 'Live oficial', liveEnded: 'Live oficial terminou', kick: 'Vigia da Kick', objetivos: 'Objetivos vencendo' };
+const REMOTE_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', reminders: 'Lembretes', 'torre-dia': 'Torre diária', sniper: 'Rotom Sniper', lives: 'Live oficial', liveEnded: 'Live oficial terminou', estoque: 'Estoque de bolas, poções e revives', kick: 'Vigia da Kick', objetivos: 'Objetivos vencendo' };
 const REMOTE_HELP = {
   off: '',
   discord: 'No Discord: Editar canal → Integrações → Webhooks → Novo webhook → Copiar URL do webhook. Cole aqui e clique em Salvar.',
@@ -998,6 +998,32 @@ function huntV2Config() {
 for (const selector of ['#pa-hunt2-sugerir', '#pa-hunt2-modo', '#pa-hunt2-plano', '#pa-hunt2-limiar', '#pa-hunt2-restante', '#pa-hunt2-carencia']) {
   bind(pa(selector), () => command('auto-hunt-v2-config', huntV2Config()));
 }
+// Estoque (bolas, poções e revives): texto do contrato, sem números inventados.
+function renderEstoqueResumo(root, estoque) {
+  const view = window.PokeEstoqueView.viewOf(estoque);
+  root.classList.toggle('estoque-alerta', view.alerta);
+  root.classList.toggle('estoque-indisponivel', !view.disponivel);
+  const nodes = [];
+  if (!view.disponivel) {
+    const small = document.createElement('small');
+    small.textContent = window.PokeEstoqueView.INDISPONIVEL;
+    nodes.push(small);
+  } else {
+    const title = document.createElement('span'); title.className = 'estoque-titulo'; title.textContent = 'Estoque';
+    nodes.push(title);
+    for (const part of window.PokeEstoqueView.partes(view)) {
+      const sep = document.createElement('span'); sep.className = 'estoque-sep'; sep.setAttribute('aria-hidden', 'true'); sep.textContent = '·';
+      const item = document.createElement('span'); item.className = 'estoque-item';
+      if (part.aviso) {
+        item.className += ' estoque-aviso estoque-aviso-' + part.aviso;
+        item.title = window.PokeEstoqueView.avisoTexto(part.aviso);
+      }
+      item.textContent = part.texto;
+      nodes.push(sep, item);
+    }
+  }
+  root.replaceChildren(...nodes);
+}
 function renderAccountPage(state) {
   lastState = state;
   if (!state.order.includes(paId)) paId = state.order[0] ?? 0;
@@ -1020,6 +1046,7 @@ function renderAccountPage(state) {
     position.replaceChildren(...state.order.map((_, i) => { const option = document.createElement('option'); option.value = String(i); option.textContent = `${i + 1}º lugar`; return option; }));
   }
   choose('#pa-position', state.order.indexOf(paId));
+  renderEstoqueResumo(pa('#pa-estoque'), a.game?.estoque);
   check('#pa-enabled', a.manualEnabled ?? a.enabled);
   const off = !a.enabled;
   check('#pa-sound', !a.muted, off);

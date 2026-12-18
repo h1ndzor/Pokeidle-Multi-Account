@@ -256,6 +256,11 @@
                 <label class="setting" for="pa-sound"><span class="setting-text"><strong>Som</strong></span><input type="checkbox" id="pa-sound" class="switch"></label>
                 <label class="setting" for="pa-light-pin"><span class="setting-text"><strong>Manter o jogo aberto no modo leve</strong><small>Com o Modo leve ligado, esta conta continua mostrando o jogo em vez de virar um cartão. Gasta mais memória e desenho.</small></span><input type="checkbox" id="pa-light-pin" class="switch"></label>
               </div>
+              <div class="card" id="pa-estoque-card">
+                <h3>📦 Estoque</h3>
+                <div id="pa-estoque" class="estoque-resumo" role="status" aria-live="polite"></div>
+                <small>Bolas, poções e revives usados pela automação do jogo. Avisos de estoque baixo, zerado ou desligado ficam em Ajustes → Alertas.</small>
+              </div>
               <div class="card">
                 <h3>🗼 Torre</h3>
                 <label class="setting" for="pa-torre-swap"><span class="setting-text"><strong>Troca automática de pokémon</strong><small>A cada andar, põe em campo quem tem vantagem e, no fim, devolve o seu escolhido.</small></span><input type="checkbox" id="pa-torre-swap" class="switch"></label>
@@ -692,6 +697,7 @@
   <script src="twitch-view.js"></script>
   <script src="lives-app-view.js"></script>
   <script src="autohunt-v2-view.js"></script>
+  <script src="estoque-view.js"></script>
   <script src="bar.js"></script>
   <script src="light-mode.js"></script>
   <script src="home-view.js"></script>

@@ -397,6 +397,17 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 #home-measures .home-segments { height: 6px; }
 #home-measures small, #home-news p { border-top: 1px solid var(--ink-600); padding-top: 6px; margin: 4px 0; overflow-wrap: anywhere; }
 #home-all { margin-top: 8px; }
+/* Estoque: resumo na linha do Painel e no card de Por conta. */
+.home-estoque { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin-top: -2px; font-size: 12px; color: var(--text-dim); }
+.home-estoque small { font-size: 12px; }
+.estoque-resumo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 4px 0 8px; font-size: 14px; }
+.estoque-resumo small, .estoque-indisponivel small { color: var(--text-dim); font-size: 13px; }
+.estoque-titulo { font-weight: 600; }
+.estoque-sep { color: var(--text-dim); }
+.estoque-aviso { font-weight: 650; }
+.estoque-aviso-baixo { color: var(--warn); }
+.estoque-aviso-zerado, .estoque-aviso-desligado { color: var(--danger-text); background: var(--danger-ink); border-radius: 4px; padding: 0 4px; }
+.estoque-indisponivel { opacity: .85; }
 #summary-panel button:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px; }
 @media (max-width: 810px) { .home-layout { grid-template-columns: 1fr; } .home-layout aside { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } }
 @media (max-width: 660px) { .home-layout aside { display: block; } .home-row { grid-template-columns: minmax(0, 1fr) auto; } .home-actions { position: static; grid-column: 1/-1; flex-wrap: wrap; opacity: 1; pointer-events: auto; } }
