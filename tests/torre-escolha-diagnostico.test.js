@@ -113,3 +113,70 @@ test('carimbo presente não prova calibração; DOM incerto não dispara segunda
   assert.deepEqual(a.warnings, [[3,'ação com confirmação incerta']]);
   assert.doesNotMatch(a.runner.status(3), /Deixou o padrão/);
 });
+
+function timed(t, opts) {
+  let elapsed = 0;
+  t.mock.method(performance, 'now', () => elapsed);
+  const a = setup(opts);
+  return { ...a, pass(ms) { elapsed += ms; a.advance(ms); }, stamp(delta = 0) { a.update({ servidorAgora: 10000 + elapsed + delta }); } };
+}
+const ttl = 30 * 60000;
+
+test('estado compatível renova a idade sem mover offset ou erro; expiração é definitiva', t => {
+  const a = timed(t), initial = a.game.choiceClock();
+  assert.deepEqual(initial, {offset:25, error:275});
+  a.pass(ttl); a.stamp(-120);
+  a.pass(ttl); assert.deepEqual(a.game.choiceClock(), initial);
+  a.pass(1); a.stamp();
+  assert.equal(a.game.choiceClockIssue(), 'calibração expirada (30 min)');
+  assert.equal(a.game.choiceClock(), null);
+});
+
+test('Conta 4: após mais de uma hora com confirmações, age uma vez na janela', async t => {
+  const a = timed(t);
+  for (let i = 0; i < 4; i++) { a.pass(20 * 60000); a.stamp(); }
+  a.choice(); await a.tick(); a.choice(); await a.tick();
+  assert.deepEqual(a.actions, ['aoe']);
+  assert.deepEqual(a.warnings, []);
+});
+
+test('carimbo divergente após renovação invalida e outro estado não restaura', async t => {
+  const a = timed(t);
+  a.pass(ttl); a.stamp(); a.pass(2000); a.stamp(-1501); a.stamp();
+  a.choice(); await a.tick();
+  assert.equal(a.game.choiceClockIssue(), 'carimbo do servidor divergente');
+  assert.deepEqual(a.actions, []);
+});
+
+test('reconexão não herda confirmação, nem welcome sem handshake pode ser renovado', async t => {
+  const a = timed(t);
+  a.pass(ttl); a.stamp(); a.emit('Closed');
+  assert.equal(a.game.choiceClock(), null);
+  a.emit('Created', {url:'wss://pokeidle.io/'});
+  a.send({t:'welcome', estado:{servidorAgora:10000 + ttl, noCentro:false, activeId:11}});
+  a.update({torre:{andar:1, alvo:30}});
+  a.pass(1000); a.stamp(); a.choice(); await a.tick();
+  assert.deepEqual(a.warnings, [[3,'handshake não observado']]);
+  assert.deepEqual(a.actions, []);
+});
+
+test('carimbo ausente, repetido, fracionário ou fora da faixa de renovação não estende a validade', t => {
+  for (const delta of [null, -100, 0.5, -251, 51]) {
+    const a = timed(t);
+    a.pass(100);
+    if (delta === null) a.update({activeId:11}); else a.stamp(delta);
+    assert.ok(a.game.choiceClock());
+    a.pass(ttl - 99);
+    assert.equal(a.game.choiceClockIssue(), 'calibração expirada (30 min)');
+  }
+});
+
+test('renovações não mascaram saltos cumulativos e voltar o relógio não restaura a calibração', t => {
+  const a = timed(t);
+  a.pass(60000); a.advance(150); a.stamp();
+  assert.ok(a.game.choiceClock());
+  a.pass(60000); a.advance(101); a.stamp();
+  a.advance(-251); a.pass(1000); a.stamp();
+  assert.equal(a.game.choiceClockIssue(), 'salto no relógio');
+  assert.equal(a.game.choiceClock(), null);
+});

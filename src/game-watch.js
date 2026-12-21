@@ -47,21 +47,47 @@ function choiceMember(p) {
 }
 
 const PACE_KEEP_MS = 80 * 60000;
+const CLOCK_TTL = 30 * 60000;
+const CLOCK_MARGIN = 250;
 
 function createGameState({ discarded = () => {}, record = () => {}, now = Date.now } = {}) {
   let handshake = null, calibration = null, welcomed = false;
   let clockIssue = 'sem calibração';
+  function invalidateClock(reason) {
+    calibration = null;
+    clockIssue = reason;
+  }
+  function checkClock(at) {
+    if (!calibration) return;
+    const age = at - calibration.confirmedAt;
+    // A referência monotônica continua no welcome: renovações não escondem deriva acumulada.
+    if (age > CLOCK_TTL) invalidateClock('calibração expirada (30 min)');
+    else if (!Number.isFinite(age) || age < 0 ||
+      Math.abs(performance.now() - calibration.mono - (at - calibration.at)) > CLOCK_MARGIN) {
+      invalidateClock('salto no relógio');
+    }
+  }
+  function confirmClock(server, at) {
+    if (!calibration || !Number.isFinite(server)) return;
+    const delta = server - at - calibration.offset;
+    if (Math.abs(delta) > calibration.error + 1500) {
+      invalidateClock('carimbo do servidor divergente');
+      return;
+    }
+    // O estado não mede ida e volta. Só estender a validade, nunca mover o offset
+    // nem encolher o erro. Admitir atraso pequeno, não avanço além do intervalo inicial.
+    if (!Number.isSafeInteger(server) || server <= calibration.lastServer) return;
+    calibration.lastServer = server;
+    if (delta >= -calibration.error - CLOCK_MARGIN && delta <= calibration.error) calibration.confirmedAt = at;
+  }
   function choiceClockIssue() {
     if (!socketOpen || !welcomed) return 'conexão sem welcome';
-    if (!calibration) return clockIssue;
-    const age = now() - calibration.at;
-    if (age > 1800000) return 'calibração expirada (30 min)';
-    if (age < 0 || Math.abs(performance.now() - calibration.mono - age) > 250) return 'salto no relógio';
-    return null;
+    checkClock(now());
+    return calibration ? null : clockIssue;
   }
   function choiceClock() {
     if (choiceClockIssue()) return null;
-    return { offset: calibration.offset, error: calibration.error + 250 };
+    return { offset: calibration.offset, error: calibration.error + CLOCK_MARGIN };
   }
   let rewardFloor = null;
   let hasTeam = false;
@@ -97,12 +123,6 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
     if (!partial || typeof partial !== 'object') return;
     const { pokemons, pkMud, pkParcial, pkFora, dexMud: _dm, dexFora: _df, pokedex: _px, cheio, ...rest } = partial;
     const restart = full || cheio || !fields;
-    // Um carimbo NOVO e incompatível invalida a calibração (não recalibrar com um delta sem limite de trânsito).
-    if (calibration && Number.isFinite(partial.servidorAgora) &&
-      Math.abs(partial.servidorAgora - now() - calibration.offset) > calibration.error + 1500) {
-      calibration = null;
-      clockIssue = 'carimbo do servidor divergente';
-    }
     if (restart || Array.isArray(pokemons)) hasTeam = Array.isArray(pokemons);
     if (restart || Array.isArray(pokemons)) choiceTeam.clear();
     const updateChoice = p => {
@@ -180,6 +200,7 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
   function onFrame(payload) {
     if (now() < lastFrameAt || now() - lastFrameAt >= FRESH) forgetHunt();
     lastFrameAt = now();
+    checkClock(lastFrameAt);
     stats.frames++;
     if (typeof payload !== 'string' || payload.length > 4_000_000) return discard();
     if (SKIP_TYPES.test(payload)) return discard(null, true);
@@ -198,7 +219,8 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
         clockIssue = handshake === null ? 'handshake não observado'
           : !Number.isSafeInteger(server) || server <= 0 ? 'welcome sem carimbo válido'
           : !Number.isFinite(span) || span < 0 ? 'intervalo de handshake inválido' : span > 2000 ? 'welcome demorou mais de 2 s' : null;
-        calibration = clockIssue ? null : { at, mono: performance.now(), offset: server - (at - span / 2), error: Math.ceil(span / 2) };
+        calibration = clockIssue ? null : { at, mono: performance.now(), confirmedAt: at, lastServer: server,
+          offset: server - (at - span / 2), error: Math.ceil(span / 2) };
         handshake = null;
       }
         if (message.tabelaTipos && typeof message.tabelaTipos === 'object') typeChart = message.tabelaTipos;
@@ -209,7 +231,11 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
       case 'torre':
         if (Number.isSafeInteger(Number(message.info?.rotacao))) towerRotation = Number(message.info.rotacao);
         break;
-      case 'estado': merge(message.estado, false); break;
+      case 'estado':
+        // Ler apenas o carimbo recebido neste delta, não o herdado do estado mesclado.
+        confirmClock(message.estado?.servidorAgora, lastFrameAt);
+        merge(message.estado, false);
+        break;
       case 'batalha':
         for (const e of Array.isArray(message.ev) ? message.ev : []) {
           if (e?.k === 'torreLimpo' && !e.ultimo && e.escolha && Number.isSafeInteger(e.andar) &&
