@@ -2,6 +2,10 @@
 
 **Esta é uma beta e pode ter bugs.** As opções novas começam desligadas; o relatório flutuante começa fechado.
 
+## 1.2.0-beta.2 — pré-lançamento
+
+- **Torre:** a escolha automática por andar pode agir em sessões longas (a validade do relógio agora renova sozinha); corrigido o cálculo da vida do time quando o jogo manda atualização parcial; o app registra o motivo quando desiste de escolher (Registro de erros e Relatório de problema).
+
 ## 1.2.0-beta.1 — pré-lançamento
 
 - **Avisos:** opção para avisar quando o jogo confirma que uma live oficial terminou.
