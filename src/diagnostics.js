@@ -109,8 +109,9 @@ function supportLines({strict, hidden, windows, remote, lives, rows}) {
       '; abertas: ' + open.length + '; com erro: ' + open.filter(l => l?.erro).length + '; erro geral: ' + flag(!!lives?.error),
     'Avisos de estoque — Windows: ' + flag(windows) + '; remoto: ' + flag(remote)
   ];
-  rows.forEach(({stats, groups, hunt, pause}, i) => {
+  rows.forEach(({stats, groups, hunt, pause, choiceEnabled, choiceSummary}, i) => {
     const label = 'Conta ' + (i + 1) + ': ';
+    lines.push(label + 'Escolha da Torre ligada: ' + flag(choiceEnabled) + '; motivos e sinais nesta sessão: ' + (choiceSummary ?? '?'));
     lines.push(label + frames(stats), label + 'Auto hunt v2: ' + huntLine(hunt, pause));
     lines.push(label + 'estoque: ' + ['bolas','pocoes','revives'].map(k => {
       const g = groups?.[k];

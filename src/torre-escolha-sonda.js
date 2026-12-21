@@ -47,7 +47,7 @@ async function probePanels({ read, current, fields, log }) {
     const tipo = ['chefe', 'comum'].includes(panel.tipo) ? panel.tipo : 'desconhecido';
     const count = n => Number.isSafeInteger(n) && n >= 0 && n <= 100 ? n : '?';
     const f = fields() ?? {};
-    const presentes = ['andar', 'ate', 'equipe', 'aoe', 'relogio'].map(k => k + '=' + (f[k] === true)).join(' ');
+    const presentes = ['andar', 'ate', 'equipe', 'aoe', 'relogio', 'calibrado'].map(k => k + '=' + (f[k] === true)).join(' ');
     const segundos = count(panel.segundos);
     log('torre-escolha', tipo + '; ' + presentes + '; cartões=' + count(panel.cartoes) + '; alvos=' + count(panel.alvos)
       + '; segundos=' + segundos + '; andarDOM=' + count(panel.andar) + '; andarEstado=' + count(f.andarEstado) + '; tipoEstado=' + (['chefe','comum'].includes(f.tipoEstado) ? f.tipoEstado : '?') + '; segundosEstado=' + count(f.segundosEstado) + '; topo=' + (panel.topo === true) + '; seleçãoInicial=' + (panel.inicial === true) + '; alvosÚnicos=' + (panel.alvosUnicos === true) + '; omissão=' + (segundos === '?' ? 'prazo ilegível' : 'sondagem somente leitura'));

@@ -464,6 +464,7 @@ function runTower(i, code) {
 }
 const choiceRunner = createChoiceRunner({
   enabled: i => !huntExecutor.busy(i) && !closing && config.torreEscolha?.[i] === true && !!accounts[i]?.view,
+  warn: (i, reason) => appLog.warn('torre-escolha', 'Conta ' + (i + 1) + ': ' + reason),
   run: runTower, remember: (i, text) => monitor.note(i, 'torre', text), changed: () => publish()
 });
 const torreSwap = createTorreSwap({
@@ -939,6 +940,7 @@ function problemReport() {
       strict: config.estritoSites, hidden: config.hiddenEconomy, windows: config.notify?.estoque,
       remote: config.remote?.types?.estoque, lives: attempt(() => livesApp.state()),
       rows: states.slice(0, config.accountCount).map((state, i) => ({
+        choiceEnabled: config.torreEscolha?.[i], choiceSummary: attempt(() => choiceRunner.summary(i)),
         stats: state?.stats, groups: state?.estoque?.grupos,
         stock: state && attempt(() => gameStates.get(i)?.entradaEstoque()),
         hunt: attempt(() => huntMotor.estado(i)), pause: attempt(() => huntExecutor.pauseReason(i))
@@ -1331,7 +1333,10 @@ function createAccount(i) {
           current: () => generation === probeGeneration && !closing && accounts[i] === account && !wc.isDestroyed(),
           read: code => wc.executeJavaScriptInIsolatedWorld(1, [{ code }]),
           fields: () => gameStates.get(i)?.choiceFields(),
-          log: (origem, texto) => monitor.localNote(i, origem, texto)
+          log: (origem, texto) => {
+            if (config.torreEscolha[i]) choiceRunner.panel(i, gameStates.get(i), huntExecutor.busy(i));
+            monitor.localNote(i, origem, texto);
+          }
         }).catch(() => {});
       }
     };

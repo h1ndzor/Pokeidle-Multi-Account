@@ -50,10 +50,17 @@ const PACE_KEEP_MS = 80 * 60000;
 
 function createGameState({ discarded = () => {}, record = () => {}, now = Date.now } = {}) {
   let handshake = null, calibration = null, welcomed = false;
-  function choiceClock() {
-    if (!socketOpen || !calibration) return null;
+  let clockIssue = 'sem calibração';
+  function choiceClockIssue() {
+    if (!socketOpen || !welcomed) return 'conexão sem welcome';
+    if (!calibration) return clockIssue;
     const age = now() - calibration.at;
-    if (age < 0 || age > 1800000 || Math.abs(performance.now() - calibration.mono - age) > 250) return null;
+    if (age > 1800000) return 'calibração expirada (30 min)';
+    if (age < 0 || Math.abs(performance.now() - calibration.mono - age) > 250) return 'salto no relógio';
+    return null;
+  }
+  function choiceClock() {
+    if (choiceClockIssue()) return null;
     return { offset: calibration.offset, error: calibration.error + 250 };
   }
   let rewardFloor = null;
@@ -88,11 +95,14 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
 
   function merge(partial, full) {
     if (!partial || typeof partial !== 'object') return;
-    const { pokemons, pkMud, pkFora, dexMud: _dm, dexFora: _df, pokedex: _px, cheio, ...rest } = partial;
+    const { pokemons, pkMud, pkParcial, pkFora, dexMud: _dm, dexFora: _df, pokedex: _px, cheio, ...rest } = partial;
     const restart = full || cheio || !fields;
     // Um carimbo NOVO e incompatível invalida a calibração (não recalibrar com um delta sem limite de trânsito).
     if (calibration && Number.isFinite(partial.servidorAgora) &&
-      Math.abs(partial.servidorAgora - now() - calibration.offset) > calibration.error + 1500) calibration = null;
+      Math.abs(partial.servidorAgora - now() - calibration.offset) > calibration.error + 1500) {
+      calibration = null;
+      clockIssue = 'carimbo do servidor divergente';
+    }
     if (restart || Array.isArray(pokemons)) hasTeam = Array.isArray(pokemons);
     if (restart || Array.isArray(pokemons)) choiceTeam.clear();
     const updateChoice = p => {
@@ -108,6 +118,21 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
       }
     }
     if (Array.isArray(pkMud)) for (const p of pkMud) updateChoice(p);
+    // Protocolo delta 2: pkMud substitui; pkParcial só corrige os campos enviados.
+    // O cliente não aplica esses remendos no quadro cheio. Não inventar membros de um delta.
+    if (!restart && pkParcial != null) {
+      if (!Array.isArray(pkParcial)) hasTeam = false;
+      else for (const p of pkParcial) {
+        if (!Number.isSafeInteger(p?.id) || p.id <= 0) { hasTeam = false; continue; }
+        const old = choiceTeam.get(p.id);
+        if (p.slot === null) { choiceTeam.delete(p.id); continue; }
+        if (!old) {
+          if (p.slot != null) hasTeam = false;
+          continue;
+        }
+        choiceTeam.set(p.id, choiceMember({ hp: old.hp, maxHp: old.hpMax, level: old.nivel, poder: old.poder, ...p }));
+      }
+    }
     if (Array.isArray(pkFora)) for (const id of pkFora) choiceTeam.delete(id);
     if (!Array.isArray(partial)) estoqueLidoEm = now();
     fields = restart ? rest : Object.assign(fields, rest);
@@ -118,6 +143,17 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
     if (fields.torre?.escolha && Number.isSafeInteger(fields.torre.andar)) rewardFloor = fields.torre.andar;
     const current = place();
     if (current !== lastPlace) { lastPlace = current; placeSince = now(); }
+  }
+
+  function choicePolicyIssue(principalId) {
+    const t = fields?.torre;
+    if (!socketOpen || fields?.noCentro !== false) return 'Torre não confirmada';
+    if (!Number.isSafeInteger(t?.andar) || t.andar < 1 || !Number.isSafeInteger(t.alvo)) return 'andar ou meta inválidos';
+    if (t.andar >= t.alvo) return 'andar final ou além da meta';
+    if (!Number.isSafeInteger(t.escolha?.ate) || t.escolha.ate <= 0) return 'prazo inválido';
+    if (!hasTeam) return 'lista da equipe incompleta';
+    if (!choiceTeam.has(principalId)) return 'principal fora da equipe';
+    return null;
   }
 
   function place() {
@@ -159,8 +195,10 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
         const at = now(), server = message.estado?.servidorAgora, span = at - handshake;
         forgetHunt();
         welcomed = true;
-        calibration = handshake !== null && Number.isSafeInteger(server) && server > 0 && span >= 0 && span <= 2000
-          ? { at, mono: performance.now(), offset: server - (at - span / 2), error: Math.ceil(span / 2) } : null;
+        clockIssue = handshake === null ? 'handshake não observado'
+          : !Number.isSafeInteger(server) || server <= 0 ? 'welcome sem carimbo válido'
+          : !Number.isFinite(span) || span < 0 ? 'intervalo de handshake inválido' : span > 2000 ? 'welcome demorou mais de 2 s' : null;
+        calibration = clockIssue ? null : { at, mono: performance.now(), offset: server - (at - span / 2), error: Math.ceil(span / 2) };
         handshake = null;
       }
         if (message.tabelaTipos && typeof message.tabelaTipos === 'object') typeChart = message.tabelaTipos;
@@ -215,7 +253,7 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
     safeToHibernate: () => socketOpen && welcomed && fields !== null && now() >= lastFrameAt &&
       now()-lastFrameAt < 60000 && ['centro','casa','hunt'].includes(place()),
     choiceHandshake(sent) { handshake = Number.isFinite(sent) ? sent : null; },
-    choiceClock,
+    choiceClock, choiceClockIssue, choicePolicyIssue,
     choiceBlocksSwap: () => rewardFloor !== null,
     choiceWindow() {
       const t = fields?.torre;
@@ -336,9 +374,7 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
     stats: () => ({ ...stats }),
     choicePolicyInput(principalId) {
       const t = fields?.torre;
-      if (!socketOpen || fields?.noCentro !== false || !hasTeam || !choiceTeam.has(principalId)
-        || !Number.isSafeInteger(t?.andar) || t.andar < 1 || !Number.isSafeInteger(t.alvo) || t.andar >= t.alvo
-        || !Number.isSafeInteger(t.escolha?.ate) || t.escolha.ate <= 0) return null;
+      if (choicePolicyIssue(principalId)) return null;
       const aoe = Array.isArray(t.aoe) && t.aoe.every(id => Number.isSafeInteger(id) && id > 0) ? t.aoe : null;
       return { andar: t.andar, ate: t.escolha.ate, tipoAndar: t.escolha.tipo, principalId,
         equipe: [...choiceTeam.values()].map(m => ({ ...m, temAoE: aoe ? aoe.includes(m.id) : null })) };
@@ -349,7 +385,7 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
       return { andarEstado: t?.andar, tipoEstado: t?.escolha?.tipo,
         segundosEstado: clock && Number.isSafeInteger(t?.escolha?.ate) ? Math.ceil((t.escolha.ate - now() - clock.offset) / 1000) : null,
         andar: Number.isSafeInteger(t?.andar), ate: Number.isSafeInteger(t?.escolha?.ate),
-        equipe: hasTeam, aoe: Array.isArray(t?.aoe), relogio: Number.isSafeInteger(fields?.servidorAgora) };
+        equipe: hasTeam, aoe: Array.isArray(t?.aoe), calibrado: !!clock, relogio: Number.isSafeInteger(fields?.servidorAgora) };
     },
     // Para a troca automática da Torre.
     tower: () => {
