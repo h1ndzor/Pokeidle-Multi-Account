@@ -21,8 +21,8 @@ const UNREADABLE = 'O arquivo do backup não pôde ser lido.';
 const UNREADABLE_PREFERENCES = 'As preferências atuais do app não puderam ser lidas do disco. Nada foi alterado.';
 const UNWRITABLE = 'Não foi possível gravar o arquivo do backup (código EACCES). Escolha outra pasta.';
 const NOT_APPLIED = 'O backup não pôde ser aplicado (código EACCES). As preferências ficaram como estavam.';
-// O que o arquivo de backup traz: duas chaves da lista e uma de fora (segredo da ponte da Kick), que deve ser descartada.
-const IMPORTED = { names: ['Novo 1', 'Novo 2', 'Novo 3', 'Novo 4'], economy: true, kick: { token: 'a1b2c3d4e5f60718293a4b5c6d7e8f90' } };
+// O que o arquivo de backup traz: duas chaves da lista, com os tipos e valores que o app aceita.
+const IMPORTED = { names: ['Novo 1', 'Novo 2', 'Novo 3', 'Novo 4'], economy: true };
 
 // Preferências atuais no disco, com um pouco de tudo: o que o backup pode mudar e o que ele nunca toca.
 const current = () => JSON.stringify({ names: ['Principal', 'Farm', 'Conta 3', 'Conta 4'], url: 'https://pokeidle.io', alerts: true, economy: false,
@@ -142,13 +142,13 @@ test('previewFrom devolve só contagens e mensagem; o que passou fica na memóri
   const { session, disk, lines } = setup({ [TARGET]: backupText(IMPORTED), [other]: JSON.stringify({ nome: 'segredo-que-nao-pode-aparecer' }) });
   const snapshot = [...disk.store.entries()];
   const out = session.previewFrom(TARGET);
-  assert.deepEqual(out, { ok: true, quantas: 2, descartadas: 1, erro: '' });
+  assert.deepEqual(out, { ok: true, quantas: 2, descartadas: 0, erro: '' });
   assert.ok(!JSON.stringify(out).includes('Novo 1') && !JSON.stringify(out).includes('a1b2c3d4'));
   assert.deepEqual([...disk.store.entries()], snapshot, 'nada é gravado');
   assert.deepEqual(disk.calls, ['stat ' + NAME, 'read ' + NAME]);
   assert.deepEqual(session.previewFrom(other), { ok: false, quantas: 0, descartadas: 0, erro: 'Este arquivo não é um backup do PokeIdle Multi.' });
   assert.deepEqual(session.previewFrom(path.join(DIR, 'nao-existe.json')), { ok: false, quantas: 0, descartadas: 0, erro: UNREADABLE });
-  assert.deepEqual(lines, ['info: Prévia do backup ' + NAME + ': 2 preferências. Descartados: 1.',
+  assert.deepEqual(lines, ['info: Prévia do backup ' + NAME + ': 2 preferências.',
     'erro: Backup recusado (outro.json): Este arquivo não é um backup do PokeIdle Multi.', 'erro: Backup recusado (nao-existe.json): ' + UNREADABLE]);
   // A prévia recusada deixa nenhuma: aplicar depois dela não usa o arquivo válido de antes.
   says(() => session.apply(), NO_PREVIEW);
@@ -408,10 +408,13 @@ test('ponta a ponta: o que o backup exporta e aplica passa pelo carregamento rea
   assert.deepEqual([loaded.remote.channel, loaded.remote.secret, loaded.remote.chat, loaded.kick.token, loaded.kick.enabled, loaded.votedAt, loaded.window],
     ['telegram', B.remote.secret, 'chat-da-maquina-B', B.kick.token, false, B.votedAt, null], 'segredos e dados de B continuam sendo de B');
   assert.ok(!JSON.stringify(loaded).includes(CIPHER) && !JSON.stringify(loaded).includes('a'.repeat(32)));
-  // 2. Backup adulterado para apontar as contas para outro site: o endereço fica de fora e B segue no jogo.
+  // 2. Backup adulterado para apontar as contas para outro site: a prévia recusa o backup inteiro e B segue no jogo.
   const evil = setup({ [FILE]: JSON.stringify(B), [TARGET]: text.replace('https://beta.pokeidle.io/', 'https://pokeidle.io.evil.com/') });
-  assert.deepEqual(evil.session.previewFrom(TARGET), { ok: true, quantas: 13, descartadas: 1, erro: '' }, 'o endereço adulterado é descartado e contado');
-  evil.session.apply();
+  const refused = evil.session.previewFrom(TARGET);
+  assert.deepEqual(refused, { ok: false, quantas: 0, descartadas: 0, erro: 'Backup recusado: a configuração "Endereço do jogo" está com um valor fora do limite permitido.' });
+  assert.ok(!refused.erro.includes('evil.com'), 'a mensagem não repete o valor do arquivo');
+  says(() => evil.session.apply(), NO_PREVIEW);
+  assert.equal(evil.disk.store.get(FILE), JSON.stringify(B), 'as preferências de B ficam como estavam');
   assert.equal(loadMain(evil.disk).url, 'https://pokeidle.io');
 });
 
@@ -423,15 +426,18 @@ test('Carregamento não aplica presets ao migrar e rejeita identificadores invá
   }
 });
 
-test('o carregamento real das preferências (src/main.js) guarda a versão já vista só no formato de versão, e o backup não a troca', () => {
+test('o carregamento real das preferências (src/main.js) guarda a versão já vista só no formato de versão, e o backup com chave desconhecida é recusado', () => {
   const loaded = seenVersion => loadMain(fakeDisk({ [FILE]: JSON.stringify({ ...onDisk(), seenVersion }) })).seenVersion;
   assert.equal(loaded('1.0.0-beta.4'), '1.0.0-beta.4');
   for (const value of ['lixo', '1.0', 7, null, ['1.0.0-beta.4'], 'x'.repeat(49)]) assert.equal(loaded(value), '', String(value));
   assert.equal(loadMain(fakeDisk()).seenVersion, '', 'sem arquivo (primeira execução), fica sem versão vista');
-  // Um backup que trouxesse a chave não a traz para cá: a versão já vista deste computador continua no arquivo.
+  // Um backup que trouxesse a chave desconhecida é recusado inteiro: a versão já vista deste computador continua no arquivo.
   const { session, disk } = setup({ [FILE]: JSON.stringify({ ...onDisk(), seenVersion: '1.0.0-beta.4' }), [TARGET]: backupText({ names: IMPORTED.names, seenVersion: '9.9.9' }) });
-  assert.deepEqual(session.previewFrom(TARGET), { ok: true, quantas: 1, descartadas: 1, erro: '' }, 'a chave é descartada e contada');
-  session.apply(onDisk());
+  const refused = session.previewFrom(TARGET);
+  assert.deepEqual(refused, { ok: false, quantas: 0, descartadas: 0, erro: 'Backup recusado: o arquivo traz uma configuração que esta versão do app não conhece.' });
+  assert.ok(!refused.erro.includes('9.9.9'), 'a mensagem não repete o valor do arquivo');
+  says(() => session.apply(onDisk()), NO_PREVIEW);
+  assert.equal(disk.store.get(FILE), JSON.stringify({ ...onDisk(), seenVersion: '1.0.0-beta.4' }));
   assert.equal(loadMain(disk).seenVersion, '1.0.0-beta.4');
 });
 
@@ -489,8 +495,12 @@ test('a janela do "Não incomodar" e o modo privacidade vão no backup, voltam p
     'as duas opções vêm do backup; o canal e o segredo do celular continuam sendo os deste computador');
   for (const [bad, shown] of [['22:00', '99:00'], ['06:00', '06:00'], ['22:00', '2200']]) {
     const evil = setup({ [FILE]: current(), [TARGET]: text.replace('"start": "22:00"', '"start": "' + bad + '"').replace('"end": "06:00"', '"end": "' + shown + '"') });
-    assert.equal(evil.session.previewFrom(TARGET).ok, true, 'o arquivo adulterado passa pela prévia: a conferência dos horários é do carregamento');
-    evil.session.apply();
+    const refused = evil.session.previewFrom(TARGET);
+    assert.equal(refused.ok, false, 'o arquivo adulterado é recusado na prévia: ' + bad + '–' + shown);
+    assert.match(refused.erro, /Não incomodar/);
+    assert.ok(!refused.erro.includes(bad) && !refused.erro.includes(shown), 'a mensagem não repete o valor do arquivo');
+    says(() => evil.session.apply(), NO_PREVIEW);
+    assert.equal(evil.disk.store.get(FILE), current(), 'nada é gravado');
     assert.deepEqual(loadMain(evil.disk).quietHours, QUIET_OFF, bad + '–' + shown);
   }
 });
@@ -579,8 +589,11 @@ test('Celular: origem só nas preferências locais; nem exportação, nem restau
   session.exportTo(TARGET);
   assert.doesNotMatch(disk.store.get(TARGET), /mobileAccess|privado/);
   disk.store.set(TARGET, backupText({ ...IMPORTED, mobileAccess: { origin: 'https://pc.outro.ts.net', enabled: true } }));
-  session.previewFrom(TARGET);
-  session.apply({});
-  assert.doesNotMatch(disk.store.get(BEFORE), /mobileAccess|privado/);
+  const refused = session.previewFrom(TARGET);
+  assert.deepEqual(refused, { ok: false, quantas: 0, descartadas: 0, erro: 'Backup recusado: o arquivo traz uma configuração que esta versão do app não conhece.' });
+  assert.ok(!refused.erro.includes('outro.ts.net') && !refused.erro.includes('privado'), 'a mensagem não repete valores do arquivo');
+  says(() => session.apply({}), NO_PREVIEW);
+  assert.equal(disk.store.has(BEFORE), false, 'a cópia de segurança não é criada para um backup recusado');
+  assert.equal(disk.store.get(FILE), JSON.stringify({ ...onDisk(), mobileAccess }));
   assert.deepEqual(loadMain(disk).mobileAccess, { origin, enabled: false });
 });
