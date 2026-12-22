@@ -15,6 +15,7 @@ const validId = value => typeof value === 'string' && /^[A-Za-z0-9_-]{12}$/.test
 function validCommand(name, value) {
   switch (name) {
     case 'mobile-status':
+    case 'mobile-serve-check':
     case 'mobile-start':
     case 'mobile-stop':
     case 'mobile-pair-open':

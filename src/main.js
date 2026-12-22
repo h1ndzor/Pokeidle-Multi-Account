@@ -1774,7 +1774,7 @@ else {
         const result = await mobile.command(command, value, trusted);
         ensureActive();
         if (!trusted()) throw Error('Origem inválida');
-        if (command !== 'mobile-status') publish();
+        if (command !== 'mobile-status' && command !== 'mobile-serve-check') publish();
         return result;
       }
       if (command === 'setup-open' || command === 'setup-finish') {
