@@ -330,7 +330,7 @@ test('no processo principal, a notificação do Windows de um aviso de conta sai
 test('ponta a ponta no processo principal: na janela, o aviso fica na Atividade marcado e não sai para o Windows nem para o celular; shiny passa; sem canal ligado, não há marca', async () => {
   const main = mainOf(), monitorCall = until(main, 'const monitor = createMonitor({', '\nconst objectiveAlerts = createObjectiveAlerts(');
   const notify = 'notify: ({ title, body, account }) => showNotification(title, body, account, true),';
-  const forward = until(monitorCall, '  forward: ({ account, type, text, fixedTitle }) => {', '\n  muted:').trim().replace(/,$/, '');
+  const forward = until(monitorCall, '  forward: ({ account, type, text, fixedTitle }, at) => {', '\n  muted:').trim().replace(/,$/, '');
   const muted = until(monitorCall, '  muted: (account, type) =>', '\n});').trim().replace(/,$/, '');
   assert.ok(monitorCall.includes(notify), 'o aviso do vigia é um aviso de conta na notificação do Windows');
   // A notificação do Windows é a de verdade (showNotification do main.js), com a notificação do Electron substituída.
@@ -340,7 +340,8 @@ test('ponta a ponta no processo principal: na janela, o aviso fica na Atividade 
   const config = { names: ['Principal', 'Farm', 'Conta 3', 'Conta 4'], alerts: true, accountAlerts: { windows: [true, true, true, true], remote: [true, true, true, true] },
     notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: false, reminders: true },
     remote: { channel: 'off', secret: '', chat: '', types: { ...DEFAULT_TYPES } }, quietHours: { ...NIGHT }, privateAlerts: false };
-  const context = { gate: {locked:false}, config, silences, outing, Date: fakeDate(clock), remote: { forward: alert => phone.push(alert) }, Notification, notifications: new Set(), closing: false,
+  const forwarded = [];
+  const context = { gate: {locked:false}, config, silences, outing, Date: fakeDate(clock), mobile: { forward: row => forwarded.push(row) }, remote: { forward: alert => phone.push(alert) }, Notification, notifications: new Set(), closing: false,
     focused, focusAccount: account => focused.push(account), setTimeout: () => ({ unref() {} }) };
   vm.runInNewContext(until(main, 'function alertChannels(', '\nconst remote = createRemoteAlerts({') + '\n' + until(main, 'function showNotification(', '  notification.show();\n}') +
     '  notification.show();\n}\nglobalThis.wired = {\n' + notify + '\n' + forward + ',\n' + muted + '\n};', context);
@@ -363,6 +364,7 @@ test('ponta a ponta no processo principal: na janela, o aviso fica na Atividade 
   windows.at(-1).handlers.click();
   assert.deepEqual(focused, [0], 'clicar na notificação abre a conta do aviso, mesmo com o título genérico');
   assert.deepEqual(marks(), [true, true, false]);
+  assert.deepEqual(json(forwarded), [{ account: 0, type: 'shiny', at: clock.now }]);
   assert.deepEqual([monitor.state().recent[0].type, monitor.state().recent[0].text], ['drop', DROP_TEXT]);
   // Modo privacidade junto: o shiny continua passando, mas sem nome da conta nem espécie.
   config.privateAlerts = true; clock.now += 60000;

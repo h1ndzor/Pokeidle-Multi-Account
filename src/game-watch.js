@@ -319,6 +319,7 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
     place,
     placeFor: () => (lastPlace === place() ? now() - placeSince : 0),
     hunt,
+    connectionId: () => connection,
     autoHuntSnapshot() {
       return {
         connection, welcomed, online: socketOpen && welcomed && probe?.inGame === true, frameAt: lastFrameAt, readAt: huntReadAt,

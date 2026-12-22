@@ -672,3 +672,31 @@ test('memória das Lives: Atividade sempre, Windows só com opt-in e sem silênc
   assert.equal(monitor.state().recent[1].silenced, true);
   assert.deepEqual(sent, []);
 });
+
+test('celular: leitura pertence à conta, à view, ao documento e à conexão que iniciaram a consulta', async () => {
+  let game, document = Symbol();
+  const page = fakePage(inGame());
+  const monitor = createMonitor({
+    accounts: () => [{ id: 0, wc: page, document }], options: () => ({ alerts: false }),
+    observe: (i, g) => { game = g; }, changed() {}, label: () => 'conta', notify() {}
+  });
+  monitor.attach(0, page);
+  page.open();
+  page.frame({ t: 'welcome', estado: { nick: 'Ash' } });
+  const current = () => monitor.currentReading(0, page, document, game);
+  await monitor.probeAll();
+  assert.ok(current());
+  assert.equal(monitor.currentReading(0, {}, document, game), false);
+  const old = monitor.probeAll();
+  document = Symbol();
+  await old;
+  assert.equal(current(), false);
+  await monitor.probeAll();
+  assert.ok(current());
+  page.debugger.emit('message', {}, 'Network.webSocketCreated', { requestId: 'ws2', url: 'wss://pokeidle.io/ws' });
+  assert.equal(current(), false);
+  page.probe = null;
+  await monitor.probeAll();
+  assert.equal(current(), false);
+  monitor.stopAll();
+});

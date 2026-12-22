@@ -52,6 +52,12 @@ function createMobileServer({
     name === 'index.html' ? '/' : '/' + name,
     { type, bytes: fs.readFileSync(path.join(assetsDir, name)) }
   ]));
+  // A PWA anterior não referencia o cliente. Quando referenciado no pacote,
+  // exigir o arquivo na inicialização; jamais resolver o caminho a partir do GET.
+  if (assets.get('/').bytes.includes('client.js')) {
+    assets.set('/client.js', { type: 'text/javascript; charset=utf-8',
+      bytes: fs.readFileSync(path.join(assetsDir, 'client.js')) });
+  }
   const server = http.createServer({
     maxHeaderSize: 8192, headersTimeout: 5000, requestTimeout: 10000,
     requireHostHeader: false

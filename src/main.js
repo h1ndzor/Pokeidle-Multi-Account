@@ -56,6 +56,7 @@ app.setName('PokeIdle Multi');
 if (process.platform === 'win32') app.setAppUserModelId('local.pokeidle.multi');
 const { autoUpdater: applicationUpdater } = require('electron-updater');
 const channels = require('./update-channel');
+const mobilePolicy = require('./mobile-policy');
 const { createUpdates } = require('./app-updates');
 let updates;
 
@@ -122,6 +123,7 @@ let config = { estritoSites: false, setupDone: setup.completed(fs.existsSync(con
   order: [0, 1, 2, 3],
   // Última versão cujas novidades a pessoa já viu (Ajustes → Sobre). Vazia na primeira execução; fica de fora do backup.
   seenVersion: '',
+  mobileAccess: mobilePolicy.preferences(),
   // Vigia da live da Kick (script no Firefox): só para a conta que usa os bônus da Kick.
   kick: { priorityEnabled: false, priority: [], enabled: false, account: 3, autoSwitch: true, autoReload: true, dailyReward: true, token: '' },
   remote: { channel: 'off', secret: '', chat: '', types: { ...REMOTE_DEFAULT_TYPES } } };
@@ -135,6 +137,7 @@ try {
   config.setupDone = setup.completed(true, saved);
   if (shortcuts.valid(saved.shortcuts)) config.shortcuts = saved.shortcuts;
   if (channels.valid(saved.updateChannel)) config.updateChannel = saved.updateChannel;
+  config.mobileAccess = mobilePolicy.preferences(saved.mobileAccess);
   config.appearance = appearanceOf(saved.appearance);
   config.rail = normalizeRail(saved.rail);
   config.focusColumn = normalizeRail(saved.focusColumn);
@@ -262,6 +265,7 @@ const dialog = {
 };
 function enterLock() {
   livesApp.stop();
+  mobile.stop();
   capturingShortcut = false;
   try { visibilityShortcut.suspend(); }
   catch { appLog.warn('atalhos', 'O sistema não liberou o atalho; ação suspensa.'); }
@@ -529,7 +533,7 @@ const monitor = createMonitor({
     appLog.info('vigia', `Conta ${id + 1}: ${status}; visível=${view.getVisible()} área=${width}x${height} leve=${config.lightMode} economia=${config.economy} vigia=${monitor.watching(id)}`);
   },
   focused: () => selected,
-  accounts: () => closing ? [] : accounts.map((a, i) => ({ id: i, wc: a.view?.webContents })).filter(p => p.wc && !p.wc.isDestroyed()),
+  accounts: () => closing ? [] : accounts.map((a, i) => ({ id: i, wc: a.view?.webContents, document: a.huntDocument })).filter(p => p.wc && !p.wc.isDestroyed()),
   label: i => config.names[i],
   options: () => config,
   saveVotes: () => { try { save(); } catch { /* Tenta de novo no próximo voto. */ } },
@@ -544,9 +548,10 @@ const monitor = createMonitor({
   changed: () => publish(),
   observe: (i, game) => { gameStates.set(i, game); choiceRunner.observe(i, game); torreSwap.observe(i, game); torreAuto.observe(i, game); observeAutoHunt(i); },
   disconnect: i => choiceRunner.forget(i),
-  forward: ({ account, type, text, fixedTitle }) => {
+  forward: ({ account, type, text, fixedTitle }, at) => {
     if (gate.locked || (Number.isInteger(account) && config.accountAlerts.remote[account] === false)) return;
     const out = outing(config.privateAlerts, fixedTitle ? "PokeIdle Multi" : account === null || account === undefined ? 'PokeIdle Multi' : `PokeIdle · ${config.names[account]}`, text);
+    mobile.forward({ account, type, at });
     remote.forward({ type, text: out.text, title: out.title });
   },
   muted: (account, type) => quietHolds(account, type, ...alertChannels(account, type))
@@ -613,6 +618,28 @@ const passe = createPasse({
     if (ids.length) monitor.remind(`🎟 Passe de hoje ainda não pego (o dia vira à meia-noite e a trilha volta ao Dia 1): ${ids.map(i => config.names[i]).join(', ')}`, ids);
   }
 });
+const mobile = require('./mobile-controller').createMobileController({
+  version: app.getVersion(), packaged: app.isPackaged, gate, epoch: () => lockEpoch,
+  closing: () => closing || restartingForBackup, config, save, appLog,
+  confirm: async (message, detail) => (await dialog.showMessageBox(win, {
+    type: 'question', title: 'Acesso pelo celular', message, detail,
+    buttons: ['Cancelar', 'Confirmar'], defaultId: 0, cancelId: 0, noLink: true
+  })).response === 1,
+  sources: {
+    monitor, gameStates, dailyOf, estoque: i => monitor.accountState(i)?.estoque,
+    viewState(i, game) {
+      const a = accounts[i], wc = a?.view?.webContents;
+      if (changingAccounts.has(i)) return 'unknown';
+      if (!wc || wc.isDestroyed()) return 'absent';
+      if (a.mobileNavigating || !a.huntDocument || a.loadFailed || wc.isLoadingMainFrame() ||
+          wc.isCrashed() || !game || game.connectionId() === a.previousConnection ||
+          !monitor.currentReading(i, wc, a.huntDocument, game)) return 'unknown';
+      return 'current';
+    }
+  }
+});
+app.on('before-quit', mobile.stop);
+
 // Diárias de uma conta: voto (24 h desde o último), prêmio do Passe e entrada da Torre.
 function dailyOf(i) {
   const game = monitor.accountState(i);
@@ -847,7 +874,7 @@ function save() {
   try {
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
     const temporary = `${configPath}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(backup.pin({ ...config, autoHunt: undefined, performanceProfile: profiles.active(config) }), null, 2));
+    fs.writeFileSync(temporary, JSON.stringify(backup.pin({ ...config, mobileAccess: config.mobileAccess?.origin ? mobilePolicy.preferences(config.mobileAccess) : undefined, autoHunt: undefined, performanceProfile: profiles.active(config) }), null, 2));
     fs.renameSync(temporary, configPath);
     config.performanceProfile = profiles.active(config);
   } catch (error) { appLog.error('preferencias', 'Não foi possível salvar as preferências: ' + describe(error)); throw error; }
@@ -861,6 +888,7 @@ let restartingForBackup = false;
 async function restartForBackup() {
   if (restartingForBackup) return;
   restartingForBackup = true;
+  mobile.stop();
   appLog.info('backup', 'Reinício para valer o backup aplicado');
   const flushes = accounts.flatMap(account => { try { return account.view ? [account.view.webContents.session.cookies.flushStore()] : []; } catch { return []; } });
   await Promise.allSettled(flushes);
@@ -901,7 +929,7 @@ function state() {
   const kick = { priorityEnabled: config.kick.priorityEnabled, priority: config.kick.priority, enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { estritoSites: config.estritoSites, setupOpen, shortcuts: config.shortcuts, shortcutWarning, schedules: config.schedules, passwordLock: gate.state(), performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), livesApp: livesApp.state(), kick, reportOpen: Boolean(reportWindow), miniReport: config.miniReport, order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify }, quietHours: { ...config.quietHours, active: isQuiet(config.quietHours, new Date()) }, privateAlerts: config.privateAlerts,
+  return { mobileAccess: mobile.summary(), estritoSites: config.estritoSites, setupOpen, shortcuts: config.shortcuts, shortcutWarning, schedules: config.schedules, passwordLock: gate.state(), performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), livesApp: livesApp.state(), kick, reportOpen: Boolean(reportWindow), miniReport: config.miniReport, order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify }, quietHours: { ...config.quietHours, active: isQuiet(config.quietHours, new Date()) }, privateAlerts: config.privateAlerts,
     hiddenEconomy: config.hiddenEconomy,
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     alertRules: config.alertRules, periodSummary: { ...config.periodSummary }, remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
@@ -1317,10 +1345,16 @@ function createAccount(i) {
     wc.on('did-start-loading', () => { account.loadFailed = false; account.status = 'Carregando…'; publish(); });
     let probeGeneration = 0, probeStarted = false;
     wc.on('did-start-navigation', (_event, details, inPlace, mainFrame) => {
-      if ((typeof details === 'object' ? details.isMainFrame : mainFrame) !== false) choiceRunner.forget(i);
+      if ((typeof details === 'object' ? details.isMainFrame : mainFrame) !== false) {
+        choiceRunner.forget(i);
+        if (!(typeof details === 'object' ? details.isInPlace ?? details.isSameDocument : inPlace)) {
+          account.mobileNavigating = true;
+          account.previousConnection = gameStates.get(i)?.connectionId();
+        }
+      }
     });
     wc.on('did-stop-loading', () => huntExecutor.stopped(wc));
-    wc.on('did-navigate', () => { huntExecutor.committed(wc, account.huntDocument = Symbol()); });
+    wc.on('did-navigate', () => { account.mobileNavigating = false; huntExecutor.committed(wc, account.huntDocument = Symbol()); });
     wc.on('did-navigate', () => { probeGeneration++; choiceRunner.forget(i); });
     account.choiceProbe = () => {
       // Diagnóstico opt-in: POKEIDLE_TORRE_SONDA=1..4 ativa somente a conta indicada.
@@ -1536,7 +1570,7 @@ function createWindow(startHidden) {
     event.preventDefault();
     saveWindowState();
     closing = true;
-    livesApp.stop(); closeTwitch();
+    livesApp.stop(); mobile.stop(); closeTwitch();
     reportWindow?.close();
     clearInterval(networkTimer); clearInterval(ultraTimer); clearInterval(dailyTimer); accounts.forEach(a => a.health?.stop());
     monitor.stopAll(); sniper.closeAll(); applyKeepAwake(); void kickBridge.stop();
@@ -1612,6 +1646,14 @@ else {
   app.whenReady().then(() => {
     resumeShortcut();
     app.once('will-quit', visibilityShortcut.suspend);
+    for (const event of ['suspend', 'lock-screen']) {
+      require('electron').powerMonitor.on(event, () => {
+        if (closing) return;
+        // Mesmo com diálogo ainda aberto, a confirmação anterior não vale mais.
+        if (config.mobileAccess.enabled && gate.lock()) enterLock();
+        else mobile.stop();
+      });
+    }
     const configured = fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
     updates = createUpdates({
       updater: applicationUpdater, preference: config.updateChannel, enabled: app.isPackaged && configured, version: app.getVersion(),
@@ -1627,7 +1669,7 @@ else {
     if (gate.locked) updates.setLocked(true);
     releaseNotes.start(); // Primeira execução, ou versão sem novidades no arquivo: grava a versão atual, sem mostrar nada.
     // Permite ao instalador encerrar o app sem o fluxo normal de fechamento interceptar.
-    require('electron').autoUpdater.on('before-quit-for-update', () => { trayControl.markQuitting(); closing = true; livesApp.stop(); closeTwitch(); });
+    require('electron').autoUpdater.on('before-quit-for-update', () => { trayControl.markQuitting(); closing = true; mobile.stop(); livesApp.stop(); closeTwitch(); });
     // Apenas a interface local recebe acesso a estes comandos.
     ipcMain.handle('command', async (event, command, value) => {
       const epoch = lockEpoch;
@@ -1724,6 +1766,17 @@ else {
       if (!win || !uiView || event.sender !== uiView.webContents ||
           event.senderFrame !== uiView.webContents.mainFrame ||
           event.senderFrame.url !== pathToFileURL(uiPath).href) throw new Error('Origem inválida');
+      if (typeof command === 'string' && command.startsWith('mobile-')) {
+        if (closing || !allowed('ui', command, value, gate.locked)) throw Error('Comando inválido.');
+        const frame = event.senderFrame;
+        const trusted = () => !closing && !!win && uiView?.webContents === event.sender &&
+          !event.sender.isDestroyed() && event.sender.mainFrame === frame && frame.url === pathToFileURL(uiPath).href;
+        const result = await mobile.command(command, value, trusted);
+        ensureActive();
+        if (!trusted()) throw Error('Origem inválida');
+        if (command !== 'mobile-status') publish();
+        return result;
+      }
       if (command === 'setup-open' || command === 'setup-finish') {
         if (!allowed('ui', command, value, gate.locked)) throw Error('Comando inválido');
         if (command === 'setup-finish' && !config.setupDone) {
@@ -1736,7 +1789,7 @@ else {
       if (['password-save','password-remove','password-now'].includes(command)) {
         if (!allowed('ui',command,value)) throw Error('Valor inválido');
         if (command === 'password-now') { if (gate.lock()) enterLock(); }
-        else { gate.update(command === 'password-save' ? 'save' : 'remove', value); appLog.info('bloqueio', command === 'password-save' ? 'Proteção configurada' : 'Proteção removida'); publish(); }
+        else { gate.update(command === 'password-save' ? 'save' : 'remove', value); mobile.stop(); appLog.info('bloqueio', command === 'password-save' ? 'Proteção configurada' : 'Proteção removida'); publish(); }
         return gate.state();
       }
       if (['command-overlay','rail-collapse','focus-collapse','report-focus'].includes(command)) {
@@ -1843,7 +1896,11 @@ else {
           if (choice.canceled || !choice.filePaths[0]) { appLog.info('backup', 'Prévia cancelada'); return { ok: false, quantas: 0, descartadas: 0, erro: 'cancelado' }; }
           return backup.previewFrom(choice.filePaths[0]);
         }
-        if (command === 'backup-apply') return backup.apply(config);
+        if (command === 'backup-apply') {
+          mobile.stop();
+          publish();
+          return backup.apply(config);
+        }
         await restartForBackup();
         return null;
       }

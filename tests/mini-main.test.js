@@ -94,8 +94,9 @@ test('falha ao salvar não troca o modo nem destrói a janela; bloqueio não abr
 });
 
 test('entrar no bloqueio destrói a faixa para não deixar dados por cima da tela de senha', () => {
-  let destroyed = 0, stopped = 0;
+  let destroyed = 0, stopped = 0, disabled = 0;
   const context = {
+    mobile: { stop() { disabled++; } },
     livesApp: { stop() { stopped++; } },
     visibilityShortcut: { suspend() {} }, config: { shortcuts: { enabled: false } },
     updates: { setLocked() {} }, lockEpoch: 0, ruleEngine: { interrupt() {} },
@@ -108,6 +109,7 @@ test('entrar no bloqueio destrói a faixa para não deixar dados por cima da tel
   const start = main.indexOf('function enterLock()'), end = main.indexOf('const reportPath', start);
   vm.runInNewContext(main.slice(start, end), context);
   context.enterLock();
+  assert.equal(disabled, 1);
   assert.equal(stopped, 1);
   assert.equal(destroyed, 1);
   assert.equal(context.lockEpoch, 1);
