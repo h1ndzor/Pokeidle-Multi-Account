@@ -697,24 +697,24 @@
               <div id="mobile-error" class="status-box error" role="alert"></div>
               <div id="mobile-note" class="status-box" role="status" aria-live="polite"></div>
               <div class="card" id="mobile-status-card">
-                <h3>Acesso pelo celular</h3>
+                <h3>Configuração do acesso</h3>
                 <p id="mobile-state" class="mobile-state" role="status" aria-live="polite">Indisponível</p>
                 <p id="mobile-reason" class="card-desc"></p>
-                <label class="setting"><span class="setting-text"><strong>Ligar acesso pelo celular</strong><small>O celular só lê o painel. O PC precisa ficar ligado e desbloqueado.</small></span><input type="checkbox" id="mobile-enabled" class="switch" role="switch" aria-describedby="mobile-enabled-note"></label>
-                <small id="mobile-enabled-note">Ao ligar, o app abre um diálogo nativo de confirmação no PC. Cancelar não liga nada; desligar encerra o acesso na hora.</small>
+                <label class="setting"><span class="setting-text"><strong>Ligar acesso pelo celular</strong><small>O celular só pode consultar as contas.</small></span><input type="checkbox" id="mobile-enabled" class="switch" role="switch" aria-describedby="mobile-enabled-note"></label>
+                <small id="mobile-enabled-note">Confirme no PC para ligar. Se cancelar, o acesso continua desligado. Desligar interrompe o acesso na hora.</small>
               </div>
               <div class="card" id="mobile-origin-card">
-                <h3>Endereço HTTPS do PC</h3>
-                <p class="card-desc">Digite o endereço completo do PC na rede Tailscale, sem barra no final. Exemplo: <code>https://painel.rede.ts.net</code>. Trocar o endereço desliga o acesso e revoga os aparelhos.</p>
+                <h3>Endereço na rede Tailscale</h3>
+                <p class="card-desc">Digite o endereço completo, sem barra no final. <strong>Trocar o endereço desliga o acesso e revoga todos os aparelhos.</strong></p>
                 <label>Endereço HTTPS do PC<input type="text" id="mobile-origin" placeholder="https://nome.rede.ts.net" maxlength="267" autocomplete="off" spellcheck="false" inputmode="url" aria-describedby="mobile-origin-help mobile-suggested"></label>
                 <p id="mobile-origin-help" class="card-desc">Salvar aqui não publica o painel nem abre portas no roteador.</p>
                 <p class="mobile-suggested-line">Sugestão da verificação: <code id="mobile-suggested">—</code></p>
-                <p class="card-desc">A sugestão nunca é aplicada sozinha. Confira o nome do PC no Tailscale e use o botão.</p>
+                <p class="card-desc">A sugestão nunca é aplicada sozinha. Confira o nome do PC no Tailscale antes de salvar.</p>
                 <div class="settings-actions"><button type="button" id="mobile-origin-apply">Usar este endereço</button><span id="mobile-origin-current" role="status" aria-live="polite"></span></div>
               </div>
               <div class="card" id="mobile-check-card">
                 <h3>Tailscale e Serve</h3>
-                <p class="card-desc">A verificação só lê o estado do PC: não publica o painel, não instala nada e não executa o comando do Serve.</p>
+                <p class="card-desc">Verificar só consulta o PC. Não instala nada, não publica o painel nem executa o comando do Serve.</p>
                 <div class="settings-actions"><button type="button" id="mobile-check">Verificar Tailscale</button><span id="mobile-check-status" role="status" aria-live="polite"></span></div>
                 <dl id="mobile-check-list" class="mobile-check-list" aria-label="Itens verificados no Tailscale"></dl>
                 <div id="mobile-instructions-box" hidden>
@@ -730,7 +730,7 @@
               </div>
               <div class="card" id="mobile-pair-card">
                 <h3>Parear celular</h3>
-                <p class="card-desc">Gere o código no PC e digite os 8 dígitos no celular em até 90 segundos. Gerar o código pede confirmação num diálogo nativo do app. O código aparece só nesta tela e some ao perder o foco, ao expirar ou ao sair.</p>
+                <p class="card-desc">Confirme no PC para gerar o código. Digite os 8 dígitos no celular em até <strong>90 segundos</strong>. O código só aparece aqui e some se a janela perder o foco, se você sair ou se o prazo acabar.</p>
                 <div class="settings-actions"><button type="button" id="mobile-pair-open">Gerar código</button></div>
                 <div id="mobile-pair-region" class="mobile-pair-region" hidden>
                   <p id="mobile-pair-title" class="mobile-pair-title"></p>
@@ -742,12 +742,12 @@
                     <button type="button" id="mobile-pair-deny">Negar</button>
                   </div>
                 </div>
-                <p class="card-desc">Quando o celular enviar o pedido, compare a impressão da chave nos dois aparelhos. Ela não é a chave. Aprovar pede confirmação num diálogo nativo do app; negar cancela o pedido.</p>
+                <p class="card-desc"><strong>Só aprove se a impressão da chave for igual nos dois aparelhos.</strong> Você tem até 60 segundos para confirmar no PC. Se for diferente, escolha Negar.</p>
                 <p class="card-desc">Código e impressão nunca vão para registro, arquivo ou área de transferência.</p>
               </div>
               <div class="card" id="mobile-devices-card">
                 <h3>Aparelhos autorizados</h3>
-                <p class="card-desc">Até quatro celulares. Para cortar o acesso de um, revogue o identificador aqui no PC. Remover o app no celular não substitui a revogação.</p>
+                <p class="card-desc">Até quatro celulares. Use Revogar para cortar o acesso de um aparelho. Desinstalar o app no celular não revoga o acesso.</p>
                 <ul id="mobile-devices" class="mobile-devices" aria-label="Aparelhos autorizados"></ul>
                 <p id="mobile-devices-empty" class="card-desc"></p>
                 <div class="settings-actions"><button type="button" class="action-danger" id="mobile-revoke-all">Revogar todos</button></div>

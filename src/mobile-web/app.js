@@ -380,7 +380,7 @@
       no('section', { class: 'estado estado-erro', 'aria-labelledby': 'titulo-estado' }, [
         icone('semconexao'),
         no('h1', { id: 'titulo-estado' }, ['Sem conexão']),
-        no('p', {}, ['Não foi possível atualizar agora. Verifique se o PC está ligado e tente de novo.']),
+        no('p', {}, ['Os dados foram ocultados porque não foi possível atualizar. Confira se o PC está ligado e se o Tailscale está conectado.']),
         no('button', { class: 'botao', type: 'button', 'data-acao': 'tentar' }, ['Tentar de novo'])
       ])
     ]);
@@ -458,7 +458,8 @@
         no('span', { class: 'aba-nome' }, ['Conta ' + conta.id]),
         no('span', { class: 'aba-presenca' }, [
           icone(presenca.icone),
-          no('span', { class: 'aba-presenca-texto' }, [presenca.rotulo])
+          no('span', { class: 'aba-presenca-texto' }, [presenca.rotulo]),
+          no('span', { class: 'aba-presenca-curta' }, ['Incerta'])
         ])
       ]));
     }
@@ -826,7 +827,7 @@
       erro ? no('p', { class: 'aviso-erro', role: 'alert' }, [erro]) : null,
       no('button', { class: 'botao', type: 'button', 'data-acao': 'parear' }, ['Parear']),
       no('p', { class: 'ajuda', id: 'codigo-ajuda' }, [
-        'O código vale por 90 segundos. Depois de digitar, compare a impressão da chave com a do PC.'
+        'O código vale por 90 segundos. Para gerar outro, abra Ajustes → Celular no PC e escolha Gerar código.'
       ])
     ]);
   }
@@ -842,14 +843,14 @@
           no('h1', { id: 'pareamento-titulo' }, ['Aguardando aprovação no PC'])
         ]),
         no('p', { class: 'pareamento-desc' }, [
-          'Compare a impressão abaixo com a mostrada no PC antes de aprovar.'
+          'Só aprove se a impressão da chave for igual nos dois aparelhos. Se for diferente, cancele.'
         ]),
         no('div', { class: 'impressao-bloco' }, [
           no('span', { class: 'impressao-rotulo' }, ['Impressão da chave']),
           no('code', { class: 'impressao', 'aria-label': 'Impressão da chave ' + impressao }, [impressao])
         ]),
         no('p', { class: 'ajuda' }, [
-          'Aprove no PC; verificando a cada ' + INTERVALO_APROVACAO_SEGUNDOS + ' s. O código expira em 90 segundos.'
+          'Aprove no PC; verificando a cada ' + INTERVALO_APROVACAO_SEGUNDOS + ' s. O pedido expira em 60 segundos.'
         ]),
         no('button', { class: 'botao', type: 'button', 'data-acao': 'japrovei' }, ['Já aprovei']),
         no('button', { class: 'botao botao-secundario', type: 'button', 'data-acao': 'cancelar' }, ['Cancelar'])
