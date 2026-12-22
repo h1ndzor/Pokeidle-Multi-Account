@@ -73,6 +73,7 @@
     semconexao: ['M2 2l20 20', 'M8.5 16.5a5 5 0 0 1 7 0', 'M5 12.6a10 10 0 0 1 5.1-2.7', 'M19 12.6a10 10 0 0 0-5.1-2.7', 'M12 20h.01'],
     vazio: ['M3 13l3-7h12l3 7v6H3Z', 'M3 13h5l1 3h6l1-3h5'],
     parear: ['M10 13a5 5 0 0 0 7.1 0l2-2a5 5 0 0 0-7.1-7.1l-1 1', 'M14 11a5 5 0 0 0-7.1 0l-2 2a5 5 0 0 0 7.1 7.1l1-1'],
+    check: ['M20 6 9 17l-5-5'],
     aviso: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z', 'M12 8v5', 'M12 16.5h.01'],
     shiny: ['M12 3l2 5.2L19.2 10l-5.2 1.8L12 17l-2-5.2L4.8 10 10 8.2Z', 'M19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7Z'],
     drop: ['M12 3l6 7.6a6 6 0 1 1-12 0Z'],
@@ -391,7 +392,34 @@
     ]);
   }
 
-  function renderPareamento() {
+  const PASSOS_PAREAMENTO = mapa({
+    codigo: true,
+    aguardando: true,
+    aprovado: true,
+    negado: true
+  });
+  const MOTIVOS_NEGADO = mapa({
+    expirado: 'O pedido expirou. Gere um novo código no PC e tente de novo.',
+    negado: 'O pareamento foi negado no PC. Gere um novo código e tente de novo.',
+    cancelado: 'Você cancelou o pareamento. Gere um novo código no PC para tentar de novo.',
+    despareado: 'Este aparelho foi despareado. Gere um novo código no PC para parear de novo.',
+    origem: 'Endereço inválido. Abra o app pelo endereço HTTPS do PC.'
+  });
+  const ERROS_PAREAMENTO = mapa({
+    'codigo-invalido': 'Digite os 8 dígitos do código que aparece no PC.',
+    'negado': 'Código incorreto ou expirado. Gere um novo código no PC.',
+    'limite': 'Muitas tentativas. Aguarde um pouco antes de tentar de novo.',
+    'origem': 'Endereço inválido. Abra o app pelo endereço HTTPS do PC.',
+    'rede': 'Sem conexão com o PC. Verifique se ele está ligado.',
+    'formato': 'O PC não aceitou os dados. Tente de novo.',
+    'resposta': 'Resposta inesperada do PC. Tente de novo.',
+    'chave': 'Não foi possível gerar a chave deste aparelho.',
+    'ja-pareado': 'Este aparelho já está pareado.'
+  });
+  const IMPRESSAO_RE = /^[0-9A-F]{4}(?:-[0-9A-F]{4}){3}$/;
+  const IMPRESSAO_VAZIA = '————-————-————-————';
+
+  function renderPareamentoLegado() {
     return no('main', {
       id: 'tela',
       class: 'tela tela-pareamento',
@@ -423,6 +451,126 @@
         ]),
         no('button', { class: 'botao', type: 'button', 'data-acao': 'parear' }, ['Parear']),
         no('p', { class: 'ajuda', id: 'codigo-ajuda' }, ['O pareamento ainda não está ativo nesta versão.'])
+      ])
+    ]);
+  }
+
+  function telaPareamentoBase(passo, anuncio, filhos) {
+    return no('main', {
+      id: 'tela',
+      class: 'tela tela-pareamento',
+      'data-estado': 'pareamento',
+      'data-passo': passo,
+      'data-anuncio': anuncio
+    }, [
+      topo(null),
+      no('section', { class: 'pareamento', 'aria-labelledby': 'pareamento-titulo' }, filhos)
+    ]);
+  }
+
+  function telaPareamentoCodigo(estado) {
+    const erro = deMapa(ERROS_PAREAMENTO, estado.erro);
+    return telaPareamentoBase('codigo', erro || 'Parear celular. Digite o código de 8 dígitos mostrado no PC.', [
+      no('div', { class: 'pareamento-cabecalho' }, [
+        icone('parear'),
+        no('h1', { id: 'pareamento-titulo' }, ['Parear celular'])
+      ]),
+      no('p', { class: 'pareamento-desc' }, ['Digite o código de 8 dígitos que aparece no PC.']),
+      no('div', { class: 'campo' }, [
+        no('label', { for: 'codigo' }, ['Código de pareamento']),
+        no('input', {
+          id: 'codigo',
+          name: 'codigo',
+          type: 'text',
+          inputmode: 'numeric',
+          pattern: '[0-9]*',
+          maxlength: '8',
+          autocomplete: 'off',
+          autocapitalize: 'off',
+          spellcheck: 'false',
+          placeholder: '00000000',
+          'aria-describedby': 'codigo-ajuda'
+        })
+      ]),
+      erro ? no('p', { class: 'aviso-erro', role: 'alert' }, [erro]) : null,
+      no('button', { class: 'botao', type: 'button', 'data-acao': 'parear' }, ['Parear']),
+      no('p', { class: 'ajuda', id: 'codigo-ajuda' }, [
+        'O código vale por 90 segundos. Depois de digitar, compare a impressão da chave com a do PC.'
+      ])
+    ]);
+  }
+
+  function telaPareamentoAguardando(estado) {
+    const impressao = typeof estado.impressao === 'string' && IMPRESSAO_RE.test(estado.impressao)
+      ? estado.impressao
+      : IMPRESSAO_VAZIA;
+    return telaPareamentoBase('aguardando',
+      'Aguardando aprovação no PC. Compare a impressão da chave.', [
+        no('div', { class: 'pareamento-cabecalho' }, [
+          icone('parear'),
+          no('h1', { id: 'pareamento-titulo' }, ['Aguardando aprovação no PC'])
+        ]),
+        no('p', { class: 'pareamento-desc' }, [
+          'Compare a impressão abaixo com a mostrada no PC antes de aprovar.'
+        ]),
+        no('div', { class: 'impressao-bloco' }, [
+          no('span', { class: 'impressao-rotulo' }, ['Impressão da chave']),
+          no('code', { class: 'impressao', 'aria-label': 'Impressão da chave ' + impressao }, [impressao])
+        ]),
+        no('p', { class: 'ajuda' }, [
+          'No PC, confirme que a impressão é igual e aprove o pareamento. O código expira em 90 segundos.'
+        ]),
+        no('button', { class: 'botao botao-secundario', type: 'button', 'data-acao': 'cancelar' }, ['Cancelar'])
+      ]);
+  }
+
+  function telaPareamentoAprovado() {
+    return telaPareamentoBase('aprovado', 'Aparelho pareado.', [
+      no('div', { class: 'pareamento-cabecalho' }, [
+        icone('check'),
+        no('h1', { id: 'pareamento-titulo' }, ['Aparelho pareado'])
+      ]),
+      no('p', { class: 'pareamento-desc' }, [
+        'O PC aprovou este celular. O resumo vai carregar sozinho.'
+      ]),
+      no('button', { class: 'botao', type: 'button', 'data-acao': 'continuar' }, ['Ver resumo'])
+    ]);
+  }
+
+  function telaPareamentoNegado(estado) {
+    const motivo = deMapa(MOTIVOS_NEGADO, estado.motivo) || MOTIVOS_NEGADO.expirado;
+    return telaPareamentoBase('negado', 'Pareamento não aprovado.', [
+      no('div', { class: 'pareamento-cabecalho' }, [
+        icone('aviso'),
+        no('h1', { id: 'pareamento-titulo' }, ['Pareamento não aprovado'])
+      ]),
+      no('p', { class: 'pareamento-desc' }, [motivo]),
+      no('button', { class: 'botao', type: 'button', 'data-acao': 'novo' }, ['Tentar novamente'])
+    ]);
+  }
+
+  function renderPareamento(estado) {
+    if (estado === undefined || estado === null) return renderPareamentoLegado();
+    const passo = estado && deMapa(PASSOS_PAREAMENTO, estado.passo) ? estado.passo : 'codigo';
+    if (passo === 'aguardando') return telaPareamentoAguardando(estado);
+    if (passo === 'aprovado') return telaPareamentoAprovado();
+    if (passo === 'negado') return telaPareamentoNegado(estado);
+    return telaPareamentoCodigo(estado || {});
+  }
+
+  function renderFalha(titulo, texto) {
+    return no('main', {
+      id: 'tela',
+      class: 'tela tela-erro',
+      'data-estado': 'erro',
+      'data-anuncio': titulo + '.'
+    }, [
+      topo(null),
+      no('section', { class: 'estado estado-erro', 'aria-labelledby': 'titulo-estado' }, [
+        icone('semconexao'),
+        no('h1', { id: 'titulo-estado' }, [titulo]),
+        no('p', {}, [texto]),
+        no('button', { class: 'botao', type: 'button', 'data-acao': 'tentar' }, ['Tentar de novo'])
       ])
     ]);
   }
@@ -507,10 +655,16 @@
       pararValidade();
       mostrar(renderCarregando());
     }
-    function falhar() {
+    function falhar(erro) {
       pararValidade();
       emVoo = false;
-      mostrar(render(null, agora()));
+      const arvore = typeof opcoes.renderErro === 'function'
+        ? opcoes.renderErro(erro, agora())
+        : render(null, agora());
+      mostrar(arvore);
+      if (typeof opcoes.aoErro === 'function') {
+        try { opcoes.aoErro(erro); } catch (ignorado) { /* ignora */ }
+      }
     }
     function buscar() {
       if (!ativo || !visivel() || emVoo) return;
@@ -544,9 +698,9 @@
           geracao++;
           falhar();
         }, validadeMs);
-      }, function () {
+      }, function (erro) {
         if (!ativo || minha !== geracao || !visivel()) return;
-        falhar();
+        falhar(erro);
       });
     }
     function iniciarIntervalo() {
@@ -606,7 +760,30 @@
 
   // ---- main pequeno: lê só de fetchSnapshot injetável ----
 
-  function iniciarNaPagina(win, doc) {
+  function acaoDoAlvo(alvo) {
+    let atual = alvo;
+    while (atual && typeof atual === 'object') {
+      if (typeof atual.getAttribute === 'function') {
+        const acao = atual.getAttribute('data-acao');
+        if (acao) return acao;
+      }
+      atual = atual.parentNode || atual.parentElement || null;
+    }
+    return null;
+  }
+
+  function acharEntrada(raiz) {
+    const pilha = [raiz];
+    while (pilha.length) {
+      const no = pilha.shift();
+      if (!no || typeof no !== 'object') continue;
+      if (no.tagName === 'INPUT' && no.getAttribute && no.getAttribute('id') === 'codigo') return no;
+      for (const filho of no.childNodes || []) pilha.push(filho);
+    }
+    return null;
+  }
+
+  function iniciarNaPagina(win, doc, opcoes) {
     win = win || (typeof window !== 'undefined' ? window : null);
     doc = doc || (typeof document !== 'undefined' ? document : null);
     if (!win || !doc) return null;
@@ -625,23 +802,222 @@
     }
 
     const ler = typeof win.fetchSnapshot === 'function' ? win.fetchSnapshot : null;
-    if (!ler) {
-      // Ainda não pareado: por enquanto só a tela visual do código.
+    const clienteInjetado = opcoes && opcoes.cliente ? opcoes.cliente : null;
+    const temCliente = !!clienteInjetado ||
+      (!ler && win.MobileClient && typeof win.MobileClient.criarCliente === 'function');
+
+    if (!ler && !temCliente) {
+      // Sem cliente assinado: tela de pareamento apenas visual (sem login).
       mostrar(renderPareamento());
       return null;
     }
-    const controlador = iniciarAtualizacao({
+
+    if (ler) {
+      const controlador = iniciarAtualizacao({
+        janela: win,
+        documento: doc,
+        ler: function () { return win.fetchSnapshot(); },
+        mostrar: mostrar
+      });
+      tela.addEventListener('click', function (evento) {
+        const alvo = evento.target;
+        if (alvo && typeof alvo.closest === 'function' && alvo.closest('[data-acao="tentar"]')) controlador.tentar();
+      });
+      controlador.iniciar();
+      return controlador;
+    }
+
+    // ---- cliente assinado: pareamento + leitura ----
+    const cliente = clienteInjetado || win.MobileClient.criarCliente({
       janela: win,
-      documento: doc,
-      ler: function () { return win.fetchSnapshot(); },
-      mostrar: mostrar
+      global: win,
+      origem: win.location && win.location.origin
     });
-    tela.addEventListener('click', function (evento) {
-      const alvo = evento.target;
-      if (alvo && typeof alvo.closest === 'function' && alvo.closest('[data-acao="tentar"]')) controlador.tentar();
-    });
-    controlador.iniciar();
-    return controlador;
+    const botaoDesparear = doc.getElementById('desparear');
+    let controlador = null;
+    let controladorEspera = null;
+    let timerAprovado = null;
+    let emPareamento = false;
+
+    function mostrarDesparear(visivel) {
+      if (!botaoDesparear) return;
+      botaoDesparear.hidden = !visivel;
+      if (visivel) {
+        if (typeof botaoDesparear.removeAttribute === 'function') botaoDesparear.removeAttribute('hidden');
+      } else if (typeof botaoDesparear.setAttribute === 'function') {
+        botaoDesparear.setAttribute('hidden', '');
+      }
+    }
+
+    function mostrarCodigo(erro) {
+      mostrar(renderPareamento({ passo: 'codigo', erro: erro || null }));
+    }
+
+    function mostrarAguardando(impressao) {
+      mostrar(renderPareamento({ passo: 'aguardando', impressao: impressao }));
+    }
+
+    function mostrarNegado(motivo) {
+      mostrar(renderPareamento({ passo: 'negado', motivo: motivo }));
+    }
+
+    function arvoreDeErro(erro, agoraLocal) {
+      const codigo = erro && erro.code;
+      if (codigo === 'nao-autorizado' || codigo === 'nao-pareado') {
+        return renderPareamento({ passo: 'negado', motivo: 'expirado' });
+      }
+      if (codigo === 'limite') return renderFalha('Muitas tentativas', 'Aguarde um pouco antes de tentar de novo.');
+      if (codigo === 'origem') return renderFalha('Endereço não permitido', 'Abra o app pelo endereço HTTPS do PC.');
+      if (codigo === 'resposta' || codigo === 'formato' || codigo === 'chave') {
+        return renderFalha('Resposta inválida', 'O PC respondeu de um jeito inesperado. Tente de novo.');
+      }
+      return render(null, agoraLocal);
+    }
+
+    function iniciarLeitura() {
+      if (controlador) {
+        controlador.parar();
+        controlador = null;
+      }
+      mostrarDesparear(true);
+      const novo = iniciarAtualizacao({
+        janela: win,
+        documento: doc,
+        ler: function () { return cliente.lerSnapshot(); },
+        mostrar: mostrar,
+        renderErro: arvoreDeErro,
+        aoErro: function (erro) {
+          const codigo = erro && erro.code;
+          if (codigo !== 'nao-autorizado' && codigo !== 'nao-pareado') return;
+          if (controlador) {
+            controlador.parar();
+            controlador = null;
+          }
+          if (timerAprovado) { clearTimeout(timerAprovado); timerAprovado = null; }
+          mostrarDesparear(false);
+          mostrarNegado('expirado');
+        }
+      });
+      controlador = novo;
+      novo.iniciar();
+    }
+
+    function cancelarEspera() {
+      if (controladorEspera && typeof controladorEspera.abort === 'function') {
+        try { controladorEspera.abort(); } catch (erro) { /* ignora */ }
+      }
+    }
+
+    async function parear(codigo) {
+      if (emPareamento) return;
+      emPareamento = true;
+      cancelarEspera();
+      if (typeof AbortController === 'function') controladorEspera = new AbortController();
+      const sinal = controladorEspera ? controladorEspera.sinal : null;
+      try {
+        const inicio = await cliente.criarPareamento(codigo, {
+          aoGerarChave: function (info) {
+            if (sinal && sinal.aborted) return;
+            mostrarAguardando(info && info.impressao);
+          }
+        });
+        if (sinal && sinal.aborted) {
+          try { await cliente.desparear(); } catch (erro) { /* ignora */ }
+          mostrarNegado('cancelado');
+          return;
+        }
+        mostrarAguardando(inicio && inicio.impressao);
+        const resultado = await cliente.aguardarAprovacao({ sinal: sinal });
+        if (resultado && resultado.estado === 'aprovado') {
+          mostrar(renderPareamento({ passo: 'aprovado' }));
+          mostrarDesparear(true);
+          timerAprovado = setTimeout(function () {
+            timerAprovado = null;
+            if (!controlador) iniciarLeitura();
+          }, 900);
+        } else if (resultado && resultado.estado === 'cancelado') {
+          mostrarNegado('cancelado');
+        } else if (resultado && resultado.estado === 'expirado') {
+          mostrarNegado('expirado');
+        } else if (resultado && resultado.estado === 'erro') {
+          mostrarNegado(resultado.code === 'origem' ? 'origem' : 'expirado');
+        } else {
+          mostrarCodigo('nao-pareado');
+        }
+      } catch (erro) {
+        const codigo = erro && erro.code;
+        if (sinal && sinal.aborted && (codigo === 'nao-autorizado' || codigo === 'rede')) {
+          mostrarNegado('cancelado');
+        } else if (codigo && Object.prototype.hasOwnProperty.call(ERROS_PAREAMENTO, codigo)) {
+          mostrarCodigo(codigo);
+        } else {
+          mostrarCodigo('resposta');
+        }
+      } finally {
+        emPareamento = false;
+      }
+    }
+
+    async function desparearAparelho() {
+      cancelarEspera();
+      if (timerAprovado) { clearTimeout(timerAprovado); timerAprovado = null; }
+      if (controlador) {
+        controlador.parar();
+        controlador = null;
+      }
+      try { await cliente.desparear(); } catch (erro) { /* ignora */ }
+      mostrarDesparear(false);
+      mostrarNegado('despareado');
+    }
+
+    function aoClicar(evento) {
+      const acao = acaoDoAlvo(evento && evento.target);
+      if (!acao) return;
+      if (acao === 'parear') {
+        const entrada = acharEntrada(tela);
+        const codigo = entrada && typeof entrada.value === 'string' ? entrada.value.trim() : '';
+        parear(codigo);
+      } else if (acao === 'cancelar') {
+        cancelarEspera();
+      } else if (acao === 'continuar') {
+        if (timerAprovado) { clearTimeout(timerAprovado); timerAprovado = null; }
+        iniciarLeitura();
+      } else if (acao === 'novo') {
+        mostrarCodigo(null);
+      } else if (acao === 'tentar') {
+        if (controlador) controlador.tentar();
+      } else if (acao === 'desparear') {
+        desparearAparelho();
+      }
+    }
+
+    tela.addEventListener('click', aoClicar);
+    if (botaoDesparear && typeof botaoDesparear.addEventListener === 'function') {
+      botaoDesparear.addEventListener('click', aoClicar);
+    }
+    mostrarDesparear(false);
+
+    async function iniciarFluxo() {
+      let pareado = false;
+      try { pareado = await cliente.iniciar(); } catch (erro) { pareado = false; }
+      if (pareado) {
+        iniciarLeitura();
+      } else {
+        mostrarCodigo(null);
+      }
+      return pareado;
+    }
+
+    const pronto = iniciarFluxo();
+    return {
+      cliente: cliente,
+      pronto: pronto,
+      parar: function () {
+        cancelarEspera();
+        if (timerAprovado) { clearTimeout(timerAprovado); timerAprovado = null; }
+        if (controlador) { controlador.parar(); controlador = null; }
+      }
+    };
   }
 
   return {
