@@ -668,3 +668,55 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
 #history-chart progress::-webkit-progress-bar { background:var(--ink-600); border-radius:4px; }
 #history-chart progress::-webkit-progress-value { background:var(--signal); border-radius:4px; }
 #history-section .history-tools select { width:auto; min-width:130px; }
+
+/* Acesso pelo celular (beta): cartões, diagnóstico, código grande e comando manual selecionável. */
+#mobile-panel { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:start; }
+#mobile-panel > :is(.section-head,.section-desc,#mobile-error,#mobile-note) { grid-column:1/-1; }
+#mobile-panel > .card { margin:0; min-width:0; }
+#mobile-check-card { grid-column:1/-1; }
+#mobile-panel .card-desc { color:var(--text-dim); line-height:1.5; }
+#mobile-state { margin:0 0 4px; font:650 18px/1.25 var(--font-display); color:var(--text-dim); }
+#mobile-state.mobile-state-ok { color:var(--signal); }
+#mobile-reason { margin:0 0 10px; }
+#mobile-reason:empty { display:none; }
+#mobile-error, #mobile-note { grid-column:1/-1; margin:0; }
+.mobile-suggested-line { margin:8px 0 4px; }
+#mobile-origin-card code, .mobile-suggested-line code { font-family:var(--font-mono); font-size:12px; color:var(--text); overflow-wrap:anywhere; }
+#mobile-origin-card label { display:grid; gap:4px; margin-top:8px; color:var(--text-dim); }
+#mobile-origin { width:100%; box-sizing:border-box; font-family:var(--font-mono); }
+#mobile-origin-current { overflow-wrap:anywhere; }
+#mobile-origin-current:empty { display:none; }
+.mobile-check-list { display:grid; gap:0; margin:10px 0 0; }
+.mobile-check-list:empty { display:none; }
+.mobile-check-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:baseline; padding:4px 0; border-top:1px solid var(--ink-700); }
+.mobile-check-row dt { color:var(--text-dim); }
+.mobile-check-row dd { margin:0; font-weight:600; }
+.mobile-tone-ok dd { color:var(--signal); }
+.mobile-tone-warn dd { color:var(--warn); }
+.mobile-tone-bad dd { color:var(--danger); }
+.mobile-tone-unknown dd { color:var(--text-dim); }
+.mobile-subhead { margin:14px 0 6px; font-size:13px; font-weight:650; color:var(--text); }
+.mobile-instructions { margin:0 0 8px; padding-left:20px; color:var(--text-dim); line-height:1.5; }
+.mobile-instructions li { margin:4px 0; overflow-wrap:anywhere; }
+.mobile-serve-command { margin:8px 0; padding:10px 12px; border:1px solid var(--ink-600); border-radius:8px; background:var(--ink-900); color:var(--text); font:12px/1.6 var(--font-mono); white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; cursor:text; }
+.mobile-serve-command:empty { display:none; }
+.mobile-serve-warning { margin:10px 0 0 !important; padding:8px 10px; border-left:3px solid var(--warn); border-radius:6px; background:var(--warn-ink); color:var(--text); }
+.mobile-pair-region { margin-top:12px; padding:12px; border:1px solid var(--ink-600); border-radius:var(--radius-md); background:var(--ink-900); text-align:center; }
+.mobile-pair-title { margin:0 0 6px !important; color:var(--text-dim); }
+.mobile-pair-code { display:block; color:var(--text); font:700 34px/1.15 var(--font-mono); letter-spacing:.12em; user-select:all; overflow-wrap:anywhere; }
+.mobile-fingerprint { font-size:24px; letter-spacing:.06em; }
+.mobile-pair-expiry { margin:6px 0 0 !important; color:var(--warn); font-variant-numeric:tabular-nums; }
+.mobile-pair-region .settings-actions { justify-content:center; }
+.mobile-devices { display:grid; gap:8px; margin:8px 0; padding:0; list-style:none; }
+.mobile-devices:empty { display:none; }
+.mobile-device { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; align-items:center; padding:8px 0; border-top:1px solid var(--ink-700); }
+.mobile-device-info { display:grid; gap:2px; min-width:0; }
+.mobile-device-info strong { font-family:var(--font-mono); overflow-wrap:anywhere; }
+.mobile-device-info span { color:var(--text-dim); font-size:12px; }
+#mobile-devices-empty:empty { display:none; }
+#mobile-panel .setting { margin-top:10px; }
+#mobile-panel button:focus-visible, #mobile-panel input:focus-visible, #mobile-panel pre:focus-visible { outline:2px solid var(--warn); outline-offset:2px; }
+@media (max-width:1119px) {
+  #mobile-panel { grid-template-columns:minmax(0,1fr); }
+  #mobile-panel > * { grid-column:auto; }
+}

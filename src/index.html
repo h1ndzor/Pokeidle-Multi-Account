@@ -99,6 +99,7 @@
             <button type="button" role="tab" id="tab-log" data-panel="log-panel" title="Registro de erros" aria-label="Registro de erros" aria-controls="log-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="chave"></span><span class="tab-label">Registro de erros</span></button>
             <button type="button" role="tab" id="tab-password" data-panel="password-panel" title="Bloqueio" aria-label="Bloqueio" aria-controls="password-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="escudo"></span><span class="tab-label">Bloqueio</span></button>
             <button type="button" role="tab" id="tab-backup" data-panel="backup-panel" title="Backup" aria-label="Backup" aria-controls="backup-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="escudo"></span><span class="tab-label">Backup</span></button>
+            <button type="button" role="tab" id="tab-mobile" data-panel="mobile-panel" title="Acesso pelo celular (beta, somente leitura)" aria-label="Acesso pelo celular (beta, somente leitura)" aria-controls="mobile-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="tv"></span><span class="tab-label">Celular</span></button>
           </div>
           <div class="settings-hint" aria-hidden="true"><kbd>Esc</kbd> para voltar às contas</div>
         </div>
@@ -690,6 +691,68 @@
                 <div class="settings-actions" id="backup-restart-row" hidden><button type="button" class="action-danger" id="backup-restart" aria-describedby="backup-restart-note">Reiniciar agora</button><span id="backup-restart-note">Contas na arena do Boss, na Torre, no Místico ou no Safari podem perder a partida. Reinicie quando nenhuma estiver lá.</span></div>
               </div>
             </section>
+            <section id="mobile-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-mobile" tabindex="-1" hidden>
+              <div class="section-head"><h2>Acesso pelo celular (beta, somente leitura)</h2></div>
+              <p class="section-desc" id="mobile-warning">Só leitura. Precisa de senha no app, Tailscale e esta versão beta instalada. O PC precisa ficar ligado e desbloqueado.</p>
+              <div id="mobile-error" class="status-box error" role="alert"></div>
+              <div id="mobile-note" class="status-box" role="status" aria-live="polite"></div>
+              <div class="card" id="mobile-status-card">
+                <h3>Acesso pelo celular</h3>
+                <p id="mobile-state" class="mobile-state" role="status" aria-live="polite">Indisponível</p>
+                <p id="mobile-reason" class="card-desc"></p>
+                <label class="setting"><span class="setting-text"><strong>Ligar acesso pelo celular</strong><small>O celular só lê o painel. O PC precisa ficar ligado e desbloqueado.</small></span><input type="checkbox" id="mobile-enabled" class="switch" role="switch" aria-describedby="mobile-enabled-note"></label>
+                <small id="mobile-enabled-note">Ao ligar, o app abre um diálogo nativo de confirmação no PC. Cancelar não liga nada; desligar encerra o acesso na hora.</small>
+              </div>
+              <div class="card" id="mobile-origin-card">
+                <h3>Endereço HTTPS do PC</h3>
+                <p class="card-desc">Digite o endereço completo do PC na rede Tailscale, sem barra no final. Exemplo: <code>https://painel.rede.ts.net</code>. Trocar o endereço desliga o acesso e revoga os aparelhos.</p>
+                <label>Endereço HTTPS do PC<input type="text" id="mobile-origin" placeholder="https://nome.rede.ts.net" maxlength="267" autocomplete="off" spellcheck="false" inputmode="url" aria-describedby="mobile-origin-help mobile-suggested"></label>
+                <p id="mobile-origin-help" class="card-desc">Salvar aqui não publica o painel nem abre portas no roteador.</p>
+                <p class="mobile-suggested-line">Sugestão da verificação: <code id="mobile-suggested">—</code></p>
+                <p class="card-desc">A sugestão nunca é aplicada sozinha. Confira o nome do PC no Tailscale e use o botão.</p>
+                <div class="settings-actions"><button type="button" id="mobile-origin-apply">Usar este endereço</button><span id="mobile-origin-current" role="status" aria-live="polite"></span></div>
+              </div>
+              <div class="card" id="mobile-check-card">
+                <h3>Tailscale e Serve</h3>
+                <p class="card-desc">A verificação só lê o estado do PC: não publica o painel, não instala nada e não executa o comando do Serve.</p>
+                <div class="settings-actions"><button type="button" id="mobile-check">Verificar Tailscale</button><span id="mobile-check-status" role="status" aria-live="polite"></span></div>
+                <dl id="mobile-check-list" class="mobile-check-list" aria-label="Itens verificados no Tailscale"></dl>
+                <div id="mobile-instructions-box" hidden>
+                  <h4 class="mobile-subhead">O que fazer</h4>
+                  <ol id="mobile-instructions" class="mobile-instructions"></ol>
+                </div>
+                <div id="mobile-serve-box" hidden>
+                  <h4 class="mobile-subhead">Comando manual do Serve</h4>
+                  <p class="card-desc">Confira a porta atual. Copie o texto e execute você no PowerShell; o app não executa este comando.</p>
+                  <pre id="mobile-serve-command" class="mobile-serve-command" tabindex="0" aria-label="Comando manual do Tailscale Serve"></pre>
+                </div>
+                <p class="mobile-serve-warning" id="mobile-serve-warning">Antes de desligar, bloquear ou sair, encerre o Serve no terminal com Ctrl+C.</p>
+              </div>
+              <div class="card" id="mobile-pair-card">
+                <h3>Parear celular</h3>
+                <p class="card-desc">Gere o código no PC e digite os 8 dígitos no celular em até 90 segundos. Gerar o código pede confirmação num diálogo nativo do app. O código aparece só nesta tela e some ao perder o foco, ao expirar ou ao sair.</p>
+                <div class="settings-actions"><button type="button" id="mobile-pair-open">Gerar código</button></div>
+                <div id="mobile-pair-region" class="mobile-pair-region" hidden>
+                  <p id="mobile-pair-title" class="mobile-pair-title"></p>
+                  <output id="mobile-pair-code" class="mobile-pair-code" aria-label="Código de pareamento de 8 dígitos"></output>
+                  <output id="mobile-pair-fingerprint" class="mobile-pair-code mobile-fingerprint" aria-label="Impressão da chave do celular" hidden></output>
+                  <p id="mobile-pair-expiry" class="mobile-pair-expiry" role="timer"></p>
+                  <div class="settings-actions" id="mobile-pair-actions" hidden>
+                    <button type="button" id="mobile-pair-approve" class="action-primary">Aprovar</button>
+                    <button type="button" id="mobile-pair-deny">Negar</button>
+                  </div>
+                </div>
+                <p class="card-desc">Quando o celular enviar o pedido, compare a impressão da chave nos dois aparelhos. Ela não é a chave. Aprovar pede confirmação num diálogo nativo do app; negar cancela o pedido.</p>
+                <p class="card-desc">Código e impressão nunca vão para registro, arquivo ou área de transferência.</p>
+              </div>
+              <div class="card" id="mobile-devices-card">
+                <h3>Aparelhos autorizados</h3>
+                <p class="card-desc">Até quatro celulares. Para cortar o acesso de um, revogue o identificador aqui no PC. Remover o app no celular não substitui a revogação.</p>
+                <ul id="mobile-devices" class="mobile-devices" aria-label="Aparelhos autorizados"></ul>
+                <p id="mobile-devices-empty" class="card-desc"></p>
+                <div class="settings-actions"><button type="button" class="action-danger" id="mobile-revoke-all">Revogar todos</button></div>
+              </div>
+            </section>
 
           </div>
         </div>
@@ -715,6 +778,7 @@
   <script src="shortcuts.js"></script>
   <script src="setup.js"></script>
   <script src="setup-view.js"></script>
+  <script src="mobile-access-view.js"></script>
   <script src="renderer.js"></script>
 <script src="palette.js"></script></body>
 </html>
