@@ -2,6 +2,10 @@
 
 **Esta é uma beta e pode ter bugs.** As opções novas começam desligadas; o relatório flutuante começa fechado.
 
+## 1.3.0-beta.1 — pré-lançamento
+
+- **Acesso pelo celular (beta, só leitura):** instale o painel no celular para ver suas contas e trocar entre elas. Consulte equipe, local, XP/h, drops e avisos. O pareamento é por código, com aprovação no PC, e o acesso é privado pelo Tailscale. Começa desligado e exige senha no aplicativo. O estoque ainda não está disponível. O painel não controla o jogo.
+
 ## 1.2.0-beta.2 — pré-lançamento
 
 - **Torre:** a escolha automática por andar pode agir em sessões longas (a validade do relógio agora renova sozinha); corrigido o cálculo da vida do time quando o jogo manda atualização parcial; o app registra o motivo quando desiste de escolher (Registro de erros e Relatório de problema).
