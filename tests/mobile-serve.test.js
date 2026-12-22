@@ -107,3 +107,13 @@ test('Serve: erro, excesso de saída, formato desconhecido e JSON inválido não
     }
   }
 });
+
+test('Serve: tipos inesperados em status e rotas não comprovam prontidão', async () => {
+  for (const state of [{ ...status, Self: { ...status.Self, Expired: 0 } },
+    { ...status, Self: { ...status.Self, Expired: null } },
+    { ...status, CertDomains: [null, name] }]) {
+    assert.equal((await probe({ state })).command, null);
+  }
+  for (const routes of [{ TCP: { 8443: null } }, { Web: { ':8443': {} } }, { Web: { 'pc:8443': [] } }])
+    assert.equal((await probe({ routes })).command, null);
+});

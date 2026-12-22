@@ -289,3 +289,42 @@ test('mobile auth: TTL vence também com relógio civil ou monotônico parado', 
     assert.deepEqual(a.verify(origin, proof), denied);
   }
 });
+
+test('mobile auth: só SPKI P-256 e assinatura P1363 válida; recusa também consome o desafio', () => {
+  const { a } = setup();
+  const keys = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const der = keys.publicKey.export({ format: 'der', type: 'spki' });
+  const wrongParams = Buffer.from(der);
+  wrongParams[22] ^= 1;
+  const { code } = a.openPair();
+  assert.equal(a.pair(origin, { code, publicKey: b64(wrongParams) }).status, 400);
+  const { deviceId } = a.pair(origin, { code, publicKey: b64(der) }).body;
+  assert.ok(a.decide(deviceId, true));
+  const order = Buffer.from('ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551', 'hex');
+  for (const invalid of [Buffer.alloc(63), Buffer.alloc(65), Buffer.alloc(64),
+    Buffer.concat([order, order]), null]) {
+    const { nonce } = challenge(a, deviceId).body;
+    const msg = message(deviceId, nonce);
+    const bytes = invalid ?? crypto.sign('sha256', msg, keys.privateKey);
+    const verify = sig => a.verify(origin, { deviceId, nonce, signature: b64(sig) });
+    assert.equal(verify(bytes).status, bytes.length === 64 ? 401 : 400);
+    assert.deepEqual(verify(crypto.sign('sha256', msg, { key: keys.privateKey, dsaEncoding: 'ieee-p1363' })), denied);
+  }
+});
+
+test('mobile auth: pedidos sem aprovação não acumulam aparelho nem substituem pendência', () => {
+  const { a, devices } = setup();
+  const p = phone(a);
+  const { code } = a.openPair();
+  const { deviceId } = p.pair(code).body;
+  for (let i = 0; i < 512; i++) {
+    const id = Buffer.alloc(16);
+    id.writeUInt32BE(i);
+    assert.equal(challenge(a, b64(id)).status, 200);
+    assert.deepEqual(p.pair(code), denied);
+  }
+  assert.equal(devices.size, 0);
+  assert.equal(a.approval().deviceId, deviceId);
+  assert.ok(a.decide(deviceId, true));
+  assert.equal(devices.get(deviceId).nonces.size, 0);
+});

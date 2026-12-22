@@ -7,7 +7,8 @@ function validOrigin(value) {
   try {
     const url = new URL(value);
     return url.origin === value && url.hostname.split('.').every(label =>
-      label.length <= 63 && !label.startsWith('-') && !label.endsWith('-') && label !== 'localhost');
+      label.length <= 63 && !label.startsWith('xn--') &&
+      !label.startsWith('-') && !label.endsWith('-') && label !== 'localhost');
   } catch { return false; }
 }
 
