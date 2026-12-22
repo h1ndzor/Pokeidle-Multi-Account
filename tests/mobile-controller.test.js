@@ -52,7 +52,7 @@ test('celular: origem canônica MagicDNS e preferência desligada mesmo com arqu
 
 test('celular: somente UI principal desbloqueada, conteúdo exato e nova conferência após diálogo', async t => {
   const id = 'Ab_023456789', approval = { id, fingerprint: 'ABCD-1234-5678-ABCD', approve: true };
-  for (const [name, value] of [['status'], ['start'], ['stop'], ['pair-open'], ['pair-approve', approval],
+  for (const [name, value] of [['status'], ['serve-check'], ['start'], ['stop'], ['pair-open'], ['pair-approve', approval],
     ['revoke', id], ['revoke-all'], ['set-origin', origin]]) {
     const cmd = 'mobile-' + name;
     assert.equal(allowed('ui', cmd, value), true);
@@ -264,4 +264,36 @@ test('celular: lock→unlock interrompe resposta assinada da sessão anterior', 
   release.resolve();
   await interrupted;
   assert.deepEqual((await f.run('status')).devices, []);
+});
+
+test('Serve: só leitura na beta com senha, porta vem da sessão e sugestão nunca é aplicada', async t => {
+  const calls = [];
+  const suggestedOrigin = 'https://pc.rede.ts.net';
+  const inspectServe = context => { calls.push(context); return { suggestedOrigin }; };
+  for (const opts of [{ packaged: false }, { version: '1.3.0' }, { gate: { locked: false, state: () => ({ enabled: false }) } }]) {
+    await assert.rejects(fixture(t, { ...opts, inspectServe }).run('serve-check'));
+  }
+  const f = fixture(t, { inspectServe, save: () => assert.fail() });
+  for (const cmd of ['serve-start', 'serve-stop']) assert.equal(allowed('ui', 'mobile-' + cmd), false);
+  await assert.rejects(f.run('serve-check', { port: 123 }));
+  assert.equal(calls.length, 0);
+  assert.deepEqual(await f.run('serve-check'), { suggestedOrigin });
+  assert.equal(f.config.mobileAccess.origin, origin);
+  assert.equal(f.dialogs.length + f.servers.length, 0);
+  const { port } = await f.run('start');
+  await f.run('serve-check');
+  assert.deepEqual(calls, [{ origin, port: null }, { origin, port }]);
+  assert.equal((await f.run('status')).enabled, true);
+});
+
+test('Serve: sem consultas simultâneas ou resposta tardia após bloqueio, parada ou troca de frame', async t => {
+  for (const invalidate of [f => f.epoch++, f => f.controller.stop(), f => f.trusted = false]) {
+    let finish;
+    const f = fixture(t, { inspectServe: () => new Promise(resolve => { finish = resolve; }) });
+    const pending = f.run('serve-check');
+    await assert.rejects(f.run('serve-check'), /andamento/);
+    invalidate(f);
+    finish({});
+    await assert.rejects(pending, /cancelada/);
+  }
 });

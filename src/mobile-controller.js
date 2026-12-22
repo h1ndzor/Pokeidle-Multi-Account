@@ -1,6 +1,7 @@
 'use strict';
 
 const { validOrigin, validCommand } = require('./mobile-policy');
+const { checkServe } = require('./mobile-serve');
 const { resolve } = require('./update-channel');
 const { createMobileServer } = require('./mobile-server');
 const { createMobileAuth } = require('./mobile-auth');
@@ -13,11 +14,11 @@ const short = id => id.slice(0, 12);
 
 // Fachada local inerte. Só start, após consentimento nativo, cria a sessão.
 function createMobileController({ version, packaged, gate, epoch, closing, config, save,
-  confirm, appLog, sources, makeServer = createMobileServer }) {
+  confirm, appLog, sources, makeServer = createMobileServer, inspectServe = checkServe }) {
   const available = packaged === true && resolve(undefined, version) === 'beta';
   const pref = config.mobileAccess;
   pref.enabled = false;
-  let session = null, revision = 0;
+  let session = null, revision = 0, checking = false;
 
   function stop() {
     revision++;
@@ -103,6 +104,19 @@ function createMobileController({ version, packaged, gate, epoch, closing, confi
       return status();
     }
     if (!unlocked()) throw Error('Configure e desbloqueie a senha do aplicativo.');
+    if (name === 'mobile-serve-check') {
+      if (checking) throw Error('Verificação em andamento.');
+      const token = revision, before = epoch(), port = session?.port ?? null;
+      checking = true;
+      try {
+        const result = await inspectServe({ origin: pref.origin, port });
+        if (token !== revision || before !== epoch() || !trusted() || !unlocked() ||
+            port !== (session?.port ?? null) || (session && !live(session))) throw Error(cancelled);
+        return result;
+      } finally {
+        checking = false;
+      }
+    }
     const token = ++revision, before = epoch();
     const current = () => token === revision && before === epoch() && trusted() && unlocked();
     if (name === 'mobile-start') {
