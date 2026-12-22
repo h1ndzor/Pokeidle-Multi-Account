@@ -1,0 +1,77 @@
+{
+  "locked": false,
+  "asOf": 1800000000000,
+  "accounts": [
+    {
+      "id": 1,
+      "presence": "online",
+      "place": "hunt",
+      "ageMs": 12000,
+      "session": {
+        "minutes": 31,
+        "xpH": 24000,
+        "goldH": 480,
+        "kills": 135,
+        "shinies": 0,
+        "drops": 2
+      },
+      "daily": {
+        "vote": "pendente",
+        "passe": "feito",
+        "torre": "livre"
+      },
+      "stock": null
+    },
+    {
+      "id": 2,
+      "presence": "offline",
+      "place": null,
+      "ageMs": 5000,
+      "session": null,
+      "daily": {
+        "vote": "feito",
+        "passe": "fora",
+        "torre": "feita"
+      },
+      "stock": null
+    },
+    {
+      "id": 3,
+      "presence": "unknown",
+      "place": null,
+      "ageMs": 60000,
+      "session": null,
+      "daily": {
+        "vote": null,
+        "passe": null,
+        "torre": null
+      },
+      "stock": null
+    },
+    {
+      "id": 4,
+      "presence": "inactive",
+      "place": null,
+      "ageMs": null,
+      "session": null,
+      "daily": {
+        "vote": null,
+        "passe": null,
+        "torre": null
+      },
+      "stock": null
+    }
+  ],
+  "events": [
+    {
+      "at": 1799999999000,
+      "id": 1,
+      "type": "drop"
+    },
+    {
+      "at": 1799999995000,
+      "id": 2,
+      "type": "quedas"
+    }
+  ]
+}

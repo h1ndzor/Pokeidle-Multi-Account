@@ -1,0 +1,33 @@
+{
+  "locked": false,
+  "asOf": 1800000000000,
+  "accounts": [
+    {
+      "id": 1,
+      "presence": "online",
+      "place": "hunt",
+      "ageMs": 12000,
+      "session": {
+        "minutes": 31,
+        "xpH": 24000,
+        "goldH": 480,
+        "kills": 135,
+        "shinies": 0,
+        "drops": 2
+      },
+      "daily": {
+        "vote": "pendente",
+        "passe": "feito",
+        "torre": "livre"
+      },
+      "stock": null
+    }
+  ],
+  "events": [
+    {
+      "at": 1799999999000,
+      "id": null,
+      "type": null
+    }
+  ]
+}
