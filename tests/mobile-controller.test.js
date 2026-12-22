@@ -1,0 +1,267 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const { createMobileController } = require('../src/mobile-controller');
+const { createMobileServer } = require('../src/mobile-server');
+const { preferences, validOrigin } = require('../src/mobile-policy');
+const { allowed } = require('../src/command-guard');
+
+const origin = 'https://meu-pc.rede.ts.net:8443';
+const main = fs.readFileSync(require.resolve('../src/main'), 'utf8');
+function fixture(t, opts = {}) {
+  const logs = [], dialogs = [], servers = [];
+  const log = (...args) => logs.push(args);
+  const gate = { locked: false, state: () => ({ enabled: true }) };
+  const config = { mobileAccess: preferences({ origin }), updateChannel: 'beta',
+    accountCount: 1, enabled: [true], accountAlerts: { remote: [true] },
+    remote: { types: { shiny: true, drop: true } }, privateAlerts: false };
+  const f = { gate, config, logs, dialogs, servers, epoch: 0, yes: true, trusted: true };
+  const controller = createMobileController({
+    config, gate, epoch: () => f.epoch, closing: () => false, packaged: true, version: '1.3.0-beta.1',
+    save() {}, appLog: { info: log, warn: log },
+    confirm(...args) { dialogs.push(args); return f.yes; },
+    makeServer(deps) {
+      const server = createMobileServer(deps);
+      servers.push({ ...deps, server });
+      return server;
+    }, ...opts
+  });
+  t.after(async () => {
+    controller.stop();
+    await Promise.all(servers.map(s => s.server.close()));
+  });
+  f.controller = controller;
+  f.run = (name, value) => controller.command('mobile-' + name, value, () => f.trusted);
+  return f;
+}
+
+test('celular: origem canônica MagicDNS e preferência desligada mesmo com arquivo adulterado', () => {
+  for (const bad of [null, {}, 'https://127.0.0.1', 'https://localhost', 'https://[::1]', 'https://pc.ts.net',
+    'http://pc.rede.ts.net', 'https://pc.rede.ts.net:0', 'https://pc.rede.ts.net:65536', 'https://a@pc.rede.ts.net',
+    'https://-a.t.ts.net', 'https://pc.t.ts.net.evil', origin + '/', origin + '?', origin + '#', origin + '\n']) {
+    assert.equal(validOrigin(bad), false);
+    assert.deepEqual(preferences({ origin: bad, enabled: true }), { enabled: false, origin: '' });
+  }
+  assert.ok(validOrigin('https://pc.rede.ts.net'));
+  assert.deepEqual(preferences({ origin, enabled: true }), { enabled: false, origin });
+});
+
+test('celular: somente UI principal desbloqueada, conteúdo exato e nova conferência após diálogo', async t => {
+  const id = 'Ab_023456789', approval = { id, fingerprint: 'ABCD-1234-5678-ABCD', approve: true };
+  for (const [name, value] of [['status'], ['start'], ['stop'], ['pair-open'], ['pair-approve', approval],
+    ['revoke', id], ['revoke-all'], ['set-origin', origin]]) {
+    const cmd = 'mobile-' + name;
+    assert.equal(allowed('ui', cmd, value), true);
+    for (const from of ['rail','status','lock','recovery','focus-column','game','']) assert.equal(allowed(from, cmd, value), false);
+    assert.equal(allowed('ui', cmd, value, true), false);
+    assert.equal(allowed('ui', cmd, { ...approval, secret: true }), false);
+  }
+  assert.equal(allowed('ui','mobile-pair-approve', { ...approval, approve: 1 }), false);
+  assert.equal(allowed('ui','mobile-unlock'), false);
+  const block = main.slice(main.indexOf('if (!win || !uiView || event.sender'), main.indexOf("if (command === 'setup-open'"));
+  assert.match(block, /senderFrame !== uiView.webContents.mainFrame[\s\S]*senderFrame.url !== pathToFileURL\(uiPath\).href[\s\S]*allowed\('ui', command, value, gate.locked\)[\s\S]*mobile.command[\s\S]*if \(!trusted\(\)\)/);
+  const f = fixture(t);
+  const starting = f.run('start');
+  f.trusted = false;
+  await assert.rejects(starting);
+  await assert.rejects(f.run('status'));
+  assert.equal(f.servers.length, 0);
+});
+
+test('celular: sem beta instalada, pacote, senha, desbloqueio ou origem não instancia servidor', async t => {
+  for (const opts of [{ version: '1.3.0' }, { packaged: false }, { gate: { locked: true } },
+    { gate: { locked: false, state: () => ({ enabled: false }) } }, { config: { mobileAccess: preferences() } }]) {
+    const f = fixture(t, opts);
+    await assert.rejects(f.run('start'));
+    assert.equal(f.dialogs.length + f.servers.length, 0);
+  }
+});
+
+test('celular: sem opt-in ou cancelado não liga; confirmação anterior ao bloqueio não sobrevive', async t => {
+  const f = fixture(t);
+  f.config.updateChannel = 'stable';
+  assert.equal((await f.run('status')).enabled, false);
+  f.yes = false;
+  await assert.rejects(f.run('start'));
+  f.yes = true;
+  const pending = f.run('start');
+  f.gate.locked = true;
+  f.epoch++;
+  f.controller.stop();
+  f.gate.locked = false;
+  await assert.rejects(pending);
+  assert.equal(f.dialogs.length, 2);
+  assert.equal(f.servers.length, 0);
+});
+
+function post(port, route, body) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: '/api/v1/' + route, method: 'POST',
+      headers: { Host: new URL(origin).host, Origin: origin, 'Content-Type': 'application/json' },
+      agent: false }, res => {
+      let data = '';
+      res.on('data', part => { data += part; });
+      res.on('end', () => resolve({ status: res.statusCode, data: JSON.parse(data) }));
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+    req.end(JSON.stringify(body));
+  });
+}
+
+async function pair(f) {
+  const { port } = await f.run('start');
+  const keys = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const publicKey = keys.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
+  const { pair: ticket } = await f.run('pair-open');
+  assert.match(ticket.code, /^\d{8}$/);
+  assert.ok(ticket.expiresIn > 0 && ticket.expiresIn <= 90);
+  assert.deepEqual(f.controller.summary(), { available: true, enabled: true });
+  const { status, data: { deviceId } } = await post(port, 'pair', { code: ticket.code, publicKey });
+  assert.equal(status, 202);
+  const { pair: pending } = await f.run('status');
+  assert.equal(pending.code, undefined);
+  const { id, fingerprint } = pending;
+  const approve = { id, fingerprint, approve: true };
+  async function proof() {
+    const { data: { nonce } } = await post(port, 'challenge', { deviceId, op: 'snapshot' });
+    const bytes = Buffer.from(['pokeidle-mobile-v1', origin, deviceId, 'snapshot', nonce].join('\n'));
+    const signature = crypto.sign('sha256', bytes, { key: keys.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+    return { deviceId, nonce, signature };
+  }
+  return { port, approve, proof, secrets: [deviceId, ticket.code, publicKey, fingerprint] };
+}
+
+test('celular: confirmação nativa no código e aprovação; negação e troca de impressão', async t => {
+  const f = fixture(t);
+  await f.run('start');
+  f.yes = false;
+  await assert.rejects(f.run('pair-open'));
+  assert.equal((await f.run('status')).pair, null);
+  await f.run('stop');
+  f.yes = true;
+  const { approve } = await pair(f);
+  await assert.rejects(f.run('pair-approve', { ...approve, fingerprint: '0000-0000-0000-0000' }));
+  f.yes = false;
+  await assert.rejects(f.run('pair-approve', approve));
+  assert.ok(f.dialogs.at(-1)[1].includes(approve.fingerprint));
+  const status = await f.run('pair-approve', { ...approve, approve: false });
+  assert.deepEqual(status.devices, []);
+  assert.equal(status.pair, null);
+});
+
+test('celular: ponta a ponta assinada, status mínimo, auditoria e eventos sem conteúdo livre', async t => {
+  const f = fixture(t);
+  const { controller, config } = f;
+  const event = { account: 0, type: 'shiny', text: 'CANARIO' };
+  controller.forward({ ...event, at: Date.now() });
+  const { port, approve, proof, secrets } = await pair(f);
+  const status = await f.run('pair-approve', approve);
+  assert.equal(f.dialogs.length, 3);
+  assert.deepEqual(Object.keys(status.devices[0]), ['id','issuedAt','lastUsedAt','expiresAt']);
+  assert.deepEqual(Object.keys(status), ['available','enabled','origin','port','devices','pair']);
+  const at = Date.now();
+  controller.forward({ ...event, at: 0 });
+  controller.forward({ ...event, at });
+  controller.forward({ ...event, at, type: 'kick' });
+  config.privateAlerts = true;
+  controller.forward({ ...event, at });
+  config.privateAlerts = false;
+  const result = await post(port, 'snapshot', await proof());
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.data.events, [{ at, id: null, type: null }, { at, id: 1, type: 'shiny' }]);
+  assert.ok(f.logs.some(([source]) => source === 'celular'));
+  for (const secret of [...secrets, 'CANARIO']) assert.ok(!JSON.stringify([result, status, f.logs]).includes(secret));
+  const stale = await proof();
+  await f.run('revoke', approve.id);
+  assert.equal((await post(port, 'snapshot', stale)).status, 401);
+});
+
+for (const reason of ['bloqueio', 'senha', 'origem', 'desativação']) {
+  test('celular: ' + reason + ' fecha a porta, zera autorizações e eventos', async t => {
+    const f = fixture(t);
+    const { port, approve } = await pair(f);
+    await f.run('pair-approve', approve);
+    const s = f.servers[0];
+    if (reason === 'bloqueio') {
+      f.gate.locked = true;
+      f.epoch++;
+      f.controller.stop();
+      f.gate.locked = false;
+    } else if (reason === 'senha') {
+      const start = main.indexOf("if (['password-save','password-remove','password-now']");
+      const block = main.slice(start, main.indexOf('\n      }', start) + 8);
+      let updates = 0;
+      vm.runInNewContext('(function(){' + block + '})()', { gate: { ...f.gate, update() { updates++; } },
+        mobile: f.controller, allowed, command: 'password-save', value: { current:'a', password:'b', confirmation:'b', minutes:5 },
+        appLog: { info() {} }, publish() {} });
+      assert.equal(updates, 1);
+    } else if (reason === 'origem') await f.run('set-origin', 'https://pc.nova.ts.net');
+    else await f.run('stop');
+    assert.equal((await f.run('status')).enabled, false);
+    assert.deepEqual(s.auth.list(), []);
+    assert.equal(s.auth.openPair(), null);
+    assert.equal(s.snapshot(), null);
+    await assert.rejects(post(port, 'challenge', {}));
+  });
+}
+
+test('celular: revogar todos cancela também o pareamento; confirmação em voo não atravessa lock→unlock', async t => {
+  const f = fixture(t);
+  const { approve } = await pair(f);
+  await f.run('pair-approve', approve);
+  await f.run('pair-open');
+  const result = await f.run('revoke-all');
+  assert.equal(result.pair, null);
+  assert.deepEqual(result.devices, []);
+  const pending = f.run('pair-open');
+  f.epoch++;
+  await assert.rejects(pending);
+  assert.equal((await f.run('status')).enabled, false);
+});
+
+test('celular: eventos do Windows bloqueiam o aplicativo com serviço ativo e cancelam confirmações', () => {
+  const powerMonitor = new (require('node:events').EventEmitter)();
+  const start = main.indexOf("for (const event of ['suspend', 'lock-screen'])");
+  const config = { mobileAccess: { enabled: true } };
+  let locks = 0, stops = 0;
+  vm.runInNewContext(main.slice(start, main.indexOf('    const configured', start)), {
+    require: () => ({ powerMonitor }), closing: false, config, gate: { lock: () => true },
+    enterLock: () => locks++, mobile: { stop: () => stops++ }
+  });
+  for (const enabled of [true, false]) {
+    config.mobileAccess.enabled = enabled;
+    powerMonitor.emit('suspend');
+    powerMonitor.emit('lock-screen');
+  }
+  assert.equal(locks, 2);
+  assert.equal(stops, 2);
+});
+
+test('celular: lock→unlock interrompe resposta assinada da sessão anterior', async t => {
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  const f = fixture(t, { makeServer(deps) {
+    return createMobileServer({ ...deps, snapshot: async () => {
+      const dto = deps.snapshot();
+      entered.resolve();
+      await release.promise;
+      return dto;
+    } });
+  } });
+  const { port, approve, proof } = await pair(f);
+  await f.run('pair-approve', approve);
+  const interrupted = assert.rejects(post(port, 'snapshot', await proof()));
+  await entered.promise;
+  f.gate.locked = true;
+  f.controller.stop();
+  f.epoch++;
+  f.gate.locked = false;
+  await f.run('start');
+  release.resolve();
+  await interrupted;
+  assert.deepEqual((await f.run('status')).devices, []);
+});

@@ -286,7 +286,7 @@ test('no processo principal, os comandos do backup chegam só pela interface pri
   assert.match(block, /return 'cancelado'; \}\s+backup\.exportTo\(choice\.filePath\);\s+return choice\.filePath;/);
   assert.match(block, /dialog\.showOpenDialog\(win, \{[^\n]*properties: \['openFile'\],\s+filters: \[\{ name: '[^']+', extensions: \['json'\] \}\] \}\)/);
   assert.match(block, /erro: 'cancelado' \}; \}\s+return backup\.previewFrom\(choice\.filePaths\[0\]\);/);
-  assert.match(block, /if \(command === 'backup-apply'\) return backup\.apply\(config\);\s+await restartForBackup\(\);\s+return null;/);
+  assert.match(block, /if \(command === 'backup-apply'\) \{\s+mobile\.stop\(\);\s+publish\(\);\s+return backup\.apply\(config\);\s+\}\s+await restartForBackup\(\);\s+return null;/);
   assert.match(main, /await Promise\.allSettled\(flushes\);\s+app\.relaunch\(\);\s+app\.exit\(0\);/, 'reinicia sem passar pelo fechamento comum');
   assert.ok(main.includes("createBackupSession({ file: configPath, fs, version: app.getVersion(), log: { info: text => appLog.info('backup', text), error: text => appLog.error('backup', text) } })"),
     'o registro do backup é o do app');
@@ -301,6 +301,7 @@ test('no processo principal, os comandos do backup: com valor nem abrem diálogo
   const answers = { save: { canceled: false, filePath: '/pessoa/Downloads/x.json' }, open: { canceled: false, filePaths: ['/pessoa/Downloads/y.json'] } };
   // O trecho do processo principal roda de verdade, com os diálogos e a sessão substituídos.
   const context = {
+    mobile: { stop: () => calls.push(['stop']) }, publish() {},
     BACKUP_COMMANDS, allowed, ensureActive: () => {}, path, config, win: {}, downloadsFolder: () => '/pessoa/Downloads', backupFileName: () => NAME,
     restartForBackup: async () => { calls.push(['restart']); },
     dialog: {
@@ -327,7 +328,7 @@ test('no processo principal, os comandos do backup: com valor nem abrem diálogo
   ]);
   calls.length = 0;
   assert.deepEqual([await context.run('backup-apply'), await context.run('backup-restart')], [{ ok: true, reiniciar: true }, null]);
-  assert.deepEqual(calls, [['apply', config], ['restart']], 'aplicar recebe a memória do app para a conta do que mudou depois; reiniciar não recebe nada');
+  assert.deepEqual(calls, [['stop'], ['apply', config], ['restart']], 'aplicar recebe a memória do app para a conta do que mudou depois; reiniciar não recebe nada');
   // Cancelar nos diálogos não exporta nem confere nenhum arquivo.
   calls.length = 0;
   answers.save = { canceled: true, filePath: undefined }; answers.open = { canceled: true, filePaths: [] };
@@ -346,13 +347,14 @@ test('"Reiniciar agora" do backup manda os cookies das contas para o disco antes
       : { session: { cookies: { flushStore: () => { calls.push('flush ' + who); return mode === 'fails' ? Promise.reject(new Error('disco')) : Promise.resolve(); } } } } }
   });
   const context = {
+    mobile: { stop: () => calls.push('stop') },
     accounts: [{ view: null }, account(1), account(2, 'destroyed'), account(3, 'fails')], restartingForBackup: false,
     appLog: { info: (origin, text) => lines.push([origin, text]) },
     app: { relaunch: () => calls.push('relaunch'), exit: code => calls.push('exit ' + code) }
   };
   vm.runInNewContext(main.slice(start, main.indexOf('\n}\n', start) + 3), context);
   await Promise.all([context.restartForBackup(), context.restartForBackup()]);
-  assert.deepEqual(calls, ['flush 1', 'flush 3', 'relaunch', 'exit 0'], 'conta fechada e conta cuja gravação falha não impedem o reinício');
+  assert.deepEqual(calls, ['stop', 'flush 1', 'flush 3', 'relaunch', 'exit 0'], 'conta fechada e conta cuja gravação falha não impedem o reinício');
   assert.deepEqual(lines, [['backup', 'Reinício para valer o backup aplicado']]);
 });
 
@@ -365,7 +367,7 @@ function loadMain(disk) {
   assert.ok(start > 0 && end > start, 'o carregamento das preferências está onde se espera');
   const layout = require('../src/ui-layout'), torre = require('../src/torre-auto');
   // O JSON e o validador usam o mesmo Object.prototype, como no processo principal.
-  const context = { JSON, huntV2:require('../src/hunt-v2'), autoHunt: require('../src/auto-hunt'), setup: require('../src/setup'), shortcuts: require('../src/shortcuts'), channels: require('../src/update-channel'), alertRules: require('../src/alert-rules'), periods: require('../src/period-summary'), validPriority: require('../src/kick-priority').validPriority, schedule: require('../src/schedule'), profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
+  const context = { JSON, mobilePolicy: require('../src/mobile-policy'), huntV2:require('../src/hunt-v2'), autoHunt: require('../src/auto-hunt'), setup: require('../src/setup'), shortcuts: require('../src/shortcuts'), channels: require('../src/update-channel'), alertRules: require('../src/alert-rules'), periods: require('../src/period-summary'), validPriority: require('../src/kick-priority').validPriority, schedule: require('../src/schedule'), profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
     hiddenEconomy: require('../src/hidden-economy'),
     choicePrefs: require("../src/torre-escolha-pref").choicePrefs,
     seenVersionOf: require('../src/release-notes').seenVersionOf, // A versão já vista das novidades (release-notes.js).
@@ -567,4 +569,18 @@ test('modo estrito só aceita true local e não via backup', () => {
   const { exportOf, mergeInto } = require('../src/backup');
   assert.deepEqual(exportOf({ estritoSites: true }).preferencias, {});
   assert.equal(mergeInto({ estritoSites: true }, { estritoSites: false }).estritoSites, true);
+});
+
+test('Celular: origem só nas preferências locais; nem exportação, nem restauração, nem cópia de segurança', () => {
+  const origin = 'https://meu-pc.privado.ts.net';
+  const mobileAccess = { origin, enabled: true };
+  const { session, disk } = setup({ [FILE]: JSON.stringify({ ...onDisk(), mobileAccess }) });
+  assert.deepEqual(loadMain(disk).mobileAccess, { origin, enabled: false });
+  session.exportTo(TARGET);
+  assert.doesNotMatch(disk.store.get(TARGET), /mobileAccess|privado/);
+  disk.store.set(TARGET, backupText({ ...IMPORTED, mobileAccess: { origin: 'https://pc.outro.ts.net', enabled: true } }));
+  session.previewFrom(TARGET);
+  session.apply({});
+  assert.doesNotMatch(disk.store.get(BEFORE), /mobileAccess|privado/);
+  assert.deepEqual(loadMain(disk).mobileAccess, { origin, enabled: false });
 });

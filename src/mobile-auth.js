@@ -142,6 +142,18 @@ function createMobileAuth({
     return { status: 202, body: { deviceId } };
   }
 
+  // Exclusivo da administração no PC. Não duplicar o código no controlador:
+  // consumo, penalidade, revogação e expiração devem sumir da tela juntos.
+  function localPair() {
+    const time = tick();
+    if (!time || locked || (!ticket && !pending)) return null;
+    const { start } = ticket || pending;
+    const age = Math.max(time.wall - start.wall, time.mono - start.mono);
+    const expiresIn = Math.ceil(((ticket ? 90_000 : MIN) - age) / 1000);
+    return ticket ? { code: ticket.code, expiresIn } :
+      { id: pending.deviceId.slice(0, 12), fingerprint: pending.fingerprint, expiresIn };
+  }
+
   function approval() {
     if (!tick() || !pending) return null;
     return { deviceId: pending.deviceId, fingerprint: pending.fingerprint };
@@ -228,7 +240,7 @@ function createMobileAuth({
   }
 
   return {
-    openPair, pair, approval, decide, challenge, verify, list, setLocked, disable,
+    openPair, pair, localPair, approval, decide, challenge, verify, list, setLocked, disable,
     revoke,
     invalidatePending: () => invalidate(false),
     revokeAll: () => invalidate(true),

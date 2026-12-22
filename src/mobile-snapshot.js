@@ -72,6 +72,7 @@ function accountOf(i, asOf, { viewState, gameStates, monitor, dailyOf, estoque }
 
 function allowed(cfg, i, type, at) {
   return active(cfg, i) && TYPES.includes(type) && cfg.accountAlerts?.remote?.[i] === true &&
+    (cfg.remote === undefined || cfg.remote?.types?.[type] === true) &&
     !silences(cfg.quietHours, type, new Date(at));
 }
 

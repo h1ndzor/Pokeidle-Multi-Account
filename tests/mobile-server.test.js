@@ -100,7 +100,7 @@ async function error(response, status) {
   assert.equal(result.text, denied);
 }
 
-test('móvel: somente sete assets, MIME e políticas exatas', async t => {
+test('móvel: assets da lista fechada, MIME e políticas exatas', async t => {
   const { call } = await setup(t);
   for (const [file, type] of Object.entries({
     '/': 'text/html; charset=utf-8', '/app.js': 'text/javascript; charset=utf-8',
@@ -335,4 +335,21 @@ test('móvel: estado inconsistente encerra sessão e não reabre listener', asyn
   assert.deepEqual(ctx.auth.list(), []);
   await assert.rejects(ctx.server.start());
   await assert.rejects(ctx.call('/'), { code: 'ECONNREFUSED' });
+});
+
+test('móvel: PWA assinada exige e serve somente o cliente fixo adicional', async t => {
+  const fs = require('node:fs'), path = require('node:path');
+  const read = fs.readFileSync;
+  const mock = t.mock.method(fs, 'readFileSync', (file, ...args) => {
+    if (path.basename(file) === 'index.html') return Buffer.from('<script src="client.js"></script>');
+    if (path.basename(file) === 'client.js') return Buffer.from('/* cliente */');
+    return read(file, ...args);
+  });
+  const { call } = await setup(t);
+  mock.mock.restore();
+  const response = await call('/client.js');
+  assert.equal(response.status, 200);
+  assert.equal(response.text, '/* cliente */');
+  assert.equal(response.headers['content-type'], 'text/javascript; charset=utf-8');
+  await error(call('/client.js.map'), 404);
 });

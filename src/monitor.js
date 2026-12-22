@@ -62,6 +62,7 @@ function createMonitor({ discarded = () => {}, leitoresEstoque, ruleSample = () 
   const recent = [], recentKick = [];
   let lives = [], livesKnown = null, lastReloadAt = -Infinity, timers = [], dailyTimer = null;
   const probing = new Map(), readings = new Map();
+  const readingSource = new WeakMap();
 
   const opt = () => options();
   const game = i => { if (!games.has(i)) games.set(i, createGameState({ now, discarded: (stats, expected) => discarded(i, stats, expected), record: key => recordRare(i, key) })); return games.get(i); };
@@ -83,7 +84,7 @@ function createMonitor({ discarded = () => {}, leitoresEstoque, ruleSample = () 
     const item = record(account, type, text, silenced);
     // Avisos no celular (cada tipo ligado ou não lá): os mesmos de "Últimos avisos".
     if (localOnly || silenced) return item;
-    try { forward({ account, type, text, ...(fixedTitle ? {fixedTitle:true} : {}) }); } catch { /* O envio nunca atrapalha o monitor. */ }
+    try { forward({ account, type, text, ...(fixedTitle ? {fixedTitle:true} : {}) }, item.at); } catch { /* O envio nunca atrapalha o monitor. */ }
     return item;
   }
   function lerEstoque(id, state) {
@@ -229,16 +230,20 @@ function createMonitor({ discarded = () => {}, leitoresEstoque, ruleSample = () 
     function report(id, status) {
       if (readings.get(id) !== status) { readings.set(id, status); diagnose(id, status); }
     }
-    await Promise.all(accounts().map(async ({ id, wc }) => {
+    await Promise.all(accounts().map(async ({ id, wc, document }) => {
       if (probing.get(id) === wc) { report(id, 'consulta pendente'); evaluateRules(id,wc,{missing:true}); return; }
       probing.set(id, wc);
       const current = () => probing.get(id) === wc;
       try {
+        const connection = games.get(id)?.connectionId();
         const result = await wc.executeJavaScript(PROBE, false);
         if (!current()) return;
         report(id, !result?.inGame ? 'fora do jogo' : !result.session ? 'sem sessão de caça' : 'sessão disponível');
         const state = game(id);
         state.setProbe(result);
+        if (result && typeof result === 'object' && typeof result.inGame === 'boolean')
+          readingSource.set(state, { wc, document, connection });
+        else readingSource.delete(state);
         lerEstoque(id, state);
         evaluateRules(id,wc,{...(result?.inGame ? state.summary() : {}),missing:!result?.inGame});
         periodSample(id,result,wc);
@@ -249,7 +254,7 @@ function createMonitor({ discarded = () => {}, leitoresEstoque, ruleSample = () 
         checkReload(id, state);
         updateLives();
         changed();
-      } catch { if (current()) { report(id, 'consulta falhou'); evaluateRules(id,wc,{missing:true}); } }
+      } catch { if (current()) { readingSource.delete(games.get(id)); report(id, 'consulta falhou'); evaluateRules(id,wc,{missing:true}); } }
       finally { if (current()) probing.delete(id); }
     }));
   }
@@ -394,6 +399,12 @@ function createMonitor({ discarded = () => {}, leitoresEstoque, ruleSample = () 
     alert: (i, type, text) => { push(i, type, text); changed(); },
     // Lembrete com notificação (respeita "Lembretes" nos alertas). Uma conta só: o clique abre a conta.
     remind: (text, ids = []) => { push(ids.length === 1 ? ids[0] : null, 'reminders', text); changed(); },
+    // Uma consulta iniciada no documento ou socket anterior não vale no novo.
+    currentReading(i, wc, document, state) {
+      const source = readingSource.get(state);
+      return !!source && games.get(i) === state && debuggers.get(i) === wc &&
+        source.wc === wc && source.document === document && source.connection === state.connectionId();
+    },
     problemOf: i => active.get(i) ?? null,
     safeToHibernate: i => debuggers.has(i) && games.get(i)?.safeToHibernate() === true,
     accountState(i) {
