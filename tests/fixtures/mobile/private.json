@@ -20,7 +20,8 @@
         "passe": "feito",
         "torre": "livre"
       },
-      "stock": null
+      "stock": null,
+      "detail": null
     }
   ],
   "events": [

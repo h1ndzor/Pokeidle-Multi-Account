@@ -1,5 +1,7 @@
 # Celular · API de leitura v1
 
+Contrato estendido: [detalhe por conta v1.1](MOBILE-API-V1-1.md).
+
 Contrato congelado para o cliente. Esta rodada não abre porta, não instala PWA
 nem implementa autenticação, IPC ou polling. Futuro POST /api/v1/snapshot
 com {deviceId,nonce,signature}, após autorização e desafio único; JSON abaixo

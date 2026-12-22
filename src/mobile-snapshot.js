@@ -13,11 +13,66 @@ const number = n => valid(n) ? n : null;
 const active = (cfg, i) => valid(i) && i < 4 && valid(cfg?.accountCount) &&
   i < cfg.accountCount && cfg.enabled?.[i] === true;
 
-function sessionOf(s) {
+function sessionOf(s, reading) {
   if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
+  // O resumo legado normaliza campos faltantes para zero. Na leitura real
+  // distinguir ausência e somar apenas categorias validadas para o celular.
+  if (reading) {
+    const raw = reading.session;
+    if (!raw) return null;
+    const known = CATEGORIES.map(k => raw.drops?.[k]).filter(valid);
+    return {
+      minutes: valid(raw.ms) ? Math.round(raw.ms / 60000) : null,
+      xpH: number(s.xpH), goldH: number(s.goldH),
+      kills: number(raw.kills), shinies: number(raw.shinies),
+      drops: known.length ? number(known.reduce((a, b) => a + b, 0)) : null
+    };
+  }
   return {
     minutes: number(s.minutes), xpH: number(s.xpH), goldH: number(s.goldH),
     kills: number(s.kills), shinies: number(s.shinies), drops: number(s.drops)
+  };
+}
+
+// Nomes canônicos locais; nunca usar nome, nick ou strings de um frame.
+const SPECIES = require('./mobile-species.json');
+const CATEGORIES = ['bossTokens', 'fragChave', 'fragShiny', 'fragBicicleta', 'ossoSacrificio',
+  'fragMega', 'fragMegaShiny', 'tmPeca', 'tmPecaAoe', 'ticketMistico', 'ticketSafari', 'fragOvoShiny'];
+const positive = n => valid(n) && n > 0 ? n : null;
+
+function teamOf(rows) {
+  if (!Array.isArray(rows) || rows.length > 6 || !rows.every(m => valid(m?.slot) && m.slot <= 6) ||
+      new Set(rows.map(m => m.slot)).size !== rows.length) return { team: null, activeIndex: null };
+  const sorted = [...rows].sort((a, b) => a.slot - b.slot);
+  const activeIndex = sorted.filter(m => m.active === true).length === 1
+    ? sorted.findIndex(m => m.active === true) : null;
+  const team = sorted.map(m => {
+    const { speciesId, hp, maxHp } = m;
+    return {
+      species: positive(speciesId) && speciesId <= SPECIES.length ? SPECIES[speciesId - 1] : null,
+      level: positive(m.level),
+      hpPct: valid(hp) && positive(maxHp) && hp <= maxHp ? Math.round(100 * (hp / maxHp)) : null,
+      xpH: null
+    };
+  });
+  return { team, activeIndex };
+}
+
+function detailOf(place, sample, reading, asOf, lastFrameAt) {
+  const stateAt = reading?.stateAt;
+  if (!positive(stateAt) || stateAt > asOf || asOf - stateAt >= FRESH) return null;
+  const { team, activeIndex } = teamOf(reading.team);
+  const { slug } = sample;
+  const s = reading.session;
+  const drops = s ? Object.fromEntries(CATEGORIES.map(k => [k, number(s.drops?.[k])])) : null;
+  return {
+    lastFrameAt, stateAt,
+    problem: pick(sample.problem, ['alert', 'stuck', 'semAbates']),
+    hunt: place === 'hunt' && typeof slug === 'string' && /^rota-[1-9][0-9]{0,2}$/.test(slug)
+      ? slug : null,
+    team, activeIndex, captures: number(s?.captures), shiniesSeen: number(s?.seen), drops,
+    tower: place === 'torre' ? { floor: positive(reading.floor), goal: positive(reading.goal) } : null,
+    twitchPoints: null, kickPoints: null
   };
 }
 
@@ -42,7 +97,7 @@ function accountOf(i, asOf, { viewState, gameStates, monitor, dailyOf, estoque }
   const row = {
     id: i + 1, presence: view === 'absent' ? 'inactive' : 'unknown',
     place: null, ageMs: null, session: null,
-    daily: { vote: null, passe: null, torre: null }, stock: null
+    daily: { vote: null, passe: null, torre: null }, stock: null, detail: null
   };
   // Só o adaptador local pode atestar a identidade do documento e da view.
   if (view !== 'current') return row;
@@ -64,8 +119,10 @@ function accountOf(i, asOf, { viewState, gameStates, monitor, dailyOf, estoque }
   } else if (sample.online === true && row.ageMs !== null && row.ageMs < FRESH) {
     row.presence = 'online';
     row.place = pick(sample.place, PLACES);
-    row.session = sessionOf(game.summary?.());
+    const reading = game.mobileReading?.();
+    row.session = sessionOf(game.summary?.(), reading);
     row.stock = stockOf(estoque?.(i));
+    row.detail = detailOf(row.place, sample, reading, asOf, frame);
   }
   return row;
 }
