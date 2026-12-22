@@ -22,12 +22,16 @@ const pausa = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 function criarServidor(opcoes) {
   opcoes = opcoes || {};
+  const relogio = opcoes.now || (() => Date.now());
+  const cotaPorMinuto = typeof opcoes.cotaPorMinuto === 'number' ? opcoes.cotaPorMinuto : 0;
   const auth = createMobileAuth({
     origin: ORIGEM,
-    now: opcoes.now || (() => Date.now()),
+    now: relogio,
     monotonic: opcoes.monotonic || (() => performance.now())
   });
   const pedidos = [];
+  const registrosCota = [];
+  let estouros = 0;
   let snapshotAtual = clone(opcoes.snapshot || four);
   let forcar = null;
 
@@ -57,7 +61,21 @@ function criarServidor(opcoes) {
 
   function transporte(caminho, init) {
     const corpo = JSON.parse(init.body);
-    pedidos.push({ caminho, init, corpo });
+    const quando = relogio();
+    pedidos.push({ caminho, init, corpo, quando });
+    if (cotaPorMinuto && (caminho === '/api/v1/challenge' || caminho === '/api/v1/snapshot')) {
+      while (registrosCota.length && quando - registrosCota[0] >= 60000) registrosCota.shift();
+      if (registrosCota.length >= cotaPorMinuto) {
+        estouros++;
+        const retry = Math.max(1, Math.ceil((registrosCota[0] + 60000 - quando) / 1000));
+        return Promise.resolve({
+          status: 429,
+          headers: { get(nome) { return nome === 'Retry-After' ? String(retry) : null; } },
+          json() { return Promise.resolve({ error: 'denied' }); }
+        });
+      }
+      registrosCota.push(quando);
+    }
     const resposta = tratar(caminho, corpo);
     return Promise.resolve({
       status: resposta.status,
@@ -77,6 +95,7 @@ function criarServidor(opcoes) {
   return {
     auth,
     pedidos,
+    get estouros() { return estouros; },
     transporte,
     abrirCodigo,
     definirSnapshot(valor) { snapshotAtual = clone(valor); },
@@ -125,6 +144,38 @@ function criarClienteDeTeste(servidor, extras) {
     limiteAprovacaoMs: extras.limiteAprovacaoMs || 2000
   });
   return { cliente, armazenamento, janela };
+}
+
+// Relógio falso com dormir que avança o tempo virtual na hora.
+function criarRelogioFalso(inicio) {
+  const relogio = {
+    valor: inicio || 1_000_000,
+    dormidas: [],
+    dormir(ms) {
+      relogio.dormidas.push(ms);
+      relogio.valor += ms;
+      return Promise.resolve();
+    }
+  };
+  return relogio;
+}
+
+// Cliente sem sobrescrever o intervalo/limite padrão (6000 ms / 60 s).
+function criarClienteDeAprovacao(servidor, extras) {
+  extras = extras || {};
+  const armazenamento = extras.armazenamento || criarArmazenamento();
+  const janela = extras.janela || {};
+  const relogio = extras.relogio || criarRelogioFalso();
+  const cliente = MobileClient.criarCliente({
+    origem: ORIGEM,
+    subtle: globalThis.crypto.subtle,
+    transporte: servidor.transporte,
+    armazenamento,
+    janela,
+    agora: extras.agora || (() => relogio.valor),
+    dormir: extras.dormir || relogio.dormir
+  });
+  return { cliente, armazenamento, janela, relogio };
 }
 
 async function parearAprovado(servidor, extras) {
@@ -282,6 +333,174 @@ test('polling de aprovação: espera aprovação que chega depois e respeita can
   assert.equal(expirado.estado, 'expirado');
   assert.equal(ctx3.cliente.pareado(), false);
   assert.equal(ctx3.armazenamento.dados.size, 0);
+});
+
+test('espera de aprovação: intervalo padrão de 6 s nunca passa de 24 requisições/min contra mobile-auth real', async () => {
+  const relogio = criarRelogioFalso(1_000_000);
+  const servidor = criarServidor({
+    now: () => relogio.valor,
+    monotonic: () => relogio.valor,
+    cotaPorMinuto: 24
+  });
+  const ctx = criarClienteDeAprovacao(servidor, { relogio });
+  const inicio = await ctx.cliente.criarPareamento(servidor.abrirCodigo());
+  const resultado = await ctx.cliente.aguardarAprovacao();
+  assert.equal(resultado.estado, 'expirado');
+  assert.equal(inicio.estado, 'aguardando');
+  assert.equal(ctx.armazenamento.dados.size, 0);
+  assert.equal(servidor.estouros, 0, 'cliente nunca estoura a cota de 24/min');
+  const requisicoes = servidor.pedidos.filter(p =>
+    p.caminho === '/api/v1/challenge' || p.caminho === '/api/v1/snapshot');
+  assert.equal(requisicoes.length, 20, '10 tentativas de 2 requisições em 60 s');
+  for (const p of requisicoes) {
+    const janela = requisicoes.filter(q => q.quando >= p.quando && q.quando < p.quando + 60000);
+    assert.ok(janela.length <= 24, 'no máximo 24 requisições em qualquer janela de 60 s');
+  }
+  assert.ok(ctx.relogio.dormidas.every(ms => ms === 6000), 'intervalo padrão de 6000 ms');
+});
+
+test('429 na espera: respeita Retry-After sem insistir e não gasta tentativa extra', async () => {
+  const relogio = criarRelogioFalso(1_000_000);
+  const servidor = criarServidor({
+    now: () => relogio.valor,
+    monotonic: () => relogio.valor
+  });
+  const ctx = criarClienteDeAprovacao(servidor, { relogio });
+  const inicio = await ctx.cliente.criarPareamento(servidor.abrirCodigo());
+  assert.equal(servidor.auth.decide(inicio.deviceId, true), true);
+  let primeira = true;
+  servidor.forcar(caminho => {
+    if (caminho === '/api/v1/challenge' && primeira) {
+      primeira = false;
+      return { status: 429, body: { error: 'denied' }, headers: { 'Retry-After': '30' } };
+    }
+    return null;
+  });
+  const resultado = await ctx.cliente.aguardarAprovacao();
+  assert.equal(resultado.estado, 'aprovado');
+  const desafios = servidor.pedidos.filter(p => p.caminho === '/api/v1/challenge');
+  assert.equal(desafios.length, 2, 'uma tentativa após o Retry-After');
+  assert.ok(desafios[1].quando - desafios[0].quando >= 30000);
+  assert.equal(ctx.relogio.dormidas[0], 30000, 'espera o Retry-After inteiro');
+  assert.equal(servidor.pedidos.filter(p => p.caminho === '/api/v1/snapshot').length, 1);
+  assert.equal(ctx.armazenamento.dados.size, 1);
+});
+
+test('botão "Já aprovei": verificarAprovacao faz uma tentativa imediata e para depois de aprovar', async () => {
+  const relogio = criarRelogioFalso(1_000_000);
+  const servidor = criarServidor({
+    now: () => relogio.valor,
+    monotonic: () => relogio.valor
+  });
+  const ctx = criarClienteDeAprovacao(servidor, { relogio });
+  const inicio = await ctx.cliente.criarPareamento(servidor.abrirCodigo());
+  const primeira = await ctx.cliente.verificarAprovacao();
+  assert.equal(primeira.estado, 'aguardando');
+  assert.equal(servidor.pedidos.filter(p => p.caminho === '/api/v1/challenge').length, 1);
+  assert.equal(servidor.pedidos.filter(p => p.caminho === '/api/v1/snapshot').length, 1);
+  assert.equal(ctx.cliente.pareado(), false);
+  assert.equal(ctx.armazenamento.dados.size, 0);
+
+  assert.equal(servidor.auth.decide(inicio.deviceId, true), true);
+  const segunda = await ctx.cliente.verificarAprovacao();
+  assert.equal(segunda.estado, 'aprovado');
+  assert.deepEqual(segunda.snapshot, four);
+  assert.equal(ctx.cliente.pareado(), true);
+  assert.equal(ctx.armazenamento.dados.size, 1);
+
+  const antes = servidor.pedidos.length;
+  const terceira = await ctx.cliente.verificarAprovacao();
+  assert.equal(terceira.estado, 'aprovado');
+  assert.equal(servidor.pedidos.length, antes, 'após aprovar não faz tentativa extra');
+});
+
+test('tentativas manuais respeitam a cota de 24/min e o Retry-After', async () => {
+  const relogio = criarRelogioFalso(1_000_000);
+  const servidor = criarServidor({
+    now: () => relogio.valor,
+    monotonic: () => relogio.valor,
+    cotaPorMinuto: 24
+  });
+  const ctx = criarClienteDeAprovacao(servidor, { relogio });
+  await ctx.cliente.criarPareamento(servidor.abrirCodigo());
+  for (let i = 0; i < 12; i++) {
+    const resultado = await ctx.cliente.verificarAprovacao();
+    assert.equal(resultado.estado, 'aguardando');
+  }
+  const contadas = () => servidor.pedidos.filter(p =>
+    p.caminho === '/api/v1/challenge' || p.caminho === '/api/v1/snapshot');
+  assert.equal(contadas().length, 24);
+  assert.equal(servidor.estouros, 0);
+  const bloqueada = await ctx.cliente.verificarAprovacao();
+  assert.equal(bloqueada.estado, 'aguardando');
+  assert.ok(bloqueada.retryAfterMs > 0, 'informa quanto falta para liberar a cota');
+  assert.equal(contadas().length, 24, 'não chama a rede com a cota cheia');
+
+  relogio.valor += 60000;
+  const depois = await ctx.cliente.verificarAprovacao();
+  assert.equal(depois.estado, 'aguardando');
+  assert.equal(contadas().length, 26);
+});
+
+test('"Já aprovei" em 429: uma requisição, respeita Retry-After e não insiste', async () => {
+  const relogio = criarRelogioFalso(1_000_000);
+  const servidor = criarServidor({
+    now: () => relogio.valor,
+    monotonic: () => relogio.valor
+  });
+  const ctx = criarClienteDeAprovacao(servidor, { relogio });
+  await ctx.cliente.criarPareamento(servidor.abrirCodigo());
+  servidor.forcar(caminho => (caminho === '/api/v1/challenge'
+    ? { status: 429, body: { error: 'denied' }, headers: { 'Retry-After': '20' } }
+    : null));
+  const contadas = () => servidor.pedidos.filter(p =>
+    p.caminho === '/api/v1/challenge' || p.caminho === '/api/v1/snapshot');
+  const primeira = await ctx.cliente.verificarAprovacao();
+  assert.equal(primeira.estado, 'aguardando');
+  assert.equal(primeira.retryAfterMs, 20000);
+  assert.equal(contadas().length, 1);
+  const segunda = await ctx.cliente.verificarAprovacao();
+  assert.equal(segunda.estado, 'aguardando');
+  assert.equal(contadas().length, 1, 'não insiste durante o Retry-After');
+
+  relogio.valor += 20000;
+  servidor.forcar(null);
+  const terceira = await ctx.cliente.verificarAprovacao();
+  assert.equal(terceira.estado, 'aguardando');
+  assert.equal(contadas().length, 3, 'volta com um desafio e um snapshot');
+});
+
+test('cancelar durante o Retry-After para a espera e não faz novas requisições', async () => {
+  const relogio = criarRelogioFalso(1_000_000);
+  const servidor = criarServidor({
+    now: () => relogio.valor,
+    monotonic: () => relogio.valor
+  });
+  let dormiuMs = 0;
+  const dormir = (ms, sinal) => new Promise(resolve => {
+    dormiuMs = ms;
+    if (!sinal) return;
+    if (sinal.aborted) { resolve(); return; }
+    sinal.addEventListener('abort', () => resolve(), { once: true });
+  });
+  const ctx = criarClienteDeAprovacao(servidor, { relogio, dormir });
+  const inicio = await ctx.cliente.criarPareamento(servidor.abrirCodigo());
+  assert.equal(servidor.auth.decide(inicio.deviceId, false), false);
+  servidor.forcar(caminho => (caminho === '/api/v1/challenge'
+    ? { status: 429, body: { error: 'denied' }, headers: { 'Retry-After': '45' } }
+    : null));
+  const controle = new AbortController();
+  const espera = ctx.cliente.aguardarAprovacao({ sinal: controle.signal });
+  for (let i = 0; i < 100 && dormiuMs === 0; i++) await pausa(2);
+  assert.equal(dormiuMs, 45000);
+  const antes = servidor.pedidos.length;
+  controle.abort();
+  const resultado = await espera;
+  assert.equal(resultado.estado, 'cancelado');
+  assert.equal(ctx.cliente.pareado(), false);
+  assert.equal(ctx.armazenamento.dados.size, 0);
+  await pausa(15);
+  assert.equal(servidor.pedidos.length, antes, 'cancelou e não pediu mais nada');
 });
 
 test('replay: nonce é de uso único; a mesma prova assinada é recusada pelo servidor', async () => {
@@ -666,7 +885,13 @@ test('tela de pareamento: código, aguardando com impressão, aprovado e negado/
   assert.equal(textoAguardando.includes('Aguardando aprovação no PC. Compare a impressão da chave.'), false);
   assert.equal(textoAguardando.includes('A1B2-C3D4-E5F6-0718'), true);
   assert.equal(textoAguardando.includes('Impressão da chave'), true);
-  const cancelar = acharPorTag(domAguardando, 'button')[0];
+  assert.equal(textoAguardando.includes('Aprove no PC; verificando a cada 6 s'), true);
+  const botoesAguardando = acharPorTag(domAguardando, 'button');
+  const jaAprovei = botoesAguardando.find(b => b.getAttribute('data-acao') === 'japrovei');
+  assert.ok(jaAprovei, 'botão "Já aprovei" presente');
+  assert.equal(jaAprovei.textContent, 'Já aprovei');
+  const cancelar = botoesAguardando.find(b => b.getAttribute('data-acao') === 'cancelar');
+  assert.ok(cancelar, 'botão "Cancelar" presente');
   assert.equal(cancelar.getAttribute('data-acao'), 'cancelar');
   assert.equal(cancelar.textContent, 'Cancelar');
   const aguardandoCanario = app.renderPareamento({
@@ -782,6 +1007,60 @@ test('main com cliente assinado: fluxo de pareamento pela tela, resumo e botão 
     assert.equal(textoDe(tela).includes('despareado'), true);
     assert.equal(textoDe(tela).includes('Conta 1'), false);
     assert.equal(botaoDesparear.hidden, true);
+  } finally {
+    controle.parar();
+  }
+});
+
+test('tela aguardando: "Já aprovei" faz uma tentativa e aprova sem esperar o intervalo', async () => {
+  const servidor = criarServidor();
+  const armazenamento = criarArmazenamento();
+  const doc = documentoFalso();
+  const tela = elementoFalso('main', null, doc);
+  const anuncio = { textContent: '' };
+  doc.getElementById = id => (id === 'tela' ? tela : id === 'anuncio' ? anuncio : null);
+  const win = {
+    location: { origin: ORIGEM },
+    hidden: false,
+    visibilityState: 'visible',
+    addEventListener() {},
+    removeEventListener() {}
+  };
+  const cliente = MobileClient.criarCliente({
+    origem: ORIGEM,
+    subtle: globalThis.crypto.subtle,
+    transporte: servidor.transporte,
+    armazenamento,
+    janela: win,
+    agora: () => 1_000_000,
+    intervaloAprovacaoMs: 60000,
+    limiteAprovacaoMs: 120000
+  });
+  const controle = app.iniciarNaPagina(win, doc, { cliente });
+  try {
+    await controle.pronto;
+    const entrada = acharPorTag(tela, 'input')[0];
+    entrada.value = servidor.abrirCodigo();
+    const parear = acharPorTag(tela, 'button').find(b => b.getAttribute('data-acao') === 'parear');
+    tela.emitir('click', { target: parear });
+    for (let i = 0; i < 100 && !servidor.auth.approval(); i++) await pausa(2);
+    const pendente = servidor.auth.approval();
+    assert.ok(pendente, 'pedido chegou ao servidor');
+    assert.equal(tela.getAttribute('data-passo'), 'aguardando');
+    const jaAprovei = acharPorTag(tela, 'button').find(b => b.getAttribute('data-acao') === 'japrovei');
+    assert.ok(jaAprovei, 'botão manual presente');
+    // Ainda pendente: uma tentativa manual não muda de tela nem apaga a identidade.
+    tela.emitir('click', { target: jaAprovei });
+    for (let i = 0; i < 100 && servidor.pedidos.filter(p => p.caminho === '/api/v1/snapshot').length < 1; i++) await pausa(2);
+    assert.equal(tela.getAttribute('data-passo'), 'aguardando');
+    assert.equal(servidor.pedidos.filter(p => p.caminho === '/api/v1/snapshot').length, 1);
+    await pausa(20); // deixa a tentativa manual terminar antes do próximo clique
+
+    assert.equal(servidor.auth.decide(pendente.deviceId, true), true);
+    tela.emitir('click', { target: jaAprovei });
+    for (let i = 0; i < 200 && tela.getAttribute('data-passo') !== 'aprovado'; i++) await pausa(2);
+    assert.equal(tela.getAttribute('data-passo'), 'aprovado');
+    assert.equal(cliente.pareado(), true);
   } finally {
     controle.parar();
   }

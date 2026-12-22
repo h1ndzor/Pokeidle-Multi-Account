@@ -13,6 +13,7 @@
   const NS_SVG = 'http://www.w3.org/2000/svg';
   const LIMITE_MS = 15000;
   const INTERVALO_MS = 10000;
+  const INTERVALO_APROVACAO_SEGUNDOS = 6;
 
   function mapa(objeto) {
     const m = Object.create(null);
@@ -518,8 +519,9 @@
           no('code', { class: 'impressao', 'aria-label': 'Impressão da chave ' + impressao }, [impressao])
         ]),
         no('p', { class: 'ajuda' }, [
-          'No PC, confirme que a impressão é igual e aprove o pareamento. O código expira em 90 segundos.'
+          'Aprove no PC; verificando a cada ' + INTERVALO_APROVACAO_SEGUNDOS + ' s. O código expira em 90 segundos.'
         ]),
+        no('button', { class: 'botao', type: 'button', 'data-acao': 'japrovei' }, ['Já aprovei']),
         no('button', { class: 'botao botao-secundario', type: 'button', 'data-acao': 'cancelar' }, ['Cancelar'])
       ]);
   }
@@ -861,6 +863,16 @@
       mostrar(renderPareamento({ passo: 'negado', motivo: motivo }));
     }
 
+    function mostrarAprovado() {
+      if (timerAprovado || controlador) return;
+      mostrar(renderPareamento({ passo: 'aprovado' }));
+      mostrarDesparear(true);
+      timerAprovado = setTimeout(function () {
+        timerAprovado = null;
+        if (!controlador) iniciarLeitura();
+      }, 900);
+    }
+
     function arvoreDeErro(erro, agoraLocal) {
       const codigo = erro && erro.code;
       if (codigo === 'nao-autorizado' || codigo === 'nao-pareado') {
@@ -913,7 +925,7 @@
       emPareamento = true;
       cancelarEspera();
       if (typeof AbortController === 'function') controladorEspera = new AbortController();
-      const sinal = controladorEspera ? controladorEspera.sinal : null;
+      const sinal = controladorEspera ? controladorEspera.signal : null;
       try {
         const inicio = await cliente.criarPareamento(codigo, {
           aoGerarChave: function (info) {
@@ -929,12 +941,7 @@
         mostrarAguardando(inicio && inicio.impressao);
         const resultado = await cliente.aguardarAprovacao({ sinal: sinal });
         if (resultado && resultado.estado === 'aprovado') {
-          mostrar(renderPareamento({ passo: 'aprovado' }));
-          mostrarDesparear(true);
-          timerAprovado = setTimeout(function () {
-            timerAprovado = null;
-            if (!controlador) iniciarLeitura();
-          }, 900);
+          mostrarAprovado();
         } else if (resultado && resultado.estado === 'cancelado') {
           mostrarNegado('cancelado');
         } else if (resultado && resultado.estado === 'expirado') {
@@ -955,6 +962,24 @@
         }
       } finally {
         emPareamento = false;
+      }
+    }
+
+    let verificandoAgora = false;
+
+    async function verificarAprovacaoAgora() {
+      if (verificandoAgora) return;
+      verificandoAgora = true;
+      try {
+        const resultado = await cliente.verificarAprovacao();
+        if (resultado && resultado.estado === 'aprovado') {
+          mostrarAprovado();
+          cancelarEspera();
+        }
+      } catch (erro) {
+        /* a espera automática continua */
+      } finally {
+        verificandoAgora = false;
       }
     }
 
@@ -979,6 +1004,8 @@
         parear(codigo);
       } else if (acao === 'cancelar') {
         cancelarEspera();
+      } else if (acao === 'japrovei') {
+        verificarAprovacaoAgora();
       } else if (acao === 'continuar') {
         if (timerAprovado) { clearTimeout(timerAprovado); timerAprovado = null; }
         iniciarLeitura();

@@ -27,9 +27,18 @@ que pareia o aparelho, assina as leituras com P-256 e pluga
     `{deviceId}`; 401 = código errado/negado; 429 = espera; 403/421 = origem);
   - `aguardarAprovacao({sinal, intervaloMs, limiteMs})`: o contrato não tem
     rota de consulta de status; após confirmar a impressão no PC, o cliente
-    tenta uma leitura completa (novo desafio + snapshot) a cada ~2 s, até o
+    tenta uma leitura completa (novo desafio + snapshot) a cada 6 s, até o
     limite de 60 s, e para ao cancelar (`AbortController`). 401 durante a
-    pendência é esperado; o sucesso grava a identidade na hora;
+    pendência é esperado; o sucesso grava a identidade na hora. O cliente
+    aplica a mesma cota do servidor/auth (24 requisições por aparelho em
+    60 s, contando desafio e snapshot): com 6 s são ~20 req/min e nenhuma
+    tentativa passa da cota. Em 429, respeita o `Retry-After` sem insistir
+    e sem gastar tentativa; ao aprovar ou negar, não faz tentativa extra;
+  - `verificarAprovacao()`: usada pelo botão "Já aprovei". Faz UMA tentativa
+    imediata (desafio + snapshot), também limitada pela cota local de 24/min
+    e pelo `Retry-After`. Devolve `aguardando` (ainda pendente ou em espera),
+    `aprovado` (com snapshot, grava a identidade) ou `erro`; depois de
+    aprovado não fala mais com o servidor;
   - `lerSnapshot()`: `POST /api/v1/challenge {deviceId, op:"snapshot"}` →
     `POST /api/v1/snapshot {deviceId, nonce, signature}`. A mensagem assinada
     é exatamente `['pokeidle-mobile-v1', location.origin, deviceId, 'snapshot',
@@ -46,7 +55,8 @@ que pareia o aparelho, assina as leituras com P-256 e pluga
     URL, cookies ou `localStorage`.
 - `src/mobile-web/app.js`: `render(snapshot, agora)` puro (árvore de nós),
   `renderCarregando()`, `renderPareamento(estado)` (código, aguardando com
-  impressão, aprovado, negado/expirado), `aplicar(raiz, arvore)` (DOM via
+  impressão, "Já aprovei" e "Cancelar", aprovado, negado/expirado),
+  `aplicar(raiz, arvore)` (DOM via
   `createElement`/`createTextNode`/`setAttribute`), `iniciarAtualizacao(...)`
   e `iniciarNaPagina(win, doc, opcoes)`. Sem `MobileClient`, mantém a tela
   legada de pareamento visual; com `MobileClient`, cria o cliente, mostra o
@@ -61,7 +71,9 @@ que pareia o aparelho, assina as leituras com P-256 e pluga
 - `tests/mobile-client.test.js`: cliente contra um servidor falso que usa
   `src/mobile-auth.js` real (assinaturas verificadas de verdade), replay,
   401/429/403/421, locked, chave não exportável, IndexedDB falso, index-only
-  no armazenamento, telas de pareamento e integração com o `main`.
+  no armazenamento, cota de 24 req/min com relógio falso, `Retry-After` na
+  espera e no botão manual, tentativa única, cancelamento, telas de
+  pareamento e integração com o `main`.
 
 Fontes do sistema: a CSP do estudo não lista `font-src`, então `default-src
 'none'` bloquearia arquivos de fonte; por isso a tela usa a pilha do sistema.
@@ -114,6 +126,21 @@ e volta ao pareamento, sem falar com o servidor.
   de senha, desligamento/ reinício) e apaga apenas a tela/dados; não há resposta
   em cache.
 
+## Espera de aprovação e cota (24 req/min por aparelho)
+
+- `mobile-auth.js` cobra no máximo 24 requisições por aparelho em 60 s; cada
+  tentativa de leitura gasta um `challenge` e um `snapshot` (2 requisições).
+- A espera padrão é de 6 s entre tentativas (20 req/min) e 60 s no total,
+  cancelável pelo botão "Cancelar" ou por `AbortController`.
+- O cliente controla a mesma janela deslizante de 24 requisições por 60 s;
+  ao encher a cota, não chama a rede e informa `retryAfterMs`.
+- "Já aprovei" faz uma única tentativa imediata, sem esperar o próximo ciclo
+  de 6 s, respeitando a cota e o `Retry-After`. Se ainda não houver aprovação,
+  a tela continua aguardando.
+- Em 429 (ou cota local), o cliente espera o `Retry-After` inteiro, sem
+  insistir e sem gastar tentativa extra. Depois de aprovado ou negado, não
+  faz nova tentativa.
+
 ## Comportamento do controlador
 
 - Busca imediata ao ficar visível e a cada 10 s com a aba visível.
@@ -155,7 +182,7 @@ e volta ao pareamento, sem falar com o servidor.
 | Contas | `contas` | 1–4 cartões + avisos recentes |
 | Erro/rede/obsoleto | `erro` | "Sem conexão" + "Tentar de novo", sem dados |
 | Pareamento (código) | `pareamento` + `data-passo="codigo"` | campo de 8 dígitos + "Parear" |
-| Pareamento (aguardando) | `pareamento` + `data-passo="aguardando"` | impressão da chave + "Cancelar" |
+| Pareamento (aguardando) | `pareamento` + `data-passo="aguardando"` | impressão da chave + "Aprove no PC; verificando a cada 6 s" + "Já aprovei" + "Cancelar" |
 | Pareamento (aprovado) | `pareamento` + `data-passo="aprovado"` | "Aparelho pareado" + "Ver resumo" |
 | Pareamento (negado/expirado) | `pareamento` + `data-passo="negado"` | motivo fixo + "Tentar novamente" |
 

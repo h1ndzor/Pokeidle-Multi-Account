@@ -19,6 +19,11 @@
   const CHAVE = 'atual';
   const NOME_BANCO = 'pokeidle-mobile-v1';
   const SPKI_PREFIX = [0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01];
+  // Cota do servidor/auth: 24 requisições por aparelho em 60 s (cada
+  // tentativa de leitura gasta challenge + snapshot). O cliente se limita
+  // à mesma janela para não se autobloquear com 401/429.
+  const LIMITE_REQUISICOES = 24;
+  const JANELA_REQUISICOES_MS = 60000;
 
   function criarErro(codigo, extras) {
     const erro = new Error(codigo);
@@ -208,13 +213,38 @@
         if (sinal) sinal.addEventListener('abort', aoAbortar);
       });
     };
-    const intervaloAprovacaoMs = typeof opcoes.intervaloAprovacaoMs === 'number' ? opcoes.intervaloAprovacaoMs : 2000;
+    const intervaloAprovacaoMs = typeof opcoes.intervaloAprovacaoMs === 'number' ? opcoes.intervaloAprovacaoMs : 6000;
     const limiteAprovacaoMs = typeof opcoes.limiteAprovacaoMs === 'number' ? opcoes.limiteAprovacaoMs : 60000;
     const tempoLimiteMs = typeof opcoes.tempoLimiteMs === 'number' ? opcoes.tempoLimiteMs : 12000;
 
     let identidade = null;
     let aprovado = false;
     let esperaAte = 0;
+    let requisicoes = [];
+    let tentativaEmCurso = false;
+
+    function podarRequisicoes(agoraAtual) {
+      while (requisicoes.length && agoraAtual - requisicoes[0] >= JANELA_REQUISICOES_MS) {
+        requisicoes.shift();
+      }
+    }
+
+    // Retorna 0 se ainda cabe `necessarias` requisições na janela de 60 s;
+    // senão, o tempo (ms) até liberar tantas vagas quantas faltarem.
+    function esperaPorCota(necessarias) {
+      const agoraAtual = agora();
+      podarRequisicoes(agoraAtual);
+      const excedente = requisicoes.length + necessarias - LIMITE_REQUISICOES;
+      if (excedente <= 0) return 0;
+      const indice = excedente - 1;
+      return Math.max(1, JANELA_REQUISICOES_MS - (agoraAtual - requisicoes[indice]));
+    }
+
+    function contarRequisicao() {
+      const agoraAtual = agora();
+      podarRequisicoes(agoraAtual);
+      requisicoes.push(agoraAtual);
+    }
 
     function removerFetch() {
       if (!janela) return;
@@ -254,6 +284,14 @@
       if (agora() < esperaAte) {
         return Promise.reject(criarErro('limite', { retryAfterMs: esperaAte - agora() }));
       }
+      const contaCota = caminho === '/api/v1/challenge' || caminho === '/api/v1/snapshot';
+      if (contaCota) {
+        const esperaCota = esperaPorCota(1);
+        if (esperaCota > 0) {
+          esperaAte = Math.max(esperaAte, agora() + esperaCota);
+          return Promise.reject(criarErro('limite', { retryAfterMs: esperaCota }));
+        }
+      }
       if (!subtle) return Promise.reject(criarErro('rede'));
       const init = {
         method: 'POST',
@@ -266,6 +304,7 @@
       };
       let promessa;
       try {
+        if (contaCota) contarRequisicao();
         promessa = Promise.resolve(transporte(caminho, init));
       } catch (erro) {
         return Promise.reject(criarErro('rede'));
@@ -333,6 +372,11 @@
     async function tentarLeitura(pendente) {
       if (!identidade) throw criarErro('nao-pareado');
       if (!subtle) throw criarErro('rede');
+      const esperaCota = esperaPorCota(2);
+      if (esperaCota > 0) {
+        esperaAte = Math.max(esperaAte, agora() + esperaCota);
+        throw criarErro('limite', { retryAfterMs: esperaCota });
+      }
       const deviceId = identidade.deviceId;
       const desafio = await requisitar('/api/v1/challenge', { deviceId: deviceId, op: 'snapshot' });
       if (desafio.status === 401) {
@@ -426,6 +470,8 @@
       }
       identidade = { deviceId: corpo.deviceId, privateKey: par.privateKey, publicKey: publicKey };
       aprovado = false;
+      requisicoes = [];
+      esperaAte = 0;
       return { estado: 'aguardando', deviceId: corpo.deviceId, impressao: impressao };
     }
 
@@ -441,6 +487,7 @@
       const intervalo = typeof opcoesEspera.intervaloMs === 'number' ? opcoesEspera.intervaloMs : intervaloAprovacaoMs;
       const inicio = agora();
       while (true) {
+        if (aprovado && identidade) return { estado: 'aprovado' };
         if (sinal && sinal.aborted) {
           await cancelarPendente();
           return { estado: 'cancelado' };
@@ -449,8 +496,26 @@
           await cancelarPendente();
           return { estado: 'expirado' };
         }
+        // Retry-After (ou cota local): espera o prazo sem insistir nem gastar
+        // tentativa; o relógio de 60 s continua correndo.
+        if (agora() < esperaAte) {
+          const restanteEspera = limite - (agora() - inicio);
+          await dormir(Math.min(esperaAte - agora(), restanteEspera), sinal);
+          continue;
+        }
         try {
-          const snapshot = await tentarLeitura(true);
+          if (tentativaEmCurso) {
+            const restanteOcupado = limite - (agora() - inicio);
+            await dormir(Math.min(intervalo, Math.max(1, restanteOcupado)), sinal);
+            continue;
+          }
+          tentativaEmCurso = true;
+          let snapshot;
+          try {
+            snapshot = await tentarLeitura(true);
+          } finally {
+            tentativaEmCurso = false;
+          }
           if (!aprovado) await marcarAprovado();
           return { estado: 'aprovado', snapshot: snapshot };
         } catch (erro) {
@@ -463,7 +528,7 @@
             }
             let espera = intervalo;
             if (codigo === 'limite' && typeof erro.retryAfterMs === 'number' && erro.retryAfterMs > 0) {
-              espera = Math.min(erro.retryAfterMs, Math.max(intervalo, 1000));
+              espera = Math.max(intervalo, erro.retryAfterMs);
             }
             await dormir(Math.min(espera, restante), sinal);
             continue;
@@ -475,9 +540,35 @@
       }
     }
 
+    // Botão "Já aprovei": uma única tentativa imediata, respeitando a cota
+    // local e o Retry-After. Não insiste e não age depois de aprovado.
+    async function verificarAprovacao() {
+      if (!identidade) return { estado: 'nao-pareado' };
+      if (aprovado) return { estado: 'aprovado' };
+      if (tentativaEmCurso) return { estado: 'aguardando' };
+      tentativaEmCurso = true;
+      let snapshot;
+      try {
+        snapshot = await tentarLeitura(true);
+      } catch (erro) {
+        const codigo = erro && erro.code;
+        if (codigo === 'nao-autorizado' || codigo === 'rede') return { estado: 'aguardando' };
+        if (codigo === 'limite') {
+          return { estado: 'aguardando', retryAfterMs: erro.retryAfterMs || intervaloAprovacaoMs };
+        }
+        if (codigo === 'nao-pareado') return { estado: 'nao-pareado' };
+        return { estado: 'erro', code: codigo || 'resposta' };
+      } finally {
+        tentativaEmCurso = false;
+      }
+      if (!aprovado) await marcarAprovado();
+      return { estado: 'aprovado', snapshot: snapshot };
+    }
+
     async function desparear() {
       await esquecerLocal();
       esperaAte = 0;
+      requisicoes = [];
     }
 
     function pareado() {
@@ -494,6 +585,7 @@
       pareado: pareado,
       criarPareamento: criarPareamento,
       aguardarAprovacao: aguardarAprovacao,
+      verificarAprovacao: verificarAprovacao,
       lerSnapshot: lerSnapshot,
       desparear: desparear,
       impressao: impressao,
