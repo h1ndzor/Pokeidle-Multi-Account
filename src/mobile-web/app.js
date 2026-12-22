@@ -1280,6 +1280,10 @@
     let ultimoAnuncio = '';
 
     function mostrar(arvore) {
+      const entradaAnterior = acharEntrada(tela);
+      if (entradaAnterior && typeof entradaAnterior === 'object' && 'value' in entradaAnterior) {
+        entradaAnterior.value = '';
+      }
       aplicar(tela, arvore);
       const texto = (arvore && arvore.attrs && arvore.attrs['data-anuncio']) || '';
       if (anuncio && texto && texto !== ultimoAnuncio) {
@@ -1330,6 +1334,10 @@
     let controladorEspera = null;
     let timerAprovado = null;
     let emPareamento = false;
+    let verificandoAgora = false;
+    let geracaoPareamento = 0;
+    let fluxoPronto = false;
+    let ativoCliente = true;
 
     function mostrarDesparear(visivel) {
       if (!botaoDesparear) return;
@@ -1350,6 +1358,11 @@
     }
 
     function mostrarNegado(motivo) {
+      geracaoPareamento++;
+      emPareamento = false;
+      verificandoAgora = false;
+      cancelarEspera();
+      if (timerAprovado) { clearTimeout(timerAprovado); timerAprovado = null; }
       mostrar(renderPareamento({ passo: 'negado', motivo: motivo }));
     }
 
@@ -1410,19 +1423,85 @@
       }
     }
 
+    function limparPendente() {
+      if (!cliente || typeof cliente.cancelarPareamento !== 'function') return Promise.resolve();
+      try {
+        const pendente = cliente.cancelarPareamento();
+        return pendente && typeof pendente.then === 'function' ? pendente : Promise.resolve();
+      } catch (erro) {
+        return Promise.resolve();
+      }
+    }
+
+    // Volta ao passo inicial do pareamento sem guardar o código digitado.
+    function reiniciarPareamento() {
+      const estavaPareando = emPareamento;
+      geracaoPareamento++;
+      emPareamento = false;
+      verificandoAgora = false;
+      cancelarEspera();
+      if (estavaPareando) limparPendente();
+      if (timerAprovado) { clearTimeout(timerAprovado); timerAprovado = null; }
+      if (controlador) {
+        controlador.parar();
+        controlador = null;
+      }
+      mostrarDesparear(false);
+      if (anuncio) anuncio.textContent = '';
+      ultimoAnuncio = '';
+      mostrar(renderPareamento({ passo: 'codigo', erro: null }));
+    }
+
+    function ocultarPareamento() {
+      cancelarEspera();
+      if (timerAprovado) { clearTimeout(timerAprovado); timerAprovado = null; }
+      if (anuncio) anuncio.textContent = '';
+      ultimoAnuncio = '';
+      if (!controlador) reiniciarPareamento();
+    }
+
+    function aoMudarVisibilidadeCliente() {
+      if (!ativoCliente) return;
+      if (doc.hidden === true || doc.visibilityState === 'hidden') ocultarPareamento();
+    }
+
+    function aoPageHideCliente() {
+      if (!ativoCliente) return;
+      ocultarPareamento();
+    }
+
+    function aoPageShowCliente() {
+      if (!ativoCliente || !fluxoPronto) return;
+      if (controlador) return;
+      if (cliente && typeof cliente.pareado === 'function' && cliente.pareado()) {
+        iniciarLeitura();
+        return;
+      }
+      if (tela.getAttribute('data-estado') !== 'pareamento' ||
+          tela.getAttribute('data-passo') !== 'codigo') {
+        reiniciarPareamento();
+      }
+    }
+
     async function parear(codigo) {
       if (emPareamento) return;
       emPareamento = true;
+      const minhaGeracao = geracaoPareamento;
       cancelarEspera();
       if (typeof AbortController === 'function') controladorEspera = new AbortController();
       const sinal = controladorEspera ? controladorEspera.signal : null;
       try {
         const inicio = await cliente.criarPareamento(codigo, {
           aoGerarChave: function (info) {
+            if (minhaGeracao !== geracaoPareamento) return;
             if (sinal && sinal.aborted) return;
             mostrarAguardando(info && info.impressao);
           }
         });
+        if (minhaGeracao !== geracaoPareamento) {
+          await limparPendente();
+          return;
+        }
         if (sinal && sinal.aborted) {
           try { await cliente.desparear(); } catch (erro) { /* ignora */ }
           mostrarNegado('cancelado');
@@ -1430,6 +1509,10 @@
         }
         mostrarAguardando(inicio && inicio.impressao);
         const resultado = await cliente.aguardarAprovacao({ sinal: sinal });
+        if (minhaGeracao !== geracaoPareamento) {
+          await limparPendente();
+          return;
+        }
         if (resultado && resultado.estado === 'aprovado') {
           mostrarAprovado();
         } else if (resultado && resultado.estado === 'cancelado') {
@@ -1442,6 +1525,7 @@
           mostrarCodigo('nao-pareado');
         }
       } catch (erro) {
+        if (minhaGeracao !== geracaoPareamento) return;
         const codigo = erro && erro.code;
         if (sinal && sinal.aborted && (codigo === 'nao-autorizado' || codigo === 'rede')) {
           mostrarNegado('cancelado');
@@ -1451,17 +1535,17 @@
           mostrarCodigo('resposta');
         }
       } finally {
-        emPareamento = false;
+        if (minhaGeracao === geracaoPareamento) emPareamento = false;
       }
     }
-
-    let verificandoAgora = false;
 
     async function verificarAprovacaoAgora() {
       if (verificandoAgora) return;
       verificandoAgora = true;
+      const minhaGeracao = geracaoPareamento;
       try {
         const resultado = await cliente.verificarAprovacao();
+        if (minhaGeracao !== geracaoPareamento) return;
         if (resultado && resultado.estado === 'aprovado') {
           mostrarAprovado();
           cancelarEspera();
@@ -1469,11 +1553,14 @@
       } catch (erro) {
         /* a espera automática continua */
       } finally {
-        verificandoAgora = false;
+        if (minhaGeracao === geracaoPareamento) verificandoAgora = false;
       }
     }
 
     async function desparearAparelho() {
+      const minhaGeracao = ++geracaoPareamento;
+      emPareamento = false;
+      verificandoAgora = false;
       cancelarEspera();
       if (timerAprovado) { clearTimeout(timerAprovado); timerAprovado = null; }
       if (controlador) {
@@ -1481,6 +1568,7 @@
         controlador = null;
       }
       try { await cliente.desparear(); } catch (erro) { /* ignora */ }
+      if (minhaGeracao !== geracaoPareamento) return;
       mostrarDesparear(false);
       mostrarNegado('despareado');
     }
@@ -1492,6 +1580,7 @@
       if (acao === 'parear') {
         const entrada = acharEntrada(tela);
         const codigo = entrada && typeof entrada.value === 'string' ? entrada.value.trim() : '';
+        if (entrada && typeof entrada === 'object' && 'value' in entrada) entrada.value = '';
         parear(codigo);
       } else if (acao === 'cancelar') {
         cancelarEspera();
@@ -1501,6 +1590,9 @@
         if (timerAprovado) { clearTimeout(timerAprovado); timerAprovado = null; }
         iniciarLeitura();
       } else if (acao === 'novo') {
+        geracaoPareamento++;
+        emPareamento = false;
+        verificandoAgora = false;
         mostrarCodigo(null);
       } else if (acao === 'tentar') {
         if (controlador) controlador.tentar();
@@ -1513,14 +1605,23 @@
     tela.addEventListener('keydown', function (evento) {
       tratarTeclaDeAbas(controlador, tela, evento);
     });
+    doc.addEventListener('visibilitychange', aoMudarVisibilidadeCliente);
+    win.addEventListener('pagehide', aoPageHideCliente);
+    win.addEventListener('pageshow', aoPageShowCliente);
     if (botaoDesparear && typeof botaoDesparear.addEventListener === 'function') {
       botaoDesparear.addEventListener('click', aoClicar);
     }
     mostrarDesparear(false);
 
     async function iniciarFluxo() {
+      const minhaGeracao = geracaoPareamento;
       let pareado = false;
       try { pareado = await cliente.iniciar(); } catch (erro) { pareado = false; }
+      fluxoPronto = true;
+      if (minhaGeracao !== geracaoPareamento) {
+        if (pareado) iniciarLeitura();
+        return pareado;
+      }
       if (pareado) {
         iniciarLeitura();
       } else {
@@ -1534,9 +1635,15 @@
       cliente: cliente,
       pronto: pronto,
       parar: function () {
+        ativoCliente = false;
         cancelarEspera();
         if (timerAprovado) { clearTimeout(timerAprovado); timerAprovado = null; }
         if (controlador) { controlador.parar(); controlador = null; }
+        doc.removeEventListener('visibilitychange', aoMudarVisibilidadeCliente);
+        win.removeEventListener('pagehide', aoPageHideCliente);
+        win.removeEventListener('pageshow', aoPageShowCliente);
+        const entrada = acharEntrada(tela);
+        if (entrada && typeof entrada === 'object' && 'value' in entrada) entrada.value = '';
       }
     };
   }

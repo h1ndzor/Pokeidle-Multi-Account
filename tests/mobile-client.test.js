@@ -832,6 +832,22 @@ function documentoFalso(extras) {
   return Object.assign(doc, extras);
 }
 
+function documentoComEventos() {
+  const ouvintes = new Map();
+  return documentoFalso({
+    addEventListener(nome, fn) {
+      if (!ouvintes.has(nome)) ouvintes.set(nome, new Set());
+      ouvintes.get(nome).add(fn);
+    },
+    removeEventListener(nome, fn) {
+      if (ouvintes.has(nome)) ouvintes.get(nome).delete(fn);
+    },
+    emitir(nome, evento) {
+      for (const fn of Array.from(ouvintes.get(nome) || [])) fn(evento || {});
+    }
+  });
+}
+
 function montar(arvore) {
   const doc = documentoFalso();
   const raiz = doc.createElement('main');
@@ -1232,6 +1248,180 @@ test('cliente assinado: abas e detalhe vivem na memória, sem novo pedido nem sn
     assert.deepEqual(abas().map(b => b.getAttribute('data-conta')), ['resumo', '1']);
     assert.deepEqual(Array.from(armazenamento.dados.keys()), ['identidade']);
     assert.equal(JSON.stringify(Array.from(armazenamento.dados.values())).includes('accounts'), false);
+  } finally {
+    controle.parar();
+  }
+});
+
+// ---- Privacidade local: código digitado não sobrevive a pagehide/ocultar/negado/desparear ----
+
+test('pareamento: pagehide, ocultar e pageshow limpam o código digitado e voltam ao passo inicial', async () => {
+  const doc = documentoComEventos();
+  const tela = elementoFalso('main', null, doc);
+  const anuncio = { textContent: '' };
+  doc.getElementById = id => (id === 'tela' ? tela : id === 'anuncio' ? anuncio : null);
+  const win = elementoFalso('window', null, doc);
+  const cliente = { iniciar: async () => false };
+  const controle = app.iniciarNaPagina(win, doc, { cliente });
+  assert.ok(controle);
+  try {
+    await controle.pronto;
+    assert.equal(tela.getAttribute('data-passo'), 'codigo');
+
+    // pagehide: campo vazio, passo inicial e aria-live limpo.
+    let entrada = acharPorTag(tela, 'input')[0];
+    entrada.value = '12345678';
+    win.emitir('pagehide', { persisted: true });
+    assert.equal(entrada.value, '', 'campo antigo limpo');
+    assert.equal(acharPorTag(tela, 'input')[0].value, '', 'campo novo vazio');
+    assert.equal(tela.getAttribute('data-passo'), 'codigo');
+    assert.equal(tela.getAttribute('data-estado'), 'pareamento');
+    assert.equal(anuncio.textContent, 'Parear celular. Digite o código de 8 dígitos mostrado no PC.');
+
+    // pageshow revalida a tela inicial e não traz o código de volta.
+    win.emitir('pageshow', { persisted: true });
+    assert.equal(acharPorTag(tela, 'input')[0].value, '');
+    assert.equal(tela.getAttribute('data-passo'), 'codigo');
+
+    // Página oculta (visibilitychange) tem o mesmo efeito.
+    entrada = acharPorTag(tela, 'input')[0];
+    entrada.value = '87654321';
+    doc.visibilityState = 'hidden';
+    doc.emitir('visibilitychange', {});
+    assert.equal(entrada.value, '', 'campo antigo limpo ao ocultar');
+    assert.equal(acharPorTag(tela, 'input')[0].value, '');
+    assert.equal(tela.getAttribute('data-passo'), 'codigo');
+
+    // Código inválido no envio: o campo já é limpo antes de avisar o erro.
+    entrada = acharPorTag(tela, 'input')[0];
+    entrada.value = '00000000';
+    const parear = acharPorTag(tela, 'button').find(b => b.getAttribute('data-acao') === 'parear');
+    tela.emitir('click', { target: parear });
+    await pausa(10);
+    assert.equal(entrada.value, '', 'campo limpo ao clicar em Parear');
+    assert.equal(acharPorTag(tela, 'input')[0].value, '');
+    assert.equal(tela.getAttribute('data-passo'), 'codigo');
+  } finally {
+    controle.parar();
+  }
+});
+
+test('pareamento: ocultar aborta a espera, esquece a identidade pendente e o código não volta', async () => {
+  const servidor = criarServidor();
+  const armazenamento = criarArmazenamento();
+  const doc = documentoComEventos();
+  const tela = elementoFalso('main', null, doc);
+  const anuncio = { textContent: '' };
+  doc.getElementById = id => (id === 'tela' ? tela : id === 'anuncio' ? anuncio : null);
+  const win = elementoFalso('window', null, doc);
+  win.location = { origin: ORIGEM };
+  const cliente = MobileClient.criarCliente({
+    origem: ORIGEM,
+    subtle: globalThis.crypto.subtle,
+    transporte: servidor.transporte,
+    armazenamento,
+    janela: win,
+    agora: () => 1_000_000,
+    intervaloAprovacaoMs: 60000,
+    limiteAprovacaoMs: 120000
+  });
+  const controle = app.iniciarNaPagina(win, doc, { cliente });
+  assert.ok(controle);
+  try {
+    await controle.pronto;
+    const entrada = acharPorTag(tela, 'input')[0];
+    entrada.value = servidor.abrirCodigo();
+    const parear = acharPorTag(tela, 'button').find(b => b.getAttribute('data-acao') === 'parear');
+    tela.emitir('click', { target: parear });
+    for (let i = 0; i < 100 && tela.getAttribute('data-passo') !== 'aguardando'; i++) await pausa(2);
+    assert.equal(tela.getAttribute('data-passo'), 'aguardando');
+    assert.equal(entrada.value, '');
+    const pendente = servidor.auth.approval();
+    assert.ok(pendente, 'pedido de pareamento chegou ao servidor');
+
+    win.emitir('pagehide', { persisted: true });
+    for (let i = 0; i < 50 && armazenamento.dados.size > 0; i++) await pausa(2);
+    assert.equal(armazenamento.dados.size, 0, 'identidade pendente esquecida');
+    assert.equal(tela.getAttribute('data-passo'), 'codigo');
+    assert.equal(acharPorTag(tela, 'input')[0].value, '');
+    assert.equal(acharPorTag(tela, 'input')[0].getAttribute('id'), 'codigo');
+
+    // Mesmo que o PC aprove depois, a tela oculta não volta para "aprovado".
+    assert.equal(servidor.auth.decide(pendente.deviceId, true), true);
+    await pausa(30);
+    assert.equal(tela.getAttribute('data-passo'), 'codigo');
+    assert.equal(cliente.pareado(), false);
+  } finally {
+    controle.parar();
+  }
+});
+
+test('pareamento: expirado e desparear não guardam o código; "Tentar novamente" abre o passo inicial vazio', async () => {
+  const servidor = criarServidor();
+  const armazenamento = criarArmazenamento();
+  const doc = documentoComEventos();
+  const tela = elementoFalso('main', null, doc);
+  const anuncio = { textContent: '' };
+  const botaoDesparear = elementoFalso('button', null, doc);
+  botaoDesparear.id = 'desparear';
+  botaoDesparear.setAttribute('data-acao', 'desparear');
+  botaoDesparear.setAttribute('hidden', '');
+  doc.getElementById = id => (id === 'tela' ? tela : id === 'anuncio' ? anuncio : id === 'desparear' ? botaoDesparear : null);
+  const win = elementoFalso('window', null, doc);
+  win.location = { origin: ORIGEM };
+  const cliente = MobileClient.criarCliente({
+    origem: ORIGEM,
+    subtle: globalThis.crypto.subtle,
+    transporte: servidor.transporte,
+    armazenamento,
+    janela: win,
+    intervaloAprovacaoMs: 5,
+    limiteAprovacaoMs: 40
+  });
+  const controle = app.iniciarNaPagina(win, doc, { cliente });
+  assert.ok(controle);
+  try {
+    await controle.pronto;
+
+    // Expira sem aprovação: tela negado, sem campo e sem código; "Tentar novamente" abre vazio.
+    const entradaExpirada = acharPorTag(tela, 'input')[0];
+    entradaExpirada.value = servidor.abrirCodigo();
+    tela.emitir('click', { target: acharPorTag(tela, 'button').find(b => b.getAttribute('data-acao') === 'parear') });
+    for (let i = 0; i < 200 && tela.getAttribute('data-passo') !== 'negado'; i++) await pausa(2);
+    assert.equal(tela.getAttribute('data-passo'), 'negado');
+    assert.equal(entradaExpirada.value, '', 'código limpo ao expirar');
+    assert.equal(acharPorTag(tela, 'input').length, 0);
+    assert.equal(textoDe(tela).includes('O pedido expirou'), true);
+    tela.emitir('click', { target: acharPorTag(tela, 'button').find(b => b.getAttribute('data-acao') === 'novo') });
+    assert.equal(tela.getAttribute('data-passo'), 'codigo');
+    assert.equal(acharPorTag(tela, 'input')[0].value, '');
+    assert.equal(textoDe(tela).includes('O pedido expirou'), false);
+
+    // Pareia e aprova, lê o resumo e despareia: volta ao negado sem guardar código.
+    const entrada = acharPorTag(tela, 'input')[0];
+    entrada.value = servidor.abrirCodigo();
+    tela.emitir('click', { target: acharPorTag(tela, 'button').find(b => b.getAttribute('data-acao') === 'parear') });
+    for (let i = 0; i < 100 && !servidor.auth.approval(); i++) await pausa(2);
+    const pendente = servidor.auth.approval();
+    assert.ok(pendente);
+    assert.equal(servidor.auth.decide(pendente.deviceId, true), true);
+    for (let i = 0; i < 200 && tela.getAttribute('data-passo') !== 'aprovado'; i++) await pausa(2);
+    assert.equal(tela.getAttribute('data-passo'), 'aprovado');
+    assert.equal(entrada.value, '');
+    tela.emitir('click', { target: acharPorTag(tela, 'button').find(b => b.getAttribute('data-acao') === 'continuar') });
+    for (let i = 0; i < 200 && tela.getAttribute('data-estado') !== 'contas'; i++) await pausa(2);
+    assert.equal(tela.getAttribute('data-estado'), 'contas');
+
+    botaoDesparear.emitir('click', { target: botaoDesparear });
+    for (let i = 0; i < 100 && (armazenamento.dados.size > 0 || tela.getAttribute('data-passo') !== 'negado'); i++) await pausa(2);
+    assert.equal(armazenamento.dados.size, 0);
+    assert.equal(tela.getAttribute('data-passo'), 'negado');
+    assert.equal(acharPorTag(tela, 'input').length, 0);
+    assert.equal(textoDe(tela).includes('despareado'), true);
+    tela.emitir('click', { target: acharPorTag(tela, 'button').find(b => b.getAttribute('data-acao') === 'novo') });
+    assert.equal(tela.getAttribute('data-passo'), 'codigo');
+    assert.equal(acharPorTag(tela, 'input')[0].value, '');
+    assert.equal(textoDe(tela).includes('despareado'), false);
   } finally {
     controle.parar();
   }

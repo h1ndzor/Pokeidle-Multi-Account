@@ -117,6 +117,14 @@ cliques. Em erro 401, o cliente apaga a identidade local, remove
 "Pareamento não aprovado". "Desparear este aparelho" chama `cliente.desparear()`
 e volta ao pareamento, sem falar com o servidor.
 
+- Privacidade local do código: ao clicar em "Parear" o campo `#codigo` é
+  esvaziado na hora. `pagehide`, `visibilitychange` para oculta, expiração,
+  negação e "Desparear" descartam o valor digitado, a impressão e o
+  `aria-live`; a espera é abortada, a identidade pendente é esquecida
+  (`cancelarPareamento`) e operações assíncronas antigas são invalidadas por
+  geração, para não repintar a tela depois. Ao voltar (`pageshow`), a tela de
+  pareamento é revalidada no passo inicial com o campo vazio.
+
 - `fetchSnapshot()` devolve uma Promise com o JSON do contrato v1:
   `{locked:true}` ou `{locked:false,asOf,accounts,events}`. Rejeita com
   `erro.code` em `nao-pareado`, `nao-autorizado`, `limite`, `origem`, `rede`,
