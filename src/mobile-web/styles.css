@@ -40,6 +40,10 @@ body {
   padding: 0;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 body {
   min-height: 100vh;
   min-height: 100dvh;
@@ -522,6 +526,44 @@ body {
   font-size: 13px;
 }
 
+.aviso-erro {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 175, 175, .45);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 175, 175, .08);
+  color: var(--danger);
+  font-size: 14px;
+}
+
+.impressao-bloco {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--ink-900);
+}
+
+.impressao-rotulo {
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+
+.impressao {
+  display: block;
+  color: var(--text);
+  font-family: var(--font-num);
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 /* ---- botão ---- */
 
 .botao {
@@ -554,6 +596,31 @@ body {
 .botao:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 3px;
+}
+
+.botao-secundario {
+  border: 1px solid var(--control);
+  background: transparent;
+  color: var(--text);
+}
+
+.botao-secundario:hover {
+  background: var(--ink-800);
+}
+
+.rodape {
+  margin-top: 18px;
+}
+
+.rodape .botao {
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--dim);
+}
+
+.rodape .botao:hover {
+  color: var(--text);
 }
 
 /* ---- telas largas e movimento reduzido ---- */
