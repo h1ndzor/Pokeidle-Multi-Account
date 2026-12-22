@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#080809">
+  <meta name="description" content="Resumo somente leitura das suas contas do PokeIdle Multi.">
+  <title>PokeIdle Multi · Celular</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="pular" href="#tela">Ir para o resumo</a>
+  <div class="moldura">
+    <main id="tela" tabindex="-1" data-estado="carregando" aria-busy="true">
+      <section class="estado estado-carregando" aria-labelledby="titulo-estado">
+        <span class="girando" aria-hidden="true"></span>
+        <h1 id="titulo-estado">Carregando…</h1>
+        <p>Buscando o resumo no PC.</p>
+      </section>
+    </main>
+  </div>
+  <div id="anuncio" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+  <noscript>
+    <p class="sem-js">Ative o JavaScript para ver o resumo das contas.</p>
+  </noscript>
+</body>
+</html>
