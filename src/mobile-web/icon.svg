@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="PokeIdle Multi">
+  <defs>
+    <linearGradient id="fundo" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#12151c"/>
+      <stop offset="1" stop-color="#080809"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#fundo)"/>
+  <rect x="140" y="378" width="232" height="6" rx="3" fill="#2a3548"/>
+  <g fill="#8ab4ff">
+    <rect x="154" y="272" width="34" height="96" rx="17"/>
+    <rect x="212" y="192" width="34" height="176" rx="17"/>
+    <rect x="270" y="228" width="34" height="140" rx="17"/>
+    <rect x="328" y="296" width="34" height="72" rx="17"/>
+  </g>
+</svg>
