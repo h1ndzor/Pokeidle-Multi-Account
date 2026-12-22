@@ -335,7 +335,7 @@ test('avisos: tipo/id fora do contrato viram genéricos e o tempo relativo é li
 });
 
 test('canário: nenhuma string fora do contrato aparece no DOM simulado', () => {
-  const CANARIO = 'CANARIO_9f3a';
+  const CANARIO = 'CANARIO_9f3a<script>"\'\u202E' + 'x'.repeat(65536);
   const snap = clone(four);
   snap[CANARIO] = CANARIO;
   snap.accounts[0].nome = CANARIO;
@@ -400,7 +400,7 @@ test('sem APIs perigosas nem armazenamento em src/mobile-web', () => {
     ['outerHTML', /outerHTML/],
     ['insertAdjacentHTML', /insertAdjacentHTML/],
     ['eval(', /\beval\s*\(/],
-    ['new Function', /new\s+Function\b/],
+    ['Function', /\bFunction\s*\(/],
     ['document.write', /document\.write\b/],
     ['document.cookie', /document\.cookie\b/],
     ['localStorage', /localStorage/],

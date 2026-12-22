@@ -42,7 +42,8 @@ function fixture(t, opts = {}) {
 test('celular: origem canônica MagicDNS e preferência desligada mesmo com arquivo adulterado', () => {
   for (const bad of [null, {}, 'https://127.0.0.1', 'https://localhost', 'https://[::1]', 'https://pc.ts.net',
     'http://pc.rede.ts.net', 'https://pc.rede.ts.net:0', 'https://pc.rede.ts.net:65536', 'https://a@pc.rede.ts.net',
-    'https://-a.t.ts.net', 'https://pc.t.ts.net.evil', origin + '/', origin + '?', origin + '#', origin + '\n']) {
+    'https://bücher.rede.ts.net', 'https://xn--bcher-kva.rede.ts.net', 'https://pc.xn--bcher-kva.ts.net',
+    'https://pc.rede.ts.net.', 'https://-a.t.ts.net', 'https://pc.t.ts.net.evil', origin + '/', origin + '?', origin + '#', origin + '\n']) {
     assert.equal(validOrigin(bad), false);
     assert.deepEqual(preferences({ origin: bad, enabled: true }), { enabled: false, origin: '' });
   }
@@ -56,7 +57,7 @@ test('celular: somente UI principal desbloqueada, conteúdo exato e nova confer�
     ['revoke', id], ['revoke-all'], ['set-origin', origin]]) {
     const cmd = 'mobile-' + name;
     assert.equal(allowed('ui', cmd, value), true);
-    for (const from of ['rail','status','lock','recovery','focus-column','game','']) assert.equal(allowed(from, cmd, value), false);
+    for (const from of ['rail','status','lock','recovery','focus-column','game','account','live','lives','']) assert.equal(allowed(from, cmd, value), false);
     assert.equal(allowed('ui', cmd, value, true), false);
     assert.equal(allowed('ui', cmd, { ...approval, secret: true }), false);
   }
@@ -181,7 +182,7 @@ test('celular: ponta a ponta assinada, status mínimo, auditoria e eventos sem c
   assert.equal((await post(port, 'snapshot', stale)).status, 401);
 });
 
-for (const reason of ['bloqueio', 'senha', 'origem', 'desativação']) {
+for (const reason of ['bloqueio', 'senha', 'remoção', 'origem', 'desativação', 'backup', 'saída']) {
   test('celular: ' + reason + ' fecha a porta, zera autorizações e eventos', async t => {
     const f = fixture(t);
     const { port, approve } = await pair(f);
@@ -192,16 +193,31 @@ for (const reason of ['bloqueio', 'senha', 'origem', 'desativação']) {
       f.epoch++;
       f.controller.stop();
       f.gate.locked = false;
-    } else if (reason === 'senha') {
+    } else if (reason === 'senha' || reason === 'remoção') {
       const start = main.indexOf("if (['password-save','password-remove','password-now']");
       const block = main.slice(start, main.indexOf('\n      }', start) + 8);
       let updates = 0;
       vm.runInNewContext('(function(){' + block + '})()', { gate: { ...f.gate, update() { updates++; } },
-        mobile: f.controller, allowed, command: 'password-save', value: { current:'a', password:'b', confirmation:'b', minutes:5 },
+        mobile: f.controller, allowed, command: reason === 'senha' ? 'password-save' : 'password-remove',
+        value: reason === 'remoção' ? { current: 'a' } : { current:'a', password:'b', confirmation:'b', minutes:5 },
         appLog: { info() {} }, publish() {} });
       assert.equal(updates, 1);
     } else if (reason === 'origem') await f.run('set-origin', 'https://pc.nova.ts.net');
-    else await f.run('stop');
+    else if (reason === 'backup') {
+      const start = main.indexOf("if (command === 'backup-apply')");
+      const block = main.slice(start, main.indexOf('await restartForBackup()', start));
+      let applied = false;
+      vm.runInNewContext('(function(){' + block + '})()', { command: 'backup-apply', config: f.config,
+        mobile: f.controller, publish() {}, backup: { apply() {
+          assert.equal(f.controller.summary().enabled, false);
+          applied = true;
+        } } });
+      assert.ok(applied);
+    } else if (reason === 'saída') {
+      const app = new (require('node:events').EventEmitter)();
+      vm.runInNewContext(main.match(/^app.on\('before-quit', mobile.stop\);$/m)[0], { app, mobile: f.controller });
+      app.emit('before-quit');
+    } else await f.run('stop');
     assert.equal((await f.run('status')).enabled, false);
     assert.deepEqual(s.auth.list(), []);
     assert.equal(s.auth.openPair(), null);
@@ -295,5 +311,102 @@ test('Serve: sem consultas simultâneas ou resposta tardia após bloqueio, parad
     invalidate(f);
     finish({});
     await assert.rejects(pending, /cancelada/);
+  }
+});
+
+test('celular: bloco IPC real não despacha conta, live, iframe, URL diferente ou payload inválido', async () => {
+  const uiPath = require.resolve('../src/index.html');
+  const { pathToFileURL } = require('node:url');
+  const frame = { url: pathToFileURL(uiPath).href };
+  const ui = { mainFrame: frame, isDestroyed: () => false };
+  const block = main.slice(main.indexOf('if (!win || !uiView || event.sender'), main.indexOf("if (command === 'setup-open'"));
+  let calls = 0;
+  const send = vm.runInNewContext('(async (event, command, value) => {' + block + '})', {
+    win: {}, uiView: { webContents: ui }, uiPath, pathToFileURL, closing: false, gate: { locked: false },
+    allowed, ensureActive() {}, publish() {}, mobile: { command() { calls++; return 'ok'; } }
+  });
+  const event = { sender: ui, senderFrame: frame };
+  for (const url of ['https://game.invalid', 'https://live.invalid']) {
+    const senderFrame = { url };
+    await assert.rejects(send({ sender: { mainFrame: senderFrame }, senderFrame }, 'mobile-status'));
+  }
+  await assert.rejects(send({ ...event, senderFrame: { ...frame } }, 'mobile-status'));
+  frame.url += '?not-ui';
+  await assert.rejects(send(event, 'mobile-status'));
+  frame.url = pathToFileURL(uiPath).href;
+  for (const bad of [null, {}, [], { approve: 'true' }])
+    await assert.rejects(send(event, 'mobile-pair-approve', bad));
+  assert.equal(calls, 0);
+  assert.equal(await send(event, 'mobile-status'), 'ok');
+  assert.equal(calls, 1);
+  assert.doesNotMatch(fs.readFileSync(require.resolve('../src/preload'), 'utf8'), /mobile/i);
+});
+
+test('celular: desligar e religar ou reconstruir o controlador exige novo par', async t => {
+  const f = fixture(t);
+  const { approve, proof } = await pair(f);
+  await f.run('pair-approve', approve);
+  const previous = await proof();
+  const saved = JSON.parse(JSON.stringify(f.config));
+  await f.run('stop');
+  for (const instance of [f, fixture(t, { config: saved })]) {
+    assert.equal((await instance.run('status')).enabled, false);
+    const { port, devices, pair: pending } = await instance.run('start');
+    assert.deepEqual(devices, []);
+    assert.equal(pending, null);
+    assert.equal((await post(port, 'snapshot', previous)).status, 401);
+    await instance.run('stop');
+  }
+});
+
+test('celular: frames e alertas reais não projetam texto no detalhe, auditoria, relatório ou backup', async t => {
+  const game = require('../src/game-watch').createGameState({});
+  const disk = [];
+  const appLog = require('../src/app-log').createAppLog({ dir: 'mock',
+    fs: { appendFileSync: (_, line) => disk.push(line) } });
+  const f = fixture(t, { appLog, sources: { gameStates: new Map([[0, game]]), viewState: () => 'current' } });
+  const { port, approve, proof } = await pair(f);
+  await f.run('pair-approve', approve);
+  const monitor = require('../src/monitor').createMonitor({
+    options: () => ({ alerts: false }), changed() {},
+    forward: (item, at) => f.controller.forward({ ...item, at })
+  });
+  const nick = 'TreinadorCanario';
+  const chat = 'EncontroNoCentro https://url-canario.invalid/x?token=ChaveFicticia';
+  game.socketOpened();
+  game.onFrame(JSON.stringify({ t: 'welcome', estado: { nick, huntSlug: 'rota-1', activeId: 55,
+    pokemons: [{ id: 55, speciesId: 25, nick, nome: nick, slot: 1, level: 10 }] } }));
+  game.setProbe({ inGame: true, nick, session: { abates: 5, ms: 60000 } });
+  game.onFrame(JSON.stringify({ t: 'chat', nick, texto: chat }));
+  const [capture] = game.onFrame(JSON.stringify({ t: 'batalha', ev: [
+    { k: 'capturado', pokemon: { shiny: true, nome: nick, level: 10 } }
+  ] }));
+  assert.ok(capture.text.includes(nick));
+  monitor.alert(0, capture.type, capture.text + ' ' + chat);
+  assert.ok(monitor.state().recent[0].text.includes(chat));
+  const { status, data } = await post(port, 'snapshot', await proof());
+  assert.equal(status, 200);
+  assert.equal(data.accounts[0].detail.team[0].species, 'Pikachu');
+  assert.deepEqual(data.events.map(e => e.type), ['shiny']);
+  await f.run('stop');
+  const log = appLog.read();
+  const report = require('../src/problem-report').buildProblemReport({ log, accountCount: 1, accounts: [{ nick }] });
+  const backup = require('../src/backup').exportOf(f.config);
+  assert.match(report, /Primeiro acesso/);
+  assert.match(disk.join(''), /Acessos no período/);
+  assert.equal(backup.preferencias.accountCount, 1);
+  for (const output of [data, disk, log, report, backup])
+    assert.doesNotMatch(JSON.stringify(output), /TreinadorCanario|EncontroNoCentro|url-canario|ChaveFicticia|meu-pc/);
+});
+
+test('celular: conta e live sem preload ou integração Node', () => {
+  const live = fs.readFileSync(require.resolve('../src/lives-view'), 'utf8');
+  for (const block of [main.slice(main.indexOf('function createAccount(i)'), main.indexOf('const account = { view, status:')),
+    live.slice(live.indexOf('const popup = new BrowserWindow'), live.indexOf('const wc = popup.webContents'))]) {
+    assert.match(block, /webPreferences:/);
+    assert.match(block, /nodeIntegration: false/);
+    assert.match(block, /contextIsolation: true/);
+    assert.match(block, /sandbox: true/);
+    assert.doesNotMatch(block, /preload/);
   }
 });

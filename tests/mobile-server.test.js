@@ -353,3 +353,54 @@ test('móvel: PWA assinada exige e serve somente o cliente fixo adicional', asyn
   assert.equal(response.headers['content-type'], 'text/javascript; charset=utf-8');
   await error(call('/client.js.map'), 404);
 });
+
+test('móvel: políticas também nas recusas HTTP e no erro do parser', async t => {
+  const { call, raw } = await setup(t);
+  const names = ['content-security-policy', 'cache-control', 'x-content-type-options', 'referrer-policy'];
+  const base = (await call('/')).headers;
+  for (const response of [await call('/', {}, { Origin: 'null' }), await call('/missing'), await call(read),
+    await call(pair, 'x'.repeat(4097)), await call(challenge, {}, { 'Content-Type': 'Application/JSON' })]) {
+    assert.ok(response.status >= 400);
+    for (const name of names) assert.equal(response.headers[name], base[name]);
+  }
+  for (const fields of ['Content-Length: 0\r\nContent-Length: 0', 'Transfer-Encoding: chunked\r\nContent-Length: 0']) {
+    const result = await raw('POST ' + pair + ' HTTP/1.1\r\nHost: ' + host + '\r\n' + fields + '\r\n\r\n');
+    assert.match(result, /^HTTP\/1.1 400 /);
+    for (const name of names) assert.ok(result.toLowerCase().split('\r\n').includes(name + ': ' + base[name]), name);
+  }
+});
+
+test('móvel: somente origem e caminhos literais; campos de proxy não têm autoridade', async t => {
+  const { call } = await setup(t);
+  const proxy = { 'X-Forwarded-Host': host, 'X-Forwarded-Proto': 'https', 'X-Forwarded-Port': '8443' };
+  for (const value of ['pc.example.:8443', 'user@' + host, 'xn--bcher-kva.example:8443', 'PC.example:8443', 'pc.example:08443']) {
+    await error(call(pair, {}, { ...proxy, Host: value }), 421);
+    await error(call(pair, {}, { ...proxy, Origin: 'https://' + value }), 403);
+  }
+  assert.equal((await call('/', undefined, { 'X-Forwarded-Host': 'ignored.invalid' })).status, 200);
+  for (const path of ['/%2e%2e/app.js', '/%5capp.js', '/..;/app.js', '/app.js%00', '/%252e%252e/app.js'])
+    await error(call(path), 400);
+  await error(call('/app.js/'), 404);
+  await error(call(read + '/', {}), 404);
+  for (const method of ['PUT', 'DELETE', 'PATCH']) await error(call(read, {}, {}, method), 405);
+});
+
+test('móvel: JSON plano, sem campos especiais, cabeçalhos ambíguos ou chunks inválidos', async t => {
+  const { call, raw } = await setup(t);
+  const valid = JSON.stringify({ deviceId: Buffer.alloc(16).toString('base64url'), op: 'snapshot' });
+  for (const extra of ['"__proto__":"x"', '"constructor":"x"', '"x":' + '['.repeat(1500) + '0' + ']'.repeat(1500)])
+    await error(call(challenge, valid.slice(0, -1) + ',' + extra + '}'), 400);
+  await error(call(challenge, valid, { 'Content-Type': ['application/json', 'application/json'] }), 415);
+  await error(call(challenge, valid, { 'Sec-Fetch-Site': ['same-origin', 'same-site'] }), 403);
+  const reply = await raw('POST ' + challenge + ' HTTP/1.1\r\nHost: ' + host + '\r\nOrigin: ' + origin +
+    '\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\nZ\r\n');
+  assert.ok(!reply || reply.startsWith('HTTP/1.1 400 '));
+});
+
+test('móvel: IDs distintos também consomem a mesma janela global', async t => {
+  const { call } = await setup(t);
+  for (let i = 0; i <= 120; i++) {
+    const body = { deviceId: Buffer.alloc(16, i).toString('base64url'), op: 'snapshot' };
+    assert.equal((await call(challenge, body)).status, i < 120 ? 200 : 429);
+  }
+});

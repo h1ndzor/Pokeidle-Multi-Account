@@ -860,6 +860,7 @@ function showSection(id, focusTab = false) {
   }
   if (id === 'log-panel') void refreshLog(); // A tela pede as linhas ao abrir a seção.
   if (id === 'backup-panel') drawBackup(); // Confere na hora se a pergunta da importação já venceu.
+  mobileView.sync();
 }
 settingsTabs.forEach(tab => {
   tab.onclick = () => showSection(tab.dataset.panel);
@@ -871,6 +872,13 @@ settingsTabs.forEach(tab => {
     if (target === null) return;
     event.preventDefault(); showSection(visible[target].dataset.panel, true);
   };
+});
+// Acesso pelo celular: o controlador e os textos ficam em mobile-access-view.js.
+// A seção só consulta o status quando está visível e o controle está liberado.
+const mobileView = window.PokeMobileAccess.createMobileAccessView({
+  document, window,
+  command: (name, value) => window.poke.command(name, value),
+  isVisible: () => settingsOpen && currentSection === 'mobile-panel'
 });
 showSection(currentSection);
 const closeSettings = () => { if (settingsOpen) void command('address', false); };
@@ -1165,6 +1173,7 @@ async function passwordAction(name) {
   const value = name === 'password-now' ? undefined : name === 'password-remove' ? {current} :
     { current, password:pw('pw-new').value, confirmation:pw('pw-confirm').value, minutes:Number(pw('pw-idle').value) };
   clearPasswords();
+  mobileView.clearPasswords();
   try { await window.poke.command(name,value); pw('pw-result').textContent = name === 'password-now' ? '' : 'Proteção atualizada.'; }
   catch (error) { pw('pw-result').textContent = errorText(error); }
 }
@@ -1193,6 +1202,7 @@ document.querySelector('#shortcut-global').onchange = e => saveBindings({...bind
 const renderSetup = window.createSetup(command);
 function render(state) {
   renderSetup(state);
+  mobileView.render(state);
   if (!state || state.locked) return;
   bindings = sc.valid(state.shortcuts) ? state.shortcuts : sc.defaults;
   document.querySelector("#commands-open").title = "Buscar comandos (" + bindings.palette + ")";
@@ -1353,6 +1363,7 @@ function render(state) {
     const section = state.sectionRequest.section;
     showSection(pages.panelOf(section), true);
   } else if (opening) { showSection(pages.groups[state.page]?.[0] ?? 'identity-panel', true); }
+  mobileView.sync();
   renderBadges(state);
   if (document.activeElement !== document.querySelector('#url')) document.querySelector('#url').value = state.url;
   const activeMode = PokeBar.activeMode(state);

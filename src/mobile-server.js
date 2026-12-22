@@ -15,6 +15,10 @@ const HEADERS = {
   'Cache-Control': 'no-store',
   Connection: 'close'
 };
+// Erros anteriores a ServerResponse também recebem todas as políticas fixas.
+const BAD_REQUEST = ['HTTP/1.1 400 Bad Request',
+  ...Object.entries(HEADERS).map(([name, value]) => name + ': ' + value),
+  'Content-Length: 0', '', ''].join('\r\n');
 const FILES = [
   ['index.html', 'text/html; charset=utf-8'],
   ['app.js', 'text/javascript; charset=utf-8'],
@@ -181,7 +185,8 @@ function createMobileServer({
       if (h.host?.length !== 1 || h.host[0] !== url.host) return deny(421);
       if ((h.origin && (h.origin.length !== 1 || h.origin[0] !== origin)) ||
           (req.method === 'POST' && !h.origin) ||
-          h['sec-fetch-site']?.some(v => v.toLowerCase().split(/\s*,\s*/).includes('cross-site')))
+          (h['sec-fetch-site'] && (h['sec-fetch-site'].length !== 1 ||
+            !['same-origin', 'same-site', 'none'].includes(h['sec-fetch-site'][0]))))
         return deny(403);
       if (!/^\/[a-zA-Z0-9./_-]*$/.test(req.url) || req.url.includes('//') ||
           req.url.includes('..') || req.url.split('/').includes('.')) return deny(400);
@@ -221,7 +226,7 @@ function createMobileServer({
     const entry = connections.get(socket);
     if (!entry || entry.used || !socket.writable || socket.writableEnded) return socket.destroy();
     entry.used = true;
-    socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: 0\r\n\r\n');
+    socket.end(BAD_REQUEST);
   });
 
   function start() {
