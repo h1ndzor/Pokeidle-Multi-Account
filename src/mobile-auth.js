@@ -33,7 +33,7 @@ function parseKey(value) {
 // Instância exclusiva por origem e execução. Injeções de confiança, nunca do JSON.
 // O Map deve ser novo, privado, em RAM. Nenhum callback assíncrono na transação.
 function createMobileAuth({
-  origin, now = Date.now, monotonic = () => performance.now(),
+  origin, audit, now = Date.now, monotonic = () => performance.now(),
   randomInt = crypto.randomInt, randomBytes = crypto.randomBytes, devices = new Map()
 }) {
   if (typeof origin !== 'string' || !origin.startsWith('https://') || new URL(origin).origin !== origin ||
@@ -50,9 +50,23 @@ function createMobileAuth({
 
   function invalidate(all) {
     epoch++;
-    ticket = pending = null;
-    if (all) devices.clear();
+    cancelPair('denied');
+    if (all) {
+      for (const id of devices.keys()) revoke(id);
+    }
     else for (const device of devices.values()) device.nonces.clear();
+  }
+
+  function cancelPair(reason) {
+    if (!ticket && !pending) return;
+    ticket = pending = null;
+    audit?.record(reason);
+  }
+
+  function revoke(id) {
+    if (!devices.delete(id)) return false;
+    audit?.record('revoked', id);
+    return true;
   }
 
   function disable() {
@@ -79,11 +93,12 @@ function createMobileAuth({
     }
     previous = { wall, mono };
     const expired = (start, ttl) => mono - start.mono >= ttl || wall - start.wall >= ttl;
-    if (ticket && expired(ticket.start, 90_000)) ticket = null;
-    if (pending && expired(pending.start, MIN)) pending = null;
+    if (ticket && expired(ticket.start, 90_000)) cancelPair('timeout');
+    if (pending && expired(pending.start, MIN)) cancelPair('timeout');
     for (const [id, d] of devices) {
       if (expired(d.issued, DAY) || expired(d.last, 30 * MIN)) {
         devices.delete(id);
+        audit?.record('expired', id);
         continue;
       }
       for (const [nonce, entry] of d.nonces) {
@@ -98,7 +113,8 @@ function createMobileAuth({
     const start = tick();
     if (!start || locked || devices.size >= 4 || start.mono < blockedUntil) return null;
     const code = String(randomInt(100_000_000)).padStart(8, '0');
-    pending = null;
+    cancelPair('denied');
+    audit?.record('open');
     ticket = { start, code, failures: 0 };
     return { code, expiresIn: 90 };
   }
@@ -113,7 +129,7 @@ function createMobileAuth({
     if (!start || locked || !ticket) return deny(401);
     if (!crypto.timingSafeEqual(Buffer.from(ticket.code), Buffer.from(body.code))) {
       if (++ticket.failures >= 5) {
-        ticket = null;
+        cancelPair('denied');
         penalty = Math.min(penalty ? penalty * 2 : 30_000, 5 * MIN);
         blockedUntil = start.mono + penalty;
       }
@@ -137,11 +153,15 @@ function createMobileAuth({
     if (!issued || locked || !pending || pending.deviceId !== deviceId) return false;
     const { key, fingerprint } = pending;
     pending = null;
-    if (approve !== true || devices.size >= 4) return false;
+    if (approve !== true || devices.size >= 4) {
+      audit?.record('denied');
+      return false;
+    }
     devices.set(deviceId, {
       key, fingerprint, origin, scopes: ['read'], issued, last: issued,
       nonces: new Map(), requests: []
     });
+    audit?.record('approved', deviceId);
     penalty = 0;
     return true;
   }
@@ -209,7 +229,8 @@ function createMobileAuth({
 
   return {
     openPair, pair, approval, decide, challenge, verify, list, setLocked, disable,
-    revoke: id => devices.delete(id),
+    revoke,
+    invalidatePending: () => invalidate(false),
     revokeAll: () => invalidate(true),
     passwordChanged: disable
   };

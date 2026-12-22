@@ -1,0 +1,268 @@
+'use strict';
+
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const { performance } = require('node:perf_hooks');
+
+const MAX_BODY = 4096;
+const MINUTE = 60_000;
+const JSON_TYPE = 'application/json';
+const HEADERS = {
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Cache-Control': 'no-store',
+  Connection: 'close'
+};
+const FILES = [
+  ['index.html', 'text/html; charset=utf-8'],
+  ['app.js', 'text/javascript; charset=utf-8'],
+  ['styles.css', 'text/css; charset=utf-8'],
+  ['manifest.webmanifest', 'application/manifest+json'],
+  ['icon.svg', 'image/svg+xml'],
+  ['icon-192.png', 'image/png'],
+  ['icon-512.png', 'image/png']
+];
+const API = new Set(['/api/v1/pair', '/api/v1/challenge', '/api/v1/snapshot']);
+
+// Todos os campos v1 são strings sem ":" (inclusive os nomes). Contar os
+// separadores antes de JSON.parse descartar chaves repetidas, mesmo escapadas.
+function parse(buffer) {
+  const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buffer);
+  const body = JSON.parse(text);
+  if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      Object.keys(body).length !== text.split(':').length - 1 ||
+      !Object.values(body).every(v => typeof v === 'string')) return null;
+  return body;
+}
+
+function createMobileServer({
+  origin, auth, state, snapshot, audit, monotonic = () => performance.now(),
+  assetsDir = path.join(__dirname, 'mobile-web'),
+  listen = server => server.listen(0, '127.0.0.1')
+}) {
+  if (![state, snapshot, audit?.record, audit?.flush, auth?.disable, auth?.invalidatePending,
+        auth?.setLocked, auth?.list, auth?.pair, auth?.challenge, auth?.verify, monotonic]
+      .every(fn => typeof fn === 'function')) throw new TypeError('Dependência móvel inválida');
+  const url = new URL(origin);
+  if (url.protocol !== 'https:' || url.origin !== origin || !url.host || url.port === '0')
+    throw new TypeError('Origem móvel inválida');
+  const assets = new Map(FILES.map(([name, type]) => [
+    name === 'index.html' ? '/' : '/' + name,
+    { type, bytes: fs.readFileSync(path.join(assetsDir, name)) }
+  ]));
+  const server = http.createServer({
+    maxHeaderSize: 8192, headersTimeout: 5000, requestTimeout: 10000,
+    requireHostHeader: false
+  });
+  server.maxConnections = 16;
+  server.maxHeadersCount = 0; // não truncar duplicatas; orçamento em bytes
+  const connections = new Map();
+  let current, started = false, closed = false, timer, closing;
+  let posts = [], last = 0;
+
+  // O controller chama sync() em CADA transição, inclusive sem tráfego.
+  // Reamostrar também nas fronteiras do pedido para não depender só do aviso.
+  function sync() {
+    if (closed) return null;
+    try {
+      const { locked, generation } = state();
+      if (typeof locked !== 'boolean' || !Number.isSafeInteger(generation) ||
+          generation < 0 || (current && generation < current.generation)) throw new Error();
+      if (!current || current.locked !== locked || current.generation !== generation) {
+        if (current?.locked === locked) auth.invalidatePending();
+        auth.setLocked(locked);
+        current = { locked, generation };
+        for (const socket of connections.keys()) socket.destroy();
+      }
+      return current;
+    } catch {
+      close();
+      return null;
+    }
+  }
+
+  function admit() {
+    const now = monotonic();
+    if (!Number.isFinite(now) || now < last) {
+      close();
+      return false;
+    }
+    last = now;
+    posts = posts.filter(t => now - t < MINUTE);
+    if (posts.length >= 120) return false;
+    posts.push(now);
+    return true;
+  }
+
+  // Um pedido por conexão. O temporizador absoluto também cobre o provedor
+  // assíncrono e não é renovado por gotejamento de bytes.
+  server.on('connection', socket => {
+    const epoch = sync();
+    if (!epoch) return socket.destroy();
+    const abort = () => socket.destroy();
+    const entry = { epoch, header: setTimeout(abort, 5000), deadline: setTimeout(abort, 10000) };
+    connections.set(socket, entry);
+    socket.once('close', () => {
+      clearTimeout(entry.header);
+      clearTimeout(entry.deadline);
+      connections.delete(socket);
+    });
+  });
+
+  function handle(req, res) {
+    const socket = req.socket;
+    const entry = connections.get(socket);
+    if (!entry || entry.used) return socket.destroy();
+    entry.used = true;
+    clearTimeout(entry.header);
+    req.on('error', () => socket.destroy());
+    res.on('error', () => socket.destroy());
+    const live = () => !socket.destroyed && !res.writableEnded && sync() === entry.epoch;
+    function send(status, bytes, type = JSON_TYPE, grant) {
+      if (!live()) return;
+      if (grant && (!grant.current() || grant.locked !== entry.epoch.locked)) return deny(401);
+      res.statusCode = status;
+      for (const [name, value] of Object.entries(HEADERS)) res.setHeader(name, value);
+      res.setHeader('Content-Type', type);
+      if (!live()) return;
+      res.end(bytes);
+      return true;
+    }
+    function deny(status) {
+      if (!live()) return;
+      audit.record('refused');
+      send(status, '{"error":"denied"}');
+    }
+
+    async function dispatch(buffer) {
+      try {
+        if (!live()) return;
+        if (req.rawTrailers.length) return deny(400);
+        const body = parse(buffer);
+        if (!body) return deny(400);
+        if (req.url !== '/api/v1/snapshot') {
+          const pair = req.url === '/api/v1/pair';
+          const result = pair ? auth.pair(origin, body) : auth.challenge(origin, body);
+          if (result.status !== (pair ? 202 : 200)) return deny(result.status);
+          const { deviceId, nonce, expiresIn } = result.body;
+          return send(result.status, JSON.stringify(pair ? { deviceId } : { nonce, expiresIn }));
+        }
+        // mobile-auth cobra os 24/min (desafios + provas) antes de crypto.verify.
+        const grant = auth.verify(origin, body);
+        if (grant.status !== 200) return deny(grant.status);
+        if (grant.locked !== entry.epoch.locked || !grant.current()) return deny(401);
+        let dto = { locked: true };
+        if (!grant.locked) {
+          dto = await snapshot();
+          if (!live()) return;
+          if (!grant.current() || dto?.locked !== false || !Number.isSafeInteger(dto.asOf) ||
+              !Array.isArray(dto.accounts) || !Array.isArray(dto.events)) return deny(401);
+          // A projeção dos itens é responsabilidade exclusiva de buildMobileSnapshot.
+          dto = { locked: false, asOf: dto.asOf, accounts: dto.accounts, events: dto.events };
+        }
+        if (send(200, JSON.stringify(dto), JSON_TYPE, grant)) audit.record('access', body.deviceId);
+      } catch {
+        deny(400);
+      }
+    }
+
+    try {
+      if (!live()) return;
+      const h = req.headersDistinct;
+      if (req.method === 'POST' && !admit()) return deny(429);
+      if (h.host?.length !== 1 || h.host[0] !== url.host) return deny(421);
+      if ((h.origin && (h.origin.length !== 1 || h.origin[0] !== origin)) ||
+          (req.method === 'POST' && !h.origin) ||
+          h['sec-fetch-site']?.some(v => v.toLowerCase().split(/\s*,\s*/).includes('cross-site')))
+        return deny(403);
+      if (!/^\/[a-zA-Z0-9./_-]*$/.test(req.url) || req.url.includes('//') ||
+          req.url.includes('..') || req.url.split('/').includes('.')) return deny(400);
+      if (h.expect || h.upgrade || h.trailer) return deny(400);
+      const asset = assets.get(req.url);
+      if (!asset && !API.has(req.url)) return deny(404);
+      if (asset) {
+        if (req.method !== 'GET') return deny(405);
+        if (h['transfer-encoding'] || Number(req.headers['content-length'] ?? 0)) return deny(400);
+        return send(200, asset.bytes, asset.type);
+      }
+      if (req.method !== 'POST') return deny(405);
+      if (h['content-type']?.length !== 1 || h['content-type'][0] !== JSON_TYPE ||
+          h['content-encoding'] || (h['transfer-encoding'] && req.headers['transfer-encoding'] !== 'chunked'))
+        return deny(415);
+      if (Number(req.headers['content-length']) > MAX_BODY) return deny(413);
+      let size = 0;
+      const chunks = [];
+      req.on('data', chunk => {
+        if (!live()) return;
+        size += chunk.length;
+        if (size > MAX_BODY) return deny(413);
+        chunks.push(chunk);
+      });
+      req.on('end', () => {
+        if (live()) void dispatch(Buffer.concat(chunks));
+      });
+    } catch {
+      deny(400);
+    }
+  }
+  server.on('request', handle);
+  server.on('checkContinue', handle);
+  server.on('checkExpectation', handle);
+  server.on('clientError', (_, socket) => {
+    audit.record('refused');
+    const entry = connections.get(socket);
+    if (!entry || entry.used || !socket.writable || socket.writableEnded) return socket.destroy();
+    entry.used = true;
+    socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: 0\r\n\r\n');
+  });
+
+  function start() {
+    return new Promise((resolve, reject) => {
+      const fail = () => {
+        close();
+        reject(new Error('Servidor móvel indisponível'));
+      };
+      if (started || closed) return reject(new Error('Servidor móvel indisponível'));
+      started = true;
+      if (!sync()) return fail();
+      server.once('error', fail);
+      server.once('close', fail);
+      server.once('listening', () => {
+        if (closed) {
+          server.close();
+          return fail();
+        }
+        server.off('close', fail);
+        server.off('error', fail);
+        server.on('error', close);
+        audit.record('on');
+        timer = setInterval(() => {
+          if (sync()) {
+            auth.list(); // expira pares mesmo sem pedidos
+            audit.flush();
+          }
+        }, MINUTE);
+        resolve(server.address().port);
+      });
+      try { listen(server); } catch { fail(); }
+    });
+  }
+
+  function close() {
+    if (!closed) {
+      closed = true;
+      clearInterval(timer);
+      auth.disable();
+      if (timer) audit.record('off');
+      closing = new Promise(resolve => server.close(() => resolve()));
+      server.closeAllConnections();
+      for (const socket of connections.keys()) socket.destroy();
+    }
+    return closing;
+  }
+  return { start, sync, close };
+}
+
+module.exports = { createMobileServer };
