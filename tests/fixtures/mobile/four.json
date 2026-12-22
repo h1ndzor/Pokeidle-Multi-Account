@@ -20,7 +20,8 @@
         "passe": "feito",
         "torre": "livre"
       },
-      "stock": null
+      "stock": null,
+      "detail": null
     },
     {
       "id": 2,
@@ -33,7 +34,8 @@
         "passe": "fora",
         "torre": "feita"
       },
-      "stock": null
+      "stock": null,
+      "detail": null
     },
     {
       "id": 3,
@@ -46,7 +48,8 @@
         "passe": null,
         "torre": null
       },
-      "stock": null
+      "stock": null,
+      "detail": null
     },
     {
       "id": 4,
@@ -59,7 +62,8 @@
         "passe": null,
         "torre": null
       },
-      "stock": null
+      "stock": null,
+      "detail": null
     }
   ],
   "events": [

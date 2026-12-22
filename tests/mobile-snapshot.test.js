@@ -56,7 +56,7 @@ test('fixtures reproduzíveis e conjuntos exatos de chaves', () => {
   assert.deepEqual(dto, four);
   keys(dto, 'locked asOf accounts events');
   for (const a of dto.accounts) {
-    keys(a, 'id presence place ageMs session daily stock');
+    keys(a, 'id presence place ageMs session daily stock detail');
     keys(a.daily, 'vote passe torre');
     if (a.session) keys(a.session, 'minutes xpH goldH kills shinies drops');
   }

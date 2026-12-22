@@ -41,7 +41,7 @@ function teamMember(p) {
 // Não publica a equipe. Valores ausentes/inválidos não viram HP zero.
 const choiceNumber = n => Number.isFinite(n) ? n : null;
 function choiceMember(p) {
-  return { id: p.id, hp: choiceNumber(p.hp), hpMax: choiceNumber(p.maxHp),
+  return { id: p.id, slot: choiceNumber(p.slot), speciesId: choiceNumber(p.speciesId), hp: choiceNumber(p.hp), hpMax: choiceNumber(p.maxHp),
     caido: Number.isFinite(p.hp) ? p.hp === 0 : null,
     nivel: choiceNumber(p.level), poder: choiceNumber(p.poder) };
 }
@@ -150,7 +150,7 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
           if (p.slot != null) hasTeam = false;
           continue;
         }
-        choiceTeam.set(p.id, choiceMember({ hp: old.hp, maxHp: old.hpMax, level: old.nivel, poder: old.poder, ...p }));
+        choiceTeam.set(p.id, choiceMember({ slot: old.slot, speciesId: old.speciesId, hp: old.hp, maxHp: old.hpMax, level: old.nivel, poder: old.poder, ...p }));
       }
     }
     if (Array.isArray(pkFora)) for (const id of pkFora) choiceTeam.delete(id);
@@ -384,6 +384,23 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
       if (place() === 'hunt' && idleFor() > idleMs) return { kind: 'semAbates', text: `Sem abater nada na hunt há ${Math.round(idleFor() / 60000)} min (equipe sem força ou sem poção?).` };
       return null;
     },
+    // Adaptador local, nunca serializar diretamente. A equipe de escolha já aplica
+    // pkParcial sem inventar HP zero. Não devolver nomes, IDs de instância ou o probe.
+    mobileReading() {
+      if (!socketOpen || !welcomed || !sessaoEstoque || !fields) return null;
+      const s = probe?.session;
+      const session = s && typeof s === 'object' && !Array.isArray(s) ? {
+        ms: s.ms, kills: s.abates, shinies: s.shinies, captures: s.capturas, seen: s.shiniesVistos,
+        drops: Object.fromEntries(SESSION_DROPS.map(k => [k, s[k]]))
+      } : null;
+      const teamRows = hasTeam && choiceTeam.size <= 6
+        ? [...choiceTeam.values()].map(m => ({
+          slot: m.slot, speciesId: m.speciesId, level: m.nivel, hp: m.hp, maxHp: m.hpMax,
+          active: m.id === fields.activeId
+        })) : null;
+      return { stateAt: estoqueLidoEm, team: teamRows, session,
+        floor: fields.torre?.andar, goal: fields.torre?.alvo };
+    },
     summary() {
       const s = probe?.session;
       if (!s || typeof s !== 'object') return null;
@@ -404,7 +421,7 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
       if (choicePolicyIssue(principalId)) return null;
       const aoe = Array.isArray(t.aoe) && t.aoe.every(id => Number.isSafeInteger(id) && id > 0) ? t.aoe : null;
       return { andar: t.andar, ate: t.escolha.ate, tipoAndar: t.escolha.tipo, principalId,
-        equipe: [...choiceTeam.values()].map(m => ({ ...m, temAoE: aoe ? aoe.includes(m.id) : null })) };
+        equipe: [...choiceTeam.values()].map(({ slot, speciesId, ...m }) => ({ ...m, temAoE: aoe ? aoe.includes(m.id) : null })) };
     },
     choiceFields() {
       const t = fields?.torre;

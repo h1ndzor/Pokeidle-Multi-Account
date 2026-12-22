@@ -1,0 +1,63 @@
+{
+  "locked": false,
+  "asOf": 1800000000000,
+  "accounts": [
+    {
+      "id": 1,
+      "presence": "online",
+      "place": "hunt",
+      "ageMs": 1000,
+      "session": { "minutes": 2, "xpH": 3000, "goldH": 600, "kills": 40, "shinies": 1, "drops": 7 },
+      "daily": { "vote": "feito", "passe": "pendente", "torre": "livre" },
+      "stock": null,
+      "detail": {
+        "lastFrameAt": 1799999999000,
+        "stateAt": 1799999999000,
+        "problem": null,
+        "hunt": "rota-12",
+        "team": [
+          { "species": "Pikachu", "level": 30, "hpPct": 67, "xpH": null },
+          { "species": "Bulbasaur", "level": 12, "hpPct": 100, "xpH": null }
+        ],
+        "activeIndex": 1,
+        "captures": 5,
+        "shiniesSeen": 2,
+        "drops": {
+          "bossTokens": 4, "fragChave": 0, "fragShiny": null, "fragBicicleta": null,
+          "ossoSacrificio": null, "fragMega": 3, "fragMegaShiny": null, "tmPeca": null,
+          "tmPecaAoe": null, "ticketMistico": null, "ticketSafari": null, "fragOvoShiny": null
+        },
+        "tower": null,
+        "twitchPoints": null,
+        "kickPoints": null
+      }
+    },
+    {
+      "id": 3,
+      "presence": "online",
+      "place": "torre",
+      "ageMs": 1000,
+      "session": null,
+      "daily": { "vote": null, "passe": null, "torre": "andamento" },
+      "stock": null,
+      "detail": {
+        "lastFrameAt": 1799999999000,
+        "stateAt": 1799999999000,
+        "problem": null,
+        "hunt": null,
+        "team": [{ "species": "Charizard", "level": 55, "hpPct": 0, "xpH": null }],
+        "activeIndex": 0,
+        "captures": null,
+        "shiniesSeen": null,
+        "drops": null,
+        "tower": { "floor": 7, "goal": 20 },
+        "twitchPoints": null,
+        "kickPoints": null
+      }
+    }
+  ],
+  "events": [
+    { "at": 1799999999000, "id": 3, "type": "shiny" },
+    { "at": 1799999998000, "id": 1, "type": "drop" }
+  ]
+}
