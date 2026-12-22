@@ -33,19 +33,20 @@ const backupText = (preferencias, extra = {}) => JSON.stringify({ app: 'pokeidle
 
 // Disco em memória: arquivos por caminho, a ordem das chamadas (operação e nome do arquivo) e falhas programadas.
 function fakeDisk(files = {}) {
-  const store = new Map(Object.entries(files)), calls = [], deny = new Set();
+  const store = new Map(Object.entries(files)), calls = [], deny = new Set(), modes = new Map();
   const check = (op, target) => {
     calls.push(op + ' ' + path.basename(String(target)));
     if (deny.has(op)) throw Object.assign(new Error(op + ': Permission denied ' + target), { code: 'EACCES' });
   };
   return {
-    store, calls, deny,
+    store, calls, deny, modes,
     mkdirSync: () => {},
     existsSync: target => { check('exists', target); return store.has(target); },
     statSync: target => { check('stat', target); if (!store.has(target)) throw Object.assign(new Error('ENOENT ' + target), { code: 'ENOENT' }); return { size: Buffer.byteLength(store.get(target)) }; },
     readFileSync: target => { check('read', target); return store.get(target); },
     writeFileSync: (target, data) => { check('write', target); store.set(target, String(data)); },
     copyFileSync: (from, to) => { check('copy', to); store.set(to, store.get(from)); },
+    chmodSync: (target, mode) => { modes.set(target, mode); },
     renameSync: (from, to) => { check('rename', to); store.set(to, store.get(from)); store.delete(from); },
     rmSync: target => { check('rm', target); store.delete(target); }
   };
@@ -583,4 +584,32 @@ test('Celular: origem só nas preferências locais; nem exportação, nem restau
   session.apply({});
   assert.doesNotMatch(disk.store.get(BEFORE), /mobileAccess|privado/);
   assert.deepEqual(loadMain(disk).mobileAccess, { origin, enabled: false });
+});
+
+
+test('preferências e cópia pré-backup ficam com modo restrito no disco (quando a plataforma suporta)', { skip: process.platform === 'win32' }, t => {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'pokeidle-prefs-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const prefs = path.join(dir, 'preferences.json'), before = path.join(dir, 'preferences.antes-do-backup.json'), target = path.join(dir, 'backup.json');
+  fs.writeFileSync(prefs, current());
+  fs.chmodSync(prefs, 0o644); // Simula um arquivo antigo gravado sem restrição.
+  fs.writeFileSync(target, backupText(IMPORTED));
+  const session = createBackupSession({ file: prefs, fs, version: '1.0.0-beta.4' });
+  session.previewFrom(target);
+  session.apply();
+  assert.equal(fs.statSync(prefs).mode & 0o777, 0o600, 'preferences.json restrito');
+  assert.equal(fs.statSync(before).mode & 0o777, 0o600, 'cópia pré-backup restrita');
+});
+
+test('no processo principal, save() grava preferences.json com modo restrito (quando a plataforma suporta)', { skip: process.platform === 'win32' }, t => {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'pokeidle-save-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+  const start = main.indexOf('function save() {');
+  const file = path.join(dir, 'preferences.json');
+  const config = { names: ['A', 'B', 'C', 'D'], remote: { secret: CIPHER }, window: null };
+  const context = { profiles: require('../src/performance-profiles'), fs, path, configPath: file, config, appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory } };
+  vm.runInNewContext(main.slice(start, main.indexOf('\n}\n', start) + 3), context);
+  context.save();
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 });

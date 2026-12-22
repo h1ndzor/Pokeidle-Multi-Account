@@ -119,11 +119,11 @@ function createBackupSession({ file, fs, log = {}, now = Date.now, version = '',
         // A origem privada também fica de fora da cópia local pré-restauração.
         if (saved && Object.hasOwn(saved, 'mobileAccess')) {
           const { mobileAccess, ...local } = saved;
-          fs.writeFileSync(temporary, JSON.stringify(local, null, 2));
-        } else fs.copyFileSync(file, temporary);
+          fs.writeFileSync(temporary, JSON.stringify(local, null, 2), { mode: 0o600 });
+        } else { fs.copyFileSync(file, temporary); fs.chmodSync(temporary, 0o600); }
       });
       stage = 'gravar as preferências';
-      replace(file, temporary => fs.writeFileSync(temporary, JSON.stringify(mergeInto(saved, preview.preferencias), null, 2)));
+      replace(file, temporary => fs.writeFileSync(temporary, JSON.stringify(mergeInto(saved, preview.preferencias), null, 2), { mode: 0o600 }));
     } catch (problem) { return refused('aplicar o backup, ao ' + stage, problem, code => 'O backup não pôde ser aplicado' + code + '. As preferências ficaram como estavam.'); }
     pending = null; // Uso único: cada prévia serve para uma aplicação.
     const preferencias = mergeInto(applied?.preferencias, preview.preferencias);
