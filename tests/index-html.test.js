@@ -9,17 +9,17 @@ test('ícones declarados existem na tabela fechada', () => {
 });
 test('dependências carregam em ordem antes do renderer', () => {
   const names = [...html.matchAll(/<script src="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(names, ['format.js', 'pulse.js', 'icons.js', 'activity.js', 'objectives-view.js', 'twitch-view.js', 'lives-app-view.js', 'autohunt-v2-view.js', 'estoque-view.js', 'bar.js', 'light-mode.js', 'home-view.js', 'settings-tools.js', 'pages.js', 'commands.js', 'schedule-view.js', 'shortcuts.js', 'setup.js', 'setup-view.js', 'renderer.js', 'palette.js']);
+  assert.deepEqual(names, ['format.js', 'pulse.js', 'icons.js', 'activity.js', 'objectives-view.js', 'twitch-view.js', 'lives-app-view.js', 'autohunt-v2-view.js', 'estoque-view.js', 'bar.js', 'light-mode.js', 'home-view.js', 'settings-tools.js', 'pages.js', 'commands.js', 'schedule-view.js', 'shortcuts.js', 'setup.js', 'setup-view.js', 'mobile-access-view.js', 'renderer.js', 'palette.js']);
 });
 test('CSP permanece exata e não há código inline', () => {
   assert.equal(html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1], "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'");
   assert.doesNotMatch(html, /style="|onclick=/i);
 });
 
-test('as 23 abas possuem slots vazios sem emojis e com o mapeamento esperado', () => {
+test('as 24 abas possuem slots vazios sem emojis e com o mapeamento esperado', () => {
   const tabs = [...html.matchAll(/<button[^>]*role="tab"[^>]*>(.*?)<\/button>/g)];
-  assert.equal(tabs.length, 23);
-  const names = 'atividade relogio alvo tarefas engrenagem contas colunas video mira espadas castelo ingresso video video tv sino raio video atualizar tarefas chave escudo escudo'.split(' ');
+  assert.equal(tabs.length, 24);
+  const names = 'atividade relogio alvo tarefas engrenagem contas colunas video mira espadas castelo ingresso video video tv sino raio video atualizar tarefas chave escudo escudo tv'.split(' ');
   tabs.forEach((tab, index) => {
     const slots = [...tab[1].matchAll(/<span class="tab-icon icon-slot" aria-hidden="true" data-icon="([^"]+)">([^<]*)<\/span>/g)];
     assert.equal(slots.length, 1);
@@ -88,7 +88,7 @@ test('grupos preservam todas as abas, sem repetir ids, e apontam aos respectivos
     assert.ok(html.includes('id="' + m[3] + '" class="settings-section" role="tabpanel" aria-labelledby="tab-' + m[2] + '"'));
     return m[2];
   });
-  assert.deepEqual(structure, ['Visão geral','summary','activity','objectives','dailies','Contas','appearance','identity','account','lives','Automação do jogo','sniper','hunt','torre','passe','Farming','twitch','lives-app','kick','Aplicativo','health','performance','links','updates','about','log','password','backup']);
+  assert.deepEqual(structure, ['Visão geral','summary','activity','objectives','dailies','Contas','appearance','identity','account','lives','Automação do jogo','sniper','hunt','torre','passe','Farming','twitch','lives-app','kick','Aplicativo','health','performance','links','updates','about','log','password','backup','mobile']);
   for (const tag of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
     assert.match(tag[1], /^ src="[\w.-]+\.js"$/);
     assert.equal(tag[2], '');

@@ -4,7 +4,7 @@
     contas: [], painel: ['summary-panel'], objetivos: ['objectives-panel'], atividade: ['activity-panel'],
     farming: ['twitch-panel', 'lives-app-panel', 'kick-panel', 'lives-panel'],
     automacao: ['dailies-panel', 'torre-panel', 'passe-panel', 'sniper-panel', 'hunt-panel'],
-    ajustes: ['appearance-panel', 'identity-panel', 'account-panel', 'health-panel', 'performance', 'links-panel', 'app-updates', 'about-panel', 'log-panel', 'backup-panel', 'password-panel']
+    ajustes: ['appearance-panel', 'identity-panel', 'account-panel', 'health-panel', 'performance', 'links-panel', 'app-updates', 'about-panel', 'log-panel', 'backup-panel', 'password-panel', 'mobile-panel']
   };
   const labels = { contas: 'Contas', painel: 'Painel', objetivos: 'Objetivos', atividade: 'Atividade', farming: 'Farming', automacao: 'Automação', ajustes: 'Ajustes' };
   const rail = { contas: 'accounts', painel: 'summary', objetivos: 'objectives', atividade: 'activity', farming: 'twitch', automacao: 'dailies', ajustes: 'settings' };
