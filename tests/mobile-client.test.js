@@ -12,6 +12,7 @@ const { createMobileAuth } = require('../src/mobile-auth.js');
 const MobileClient = require('../src/mobile-web/client.js');
 const app = require('../src/mobile-web/app.js');
 const four = require('./fixtures/mobile/four.json');
+const detail = require('./fixtures/mobile/detail.json');
 
 const ORIGEM = 'https://pokeidle.test.ts.net';
 const DIR = path.join(__dirname, '..', 'src', 'mobile-web');
@@ -998,6 +999,27 @@ test('main com cliente assinado: fluxo de pareamento pela tela, resumo e botão 
     assert.equal(botaoDesparear.hidden, false);
     assert.equal(typeof win.fetchSnapshot, 'function');
 
+    // Abas e detalhe: a troca é local (memória da página), sem novo pedido e
+    // sem gravar snapshot/seleção no armazenamento.
+    const pedidosAntesDasAbas = servidor.pedidos.length;
+    const abaConta1 = acharPorTag(tela, 'button')
+      .find(b => b.getAttribute('role') === 'tab' && b.getAttribute('data-conta') === '1');
+    assert.ok(abaConta1, 'aba da Conta 1 presente');
+    tela.emitir('click', { target: abaConta1 });
+    assert.equal(tela.getAttribute('data-vista'), 'detalhe');
+    assert.equal(tela.getAttribute('data-conta-selecionada'), '1');
+    assert.equal(textoDe(tela).includes('O detalhe desta conta ainda não está disponível.'), true);
+    assert.equal(servidor.pedidos.length, pedidosAntesDasAbas, 'aba não dispara pedido');
+    assert.deepEqual(Array.from(armazenamento.dados.keys()), ['identidade']);
+    assert.equal(JSON.stringify(Array.from(armazenamento.dados.values())).includes('accounts'), false);
+    const abaResumo = acharPorTag(tela, 'button')
+      .find(b => b.getAttribute('role') === 'tab' && b.getAttribute('data-conta') === 'resumo');
+    tela.emitir('click', { target: abaResumo });
+    assert.equal(tela.getAttribute('data-vista'), 'resumo');
+    assert.equal(acharPorTag(tela, 'article').length, 4);
+    assert.equal(servidor.pedidos.length, pedidosAntesDasAbas, 'voltar ao resumo não dispara pedido');
+    assert.deepEqual(Array.from(armazenamento.dados.keys()), ['identidade']);
+
     // "Desparear este aparelho" apaga a identidade e volta ao pareamento.
     botaoDesparear.emitir('click', { target: botaoDesparear });
     for (let i = 0; i < 100 && (armazenamento.dados.size > 0 || tela.getAttribute('data-passo') !== 'negado'); i++) await pausa(2);
@@ -1128,4 +1150,89 @@ test('src/mobile-web sem APIs perigosas e cliente só com armazenamento/transpor
   // Renderer principal não foi tocado (innerHTML continua 1).
   const renderer = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer.js'), 'utf8');
   assert.equal((renderer.match(/innerHTML/g) || []).length, 1);
+});
+
+test('cliente assinado: abas e detalhe vivem na memória, sem novo pedido nem snapshot no armazenamento', async () => {
+  const servidor = criarServidor();
+  servidor.definirSnapshot(detail);
+  const armazenamento = criarArmazenamento();
+  const doc = documentoFalso();
+  const tela = elementoFalso('main', null, doc);
+  const anuncio = { textContent: '' };
+  doc.getElementById = id => (id === 'tela' ? tela : id === 'anuncio' ? anuncio : null);
+  const win = {
+    location: { origin: ORIGEM },
+    hidden: false,
+    visibilityState: 'visible',
+    addEventListener() {},
+    removeEventListener() {}
+  };
+  const cliente = MobileClient.criarCliente({
+    origem: ORIGEM,
+    subtle: globalThis.crypto.subtle,
+    transporte: servidor.transporte,
+    armazenamento,
+    janela: win,
+    agora: () => 1_000_000,
+    intervaloAprovacaoMs: 5,
+    limiteAprovacaoMs: 1000
+  });
+  const inicio = await cliente.criarPareamento(servidor.abrirCodigo());
+  assert.equal(servidor.auth.decide(inicio.deviceId, true), true);
+  const aprovado = await cliente.aguardarAprovacao({ intervaloMs: 5, limiteMs: 1000 });
+  assert.equal(aprovado.estado, 'aprovado');
+  assert.equal(cliente.pareado(), true);
+  assert.equal(typeof win.fetchSnapshot, 'function');
+
+  const controle = app.iniciarNaPagina(win, doc, { cliente });
+  assert.ok(controle);
+  try {
+    for (let i = 0; i < 200 && tela.getAttribute('data-estado') !== 'contas'; i++) await pausa(2);
+    assert.equal(tela.getAttribute('data-estado'), 'contas');
+    assert.equal(tela.getAttribute('data-vista'), 'resumo');
+    assert.equal(acharPorTag(tela, 'article').length, 2);
+    assert.deepEqual(Array.from(armazenamento.dados.keys()), ['identidade']);
+    assert.equal(JSON.stringify(Array.from(armazenamento.dados.values())).includes('accounts'), false);
+
+    await pausa(10);
+    const pedidosAntes = servidor.pedidos.length;
+    const abas = () => acharPorTag(tela, 'button').filter(b => b.getAttribute('role') === 'tab');
+    assert.deepEqual(abas().map(b => b.getAttribute('data-conta')), ['resumo', '1', '3']);
+
+    // Aba Conta 1: detalhe local; nenhum pedido e nenhuma gravação.
+    tela.emitir('click', { target: abas().find(b => b.getAttribute('data-conta') === '1') });
+    assert.equal(tela.getAttribute('data-vista'), 'detalhe');
+    assert.equal(tela.getAttribute('data-conta-selecionada'), '1');
+    const texto = textoDe(tela);
+    for (const trecho of ['Hunt', 'rota-12', 'Pikachu', 'Bulbasaur', 'Ativo', 'Ver todos']) {
+      assert.equal(texto.includes(trecho), true, 'detalhe contém ' + trecho);
+    }
+    assert.equal(servidor.pedidos.length, pedidosAntes, 'abrir o detalhe não gera pedido');
+
+    // "Ver todos" é local.
+    const verTodos = acharPorTag(tela, 'button').find(b => b.getAttribute('data-acao') === 'ver-todos');
+    tela.emitir('click', { target: verTodos });
+    assert.ok(acharPorTag(tela, 'button').some(b => b.getAttribute('data-acao') === 'ver-menos'));
+    assert.equal(servidor.pedidos.length, pedidosAntes);
+    assert.deepEqual(Array.from(armazenamento.dados.keys()), ['identidade']);
+
+    // Troca para a Conta 3 (presente); depois o PC deixa de enviá-la.
+    tela.emitir('click', { target: abas().find(b => b.getAttribute('data-conta') === '3') });
+    assert.equal(tela.getAttribute('data-conta-selecionada'), '3');
+    assert.equal(textoDe(tela).includes('Charizard'), true);
+    const sem3 = clone(detail);
+    sem3.accounts = [sem3.accounts[0]];
+    sem3.events = sem3.events.filter(e => e.id === 1);
+    servidor.definirSnapshot(sem3);
+    controle.buscar();
+    for (let i = 0; i < 200 && tela.getAttribute('data-vista') !== 'resumo'; i++) await pausa(2);
+    assert.equal(tela.getAttribute('data-vista'), 'resumo');
+    assert.equal(tela.getAttribute('data-conta-selecionada'), 'resumo');
+    assert.equal(textoDe(tela).includes('Charizard'), false);
+    assert.deepEqual(abas().map(b => b.getAttribute('data-conta')), ['resumo', '1']);
+    assert.deepEqual(Array.from(armazenamento.dados.keys()), ['identidade']);
+    assert.equal(JSON.stringify(Array.from(armazenamento.dados.values())).includes('accounts'), false);
+  } finally {
+    controle.parar();
+  }
 });
