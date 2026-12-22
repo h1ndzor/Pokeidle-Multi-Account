@@ -96,7 +96,7 @@ function createBackupSession({ file, fs, log = {}, now = Date.now, version = '',
     try {
       // O tamanho é conferido antes de ler tudo; o parseBackup confere de novo.
       if (fs.statSync(source).size > MAX_BYTES) back = { ok: false, erro: BIG };
-      else back = parseBackup(fs.readFileSync(source, 'utf8'));
+      else back = parseBackup(fs.readFileSync(source, 'utf8'), { strict: true });
     } catch { back = { ok: false, erro: UNREADABLE }; }
     // A prévia nova toma o lugar da anterior; uma recusada deixa nenhuma, para "aplicar" não usar um arquivo cuja conferência falhou.
     pending = null;
