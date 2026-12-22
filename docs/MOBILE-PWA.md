@@ -53,21 +53,25 @@ que pareia o aparelho, assina as leituras com P-256 e pluga
     identidade `{deviceId, privateKey, publicKey}` vai para o IndexedDB; o
     código, nonce, assinatura e respostas nunca são guardados, nem aparecem em
     URL, cookies ou `localStorage`.
-- `src/mobile-web/app.js`: `render(snapshot, agora)` puro (árvore de nós),
-  `renderCarregando()`, `renderPareamento(estado)` (código, aguardando com
+- `src/mobile-web/app.js`: `render(snapshot, agora, ui)` puro (árvore de nós;
+  `ui = { conta, dropsTodos }` ou o id numérico como atalho), `renderCarregando()`,
+  `renderPareamento(estado)` (código, aguardando com
   impressão, "Já aprovei" e "Cancelar", aprovado, negado/expirado),
   `aplicar(raiz, arvore)` (DOM via
   `createElement`/`createTextNode`/`setAttribute`), `iniciarAtualizacao(...)`
-  e `iniciarNaPagina(win, doc, opcoes)`. Sem `MobileClient`, mantém a tela
-  legada de pareamento visual; com `MobileClient`, cria o cliente, mostra o
-  fluxo de pareamento, inicia a leitura pelo `window.fetchSnapshot` plugado e
-  liga o botão "Desparear este aparelho".
+  (que guarda a conta selecionada só em memória, com `selecionar(id)` e
+  `alternarDrops()`) e `iniciarNaPagina(win, doc, opcoes)`. Sem `MobileClient`,
+  mantém a tela legada de pareamento visual; com `MobileClient`, cria o cliente,
+  mostra o fluxo de pareamento, inicia a leitura pelo `window.fetchSnapshot`
+  plugado e liga o botão "Desparear este aparelho".
 - `src/mobile-web/styles.css`: tema escuro na paleta Gelo do app; mobile-first
   (320–430 px), alvos ≥ 44 px, foco visível, `prefers-reduced-motion`.
 - `src/mobile-web/manifest.webmanifest`: `display: standalone`, ícones locais.
 - `src/mobile-web/icon.svg`, `icon-192.png`, `icon-512.png`: ícone próprio
   (barras de atividade em Gelo), gerado localmente a partir do SVG.
-- `tests/mobile-web.test.js`: renderização/controlador/segurança da rodada R2.
+- `tests/mobile-web.test.js`: renderização/controlador/segurança, abas por
+  conta, seleção por id com lacunas, detalhe (equipe, HP acessível, drops),
+  detalhe nulo, privacidade/canário e ausência de armazenamento.
 - `tests/mobile-client.test.js`: cliente contra um servidor falso que usa
   `src/mobile-auth.js` real (assinaturas verificadas de verdade), replay,
   401/429/403/421, locked, chave não exportável, IndexedDB falso, index-only
@@ -179,7 +183,8 @@ e volta ao pareamento, sem falar com o servidor.
 | Carregando | `carregando` | spinner e "Carregando…" |
 | Bloqueado | `bloqueado` | só "Bloqueado no PC"; sem cartões, avisos ou topo |
 | Vazio | `vazio` | "Nenhuma conta" + orientação para ativar no PC |
-| Contas | `contas` | 1–4 cartões + avisos recentes |
+| Contas | `contas` + `data-vista="resumo"` | 1–4 cartões + avisos recentes + abas fixas |
+| Detalhe | `contas` + `data-vista="detalhe"` | conta selecionada (cabeçalho, Local, Sessão, Equipe, Drops, Torre, Diárias, Estoque, Avisos) + abas fixas |
 | Erro/rede/obsoleto | `erro` | "Sem conexão" + "Tentar de novo", sem dados |
 | Pareamento (código) | `pareamento` + `data-passo="codigo"` | campo de 8 dígitos + "Parear" |
 | Pareamento (aguardando) | `pareamento` + `data-passo="aguardando"` | impressão da chave + "Aprove no PC; verificando a cada 6 s" + "Já aprovei" + "Cancelar" |
@@ -196,6 +201,55 @@ cartão, `dl` para números e diárias, alvos ≥ 44 px, foco visível, link
 "pular para o resumo", região `aria-live="polite"` (`#anuncio`) só muda quando
 o anúncio muda, `prefers-reduced-motion` desliga pulso e giro.
 
+## Abas por conta e detalhe (contrato v1.1)
+
+- `render(snapshot, agora, ui)` aceita `ui = { conta, dropsTodos }` (ou o id
+  numérico como atalho). Sem seleção, a tela é o Resumo; com um id presente em
+  `accounts`, abre `Conta N`. A seleção é sempre por `id` (1–4, pode haver
+  lacunas), nunca pelo índice do array.
+- Barra de abas fixa no rodapé (`.abas`), com `role="tablist"` e um
+  `button role="tab"` para "Resumo" e para cada conta presente no snapshot
+  (no máximo 4). Cada aba de conta traz `aria-selected`,
+  `aria-controls="painel"`, `tabindex` rotativo e o indicador de presença com
+  **ícone + texto** (Online, Offline, Inativa ou Desconhecida). O painel é
+  `section#painel role="tabpanel"` com `aria-labelledby` da aba ativa.
+- O cartão do Resumo tem o botão "Ver detalhe" e o próprio `article` responde
+  ao toque; a barra é HTML normal (sem swipe obrigatório). Teclado: Tab alcança
+  a aba ativa, setas esquerda/direita, Home e End trocam de aba (o foco vai
+  para a nova aba), Enter/Espaço acionam o botão nativo, `:focus-visible` em
+  todos os alvos e `prefers-reduced-motion` desliga as animações.
+- A seleção vive só na memória da página (`iniciarAtualizacao` guarda o id, a
+  última resposta e o instante local). Nada de storage, cookie, URL ou cache.
+  Trocar de aba, abrir o cartão e tocar em "Ver todos" não chamam a rede; o
+  polling visível de 10 s continua igual.
+- A cada resposta o id é revalidado: se a conta sumiu do snapshot (ou o
+  snapshot ficou bloqueado/obsoleto/erro/oculto), volta ao Resumo e limpa a
+  seleção. Bloqueio, erro, `visibilitychange` para oculta, `pagehide` e o corte
+  de 15 s limpam também a última resposta e o estado de "Ver todos". Quando a
+  conta reaparece, a tela abre no Resumo (não restaura a seleção).
+- Detalhe: cabeçalho com "Conta N", presença, "Atualizado há X s" (relógio
+  local, mesma regra do topo) e "Problema: Alerta/Travada/Sem abates" quando
+  `detail.problem` é um desses valores; Local (`Hunt · rota-N` ou o local
+  geral, só online); Sessão (Tempo, XP/h, Gold/h, Abates, Shinies, Capturas,
+  Shinies vistos); Equipe (até 6 cartões com espécie da lista canônica local
+  embutida, nível, barra de HP em `<progress role="progressbar">` com
+  `aria-valuenow`/`aria-valuetext` e texto "HP N%", destaque do ativo com
+  selo "Ativo" e borda, XP/h individual "—" quando null); Drops por categoria
+  (12 rótulos em português; por padrão só > 0; botão "Ver todos"/"Ver menos"
+  com `aria-expanded` mostra todas, com 0 e "—"); Torre (Andar/Alvo; "—" sem
+  torre); Diárias; Estoque ("Estoque: ainda não disponível" quando `stock` é
+  null, ou o formato v1 quando disponível); Avisos recentes só daquela conta
+  (`events.filter(e => e.id === conta.id)`, no máximo os 20 do contrato).
+- `detail === null` mostra "O detalhe desta conta ainda não está disponível." e
+  mantém as seções com "—" (os campos de `session` da v1 continuam visíveis;
+  a conta offline mostra Local "—"). Campos null/ausentes/inválidos nunca
+  viram zero; `problem`, `hunt` (`/^rota-[1-9][0-9]{0,2}$/`), `species`,
+  `drops` e `tower` passam por listas/validação próprias (a lista de espécies
+  é a mesma de `src/mobile-species.json`, embutida em `app.js`) e qualquer
+  valor fora da lista cai em "—" ou some. O teste canário injeta strings em
+  todos os campos de `detail`, `session`, `daily` e `events` e confere texto e
+  atributos.
+
 ## Testes e capturas
 
 ```bash
@@ -204,9 +258,10 @@ node --test tests/mobile-web.test.js
 node --test tests/*.test.js
 ```
 
-As capturas novas de pareamento ficam em
-`/home/node/.openclaw/workspace/capturas-v13/pwa-pareamento-{codigo,aguardando,aprovado,negado}-{360x800,430x900}.png`
-(e as demais telas em `pwa-*-{360x800,430x900}.png`).
+As capturas de abas/detalhe ficam em
+`/home/node/.openclaw/workspace/capturas-v13/pwa2-{resumo-abas,detalhe-equipe,detalhe-nulo,conta-offline,privado,bloqueado,detalhe-todos,detalhe-torre}-{360x800,430x900}.png`.
+As demais telas seguem em `pwa-*-{360x800,430x900}.png` (e as de pareamento em
+`pwa-pareamento-*-{...}.png`).
 
 ## O que não faz parte desta rodada
 
