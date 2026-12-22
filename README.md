@@ -276,7 +276,7 @@ O app guarda um **registro de erros e eventos** para ajudar a descobrir o que ac
 
 **Quando o próprio app falha:** um erro não tratado no processo principal (exceção ou promessa rejeitada) não fecha o app nem abre janela de erro: o app anota a linha e continua rodando. Se três exceções acontecerem em um minuto, o registro ganha a linha `Falhas repetidas: o app pode estar instável. Reinicie o app.`, no máximo uma vez por minuto.
 
-**O que ele nunca grava:** senhas, cookies e tokens (são mascarados), endereços completos (fica só o servidor e o começo do caminho), e-mails, a pasta do usuário do Windows, os nomes escolhidos para as contas e o conteúdo das páginas. O registro fica só neste computador: o app não o envia para lugar nenhum. Se a última sessão não termina com a linha `Fim`, o app foi fechado de forma inesperada (queda de energia, encerramento pelo Windows ou travamento).
+**O que ele nunca grava:** senhas, cookies e tokens (são mascarados), endereços completos (fica só o servidor, sem caminho, consulta nem fragmento), e-mails, a pasta do usuário do Windows, os nomes escolhidos para as contas e o conteúdo das páginas. O registro fica só neste computador: o app não o envia para lugar nenhum. Se a última sessão não termina com a linha `Fim`, o app foi fechado de forma inesperada (queda de energia, encerramento pelo Windows ou travamento).
 
 Desinstalar o app não apaga essa pasta, do mesmo jeito que não apaga os logins. Para apagar, use **Limpar** ou exclua a pasta `logs`.
 
