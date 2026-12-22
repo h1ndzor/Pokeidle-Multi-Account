@@ -64,6 +64,29 @@
     ['pocoes', 'Poções'],
     ['revives', 'Revives']
   ];
+  const PROBLEMA = mapa({ alert: 'Alerta', stuck: 'Travada', semAbates: 'Sem abates' });
+  const DROPS = [
+    ['bossTokens', 'Tokens de chefe'],
+    ['fragChave', 'Fragmentos de chave'],
+    ['fragShiny', 'Fragmentos de shiny'],
+    ['fragBicicleta', 'Fragmentos de bicicleta'],
+    ['ossoSacrificio', 'Ossos de sacrifício'],
+    ['fragMega', 'Fragmentos de Mega'],
+    ['fragMegaShiny', 'Fragmentos de Mega shiny'],
+    ['tmPeca', 'TMs'],
+    ['tmPecaAoe', 'TMs em área'],
+    ['ticketMistico', 'Tickets míticos'],
+    ['ticketSafari', 'Tickets de safari'],
+    ['fragOvoShiny', 'Fragmentos de ovo shiny']
+  ];
+  // Nomes canônicos locais (mesma lista de src/mobile-species.json, embutida
+  // para que a tela só exiba espécies da lista permitida).
+  const ESPECIES = (function () {
+    const lista = Object.create(null);
+    const nomes = ["Bulbasaur","Ivysaur","Venusaur","Charmander","Charmeleon","Charizard","Squirtle","Wartortle","Blastoise","Caterpie","Metapod","Butterfree","Weedle","Kakuna","Beedrill","Pidgey","Pidgeotto","Pidgeot","Rattata","Raticate","Spearow","Fearow","Ekans","Arbok","Pikachu","Raichu","Sandshrew","Sandslash","Nidoran♀","Nidorina","Nidoqueen","Nidoran♂","Nidorino","Nidoking","Clefairy","Clefable","Vulpix","Ninetales","Jigglypuff","Wigglytuff","Zubat","Golbat","Oddish","Gloom","Vileplume","Paras","Parasect","Venonat","Venomoth","Diglett","Dugtrio","Meowth","Persian","Psyduck","Golduck","Mankey","Primeape","Growlithe","Arcanine","Poliwag","Poliwhirl","Poliwrath","Abra","Kadabra","Alakazam","Machop","Machoke","Machamp","Bellsprout","Weepinbell","Victreebel","Tentacool","Tentacruel","Geodude","Graveler","Golem","Ponyta","Rapidash","Slowpoke","Slowbro","Magnemite","Magneton","Farfetch'd","Doduo","Dodrio","Seel","Dewgong","Grimer","Muk","Shellder","Cloyster","Gastly","Haunter","Gengar","Onix","Drowzee","Hypno","Krabby","Kingler","Voltorb","Electrode","Exeggcute","Exeggutor","Cubone","Marowak","Hitmonlee","Hitmonchan","Lickitung","Koffing","Weezing","Rhyhorn","Rhydon","Chansey","Tangela","Kangaskhan","Horsea","Seadra","Goldeen","Seaking","Staryu","Starmie","Mr. Mime","Scyther","Jynx","Electabuzz","Magmar","Pinsir","Tauros","Magikarp","Gyarados","Lapras","Ditto","Eevee","Vaporeon","Jolteon","Flareon","Porygon","Omanyte","Omastar","Kabuto","Kabutops","Aerodactyl","Snorlax","Articuno","Zapdos","Moltres","Dratini","Dragonair","Dragonite","Mewtwo","Mew","Chikorita","Bayleef","Meganium","Cyndaquil","Quilava","Typhlosion","Totodile","Croconaw","Feraligatr","Sentret","Furret","Hoothoot","Noctowl","Ledyba","Ledian","Spinarak","Ariados","Crobat","Chinchou","Lanturn","Pichu","Cleffa","Igglybuff","Togepi","Togetic","Natu","Xatu","Mareep","Flaaffy","Ampharos","Bellossom","Marill","Azumarill","Sudowoodo","Politoed","Hoppip","Skiploom","Jumpluff","Aipom","Sunkern","Sunflora","Yanma","Wooper","Quagsire","Espeon","Umbreon","Murkrow","Slowking","Misdreavus","Unown","Wobbuffet","Girafarig","Pineco","Forretress","Dunsparce","Gligar","Steelix","Snubbull","Granbull","Qwilfish","Scizor","Shuckle","Heracross","Sneasel","Teddiursa","Ursaring","Slugma","Magcargo","Swinub","Piloswine","Corsola","Remoraid","Octillery","Delibird","Mantine","Skarmory","Houndour","Houndoom","Kingdra","Phanpy","Donphan","Porygon2","Stantler","Smeargle","Tyrogue","Hitmontop","Smoochum","Elekid","Magby","Miltank","Blissey","Raikou","Entei","Suicune","Larvitar","Pupitar","Tyranitar","Lugia","Ho-Oh","Celebi","Treecko","Grovyle","Sceptile","Torchic","Combusken","Blaziken","Mudkip","Marshtomp","Swampert","Poochyena","Mightyena","Zigzagoon","Linoone","Wurmple","Silcoon","Beautifly","Cascoon","Dustox","Lotad","Lombre","Ludicolo","Seedot","Nuzleaf","Shiftry","Taillow","Swellow","Wingull","Pelipper","Ralts","Kirlia","Gardevoir","Surskit","Masquerain","Shroomish","Breloom","Slakoth","Vigoroth","Slaking","Nincada","Ninjask","Shedinja","Whismur","Loudred","Exploud","Makuhita","Hariyama","Azurill","Nosepass","Skitty","Delcatty","Sableye","Mawile","Aron","Lairon","Aggron","Meditite","Medicham","Electrike","Manectric","Plusle","Minun","Volbeat","Illumise","Roselia","Gulpin","Swalot","Carvanha","Sharpedo","Wailmer","Wailord","Numel","Camerupt","Torkoal","Spoink","Grumpig","Spinda","Trapinch","Vibrava","Flygon","Cacnea","Cacturne","Swablu","Altaria","Zangoose","Seviper","Lunatone","Solrock","Barboach","Whiscash","Corphish","Crawdaunt","Baltoy","Claydol","Lileep","Cradily","Anorith","Armaldo","Feebas","Milotic","Castform","Kecleon","Shuppet","Banette","Duskull","Dusclops","Tropius","Chimecho","Absol","Wynaut","Snorunt","Glalie","Spheal","Sealeo","Walrein","Clamperl","Huntail","Gorebyss","Relicanth","Luvdisc","Bagon","Shelgon","Salamence","Beldum","Metang","Metagross","Regirock","Regice","Registeel","Latias","Latios","Kyogre","Groudon","Rayquaza","Jirachi","Deoxys","Turtwig","Grotle","Torterra","Chimchar","Monferno","Infernape","Piplup","Prinplup","Empoleon","Starly","Staravia","Staraptor","Bidoof","Bibarel","Kricketot","Kricketune","Shinx","Luxio","Luxray","Budew","Roserade","Cranidos","Rampardos","Shieldon","Bastiodon","Burmy","Wormadam","Mothim","Combee","Vespiquen","Pachirisu","Buizel","Floatzel","Cherubi","Cherrim","Shellos","Gastrodon","Ambipom","Drifloon","Drifblim","Buneary","Lopunny","Mismagius","Honchkrow","Glameow","Purugly","Chingling","Stunky","Skuntank","Bronzor","Bronzong","Bonsly","Mime Jr.","Happiny","Chatot","Spiritomb","Gible","Gabite","Garchomp","Munchlax","Riolu","Lucario","Hippopotas","Hippowdon","Skorupi","Drapion","Croagunk","Toxicroak","Carnivine","Finneon","Lumineon","Mantyke","Snover","Abomasnow","Weavile","Magnezone","Lickilicky","Rhyperior","Tangrowth","Electivire","Magmortar","Togekiss","Yanmega","Leafeon","Glaceon","Gliscor","Mamoswine","Porygon-Z","Gallade","Probopass","Dusknoir","Froslass","Rotom","Uxie","Mesprit","Azelf","Dialga","Palkia","Heatran","Regigigas","Giratina","Cresselia","Phione","Manaphy","Darkrai","Shaymin","Arceus","Victini","Snivy","Servine","Serperior","Tepig","Pignite","Emboar","Oshawott","Dewott","Samurott","Patrat","Watchog","Lillipup","Herdier","Stoutland","Purrloin","Liepard","Pansage","Simisage","Pansear","Simisear","Panpour","Simipour","Munna","Musharna","Pidove","Tranquill","Unfezant","Blitzle","Zebstrika","Roggenrola","Boldore","Gigalith","Woobat","Swoobat","Drilbur","Excadrill","Audino","Timburr","Gurdurr","Conkeldurr","Tympole","Palpitoad","Seismitoad","Throh","Sawk","Sewaddle","Swadloon","Leavanny","Venipede","Whirlipede","Scolipede","Cottonee","Whimsicott","Petilil","Lilligant","Basculin","Sandile","Krokorok","Krookodile","Darumaka","Darmanitan","Maractus","Dwebble","Crustle","Scraggy","Scrafty","Sigilyph","Yamask","Cofagrigus","Tirtouga","Carracosta","Archen","Archeops","Trubbish","Garbodor","Zorua","Zoroark","Minccino","Cinccino","Gothita","Gothorita","Gothitelle","Solosis","Duosion","Reuniclus","Ducklett","Swanna","Vanillite","Vanillish","Vanilluxe","Deerling","Sawsbuck","Emolga","Karrablast","Escavalier","Foongus","Amoonguss","Frillish","Jellicent","Alomomola","Joltik","Galvantula","Ferroseed","Ferrothorn","Klink","Klang","Klinklang","Tynamo","Eelektrik","Eelektross","Elgyem","Beheeyem","Litwick","Lampent","Chandelure","Axew","Fraxure","Haxorus","Cubchoo","Beartic","Cryogonal","Shelmet","Accelgor","Stunfisk","Mienfoo","Mienshao","Druddigon","Golett","Golurk","Pawniard","Bisharp","Bouffalant","Rufflet","Braviary","Vullaby","Mandibuzz","Heatmor","Durant","Deino","Zweilous","Hydreigon","Larvesta","Volcarona","Cobalion","Terrakion","Virizion","Tornadus","Thundurus","Reshiram","Zekrom","Landorus","Kyurem","Keldeo","Meloetta","Genesect","Chespin","Quilladin","Chesnaught","Fennekin","Braixen","Delphox","Froakie","Frogadier","Greninja","Bunnelby","Diggersby","Fletchling","Fletchinder","Talonflame","Scatterbug","Spewpa","Vivillon","Litleo","Pyroar","Flabébé","Floette","Florges","Skiddo","Gogoat","Pancham","Pangoro","Furfrou","Espurr","Meowstic","Honedge","Doublade","Aegislash","Spritzee","Aromatisse","Swirlix","Slurpuff","Inkay","Malamar","Binacle","Barbaracle","Skrelp","Dragalge","Clauncher","Clawitzer","Helioptile","Heliolisk","Tyrunt","Tyrantrum","Amaura","Aurorus","Sylveon","Hawlucha","Dedenne","Carbink","Goomy","Sliggoo","Goodra","Klefki","Phantump","Trevenant","Pumpkaboo","Gourgeist","Bergmite","Avalugg","Noibat","Noivern","Xerneas","Yveltal","Zygarde","Diancie","Hoopa","Volcanion","Rowlet","Dartrix","Decidueye","Litten","Torracat","Incineroar","Popplio","Brionne","Primarina","Pikipek","Trumbeak","Toucannon","Yungoos","Gumshoos","Grubbin","Charjabug","Vikavolt","Crabrawler","Crabominable","Oricorio","Cutiefly","Ribombee","Rockruff","Lycanroc","Wishiwashi","Mareanie","Toxapex","Mudbray","Mudsdale","Dewpider","Araquanid","Fomantis","Lurantis","Morelull","Shiinotic","Salandit","Salazzle","Stufful","Bewear","Bounsweet","Steenee","Tsareena","Comfey","Oranguru","Passimian","Wimpod","Golisopod","Sandygast","Palossand","Pyukumuku","Type: Null","Silvally","Minior","Komala","Turtonator","Togedemaru","Mimikyu","Bruxish","Drampa","Dhelmise","Jangmo-o","Hakamo-o","Kommo-o","Tapu Koko","Tapu Lele","Tapu Bulu","Tapu Fini","Cosmog","Cosmoem","Solgaleo","Lunala","Nihilego","Buzzwole","Pheromosa","Xurkitree","Celesteela","Kartana","Guzzlord","Necrozma","Magearna","Marshadow","Poipole","Naganadel","Stakataka","Blacephalon","Zeraora","Meltan","Melmetal","Grookey","Thwackey","Rillaboom","Scorbunny","Raboot","Cinderace","Sobble","Drizzile","Inteleon","Skwovet","Greedent","Rookidee","Corvisquire","Corviknight","Blipbug","Dottler","Orbeetle","Nickit","Thievul","Gossifleur","Eldegoss","Wooloo","Dubwool","Chewtle","Drednaw","Yamper","Boltund","Rolycoly","Carkol","Coalossal","Applin","Flapple","Appletun","Silicobra","Sandaconda","Cramorant","Arrokuda","Barraskewda","Toxel","Toxtricity","Sizzlipede","Centiskorch","Clobbopus","Grapploct","Sinistea","Polteageist","Hatenna","Hattrem","Hatterene","Impidimp","Morgrem","Grimmsnarl","Obstagoon","Perrserker","Cursola","Sirfetch'd","Mr. Rime","Runerigus","Milcery","Alcremie","Falinks","Pincurchin","Snom","Frosmoth","Stonjourner","Eiscue","Indeedee","Morpeko","Cufant","Copperajah","Dracozolt","Arctozolt","Dracovish","Arctovish","Duraludon","Dreepy","Drakloak","Dragapult","Zacian","Zamazenta","Eternatus","Kubfu","Urshifu","Zarude","Regieleki","Regidrago","Glastrier","Spectrier","Calyrex","Wyrdeer","Kleavor","Ursaluna","Basculegion","Sneasler","Overqwil","Enamorus","Sprigatito","Floragato","Meowscarada","Fuecoco","Crocalor","Skeledirge","Quaxly","Quaxwell","Quaquaval","Lechonk","Oinkologne","Tarountula","Spidops","Nymble","Lokix","Pawmi","Pawmo","Pawmot","Tandemaus","Maushold","Fidough","Dachsbun","Smoliv","Dolliv","Arboliva","Squawkabilly","Nacli","Naclstack","Garganacl","Charcadet","Armarouge","Ceruledge","Tadbulb","Bellibolt","Wattrel","Kilowattrel","Maschiff","Mabosstiff","Shroodle","Grafaiai","Bramblin","Brambleghast","Toedscool","Toedscruel","Klawf","Capsakid","Scovillain","Rellor","Rabsca","Flittle","Espathra","Tinkatink","Tinkatuff","Tinkaton","Wiglett","Wugtrio","Bombirdier","Finizen","Palafin","Varoom","Revavroom","Cyclizar","Orthworm","Glimmet","Glimmora","Greavard","Houndstone","Flamigo","Cetoddle","Cetitan","Veluza","Dondozo","Tatsugiri","Annihilape","Clodsire","Farigiraf","Dudunsparce","Kingambit","Great Tusk","Scream Tail","Brute Bonnet","Flutter Mane","Slither Wing","Sandy Shocks","Iron Treads","Iron Bundle","Iron Hands","Iron Jugulis","Iron Moth","Iron Thorns","Frigibax","Arctibax","Baxcalibur","Gimmighoul","Gholdengo","Wo-Chien","Chien-Pao","Ting-Lu","Chi-Yu","Roaring Moon","Iron Valiant","Koraidon","Miraidon","Walking Wake","Iron Leaves","Dipplin","Poltchageist","Sinistcha","Okidogi","Munkidori","Fezandipiti","Ogerpon","Archaludon","Hydrapple","Gouging Fire","Raging Bolt","Iron Boulder","Iron Crown","Terapagos","Pecharunt"];
+    for (const nome of nomes) lista[nome] = true;
+    return lista;
+  })();
 
   const CAMINHOS = mapa({
     online: ['M22 11.08V12a10 10 0 1 1-5.93-9.14', 'M22 4 12 14.01l-3-3'],
@@ -79,7 +102,8 @@
     shiny: ['M12 3l2 5.2L19.2 10l-5.2 1.8L12 17l-2-5.2L4.8 10 10 8.2Z', 'M19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7Z'],
     drop: ['M12 3l6 7.6a6 6 0 1 1-12 0Z'],
     quedas: ['M12 4l9.5 16h-19Z', 'M12 10v4', 'M12 17h.01'],
-    estoque: ['M3 7.5l9-4.5 9 4.5v9l-9 4.5-9-4.5Z', 'M3 7.5l9 4.5 9-4.5', 'M12 12v9']
+    estoque: ['M3 7.5l9-4.5 9 4.5v9l-9 4.5-9-4.5Z', 'M3 7.5l9 4.5 9-4.5', 'M12 12v9'],
+    seta: ['M9 6l6 6-6 6']
   });
 
   const FORMATO = (function () {
@@ -194,11 +218,59 @@
     return { texto: 'Estoque · ' + partes.join(' · '), disponivel: true };
   }
 
+  // ---- abas, seleção por id e detalhe ----
+
+  function presencaDe(conta) {
+    return deMapa(PRESENCA, conta && conta.presence) ? conta.presence : 'unknown';
+  }
+
+  function especiePermitida(valor) {
+    return typeof valor === 'string' && deMapa(ESPECIES, valor) === true;
+  }
+
+  function lerUi(ui) {
+    if (typeof ui === 'number') return { conta: ui, dropsTodos: false };
+    if (ui && typeof ui === 'object') {
+      return {
+        conta: Number.isSafeInteger(ui.conta) ? ui.conta : null,
+        dropsTodos: ui.dropsTodos === true
+      };
+    }
+    return { conta: null, dropsTodos: false };
+  }
+
+  function idPresente(contas, id) {
+    if (!Number.isSafeInteger(id) || id < 1 || id > 4) return null;
+    for (const conta of contas) if (conta.id === id) return id;
+    return null;
+  }
+
+  function listaDiarias(diaria) {
+    const d = objetoOuNulo(diaria) || Object.create(null);
+    const pares = [
+      ['Voto', deMapa(VOTO, d.vote) || '—'],
+      ['Passe', deMapa(PASSE, d.passe) || '—'],
+      ['Torre', deMapa(TORRE, d.torre) || '—']
+    ];
+    return no('dl', { class: 'diarias' }, pares.map(function (par) {
+      return no('div', { class: 'diaria' }, [no('dt', {}, [par[0]]), no('dd', {}, [par[1]])]);
+    }));
+  }
+
+  function localDetalhe(conta, detail) {
+    if (presencaDe(conta) !== 'online') return '—';
+    const lugar = deMapa(LOCAL, conta.place);
+    if (!lugar) return '—';
+    if (conta.place === 'hunt' && detail && typeof detail.hunt === 'string' && /^rota-[1-9][0-9]{0,2}$/.test(detail.hunt)) {
+      return lugar + ' · ' + detail.hunt;
+    }
+    return lugar;
+  }
+
   function noConta(conta) {
-    const presencaChave = deMapa(PRESENCA, conta.presence) ? conta.presence : 'unknown';
+    const presencaChave = presencaDe(conta);
     const presenca = PRESENCA[presencaChave];
     const sessao = objetoOuNulo(conta.session);
-    const diaria = objetoOuNulo(conta.daily) || Object.create(null);
     const local = presencaChave === 'online' ? (deMapa(LOCAL, conta.place) || '—') : '—';
     const dados = [
       ['Sessão', sessao && inteiro(sessao.minutes) ? sessao.minutes + ' min' : '—'],
@@ -208,17 +280,14 @@
       ['Shinies', numero(sessao ? sessao.shinies : null)],
       ['Drops', numero(sessao ? sessao.drops : null)]
     ];
-    const diarias = [
-      ['Voto', deMapa(VOTO, diaria.vote) || '—'],
-      ['Passe', deMapa(PASSE, diaria.passe) || '—'],
-      ['Torre', deMapa(TORRE, diaria.torre) || '—']
-    ];
     const estoque = estoqueTexto(conta.stock);
     const id = conta.id;
 
     return no('article', {
       class: 'cartao presenca-' + presencaChave,
       'data-presenca': presencaChave,
+      'data-acao': 'abrir',
+      'data-conta': String(id),
       'aria-labelledby': 'conta-' + id
     }, [
       no('div', { class: 'cartao-topo' }, [
@@ -237,11 +306,19 @@
       })),
       no('div', { class: 'bloco' }, [
         no('p', { class: 'bloco-titulo' }, ['Diárias']),
-        no('dl', { class: 'diarias' }, diarias.map(function (par) {
-          return no('div', { class: 'diaria' }, [no('dt', {}, [par[0]]), no('dd', {}, [par[1]])]);
-        }))
+        listaDiarias(conta.daily)
       ]),
-      no('p', { class: 'estoque' + (estoque.disponivel ? '' : ' estoque-indisponivel') }, [estoque.texto])
+      no('p', { class: 'estoque' + (estoque.disponivel ? '' : ' estoque-indisponivel') }, [estoque.texto]),
+      no('button', {
+        class: 'cartao-abrir',
+        type: 'button',
+        'data-acao': 'abrir',
+        'data-conta': String(id),
+        'aria-label': 'Ver detalhe da Conta ' + id
+      }, [
+        no('span', {}, ['Ver detalhe']),
+        icone('seta')
+      ])
     ]);
   }
 
@@ -346,34 +423,287 @@
     return total + (total === 1 ? ' conta atualizada: ' : ' contas atualizadas: ') + partes.join(', ') + '.';
   }
 
-  function telaContas(contas, eventos, asOf, agora) {
+  function abas(contas, selecionada) {
+    const itens = [];
+    const resumoAtiva = selecionada === null;
+    itens.push(no('button', {
+      type: 'button',
+      role: 'tab',
+      id: 'aba-resumo',
+      class: 'aba aba-resumo' + (resumoAtiva ? ' aba-ativa' : ''),
+      'aria-selected': resumoAtiva ? 'true' : 'false',
+      'aria-controls': 'painel',
+      tabindex: resumoAtiva ? '0' : '-1',
+      'data-acao': 'aba',
+      'data-conta': 'resumo'
+    }, [
+      no('span', { class: 'aba-nome' }, ['Resumo'])
+    ]));
+    for (const conta of contas) {
+      const chave = presencaDe(conta);
+      const presenca = PRESENCA[chave];
+      const ativa = selecionada === conta.id;
+      itens.push(no('button', {
+        type: 'button',
+        role: 'tab',
+        id: 'aba-conta-' + conta.id,
+        class: 'aba presenca-' + chave + (ativa ? ' aba-ativa' : ''),
+        'data-presenca': chave,
+        'aria-selected': ativa ? 'true' : 'false',
+        'aria-controls': 'painel',
+        tabindex: ativa ? '0' : '-1',
+        'data-acao': 'aba',
+        'data-conta': String(conta.id)
+      }, [
+        no('span', { class: 'aba-nome' }, ['Conta ' + conta.id]),
+        no('span', { class: 'aba-presenca' }, [
+          icone(presenca.icone),
+          no('span', { class: 'aba-presenca-texto' }, [presenca.rotulo])
+        ])
+      ]));
+    }
+    return no('nav', { class: 'abas', 'aria-label': 'Trocar de conta' }, [
+      no('div', { class: 'abas-lista', role: 'tablist', 'aria-label': 'Resumo e contas' }, itens)
+    ]);
+  }
+
+  function painel(rotulo, filhos) {
+    return no('section', {
+      id: 'painel',
+      class: 'painel',
+      role: 'tabpanel',
+      'aria-labelledby': rotulo,
+      tabindex: '0'
+    }, filhos);
+  }
+
+  function secao(titulo, filhos) {
+    return no('section', { class: 'detalhe-secao' }, [
+      no('h2', { class: 'secao-titulo' }, [titulo])
+    ].concat(filhos));
+  }
+
+  function telaResumo(contas, eventos, asOf, agora) {
     const idade = Math.max(0, agora - asOf);
+    const itens = itensAvisos(eventos, asOf, contas);
+    const avisos = [no('h2', { class: 'avisos-titulo' }, ['Avisos recentes'])];
+    if (!itens.length) avisos.push(no('p', { class: 'vazio-avisos' }, ['Nenhum aviso recente.']));
+    else avisos.push(no('ul', { class: 'avisos-lista' }, itens));
     return no('main', {
       id: 'tela',
       class: 'tela tela-contas',
       'data-estado': 'contas',
+      'data-vista': 'resumo',
+      'data-conta-selecionada': 'resumo',
       'data-anuncio': anuncioContas(contas)
     }, [
       topo(atualizadoTexto(idade)),
       no('h1', { class: 'sr-only' }, ['Resumo das contas']),
-      no('section', { class: 'cartoes', 'aria-label': 'Contas' }, contas.map(noConta)),
-      no('section', { class: 'avisos', 'aria-label': 'Avisos recentes' }, [
-        no('h2', { class: 'avisos-titulo' }, ['Avisos recentes'])
-      ].concat(function () {
-        const itens = itensAvisos(eventos, asOf, contas);
-        if (!itens.length) return [no('p', { class: 'vazio-avisos' }, ['Nenhum aviso recente.'])];
-        return [no('ul', { class: 'avisos-lista' }, itens)];
-      }()))
+      painel('aba-resumo', [
+        no('section', { class: 'cartoes', 'aria-label': 'Contas' }, contas.map(noConta)),
+        no('section', { class: 'avisos', 'aria-label': 'Avisos recentes' }, avisos)
+      ]),
+      abas(contas, null)
     ]);
   }
 
-  function render(snapshot, agora) {
+  function itensAvisosDaConta(eventos, asOf, id) {
+    const itens = [];
+    const lista = Array.isArray(eventos) ? eventos.slice(0, 20) : [];
+    for (const evento of lista) {
+      if (!evento || typeof evento !== 'object' || Array.isArray(evento)) continue;
+      if (evento.id !== id) continue;
+      const tipo = deMapa(TIPO_EVENTO, evento.type);
+      const privado = !tipo;
+      const texto = privado ? 'Aviso de uma conta' : tipo.rotulo + ' na Conta ' + id;
+      const nomeIcone = privado ? 'aviso' : tipo.icone;
+      const classeIcone = privado ? 'aviso-privado' : 'aviso-' + evento.type;
+      const quando = tempoRelativo(asOf, evento.at);
+      itens.push(no('li', { class: 'aviso' }, [
+        icone(nomeIcone, classeIcone),
+        no('span', { class: 'aviso-texto' }, [texto]),
+        quando ? no('span', { class: 'aviso-quando' }, [quando]) : null
+      ]));
+    }
+    return itens;
+  }
+
+  function cartaoMembro(membro, ativo) {
+    const especie = especiePermitida(membro.species) ? membro.species : null;
+    const nome = especie || '—';
+    const nivel = inteiro(membro.level) && membro.level > 0 ? FORMATO.format(membro.level) : '—';
+    const hp = inteiro(membro.hpPct) && membro.hpPct <= 100 ? membro.hpPct : null;
+    const xph = objetoOuNulo(membro) && membro.xpH !== null && membro.xpH !== undefined ? numero(membro.xpH) : '—';
+    const barra = hp === null
+      ? no('div', { class: 'hp-trilho', 'aria-hidden': 'true' })
+      : no('progress', {
+          class: 'hp-barra' + (hp <= 25 ? ' hp-baixo' : hp <= 50 ? ' hp-medio' : ''),
+          role: 'progressbar',
+          max: '100',
+          value: String(hp),
+          'aria-valuemin': '0',
+          'aria-valuemax': '100',
+          'aria-valuenow': String(hp),
+          'aria-valuetext': 'HP ' + hp + '%',
+          'aria-label': nome === '—' ? 'HP' : 'HP de ' + nome
+        }, [hp + '%']);
+    return no('article', {
+      class: 'membro' + (ativo ? ' membro-ativo' : ''),
+      'data-ativo': ativo ? 'true' : 'false',
+      'data-hp': hp === null ? 'nulo' : String(hp)
+    }, [
+      no('div', { class: 'membro-topo' }, [
+        no('h3', { class: 'membro-nome' }, [nome]),
+        no('span', { class: 'membro-nivel' }, ['Nível ' + nivel])
+      ]),
+      ativo ? no('p', { class: 'membro-selo' }, ['Ativo']) : null,
+      no('div', { class: 'membro-hp' }, [
+        barra,
+        no('span', { class: 'membro-hp-texto' }, [hp === null ? 'HP —' : 'HP ' + hp + '%'])
+      ]),
+      no('dl', { class: 'membro-dados' }, [
+        no('dt', {}, ['XP/h']),
+        no('dd', {}, [xph])
+      ])
+    ]);
+  }
+
+  function conteudoEquipe(detail) {
+    if (!detail) return [no('p', { class: 'detalhe-vazio' }, ['—'])];
+    const team = detail.team;
+    if (!Array.isArray(team)) return [no('p', { class: 'detalhe-vazio' }, ['—'])];
+    if (!team.length) return [no('p', { class: 'detalhe-vazio' }, ['Nenhum Pokémon na equipe.'])];
+    const limite = Math.min(team.length, 6);
+    const ativo = Number.isSafeInteger(detail.activeIndex) && detail.activeIndex >= 0 && detail.activeIndex < limite
+      ? detail.activeIndex : null;
+    const cartoes = [];
+    for (let i = 0; i < limite; i++) {
+      const membro = objetoOuNulo(team[i]);
+      if (!membro) continue;
+      cartoes.push(cartaoMembro(membro, ativo === i));
+    }
+    if (!cartoes.length) return [no('p', { class: 'detalhe-vazio' }, ['—'])];
+    return [no('div', { class: 'equipe' }, cartoes)];
+  }
+
+  function conteudoDrops(detail, verTodos) {
+    if (!detail) return [no('p', { class: 'detalhe-vazio' }, ['—'])];
+    const drops = objetoOuNulo(detail.drops);
+    if (!drops) return [no('p', { class: 'detalhe-vazio' }, ['—'])];
+    const visiveis = [];
+    const todos = [];
+    for (const [chave, rotulo] of DROPS) {
+      const valor = inteiro(drops[chave]) ? drops[chave] : null;
+      const item = no('div', { class: 'drop-item' + (valor === null || valor === 0 ? ' drop-zero' : '') }, [
+        no('dt', {}, [rotulo]),
+        no('dd', {}, [valor === null ? '—' : FORMATO.format(valor)])
+      ]);
+      todos.push(item);
+      if (valor !== null && valor > 0) visiveis.push(item);
+    }
+    const lista = verTodos ? todos : visiveis;
+    const filhos = [];
+    if (lista.length) filhos.push(no('dl', { class: 'drops' }, lista));
+    else filhos.push(no('p', { class: 'detalhe-vazio' }, ['Nenhum drop nesta sessão.']));
+    filhos.push(no('button', {
+      class: 'botao botao-secundario botao-mini',
+      type: 'button',
+      'data-acao': verTodos ? 'ver-menos' : 'ver-todos',
+      'aria-expanded': verTodos ? 'true' : 'false'
+    }, [verTodos ? 'Ver menos' : 'Ver todos']));
+    return filhos;
+  }
+
+  function conteudoTorre(detail) {
+    const torre = objetoOuNulo(detail && detail.tower);
+    const andar = torre && inteiro(torre.floor) && torre.floor > 0 ? FORMATO.format(torre.floor) : '—';
+    const alvo = torre && inteiro(torre.goal) && torre.goal > 0 ? FORMATO.format(torre.goal) : '—';
+    return [no('dl', { class: 'dados dados-torre' }, [
+      no('div', { class: 'dado' }, [no('dt', {}, ['Andar']), no('dd', {}, [andar])]),
+      no('div', { class: 'dado' }, [no('dt', {}, ['Alvo']), no('dd', {}, [alvo])])
+    ])];
+  }
+
+  function conteudoAvisosConta(eventos, asOf, id) {
+    const itens = itensAvisosDaConta(eventos, asOf, id);
+    if (!itens.length) return [no('p', { class: 'vazio-avisos' }, ['Nenhum aviso recente desta conta.'])];
+    return [no('ul', { class: 'avisos-lista' }, itens)];
+  }
+
+  function telaDetalhe(conta, contas, eventos, asOf, agora, dropsTodos) {
+    const id = conta.id;
+    const chave = presencaDe(conta);
+    const presenca = PRESENCA[chave];
+    const idade = Math.max(0, agora - asOf);
+    const detail = objetoOuNulo(conta.detail);
+    const problema = detail ? deMapa(PROBLEMA, detail.problem) : null;
+    const sessao = objetoOuNulo(conta.session);
+    const estoque = estoqueTexto(conta.stock);
+    const sessaoDados = [
+      ['Tempo', sessao && inteiro(sessao.minutes) ? sessao.minutes + ' min' : '—'],
+      ['XP/h', numero(sessao ? sessao.xpH : null)],
+      ['Gold/h', numero(sessao ? sessao.goldH : null)],
+      ['Abates', numero(sessao ? sessao.kills : null)],
+      ['Shinies', numero(sessao ? sessao.shinies : null)],
+      ['Capturas', numero(detail ? detail.captures : null)],
+      ['Shinies vistos', numero(detail ? detail.shiniesSeen : null)]
+    ];
+    const filhos = [
+      no('header', { class: 'detalhe-cabecalho' }, [
+        no('div', { class: 'detalhe-topo' }, [
+          no('h1', { class: 'detalhe-nome', id: 'detalhe-titulo' }, ['Conta ' + id]),
+          no('span', { class: 'presenca presenca-' + chave }, [
+            icone(presenca.icone),
+            no('span', { class: 'presenca-texto' }, [presenca.rotulo])
+          ])
+        ]),
+        no('p', { class: 'detalhe-meta' }, [
+          no('span', { class: 'detalhe-atualizado' }, [atualizadoTexto(idade)]),
+          problema ? no('span', { class: 'detalhe-problema', 'data-problema': detail.problem }, ['Problema: ' + problema]) : null
+        ])
+      ])
+    ];
+    if (!detail) filhos.push(no('p', { class: 'detalhe-indisponivel' }, ['O detalhe desta conta ainda não está disponível.']));
+    filhos.push(secao('Local', [no('p', { class: 'detalhe-local' }, [
+      no('span', { class: 'valor-local' }, [localDetalhe(conta, detail)])
+    ])]));
+    filhos.push(secao('Sessão', [no('dl', { class: 'dados' }, sessaoDados.map(function (par) {
+      return no('div', { class: 'dado' }, [no('dt', {}, [par[0]]), no('dd', {}, [par[1]])]);
+    }))]));
+    filhos.push(secao('Equipe', conteudoEquipe(detail)));
+    filhos.push(secao('Drops por categoria', conteudoDrops(detail, dropsTodos)));
+    filhos.push(secao('Torre', conteudoTorre(detail)));
+    filhos.push(secao('Diárias', [listaDiarias(conta.daily)]));
+    filhos.push(secao('Estoque', [no('p', { class: 'estoque' + (estoque.disponivel ? '' : ' estoque-indisponivel') }, [estoque.texto])]));
+    filhos.push(secao('Avisos recentes', conteudoAvisosConta(eventos, asOf, id)));
+    return no('main', {
+      id: 'tela',
+      class: 'tela tela-detalhe',
+      'data-estado': 'contas',
+      'data-vista': 'detalhe',
+      'data-conta-selecionada': String(id),
+      'data-anuncio': 'Conta ' + id + ', ' + presenca.rotulo + '. Detalhe.'
+    }, [
+      topo(null),
+      painel('aba-conta-' + id, filhos),
+      abas(contas, id)
+    ]);
+  }
+
+  function render(snapshot, agora, ui) {
     const estado = classificar(snapshot, agora);
     if (estado === 'bloqueado') return telaBloqueado();
     if (estado === 'erro') return telaErro();
     const contas = contasValidas(snapshot.accounts);
     if (!contas.length) return telaVazia();
-    return telaContas(contas, snapshot.events, snapshot.asOf, agora);
+    const opcoes = lerUi(ui);
+    const id = idPresente(contas, opcoes.conta);
+    if (id === null) return telaResumo(contas, snapshot.events, snapshot.asOf, agora);
+    let conta = null;
+    for (const candidata of contas) {
+      if (candidata.id === id) { conta = candidata; break; }
+    }
+    return telaDetalhe(conta, contas, snapshot.events, snapshot.asOf, agora, opcoes.dropsTodos);
   }
 
   function renderCarregando() {
@@ -635,6 +965,10 @@
     let geracao = 0;
     let idIntervalo = null;
     let idValidade = null;
+    let selecao = null;
+    let dropsTodos = false;
+    let ultimaResposta = null;
+    let inicioResposta = 0;
 
     function visivel() {
       return doc.hidden !== true && doc.visibilityState !== 'hidden';
@@ -654,12 +988,18 @@
     function limparTela() {
       geracao++;
       emVoo = false;
+      ultimaResposta = null;
+      selecao = null;
+      dropsTodos = false;
       pararValidade();
       mostrar(renderCarregando());
     }
     function falhar(erro) {
       pararValidade();
       emVoo = false;
+      ultimaResposta = null;
+      selecao = null;
+      dropsTodos = false;
       const arvore = typeof opcoes.renderErro === 'function'
         ? opcoes.renderErro(erro, agora())
         : render(null, agora());
@@ -667,6 +1007,21 @@
       if (typeof opcoes.aoErro === 'function') {
         try { opcoes.aoErro(erro); } catch (ignorado) { /* ignora */ }
       }
+    }
+    function idSelecionavel(resposta, quando, id) {
+      if (!Number.isSafeInteger(id) || id < 1 || id > 4) return null;
+      if (classificar(resposta, quando) !== 'aberto') return null;
+      for (const conta of contasValidas(resposta.accounts)) {
+        if (conta.id === id) return id;
+      }
+      return null;
+    }
+    function quandoAtual() {
+      return ultimaResposta.asOf + Math.max(0, agora() - inicioResposta);
+    }
+    function reRenderizar() {
+      if (!ultimaResposta) return;
+      mostrar(render(ultimaResposta, quandoAtual(), { conta: selecao, dropsTodos: dropsTodos }));
     }
     function buscar() {
       if (!ativo || !visivel() || emVoo) return;
@@ -692,7 +1047,16 @@
         emVoo = false;
         const decorrido = Math.max(0, agora() - inicio);
         const quando = objetoOuNulo(resposta) && inteiro(resposta.asOf) ? resposta.asOf + decorrido : agora();
-        mostrar(render(resposta, quando));
+        if (classificar(resposta, quando) === 'aberto' && contasValidas(resposta.accounts).length > 0) {
+          ultimaResposta = resposta;
+          inicioResposta = inicio;
+          selecao = idSelecionavel(resposta, quando, selecao);
+        } else {
+          ultimaResposta = null;
+          selecao = null;
+        }
+        if (selecao === null) dropsTodos = false;
+        mostrar(render(resposta, quando, { conta: selecao, dropsTodos: dropsTodos }));
         pararValidade();
         idValidade = definirTempo(function () {
           if (!ativo) return;
@@ -757,21 +1121,142 @@
     function tentar() {
       buscar();
     }
-    return { iniciar: iniciar, parar: parar, tentar: tentar, buscar: buscar };
+    function selecionar(valor) {
+      if (!ativo || !ultimaResposta) return false;
+      let alvo = valor;
+      if (alvo === 'resumo' || alvo === null || alvo === undefined) alvo = null;
+      else if (typeof alvo === 'string' && /^[1-4]$/.test(alvo)) alvo = Number(alvo);
+      if (alvo !== null) {
+        if (!Number.isSafeInteger(alvo) || alvo < 1 || alvo > 4) return false;
+        if (idSelecionavel(ultimaResposta, quandoAtual(), alvo) !== alvo) return false;
+      }
+      if (alvo === selecao) return true;
+      selecao = alvo;
+      dropsTodos = false;
+      reRenderizar();
+      return true;
+    }
+    function alternarDrops() {
+      if (!ativo || !ultimaResposta || selecao === null) return false;
+      dropsTodos = !dropsTodos;
+      reRenderizar();
+      return dropsTodos;
+    }
+    return {
+      iniciar: iniciar,
+      parar: parar,
+      tentar: tentar,
+      buscar: buscar,
+      selecionar: selecionar,
+      alternarDrops: alternarDrops,
+      selecaoAtual: function () { return selecao; },
+      dropsTodosAtual: function () { return dropsTodos; }
+    };
   }
 
   // ---- main pequeno: lê só de fetchSnapshot injetável ----
 
-  function acaoDoAlvo(alvo) {
+  function atributoDoAlvo(alvo, nome) {
     let atual = alvo;
     while (atual && typeof atual === 'object') {
       if (typeof atual.getAttribute === 'function') {
-        const acao = atual.getAttribute('data-acao');
-        if (acao) return acao;
+        const valor = atual.getAttribute(nome);
+        if (valor !== null && valor !== undefined && valor !== '') return valor;
       }
       atual = atual.parentNode || atual.parentElement || null;
     }
     return null;
+  }
+
+  function acaoDoAlvo(alvo) {
+    return atributoDoAlvo(alvo, 'data-acao');
+  }
+
+  function coletarAbas(raiz) {
+    const abas = [];
+    (function andar(noh) {
+      if (!noh || typeof noh !== 'object') return;
+      if (typeof noh.getAttribute === 'function' && noh.getAttribute('role') === 'tab' &&
+          noh.getAttribute('data-conta') !== null) abas.push(noh);
+      for (const filho of noh.childNodes || []) andar(filho);
+    })(raiz);
+    return abas;
+  }
+
+  function acharAba(raiz, conta) {
+    for (const aba of coletarAbas(raiz)) {
+      if (aba.getAttribute('data-conta') === String(conta)) return aba;
+    }
+    return null;
+  }
+
+  function acharBotaoAcao(raiz, acao) {
+    const pilha = [raiz];
+    while (pilha.length) {
+      const no = pilha.shift();
+      if (!no || typeof no !== 'object') continue;
+      if (typeof no.getAttribute === 'function' && no.getAttribute('data-acao') === acao) return no;
+      for (const filho of no.childNodes || []) pilha.push(filho);
+    }
+    return null;
+  }
+
+  function focar(no) {
+    if (no && typeof no.focus === 'function') {
+      try { no.focus(); } catch (erro) { /* ignora */ }
+    }
+  }
+
+  function tratarAcaoDeContas(controlador, tela, evento) {
+    if (!controlador || !evento) return false;
+    const alvo = evento.target;
+    const acao = acaoDoAlvo(alvo);
+    if (acao === 'aba') {
+      const dado = atributoDoAlvo(alvo, 'data-conta');
+      if (dado === 'resumo') {
+        controlador.selecionar(null);
+        focar(acharAba(tela, 'resumo'));
+        return true;
+      }
+      if (typeof dado === 'string' && /^[1-4]$/.test(dado)) {
+        if (controlador.selecionar(Number(dado))) focar(acharAba(tela, dado));
+      }
+      return true;
+    }
+    if (acao === 'abrir') {
+      const dado = atributoDoAlvo(alvo, 'data-conta');
+      if (typeof dado === 'string' && /^[1-4]$/.test(dado)) {
+        if (controlador.selecionar(Number(dado))) focar(acharAba(tela, dado));
+        return true;
+      }
+      return false;
+    }
+    if (acao === 'ver-todos' || acao === 'ver-menos') {
+      if (typeof controlador.alternarDrops === 'function') controlador.alternarDrops();
+      focar(acharBotaoAcao(tela, acao === 'ver-todos' ? 'ver-menos' : 'ver-todos'));
+      return true;
+    }
+    return false;
+  }
+
+  function tratarTeclaDeAbas(controlador, tela, evento) {
+    if (!controlador || !evento) return;
+    const tecla = evento.key;
+    if (tecla !== 'ArrowLeft' && tecla !== 'ArrowRight' && tecla !== 'Home' && tecla !== 'End') return;
+    const alvo = evento.target;
+    if (!alvo || typeof alvo.getAttribute !== 'function' || alvo.getAttribute('role') !== 'tab') return;
+    const abas = coletarAbas(tela);
+    let indice = abas.indexOf(alvo);
+    if (indice < 0) return;
+    if (tecla === 'ArrowLeft') indice = (indice - 1 + abas.length) % abas.length;
+    else if (tecla === 'ArrowRight') indice = (indice + 1) % abas.length;
+    else if (tecla === 'Home') indice = 0;
+    else indice = abas.length - 1;
+    const dado = abas[indice].getAttribute('data-conta');
+    if (dado === 'resumo') controlador.selecionar(null);
+    else if (typeof dado === 'string' && /^[1-4]$/.test(dado)) controlador.selecionar(Number(dado));
+    focar(acharAba(tela, dado));
+    if (typeof evento.preventDefault === 'function') evento.preventDefault();
   }
 
   function acharEntrada(raiz) {
@@ -822,8 +1307,13 @@
         mostrar: mostrar
       });
       tela.addEventListener('click', function (evento) {
+        if (tratarAcaoDeContas(controlador, tela, evento)) return;
         const alvo = evento.target;
         if (alvo && typeof alvo.closest === 'function' && alvo.closest('[data-acao="tentar"]')) controlador.tentar();
+        else if (acaoDoAlvo(alvo) === 'tentar') controlador.tentar();
+      });
+      tela.addEventListener('keydown', function (evento) {
+        tratarTeclaDeAbas(controlador, tela, evento);
       });
       controlador.iniciar();
       return controlador;
@@ -996,6 +1486,7 @@
     }
 
     function aoClicar(evento) {
+      if (tratarAcaoDeContas(controlador, tela, evento)) return;
       const acao = acaoDoAlvo(evento && evento.target);
       if (!acao) return;
       if (acao === 'parear') {
@@ -1019,6 +1510,9 @@
     }
 
     tela.addEventListener('click', aoClicar);
+    tela.addEventListener('keydown', function (evento) {
+      tratarTeclaDeAbas(controlador, tela, evento);
+    });
     if (botaoDesparear && typeof botaoDesparear.addEventListener === 'function') {
       botaoDesparear.addEventListener('click', aoClicar);
     }
