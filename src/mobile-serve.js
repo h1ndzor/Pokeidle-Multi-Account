@@ -40,8 +40,8 @@ function routes(config) {
           for (const addr of Object.keys(map)) {
             const port = key === 'TCP' ? addr : addr.slice(addr.lastIndexOf(':') + 1);
             if (port === '443') conflict443 = true;
-            if (!/^[1-9]\d{0,4}$/.test(port) || Number(port) > 65535 ||
-                (key === 'Web' && !addr.includes(':'))) unknown = true;
+            if (!record(map[addr]) || !/^[1-9]\d{0,4}$/.test(port) || Number(port) > 65535 ||
+                (key === 'Web' && addr.lastIndexOf(':') <= 0)) unknown = true;
           }
           break;
         case 'Foreground':
@@ -106,7 +106,8 @@ async function checkServe({ origin, port } = {}, { run = execFile, platform = pr
     d.installed = true;
     if (typeof status.BackendState === 'string')
       d.connected = status.BackendState === 'Running' && record(status.CurrentTailnet) &&
-        record(status.Self) && status.Self.Online === true && !status.Self.Expired;
+        record(status.Self) && status.Self.Online === true &&
+        (!Object.hasOwn(status.Self, 'Expired') || status.Self.Expired === false);
     if (d.connected) {
       const magic = status.CurrentTailnet.MagicDNSEnabled;
       if (typeof magic === 'boolean') d.magicDNS = magic;
@@ -114,7 +115,8 @@ async function checkServe({ origin, port } = {}, { run = execFile, platform = pr
       if (name) {
         d.suggestedOrigin = 'https://' + name;
         if (status.CertDomains === null) d.https = false;
-        if (Array.isArray(status.CertDomains)) d.https = status.CertDomains.some(v => dnsName(v) === name);
+        if (Array.isArray(status.CertDomains) && status.CertDomains.every(v => typeof v === 'string'))
+          d.https = status.CertDomains.some(v => dnsName(v) === name);
       }
     }
   } catch (error) {

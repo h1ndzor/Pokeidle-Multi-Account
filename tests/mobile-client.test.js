@@ -12,6 +12,7 @@ const { createMobileAuth } = require('../src/mobile-auth.js');
 const MobileClient = require('../src/mobile-web/client.js');
 const app = require('../src/mobile-web/app.js');
 const four = require('./fixtures/mobile/four.json');
+const detail = require('./fixtures/mobile/detail.json');
 
 const ORIGEM = 'https://pokeidle.test.ts.net';
 const DIR = path.join(__dirname, '..', 'src', 'mobile-web');
@@ -831,6 +832,22 @@ function documentoFalso(extras) {
   return Object.assign(doc, extras);
 }
 
+function documentoComEventos() {
+  const ouvintes = new Map();
+  return documentoFalso({
+    addEventListener(nome, fn) {
+      if (!ouvintes.has(nome)) ouvintes.set(nome, new Set());
+      ouvintes.get(nome).add(fn);
+    },
+    removeEventListener(nome, fn) {
+      if (ouvintes.has(nome)) ouvintes.get(nome).delete(fn);
+    },
+    emitir(nome, evento) {
+      for (const fn of Array.from(ouvintes.get(nome) || [])) fn(evento || {});
+    }
+  });
+}
+
 function montar(arvore) {
   const doc = documentoFalso();
   const raiz = doc.createElement('main');
@@ -998,6 +1015,27 @@ test('main com cliente assinado: fluxo de pareamento pela tela, resumo e botão 
     assert.equal(botaoDesparear.hidden, false);
     assert.equal(typeof win.fetchSnapshot, 'function');
 
+    // Abas e detalhe: a troca é local (memória da página), sem novo pedido e
+    // sem gravar snapshot/seleção no armazenamento.
+    const pedidosAntesDasAbas = servidor.pedidos.length;
+    const abaConta1 = acharPorTag(tela, 'button')
+      .find(b => b.getAttribute('role') === 'tab' && b.getAttribute('data-conta') === '1');
+    assert.ok(abaConta1, 'aba da Conta 1 presente');
+    tela.emitir('click', { target: abaConta1 });
+    assert.equal(tela.getAttribute('data-vista'), 'detalhe');
+    assert.equal(tela.getAttribute('data-conta-selecionada'), '1');
+    assert.equal(textoDe(tela).includes('O detalhe desta conta ainda não está disponível.'), true);
+    assert.equal(servidor.pedidos.length, pedidosAntesDasAbas, 'aba não dispara pedido');
+    assert.deepEqual(Array.from(armazenamento.dados.keys()), ['identidade']);
+    assert.equal(JSON.stringify(Array.from(armazenamento.dados.values())).includes('accounts'), false);
+    const abaResumo = acharPorTag(tela, 'button')
+      .find(b => b.getAttribute('role') === 'tab' && b.getAttribute('data-conta') === 'resumo');
+    tela.emitir('click', { target: abaResumo });
+    assert.equal(tela.getAttribute('data-vista'), 'resumo');
+    assert.equal(acharPorTag(tela, 'article').length, 4);
+    assert.equal(servidor.pedidos.length, pedidosAntesDasAbas, 'voltar ao resumo não dispara pedido');
+    assert.deepEqual(Array.from(armazenamento.dados.keys()), ['identidade']);
+
     // "Desparear este aparelho" apaga a identidade e volta ao pareamento.
     botaoDesparear.emitir('click', { target: botaoDesparear });
     for (let i = 0; i < 100 && (armazenamento.dados.size > 0 || tela.getAttribute('data-passo') !== 'negado'); i++) await pausa(2);
@@ -1128,4 +1166,263 @@ test('src/mobile-web sem APIs perigosas e cliente só com armazenamento/transpor
   // Renderer principal não foi tocado (innerHTML continua 1).
   const renderer = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer.js'), 'utf8');
   assert.equal((renderer.match(/innerHTML/g) || []).length, 1);
+});
+
+test('cliente assinado: abas e detalhe vivem na memória, sem novo pedido nem snapshot no armazenamento', async () => {
+  const servidor = criarServidor();
+  servidor.definirSnapshot(detail);
+  const armazenamento = criarArmazenamento();
+  const doc = documentoFalso();
+  const tela = elementoFalso('main', null, doc);
+  const anuncio = { textContent: '' };
+  doc.getElementById = id => (id === 'tela' ? tela : id === 'anuncio' ? anuncio : null);
+  const win = {
+    location: { origin: ORIGEM },
+    hidden: false,
+    visibilityState: 'visible',
+    addEventListener() {},
+    removeEventListener() {}
+  };
+  const cliente = MobileClient.criarCliente({
+    origem: ORIGEM,
+    subtle: globalThis.crypto.subtle,
+    transporte: servidor.transporte,
+    armazenamento,
+    janela: win,
+    agora: () => 1_000_000,
+    intervaloAprovacaoMs: 5,
+    limiteAprovacaoMs: 1000
+  });
+  const inicio = await cliente.criarPareamento(servidor.abrirCodigo());
+  assert.equal(servidor.auth.decide(inicio.deviceId, true), true);
+  const aprovado = await cliente.aguardarAprovacao({ intervaloMs: 5, limiteMs: 1000 });
+  assert.equal(aprovado.estado, 'aprovado');
+  assert.equal(cliente.pareado(), true);
+  assert.equal(typeof win.fetchSnapshot, 'function');
+
+  const controle = app.iniciarNaPagina(win, doc, { cliente });
+  assert.ok(controle);
+  try {
+    for (let i = 0; i < 200 && tela.getAttribute('data-estado') !== 'contas'; i++) await pausa(2);
+    assert.equal(tela.getAttribute('data-estado'), 'contas');
+    assert.equal(tela.getAttribute('data-vista'), 'resumo');
+    assert.equal(acharPorTag(tela, 'article').length, 2);
+    assert.deepEqual(Array.from(armazenamento.dados.keys()), ['identidade']);
+    assert.equal(JSON.stringify(Array.from(armazenamento.dados.values())).includes('accounts'), false);
+
+    await pausa(10);
+    const pedidosAntes = servidor.pedidos.length;
+    const abas = () => acharPorTag(tela, 'button').filter(b => b.getAttribute('role') === 'tab');
+    assert.deepEqual(abas().map(b => b.getAttribute('data-conta')), ['resumo', '1', '3']);
+
+    // Aba Conta 1: detalhe local; nenhum pedido e nenhuma gravação.
+    tela.emitir('click', { target: abas().find(b => b.getAttribute('data-conta') === '1') });
+    assert.equal(tela.getAttribute('data-vista'), 'detalhe');
+    assert.equal(tela.getAttribute('data-conta-selecionada'), '1');
+    const texto = textoDe(tela);
+    for (const trecho of ['Hunt', 'rota-12', 'Pikachu', 'Bulbasaur', 'Ativo', 'Ver todos']) {
+      assert.equal(texto.includes(trecho), true, 'detalhe contém ' + trecho);
+    }
+    assert.equal(servidor.pedidos.length, pedidosAntes, 'abrir o detalhe não gera pedido');
+
+    // "Ver todos" é local.
+    const verTodos = acharPorTag(tela, 'button').find(b => b.getAttribute('data-acao') === 'ver-todos');
+    tela.emitir('click', { target: verTodos });
+    assert.ok(acharPorTag(tela, 'button').some(b => b.getAttribute('data-acao') === 'ver-menos'));
+    assert.equal(servidor.pedidos.length, pedidosAntes);
+    assert.deepEqual(Array.from(armazenamento.dados.keys()), ['identidade']);
+
+    // Troca para a Conta 3 (presente); depois o PC deixa de enviá-la.
+    tela.emitir('click', { target: abas().find(b => b.getAttribute('data-conta') === '3') });
+    assert.equal(tela.getAttribute('data-conta-selecionada'), '3');
+    assert.equal(textoDe(tela).includes('Charizard'), true);
+    const sem3 = clone(detail);
+    sem3.accounts = [sem3.accounts[0]];
+    sem3.events = sem3.events.filter(e => e.id === 1);
+    servidor.definirSnapshot(sem3);
+    controle.buscar();
+    for (let i = 0; i < 200 && tela.getAttribute('data-vista') !== 'resumo'; i++) await pausa(2);
+    assert.equal(tela.getAttribute('data-vista'), 'resumo');
+    assert.equal(tela.getAttribute('data-conta-selecionada'), 'resumo');
+    assert.equal(textoDe(tela).includes('Charizard'), false);
+    assert.deepEqual(abas().map(b => b.getAttribute('data-conta')), ['resumo', '1']);
+    assert.deepEqual(Array.from(armazenamento.dados.keys()), ['identidade']);
+    assert.equal(JSON.stringify(Array.from(armazenamento.dados.values())).includes('accounts'), false);
+  } finally {
+    controle.parar();
+  }
+});
+
+// ---- Privacidade local: código digitado não sobrevive a pagehide/ocultar/negado/desparear ----
+
+test('pareamento: pagehide, ocultar e pageshow limpam o código digitado e voltam ao passo inicial', async () => {
+  const doc = documentoComEventos();
+  const tela = elementoFalso('main', null, doc);
+  const anuncio = { textContent: '' };
+  doc.getElementById = id => (id === 'tela' ? tela : id === 'anuncio' ? anuncio : null);
+  const win = elementoFalso('window', null, doc);
+  const cliente = { iniciar: async () => false };
+  const controle = app.iniciarNaPagina(win, doc, { cliente });
+  assert.ok(controle);
+  try {
+    await controle.pronto;
+    assert.equal(tela.getAttribute('data-passo'), 'codigo');
+
+    // pagehide: campo vazio, passo inicial e aria-live limpo.
+    let entrada = acharPorTag(tela, 'input')[0];
+    entrada.value = '12345678';
+    win.emitir('pagehide', { persisted: true });
+    assert.equal(entrada.value, '', 'campo antigo limpo');
+    assert.equal(acharPorTag(tela, 'input')[0].value, '', 'campo novo vazio');
+    assert.equal(tela.getAttribute('data-passo'), 'codigo');
+    assert.equal(tela.getAttribute('data-estado'), 'pareamento');
+    assert.equal(anuncio.textContent, 'Parear celular. Digite o código de 8 dígitos mostrado no PC.');
+
+    // pageshow revalida a tela inicial e não traz o código de volta.
+    win.emitir('pageshow', { persisted: true });
+    assert.equal(acharPorTag(tela, 'input')[0].value, '');
+    assert.equal(tela.getAttribute('data-passo'), 'codigo');
+
+    // Página oculta (visibilitychange) tem o mesmo efeito.
+    entrada = acharPorTag(tela, 'input')[0];
+    entrada.value = '87654321';
+    doc.visibilityState = 'hidden';
+    doc.emitir('visibilitychange', {});
+    assert.equal(entrada.value, '', 'campo antigo limpo ao ocultar');
+    assert.equal(acharPorTag(tela, 'input')[0].value, '');
+    assert.equal(tela.getAttribute('data-passo'), 'codigo');
+
+    // Código inválido no envio: o campo já é limpo antes de avisar o erro.
+    entrada = acharPorTag(tela, 'input')[0];
+    entrada.value = '00000000';
+    const parear = acharPorTag(tela, 'button').find(b => b.getAttribute('data-acao') === 'parear');
+    tela.emitir('click', { target: parear });
+    await pausa(10);
+    assert.equal(entrada.value, '', 'campo limpo ao clicar em Parear');
+    assert.equal(acharPorTag(tela, 'input')[0].value, '');
+    assert.equal(tela.getAttribute('data-passo'), 'codigo');
+  } finally {
+    controle.parar();
+  }
+});
+
+test('pareamento: ocultar aborta a espera, esquece a identidade pendente e o código não volta', async () => {
+  const servidor = criarServidor();
+  const armazenamento = criarArmazenamento();
+  const doc = documentoComEventos();
+  const tela = elementoFalso('main', null, doc);
+  const anuncio = { textContent: '' };
+  doc.getElementById = id => (id === 'tela' ? tela : id === 'anuncio' ? anuncio : null);
+  const win = elementoFalso('window', null, doc);
+  win.location = { origin: ORIGEM };
+  const cliente = MobileClient.criarCliente({
+    origem: ORIGEM,
+    subtle: globalThis.crypto.subtle,
+    transporte: servidor.transporte,
+    armazenamento,
+    janela: win,
+    agora: () => 1_000_000,
+    intervaloAprovacaoMs: 60000,
+    limiteAprovacaoMs: 120000
+  });
+  const controle = app.iniciarNaPagina(win, doc, { cliente });
+  assert.ok(controle);
+  try {
+    await controle.pronto;
+    const entrada = acharPorTag(tela, 'input')[0];
+    entrada.value = servidor.abrirCodigo();
+    const parear = acharPorTag(tela, 'button').find(b => b.getAttribute('data-acao') === 'parear');
+    tela.emitir('click', { target: parear });
+    for (let i = 0; i < 100 && tela.getAttribute('data-passo') !== 'aguardando'; i++) await pausa(2);
+    assert.equal(tela.getAttribute('data-passo'), 'aguardando');
+    assert.equal(entrada.value, '');
+    const pendente = servidor.auth.approval();
+    assert.ok(pendente, 'pedido de pareamento chegou ao servidor');
+
+    win.emitir('pagehide', { persisted: true });
+    for (let i = 0; i < 50 && armazenamento.dados.size > 0; i++) await pausa(2);
+    assert.equal(armazenamento.dados.size, 0, 'identidade pendente esquecida');
+    assert.equal(tela.getAttribute('data-passo'), 'codigo');
+    assert.equal(acharPorTag(tela, 'input')[0].value, '');
+    assert.equal(acharPorTag(tela, 'input')[0].getAttribute('id'), 'codigo');
+
+    // Mesmo que o PC aprove depois, a tela oculta não volta para "aprovado".
+    assert.equal(servidor.auth.decide(pendente.deviceId, true), true);
+    await pausa(30);
+    assert.equal(tela.getAttribute('data-passo'), 'codigo');
+    assert.equal(cliente.pareado(), false);
+  } finally {
+    controle.parar();
+  }
+});
+
+test('pareamento: expirado e desparear não guardam o código; "Tentar novamente" abre o passo inicial vazio', async () => {
+  const servidor = criarServidor();
+  const armazenamento = criarArmazenamento();
+  const doc = documentoComEventos();
+  const tela = elementoFalso('main', null, doc);
+  const anuncio = { textContent: '' };
+  const botaoDesparear = elementoFalso('button', null, doc);
+  botaoDesparear.id = 'desparear';
+  botaoDesparear.setAttribute('data-acao', 'desparear');
+  botaoDesparear.setAttribute('hidden', '');
+  doc.getElementById = id => (id === 'tela' ? tela : id === 'anuncio' ? anuncio : id === 'desparear' ? botaoDesparear : null);
+  const win = elementoFalso('window', null, doc);
+  win.location = { origin: ORIGEM };
+  const cliente = MobileClient.criarCliente({
+    origem: ORIGEM,
+    subtle: globalThis.crypto.subtle,
+    transporte: servidor.transporte,
+    armazenamento,
+    janela: win,
+    intervaloAprovacaoMs: 5,
+    limiteAprovacaoMs: 40
+  });
+  const controle = app.iniciarNaPagina(win, doc, { cliente });
+  assert.ok(controle);
+  try {
+    await controle.pronto;
+
+    // Expira sem aprovação: tela negado, sem campo e sem código; "Tentar novamente" abre vazio.
+    const entradaExpirada = acharPorTag(tela, 'input')[0];
+    entradaExpirada.value = servidor.abrirCodigo();
+    tela.emitir('click', { target: acharPorTag(tela, 'button').find(b => b.getAttribute('data-acao') === 'parear') });
+    for (let i = 0; i < 200 && tela.getAttribute('data-passo') !== 'negado'; i++) await pausa(2);
+    assert.equal(tela.getAttribute('data-passo'), 'negado');
+    assert.equal(entradaExpirada.value, '', 'código limpo ao expirar');
+    assert.equal(acharPorTag(tela, 'input').length, 0);
+    assert.equal(textoDe(tela).includes('O pedido expirou'), true);
+    tela.emitir('click', { target: acharPorTag(tela, 'button').find(b => b.getAttribute('data-acao') === 'novo') });
+    assert.equal(tela.getAttribute('data-passo'), 'codigo');
+    assert.equal(acharPorTag(tela, 'input')[0].value, '');
+    assert.equal(textoDe(tela).includes('O pedido expirou'), false);
+
+    // Pareia e aprova, lê o resumo e despareia: volta ao negado sem guardar código.
+    const entrada = acharPorTag(tela, 'input')[0];
+    entrada.value = servidor.abrirCodigo();
+    tela.emitir('click', { target: acharPorTag(tela, 'button').find(b => b.getAttribute('data-acao') === 'parear') });
+    for (let i = 0; i < 100 && !servidor.auth.approval(); i++) await pausa(2);
+    const pendente = servidor.auth.approval();
+    assert.ok(pendente);
+    assert.equal(servidor.auth.decide(pendente.deviceId, true), true);
+    for (let i = 0; i < 200 && tela.getAttribute('data-passo') !== 'aprovado'; i++) await pausa(2);
+    assert.equal(tela.getAttribute('data-passo'), 'aprovado');
+    assert.equal(entrada.value, '');
+    tela.emitir('click', { target: acharPorTag(tela, 'button').find(b => b.getAttribute('data-acao') === 'continuar') });
+    for (let i = 0; i < 200 && tela.getAttribute('data-estado') !== 'contas'; i++) await pausa(2);
+    assert.equal(tela.getAttribute('data-estado'), 'contas');
+
+    botaoDesparear.emitir('click', { target: botaoDesparear });
+    for (let i = 0; i < 100 && (armazenamento.dados.size > 0 || tela.getAttribute('data-passo') !== 'negado'); i++) await pausa(2);
+    assert.equal(armazenamento.dados.size, 0);
+    assert.equal(tela.getAttribute('data-passo'), 'negado');
+    assert.equal(acharPorTag(tela, 'input').length, 0);
+    assert.equal(textoDe(tela).includes('despareado'), true);
+    tela.emitir('click', { target: acharPorTag(tela, 'button').find(b => b.getAttribute('data-acao') === 'novo') });
+    assert.equal(tela.getAttribute('data-passo'), 'codigo');
+    assert.equal(acharPorTag(tela, 'input')[0].value, '');
+    assert.equal(textoDe(tela).includes('despareado'), false);
+  } finally {
+    controle.parar();
+  }
 });

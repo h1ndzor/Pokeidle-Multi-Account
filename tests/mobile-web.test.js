@@ -8,6 +8,7 @@ const path = require('node:path');
 
 const app = require('../src/mobile-web/app.js');
 const four = require('./fixtures/mobile/four.json');
+const detail = require('./fixtures/mobile/detail.json');
 const empty = require('./fixtures/mobile/empty.json');
 const locked = require('./fixtures/mobile/locked.json');
 const privado = require('./fixtures/mobile/private.json');
@@ -334,7 +335,7 @@ test('avisos: tipo/id fora do contrato viram genéricos e o tempo relativo é li
 });
 
 test('canário: nenhuma string fora do contrato aparece no DOM simulado', () => {
-  const CANARIO = 'CANARIO_9f3a';
+  const CANARIO = 'CANARIO_9f3a<script>"\'\u202E' + 'x'.repeat(65536);
   const snap = clone(four);
   snap[CANARIO] = CANARIO;
   snap.accounts[0].nome = CANARIO;
@@ -399,7 +400,7 @@ test('sem APIs perigosas nem armazenamento em src/mobile-web', () => {
     ['outerHTML', /outerHTML/],
     ['insertAdjacentHTML', /insertAdjacentHTML/],
     ['eval(', /\beval\s*\(/],
-    ['new Function', /new\s+Function\b/],
+    ['Function', /\bFunction\s*\(/],
     ['document.write', /document\.write\b/],
     ['document.cookie', /document\.cookie\b/],
     ['localStorage', /localStorage/],
@@ -445,6 +446,10 @@ test('index.html e CSS sem estilo/handler inline, sem script inline e sem URL ex
   // Nada de DOM gerado com style/on* em nenhum estado.
   const estados = [
     app.render(clone(four), four.asOf),
+    app.render(clone(detail), detail.asOf, { conta: 1 }),
+    app.render(clone(detail), detail.asOf, { conta: 1, dropsTodos: true }),
+    app.render(clone(detail), detail.asOf, { conta: 3 }),
+    app.render(clone(four), four.asOf, 1),
     app.render(clone(empty), empty.asOf),
     app.render(clone(locked), four.asOf),
     app.render(clone(privado), privado.asOf),
@@ -818,5 +823,581 @@ test('main na página: com fetchSnapshot injetado renderiza e atualiza o anúnci
   assert.equal(pagina.tela.getAttribute('data-estado'), 'contas');
   assert.equal(pagina.anuncio.textContent, '4 contas atualizadas: 1 online, 1 offline, 1 desconhecida, 1 inativa.');
   assert.equal(elementos(pagina.tela, 'article').length, 4);
+  ctrl.parar();
+});
+
+// =====================================================================
+// Abas por conta, seleção por id e tela de detalhe (contrato v1.1)
+// =====================================================================
+
+const temClasse = (el, classe) => {
+  const valor = el.getAttribute('class');
+  return typeof valor === 'string' && valor.split(/\s+/).includes(classe);
+};
+
+function acharPorAcao(raiz, acao) {
+  return elementos(raiz, 'button').filter(b => b.getAttribute('data-acao') === acao);
+}
+
+function textoDeBloco(raiz, classe) {
+  return porClasse(raiz, classe).map(el => textoDe(el));
+}
+
+test('abas: Resumo + contas presentes, presença com ícone e texto, papéis ARIA', () => {
+  const arvore = app.render(clone(four), four.asOf);
+  const dom = montar(arvore);
+  const tablist = porClasse(dom, 'abas-lista')[0];
+  assert.ok(tablist, 'tablist presente');
+  assert.equal(tablist.getAttribute('role'), 'tablist');
+  const abas = elementos(dom, 'button').filter(b => b.getAttribute('role') === 'tab');
+  assert.equal(abas.length, 5);
+  assert.deepEqual(abas.map(b => b.getAttribute('data-conta')), ['resumo', '1', '2', '3', '4']);
+  assert.deepEqual(abas.map(b => b.getAttribute('aria-selected')), ['true', 'false', 'false', 'false', 'false']);
+  assert.deepEqual(abas.map(b => b.getAttribute('tabindex')), ['0', '-1', '-1', '-1', '-1']);
+  for (const aba of abas) {
+    assert.equal(aba.getAttribute('type'), 'button');
+    assert.equal(aba.getAttribute('aria-controls'), 'painel');
+    assert.ok(aba.getAttribute('id'));
+  }
+  const painel = porClasse(dom, 'painel')[0];
+  assert.equal(painel.getAttribute('role'), 'tabpanel');
+  assert.equal(painel.getAttribute('aria-labelledby'), 'aba-resumo');
+  assert.equal(arvore.attrs['data-vista'], 'resumo');
+  assert.equal(arvore.attrs['data-conta-selecionada'], 'resumo');
+
+  // Cada conta presente tem a presença com ícone + texto (não só cor).
+  const contas = abas.slice(1);
+  assert.deepEqual(contas.map(b => porClasse(b, 'aba-presenca-texto')[0].textContent),
+    ['Online', 'Offline', 'Desconhecida', 'Inativa']);
+  for (const aba of contas) {
+    assert.equal(elementos(aba, 'svg').length >= 1, true, 'ícone na aba');
+    assert.ok(aba.getAttribute('class').split(/\s+/).includes('presenca-' + aba.getAttribute('data-presenca')));
+  }
+  // Abas só para as contas presentes: detail.json tem ids 1 e 3 (lacuna 2).
+  const arvoreDet = app.render(clone(detail), detail.asOf, { conta: 1 });
+  const domDet = montar(arvoreDet);
+  const abasDet = elementos(domDet, 'button').filter(b => b.getAttribute('role') === 'tab');
+  assert.deepEqual(abasDet.map(b => b.getAttribute('data-conta')), ['resumo', '1', '3']);
+  assert.deepEqual(abasDet.map(b => b.getAttribute('aria-selected')), ['false', 'true', 'false']);
+  assert.equal(porClasse(domDet, 'painel')[0].getAttribute('aria-labelledby'), 'aba-conta-1');
+  // Cartão do resumo abre o detalhe: botão acessível e atributo no article.
+  const cartoes = elementos(dom, 'article');
+  for (const cartao of cartoes) {
+    assert.equal(cartao.getAttribute('data-acao'), 'abrir');
+    assert.equal(temClasse(cartao, 'cartao'), true);
+    const abrir = porClasse(cartao, 'cartao-abrir')[0];
+    assert.ok(abrir);
+    assert.equal(abrir.getAttribute('type'), 'button');
+    assert.equal(abrir.getAttribute('data-acao'), 'abrir');
+    assert.equal(abrir.getAttribute('aria-label'), 'Ver detalhe da ' + porClasse(cartao, 'cartao-nome')[0].textContent);
+  }
+});
+
+test('detalhe: seleção por id com lacunas, nunca por índice; id ausente volta ao Resumo', () => {
+  // four.json tem ids 1..4; selecionar 3 é a Conta 3, não o índice 2 do array.
+  const arvore3 = app.render(clone(four), four.asOf, 3);
+  assert.equal(arvore3.attrs['data-vista'], 'detalhe');
+  assert.equal(arvore3.attrs['data-conta-selecionada'], '3');
+  const dom3 = montar(arvore3);
+  assert.equal(elementos(dom3, 'h1')[0].textContent, 'Conta 3');
+  assert.equal(textoDe(dom3).includes('O detalhe desta conta ainda não está disponível.'), true);
+
+  // detail.json tem ids 1 e 3: a lacuna 2 cai no Resumo; 3 abre a Conta 3.
+  const gap = app.render(clone(detail), detail.asOf, { conta: 2 });
+  assert.equal(gap.attrs['data-vista'], 'resumo');
+  assert.equal(gap.attrs['data-conta-selecionada'], 'resumo');
+  const det3 = app.render(clone(detail), detail.asOf, { conta: 3 });
+  assert.equal(det3.attrs['data-vista'], 'detalhe');
+  const domDet3 = montar(det3);
+  assert.equal(elementos(domDet3, 'h1')[0].textContent, 'Conta 3');
+  assert.equal(textoDe(domDet3).includes('Charizard'), true);
+  assert.equal(textoDe(domDet3).includes('Pikachu'), false);
+  // Seleção inválida (fora de 1..4, string, NaN, objeto sem conta) cai no Resumo.
+  for (const ui of [0, 5, 99, -1, '3', NaN, { conta: '1' }, {}, true]) {
+    const arvore = app.render(clone(detail), detail.asOf, ui);
+    assert.equal(arvore.attrs['data-vista'], 'resumo', 'ui inválida: ' + String(JSON.stringify(ui)));
+  }
+});
+
+test('detalhe: cabeçalho, sessão, local, equipe com HP acessível, drops, torre, diárias e estoque', () => {
+  const arvore = app.render(clone(detail), detail.asOf, { conta: 1 });
+  assert.equal(arvore.attrs['data-vista'], 'detalhe');
+  assert.equal(arvore.attrs['data-anuncio'], 'Conta 1, Online. Detalhe.');
+  const dom = montar(arvore);
+  const texto = textoDe(dom);
+
+  assert.equal(texto.includes('Conta 1'), true);
+  assert.equal(porClasse(dom, 'detalhe-nome')[0].textContent, 'Conta 1');
+  assert.equal(porClasse(dom, 'presenca-texto')[0].textContent, 'Online');
+  assert.equal(porClasse(dom, 'detalhe-atualizado')[0].textContent, 'Atualizado agora');
+  assert.equal(texto.includes('Problema:'), false);
+  assert.equal(porClasse(dom, 'detalhe-local')[0].textContent, 'Hunt · rota-12');
+  assert.equal(texto.includes('Estoque: ainda não disponível'), true);
+
+  const secoes = porClasse(dom, 'detalhe-secao');
+  const acharSecao = titulo => secoes.find(s => porClasse(s, 'secao-titulo')[0].textContent === titulo);
+  assert.deepEqual(secoes.map(s => porClasse(s, 'secao-titulo')[0].textContent), [
+    'Local', 'Sessão', 'Equipe', 'Drops por categoria', 'Torre', 'Diárias', 'Estoque', 'Avisos recentes'
+  ]);
+  const vistos = secoes.map(s => textoDe(s));
+  for (const trecho of ['Tempo', '2 min', 'XP/h', '3.000', 'Gold/h', '600', 'Abates', '40', 'Shinies', 'Capturas', '5', 'Shinies vistos']) {
+    assert.equal(texto.includes(trecho), true, 'sessão contém ' + trecho);
+  }
+  assert.equal(elementos(acharSecao('Diárias'), 'dd').map(d => d.textContent).join(','), 'Feito,Pendente,Livre');
+  assert.equal(elementos(acharSecao('Estoque'), 'dd').length, 0);
+  assert.equal(textoDe(acharSecao('Torre')).includes('—'), true);
+
+  // Equipe: dois cartões; Bulbasaur é o ativo (activeIndex 1).
+  const membros = porClasse(dom, 'membro');
+  assert.equal(membros.length, 2);
+  assert.deepEqual(membros.map(m => m.getAttribute('data-ativo')), ['false', 'true']);
+  assert.deepEqual(membros.map(m => porClasse(m, 'membro-nome')[0].textContent), ['Pikachu', 'Bulbasaur']);
+  assert.deepEqual(membros.map(m => porClasse(m, 'membro-nivel')[0].textContent), ['Nível 30', 'Nível 12']);
+  assert.deepEqual(membros.map(m => porClasse(m, 'membro-hp-texto')[0].textContent), ['HP 67%', 'HP 100%']);
+  assert.equal(porClasse(membros[0], 'membro-selo').length, 0);
+  assert.equal(porClasse(membros[1], 'membro-selo')[0].textContent, 'Ativo');
+  assert.deepEqual(membros.map(m => textoDe(porClasse(m, 'membro-dados')[0])), ['XP/h\n—', 'XP/h\n—']);
+  const barras = elementos(dom, 'progress');
+  assert.equal(barras.length, 2);
+  assert.equal(barras[0].getAttribute('role'), 'progressbar');
+  assert.equal(barras[0].getAttribute('aria-valuemin'), '0');
+  assert.equal(barras[0].getAttribute('aria-valuemax'), '100');
+  assert.equal(barras[0].getAttribute('aria-valuenow'), '67');
+  assert.equal(barras[0].getAttribute('aria-valuetext'), 'HP 67%');
+  assert.equal(barras[0].getAttribute('aria-label'), 'HP de Pikachu');
+  assert.equal(barras[0].getAttribute('value'), '67');
+  assert.equal(barras[1].getAttribute('aria-valuenow'), '100');
+
+  // Drops: só > 0 por padrão; "Ver todos" mostra as 12 categorias (0 e null inclusos).
+  const dropSecao = acharSecao('Drops por categoria');
+  const nomesPadrao = porClasse(dropSecao, 'drop-item').map(i => elementos(i, 'dt')[0].textContent);
+  assert.deepEqual(nomesPadrao, ['Tokens de chefe', 'Fragmentos de Mega']);
+  assert.equal(texto.includes('Fragmentos de chave'), false);
+  const verTodos = acharPorAcao(dropSecao, 'ver-todos');
+  assert.equal(verTodos.length, 1);
+  assert.equal(verTodos[0].textContent, 'Ver todos');
+  assert.equal(verTodos[0].getAttribute('aria-expanded'), 'false');
+
+  const arvoreTodos = app.render(clone(detail), detail.asOf, { conta: 1, dropsTodos: true });
+  const domTodos = montar(arvoreTodos);
+  const secaoTodos = porClasse(domTodos, 'detalhe-secao').find(s => textoDe(s).includes('Drops por categoria'));
+  const itensTodos = porClasse(secaoTodos, 'drop-item');
+  assert.equal(itensTodos.length, 12);
+  assert.deepEqual(itensTodos.map(i => elementos(i, 'dt')[0].textContent), [
+    'Tokens de chefe', 'Fragmentos de chave', 'Fragmentos de shiny', 'Fragmentos de bicicleta',
+    'Ossos de sacrifício', 'Fragmentos de Mega', 'Fragmentos de Mega shiny', 'TMs', 'TMs em área',
+    'Tickets míticos', 'Tickets de safari', 'Fragmentos de ovo shiny'
+  ]);
+  assert.deepEqual(itensTodos.map(i => elementos(i, 'dd')[0].textContent), [
+    '4', '0', '—', '—', '—', '3', '—', '—', '—', '—', '—', '—'
+  ]);
+  const verMenos = acharPorAcao(secaoTodos, 'ver-menos');
+  assert.equal(verMenos.length, 1);
+  assert.equal(verMenos[0].textContent, 'Ver menos');
+  assert.equal(verMenos[0].getAttribute('aria-expanded'), 'true');
+
+  // Avisos do detalhe: só os daquela conta (id === 1), sem o Shiny da Conta 3.
+  const avisosSecao = acharSecao('Avisos recentes');
+  const avisos = elementos(avisosSecao, 'li');
+  assert.equal(avisos.length, 1);
+  assert.equal(textoDe(avisos[0]).includes('Drop na Conta 1'), true);
+  assert.equal(texto.includes('Shiny na Conta 3'), false);
+
+  // Conta 3: torre com andar/alvo, equipe com HP 0, sessão/drops null como —.
+  const dom3 = montar(app.render(clone(detail), detail.asOf, { conta: 3 }));
+  const texto3 = textoDe(dom3);
+  assert.equal(texto3.includes('Charizard'), true);
+  assert.equal(texto3.includes('Ativo'), true);
+  const torre3 = porClasse(dom3, 'dados-torre')[0];
+  assert.deepEqual(elementos(torre3, 'dd').map(d => d.textContent), ['7', '20']);
+  const membro3 = porClasse(dom3, 'membro')[0];
+  assert.equal(membro3.getAttribute('data-hp'), '0');
+  assert.equal(porClasse(membro3, 'membro-hp-texto')[0].textContent, 'HP 0%');
+  assert.equal(elementos(dom3, 'progress')[0].getAttribute('aria-valuenow'), '0');
+  assert.equal(elementos(dom3, 'progress')[0].getAttribute('class').includes('hp-baixo'), true);
+  assert.equal(porClasse(dom3, 'detalhe-secao').find(s => textoDe(s).includes('Drops por categoria')).textContent.includes('—'), true);
+  assert.equal(acharPorAcao(dom3, 'ver-todos').length, 0);
+  assert.equal(texto3.includes('Shiny na Conta 3'), true);
+  assert.equal(texto3.includes('Drop na Conta 1'), false);
+});
+
+test('detalhe nulo: aviso e todos os campos null como —, sem null/undefined', () => {
+  const dom = montar(app.render(clone(four), four.asOf, 1));
+  const texto = textoDe(dom);
+  assert.equal(texto.includes('O detalhe desta conta ainda não está disponível.'), true);
+  assert.equal(texto.includes('null'), false);
+  assert.equal(texto.includes('undefined'), false);
+  assert.equal(texto.includes('NaN'), false);
+  const secoes = porClasse(dom, 'detalhe-secao');
+  const sessao = secoes.find(s => porClasse(s, 'secao-titulo')[0].textContent === 'Sessão');
+  assert.deepEqual(elementos(sessao, 'dd').map(d => d.textContent),
+    ['31 min', '24.000', '480', '135', '0', '—', '—']);
+  const equipe = secoes.find(s => porClasse(s, 'secao-titulo')[0].textContent === 'Equipe');
+  assert.equal(textoDe(equipe).includes('—'), true);
+  const drops = secoes.find(s => porClasse(s, 'secao-titulo')[0].textContent === 'Drops por categoria');
+  assert.equal(textoDe(drops).includes('—'), true);
+  const torre = secoes.find(s => porClasse(s, 'secao-titulo')[0].textContent === 'Torre');
+  assert.deepEqual(elementos(torre, 'dd').map(d => d.textContent), ['—', '—']);
+  assert.equal(porClasse(dom, 'membro').length, 0);
+  assert.equal(elementos(dom, 'progress').length, 0);
+  assert.equal(acharPorAcao(dom, 'ver-todos').length, 0);
+  // Local ainda é o local geral (v1) porque a conta está online e em hunt.
+  assert.equal(porClasse(dom, 'detalhe-local')[0].textContent, 'Hunt');
+});
+
+test('detalhe: problema em português (Alerta/Travada/Sem abates) e valor fora da lista não aparece', () => {
+  for (const [chave, rotulo] of [['alert', 'Alerta'], ['stuck', 'Travada'], ['semAbates', 'Sem abates']]) {
+    const snap = clone(detail);
+    snap.accounts[0].detail.problem = chave;
+    const arvore = app.render(snap, snap.asOf, 1);
+    const texto = textoDe(montar(arvore));
+    assert.equal(texto.includes('Problema: ' + rotulo), true, chave);
+    assert.equal(texto.includes('canario'), false);
+  }
+  const nulo = clone(detail);
+  nulo.accounts[0].detail.problem = null;
+  assert.equal(textoDe(montar(app.render(nulo, nulo.asOf, 1))).includes('Problema:'), false);
+  const fora = clone(detail);
+  fora.accounts[0].detail.problem = 'CANARIO_9f3a';
+  const textoFora = textoDe(montar(app.render(fora, fora.asOf, 1)));
+  assert.equal(textoFora.includes('CANARIO'), false);
+  assert.equal(textoFora.includes('Problema:'), false);
+});
+
+test('detalhe: canário não vaza; espécies, presença, drops e avisos só de listas permitidas', () => {
+  const CAN = 'CANARIO_9f3a';
+  const snap = clone(detail);
+  const d = snap.accounts[0].detail;
+  d.problem = CAN;
+  d.hunt = CAN;
+  d.lastFrameAt = CAN;
+  d.stateAt = CAN;
+  d.captures = CAN;
+  d.shiniesSeen = CAN;
+  d.activeIndex = CAN;
+  d.tower = { floor: CAN, goal: CAN, extra: CAN };
+  d.team[0].species = CAN;
+  d.team[0].level = CAN;
+  d.team[0].hpPct = CAN;
+  d.team[0].xpH = CAN;
+  d.team[0].extra = CAN;
+  d.drops.bossTokens = CAN;
+  d.drops.canario = CAN;
+  d.extra = CAN;
+  snap.accounts[0].session = { minutes: CAN, xpH: CAN, goldH: CAN, kills: CAN, shinies: CAN, drops: CAN, extra: CAN };
+  snap.accounts[0].daily = { vote: CAN, passe: CAN, torre: CAN, extra: CAN };
+  snap.accounts[1].detail.team[0].species = CAN;
+  snap.accounts[1].detail.team[0].level = CAN;
+  snap.accounts[1].detail.team[0].hpPct = CAN;
+  snap.accounts[1].detail.tower = { floor: 0, goal: -3 };
+  snap.events = [
+    { at: snap.asOf, id: 1, type: CAN, extra: CAN },
+    { at: snap.asOf, id: CAN, type: 'drop' },
+    { at: CAN, id: 1, type: 'shiny' }
+  ];
+  for (const ui of [{ conta: 1 }, { conta: 1, dropsTodos: true }, { conta: 3 }, { conta: 3, dropsTodos: true }]) {
+    const arvore = app.render(clone(snap), snap.asOf, ui);
+    const dom = montar(arvore);
+    const texto = textoDe(dom);
+    assert.equal(texto.includes('CANARIO'), false, 'texto em ' + JSON.stringify(ui));
+    assert.equal(texto.includes('null'), false);
+    assert.equal(texto.includes('undefined'), false);
+    for (const [, atributo, valor] of todosAtributos(dom)) {
+      assert.equal(String(valor).includes('CANARIO'), false, 'atributo ' + atributo);
+    }
+    assert.equal(String(arvore.attrs['data-anuncio'] || '').includes('CANARIO'), false);
+  }
+  const dom1 = montar(app.render(clone(snap), snap.asOf, { conta: 1 }));
+  const texto1 = textoDe(dom1);
+  assert.deepEqual(porClasse(dom1, 'membro-nome').map(h => h.textContent), ['—', 'Bulbasaur']);
+  assert.equal(porClasse(dom1, 'detalhe-local')[0].textContent, 'Hunt');
+  assert.equal(texto1.includes('Problema:'), false);
+  assert.equal(porClasse(dom1, 'detalhe-secao')[0].textContent.includes('rota-'), false);
+  // drops inválidos viram zero/nulo; o objeto continua com as 12 categorias permitidas.
+  const dom1Todos = montar(app.render(clone(snap), snap.asOf, { conta: 1, dropsTodos: true }));
+  assert.equal(porClasse(dom1Todos, 'drop-item').length, 12);
+  // Avisos: tipo inválido vira genérico; id inválido não é atribuído à conta 1.
+  assert.equal(texto1.includes('Aviso de uma conta'), true);
+  assert.equal(texto1.includes('Shiny na Conta 1'), true);
+  assert.equal(texto1.includes(CAN), false);
+  // Torre inválida (floor 0, goal negativo) não é mostrada.
+  const dom3 = montar(app.render(clone(snap), snap.asOf, { conta: 3 }));
+  assert.deepEqual(elementos(porClasse(dom3, 'dados-torre')[0], 'dd').map(d => d.textContent), ['—', '—']);
+  // Todas as espécies da lista local são aceitas; nomes fora viram —.
+  const especies = require('../src/mobile-species.json');
+  assert.equal(especies.length, 1025);
+  let conferidos = 0;
+  for (let i = 0; i < especies.length; i += 6) {
+    const s = clone(detail);
+    s.accounts[0].detail.team = especies.slice(i, i + 6).map(nome => ({ species: nome, level: 1, hpPct: 50, xpH: null }));
+    s.accounts[0].detail.activeIndex = 0;
+    const nomes = porClasse(montar(app.render(s, s.asOf, 1)), 'membro-nome').map(h => h.textContent);
+    for (const nome of nomes) assert.equal(especies.includes(nome), true, 'espécie fora da lista: ' + nome);
+    conferidos += nomes.length;
+  }
+  assert.equal(conferidos, especies.length);
+});
+
+test('sem armazenamento: seleção e detalhe vivem só na memória da página', () => {
+  const appFonte = fs.readFileSync(path.join(DIR, 'app.js'), 'utf8');
+  assert.equal(/localStorage|sessionStorage|document\.cookie|indexedDB|openDatabase|\bcaches\b/.test(appFonte), false);
+  assert.equal(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(appFonte), false);
+  assert.equal(/\beval\s*\(|new\s+Function\b/.test(appFonte), false);
+  // O controlador não grava seleção em lugar nenhum: um segundo controlador
+  // (outra carga da página) começa no Resumo.
+  const primeiro = cenario(() => Promise.resolve(clone(detail)));
+  assert.equal(primeiro.ctrl.selecionar(1), false, 'sem dados ainda não seleciona');
+});
+
+test('controlador: selecionar por id, alternar drops e voltar ao Resumo sem novas leituras', async () => {
+  let chamadas = 0;
+  const c = cenario(() => { chamadas++; return Promise.resolve(clone(detail)); });
+  c.ctrl.iniciar();
+  assert.equal(chamadas, 1);
+  await assentar();
+  assert.equal(c.ultimo().attrs['data-vista'], 'resumo');
+  const antes = c.mostrados.length;
+  assert.equal(c.ctrl.selecionar(1), true);
+  assert.equal(c.ctrl.selecaoAtual(), 1);
+  assert.equal(c.ultimo().attrs['data-vista'], 'detalhe');
+  assert.equal(c.ultimo().attrs['data-conta-selecionada'], '1');
+  assert.equal(chamadas, 1, 'selecionar não busca');
+  assert.equal(c.mostrados.length > antes, true);
+  // String numérica aceita; id fora (lacuna 2) recusado sem trocar a tela.
+  assert.equal(c.ctrl.selecionar('3'), true);
+  assert.equal(c.ultimo().attrs['data-conta-selecionada'], '3');
+  assert.equal(c.ctrl.selecionar(2), false);
+  assert.equal(c.ultimo().attrs['data-conta-selecionada'], '3');
+  assert.equal(c.ctrl.selecionar(99), false);
+  assert.equal(c.ctrl.selecionar('resumo'), true);
+  assert.equal(c.ultimo().attrs['data-vista'], 'resumo');
+  assert.equal(c.ctrl.selecaoAtual(), null);
+  assert.equal(chamadas, 1);
+  // "Ver todos" só no detalhe; trocar de conta fecha.
+  assert.equal(c.ctrl.alternarDrops(), false);
+  c.ctrl.selecionar(1);
+  const antesDrops = c.mostrados.length;
+  assert.equal(c.ctrl.alternarDrops(), true);
+  assert.equal(c.ultimo().attrs['data-vista'], 'detalhe');
+  assert.equal(c.ultimo().attrs['data-conta-selecionada'], '1');
+  assert.equal(c.mostrados.length, antesDrops + 1);
+  assert.equal(chamadas, 1);
+  c.ctrl.selecionar(3);
+  assert.equal(c.ultimo().attrs['data-conta-selecionada'], '3');
+  assert.equal(c.ctrl.dropsTodosAtual(), false);
+  c.ctrl.parar();
+});
+
+test('controlador: seleção persiste na renovação e some quando a conta sai do snapshot', async () => {
+  let resposta = clone(detail);
+  const c = cenario(() => Promise.resolve(clone(resposta)));
+  c.ctrl.iniciar();
+  await assentar();
+  assert.equal(c.ctrl.selecionar(3), true);
+  assert.equal(c.ultimo().attrs['data-conta-selecionada'], '3');
+  // Renovação com a conta presente: continua no detalhe da Conta 3.
+  c.tempo.avancar(10000);
+  await assentar();
+  assert.equal(c.ultimo().attrs['data-vista'], 'detalhe');
+  assert.equal(c.ultimo().attrs['data-conta-selecionada'], '3');
+  // Snapshot sem a conta 3: volta ao Resumo e a seleção é limpa.
+  resposta = clone(detail);
+  resposta.accounts = [resposta.accounts[0]];
+  resposta.events = resposta.events.filter(e => e.id !== 3);
+  c.tempo.avancar(10000);
+  await assentar();
+  assert.equal(c.ultimo().attrs['data-vista'], 'resumo');
+  assert.equal(c.ctrl.selecaoAtual(), null);
+  assert.equal(textoDe(montar(c.ultimo())).includes('Charizard'), false);
+  // A conta 3 reaparece: não volta sozinha para o detalhe.
+  resposta = clone(detail);
+  c.tempo.avancar(10000);
+  await assentar();
+  assert.equal(c.ultimo().attrs['data-vista'], 'resumo');
+  assert.equal(c.ctrl.selecaoAtual(), null);
+  // "Ver todos" também é fechado quando a conta selecionada some.
+  c.ctrl.selecionar(1);
+  assert.equal(c.ctrl.alternarDrops(), true);
+  resposta = clone(detail);
+  resposta.accounts = [resposta.accounts[1]];
+  resposta.events = resposta.events.filter(e => e.id === 3);
+  c.tempo.avancar(10000);
+  await assentar();
+  assert.equal(c.ultimo().attrs['data-vista'], 'resumo');
+  assert.equal(c.ctrl.dropsTodosAtual(), false);
+  c.ctrl.parar();
+});
+
+test('controlador: bloqueio, erro, ocultação, pagehide e corte de 15 s limpam a seleção', async () => {
+  // Bloqueio: mostra "Bloqueado no PC", sem contas; ao voltar abre no Resumo.
+  {
+    let resposta = clone(detail);
+    const c = cenario(() => Promise.resolve(clone(resposta)));
+    c.ctrl.iniciar();
+    await assentar();
+    assert.equal(c.ctrl.selecionar(1), true);
+    resposta = { locked: true };
+    c.tempo.avancar(10000);
+    await assentar();
+    assert.equal(c.ultimo().attrs['data-estado'], 'bloqueado');
+    assert.equal(c.ctrl.selecaoAtual(), null);
+    assert.equal(textoDe(montar(c.ultimo())).includes('Conta 1'), false);
+    resposta = clone(detail);
+    c.tempo.avancar(10000);
+    await assentar();
+    assert.equal(c.ultimo().attrs['data-estado'], 'contas');
+    assert.equal(c.ultimo().attrs['data-vista'], 'resumo');
+    assert.equal(c.ctrl.selecaoAtual(), null);
+    c.ctrl.parar();
+  }
+  // Erro de rede.
+  {
+    let falhar = false;
+    const c = cenario(() => (falhar ? Promise.reject(new Error('rede')) : Promise.resolve(clone(detail))));
+    c.ctrl.iniciar();
+    await assentar();
+    assert.equal(c.ctrl.selecionar(1), true);
+    falhar = true;
+    c.tempo.avancar(10000);
+    await assentar();
+    assert.equal(c.ultimo().attrs['data-estado'], 'erro');
+    assert.equal(c.ctrl.selecaoAtual(), null);
+    falhar = false;
+    c.ctrl.tentar();
+    await assentar();
+    assert.equal(c.ultimo().attrs['data-vista'], 'resumo');
+    assert.equal(c.ctrl.selecaoAtual(), null);
+    c.ctrl.parar();
+  }
+  // Ocultação da aba.
+  {
+    const c = cenario(() => Promise.resolve(clone(detail)));
+    c.ctrl.iniciar();
+    await assentar();
+    assert.equal(c.ctrl.selecionar(1), true);
+    c.doc.hidden = true;
+    c.doc.visibilityState = 'hidden';
+    c.doc.emitir('visibilitychange');
+    assert.equal(c.ctrl.selecaoAtual(), null);
+    assert.equal(c.ultimo().attrs['data-estado'], 'carregando');
+    c.doc.hidden = false;
+    c.doc.visibilityState = 'visible';
+    c.doc.emitir('visibilitychange');
+    await assentar();
+    assert.equal(c.ultimo().attrs['data-vista'], 'resumo');
+    c.ctrl.parar();
+  }
+  // pagehide.
+  {
+    const c = cenario(() => Promise.resolve(clone(detail)));
+    c.ctrl.iniciar();
+    await assentar();
+    assert.equal(c.ctrl.selecionar(1), true);
+    c.janela.emitir('pagehide');
+    assert.equal(c.ctrl.selecaoAtual(), null);
+    assert.equal(c.ultimo().attrs['data-estado'], 'carregando');
+    c.janela.emitir('pageshow');
+    await assentar();
+    assert.equal(c.ultimo().attrs['data-vista'], 'resumo');
+    c.ctrl.parar();
+  }
+  // 15 s sem renovação: erro, seleção limpa e resposta atrasada descartada.
+  {
+    const pendentes = [];
+    let primeira = true;
+    const c = cenario(() => {
+      if (primeira) { primeira = false; return Promise.resolve(clone(detail)); }
+      const d = adiada();
+      pendentes.push(d);
+      return d.p;
+    });
+    c.ctrl.iniciar();
+    await assentar();
+    assert.equal(c.ctrl.selecionar(1), true);
+    c.tempo.avancar(10000);
+    assert.equal(pendentes.length, 1);
+    c.tempo.avancar(5000);
+    assert.equal(c.ultimo().attrs['data-estado'], 'erro');
+    assert.equal(c.ctrl.selecaoAtual(), null);
+    pendentes[0].resolver(clone(detail));
+    await assentar();
+    assert.equal(c.ultimo().attrs['data-estado'], 'erro');
+    assert.equal(c.ctrl.selecionar(1), false, 'sem dados em memória não seleciona');
+    c.ctrl.tentar();
+    assert.equal(pendentes.length, 2);
+    pendentes[1].resolver(clone(detail));
+    await assentar();
+    assert.equal(c.ultimo().attrs['data-vista'], 'resumo');
+    c.ctrl.parar();
+  }
+});
+
+test('página: abas, cartão, "Ver todos" e teclado trocam a tela sem disparar fetchSnapshot', async () => {
+  let chamadas = 0;
+  const pagina = paginaFalsa(() => { chamadas++; return Promise.resolve(clone(detail)); });
+  const ctrl = app.iniciarNaPagina(pagina.win, pagina.doc);
+  assert.ok(ctrl);
+  await assentar();
+  assert.equal(pagina.tela.getAttribute('data-vista'), 'resumo');
+  assert.equal(chamadas, 1);
+  const abas = () => elementos(pagina.tela, 'button').filter(b => b.getAttribute('role') === 'tab');
+  assert.deepEqual(abas().map(b => b.getAttribute('data-conta')), ['resumo', '1', '3']);
+
+  // Clique na aba Conta 1.
+  pagina.tela.emitir('click', { target: abas().find(b => b.getAttribute('data-conta') === '1') });
+  assert.equal(pagina.tela.getAttribute('data-vista'), 'detalhe');
+  assert.equal(pagina.tela.getAttribute('data-conta-selecionada'), '1');
+  assert.equal(chamadas, 1, 'aba não dispara leitura');
+  assert.equal(abas().find(b => b.getAttribute('data-conta') === '1').getAttribute('aria-selected'), 'true');
+  assert.equal(abas().find(b => b.getAttribute('data-conta') === 'resumo').getAttribute('aria-selected'), 'false');
+  assert.equal(pagina.anuncio.textContent, 'Conta 1, Online. Detalhe.');
+  assert.equal(textoDe(pagina.tela).includes('rota-12'), true);
+
+  // "Ver todos" é local.
+  const botaoDrops = () => elementos(pagina.tela, 'button')
+    .find(b => b.getAttribute('data-acao') === 'ver-todos' || b.getAttribute('data-acao') === 'ver-menos');
+  assert.equal(botaoDrops().getAttribute('data-acao'), 'ver-todos');
+  pagina.tela.emitir('click', { target: botaoDrops() });
+  assert.equal(botaoDrops().getAttribute('data-acao'), 'ver-menos');
+  assert.equal(chamadas, 1);
+
+  // Voltar ao Resumo pela aba.
+  pagina.tela.emitir('click', { target: abas().find(b => b.getAttribute('data-conta') === 'resumo') });
+  assert.equal(pagina.tela.getAttribute('data-vista'), 'resumo');
+  assert.equal(pagina.tela.getAttribute('data-conta-selecionada'), 'resumo');
+  assert.equal(chamadas, 1);
+
+  // Teclado: setas, Home e End trocam de aba e mantêm aria-selected.
+  const tecla = (key, target) => ({ key, target, preventDefault() { this.padrao = true; } });
+  const seta = tecla('ArrowRight', abas()[0]);
+  pagina.tela.emitir('keydown', seta);
+  assert.equal(seta.padrao, true);
+  assert.equal(pagina.tela.getAttribute('data-conta-selecionada'), '1');
+  assert.equal(chamadas, 1);
+  const end = tecla('End', abas().find(b => b.getAttribute('data-conta') === '1'));
+  pagina.tela.emitir('keydown', end);
+  assert.equal(pagina.tela.getAttribute('data-conta-selecionada'), '3');
+  const home = tecla('Home', abas().find(b => b.getAttribute('data-conta') === '3'));
+  pagina.tela.emitir('keydown', home);
+  assert.equal(pagina.tela.getAttribute('data-conta-selecionada'), 'resumo');
+  const esquerda = tecla('ArrowLeft', abas()[0]);
+  pagina.tela.emitir('keydown', esquerda);
+  assert.equal(pagina.tela.getAttribute('data-conta-selecionada'), '3');
+  pagina.tela.emitir('click', { target: abas().find(b => b.getAttribute('data-conta') === 'resumo') });
+  assert.equal(chamadas, 1);
+
+  // Toque no cartão do resumo abre o detalhe (o article tem data-acao/data-conta).
+  const cartoes = elementos(pagina.tela, 'article');
+  assert.equal(cartoes.length, 2);
+  pagina.tela.emitir('click', { target: cartoes[1] });
+  assert.equal(pagina.tela.getAttribute('data-conta-selecionada'), '3');
+  assert.equal(pagina.tela.getAttribute('data-vista'), 'detalhe');
+  assert.equal(chamadas, 1);
+  pagina.tela.emitir('click', { target: abas().find(b => b.getAttribute('data-conta') === 'resumo') });
+  // Clique no botão "Ver detalhe" do cartão também abre.
+  const abrir = acharPorAcao(pagina.tela, 'abrir').find(b => b.getAttribute('data-conta') === '1');
+  pagina.tela.emitir('click', { target: abrir });
+  assert.equal(pagina.tela.getAttribute('data-conta-selecionada'), '1');
+  assert.equal(chamadas, 1);
   ctrl.parar();
 });
