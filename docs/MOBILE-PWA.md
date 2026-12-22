@@ -66,12 +66,19 @@ que pareia o aparelho, assina as leituras com P-256 e pluga
   plugado e liga o botão "Desparear este aparelho".
 - `src/mobile-web/styles.css`: tema escuro na paleta Gelo do app; mobile-first
   (320–430 px), alvos ≥ 44 px, foco visível, `prefers-reduced-motion`.
-- `src/mobile-web/manifest.webmanifest`: `display: standalone`, ícones locais.
+- `src/mobile-web/manifest.webmanifest`: `display: standalone`, ícones locais;
+  `start_url`, `scope` e `id` são `./` (a raiz é o único caminho do documento
+  servido pelo `mobile-server.js`; `/index.html` responde 404).
 - `src/mobile-web/icon.svg`, `icon-192.png`, `icon-512.png`: ícone próprio
   (barras de atividade em Gelo), gerado localmente a partir do SVG.
 - `tests/mobile-web.test.js`: renderização/controlador/segurança, abas por
   conta, seleção por id com lacunas, detalhe (equipe, HP acessível, drops),
-  detalhe nulo, privacidade/canário e ausência de armazenamento.
+  detalhe nulo, privacidade/canário, ausência de armazenamento, foco
+  preservado na atualização e rolagem ao topo na troca de conta.
+- `tests/mobile-manifest.test.js`: sobe o `mobile-server.js` real com
+  dependências falsas, resolve `start_url`, `scope`, `id` e cada ícone do
+  manifesto e confere que todos respondem 200 com o Content-Type certo
+  (`start_url` devolve o HTML).
 - `tests/mobile-client.test.js`: cliente contra um servidor falso que usa
   `src/mobile-auth.js` real (assinaturas verificadas de verdade), replay,
   401/429/403/421, locked, chave não exportável, IndexedDB falso, index-only
@@ -235,6 +242,14 @@ o anúncio muda, `prefers-reduced-motion` desliga pulso e giro.
   seleção. Bloqueio, erro, `visibilitychange` para oculta, `pagehide` e o corte
   de 15 s limpam também a última resposta e o estado de "Ver todos". Quando a
   conta reaparece, a tela abre no Resumo (não restaura a seleção).
+- Foco e rolagem: ao redesenhar, o `iniciarNaPagina` guarda a identidade do
+  elemento focado dentro de `#tela` (`id` ou `data-acao`/`data-conta`) e foca o
+  equivalente novo, se ainda existir — aba, botão "Ver todos"/"Ver menos" etc.
+  continuam focados após a atualização de 10 s; em bloqueio, ocultação ou erro
+  o equivalente some e nada é refocado. Trocar de conta/aba (ou voltar ao
+  Resumo) reposiciona a rolagem no topo; a atualização periódica da mesma vista
+  e o "Ver todos" não mexem na rolagem. Com `prefers-reduced-motion: reduce` a
+  volta é imediata, sem animação.
 - Detalhe: cabeçalho com "Conta N", presença, "Atualizado há X s" (relógio
   local, mesma regra do topo) e "Problema: Alerta/Travada/Sem abates" quando
   `detail.problem` é um desses valores; Local (`Hunt · rota-N` ou o local

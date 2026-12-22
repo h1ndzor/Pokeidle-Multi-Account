@@ -31,6 +31,8 @@ function elementoFalso(tag, ns, doc) {
     removeAttribute(nome) { attrs.delete(String(nome)); },
     hasAttribute(nome) { return attrs.has(String(nome)); },
     getAttributeNames() { return Array.from(attrs.keys()); },
+    focus() { if (doc) doc.activeElement = el; },
+    blur() { if (doc && doc.activeElement === el) doc.activeElement = null; },
     appendChild(filho) { el.childNodes.push(filho); return filho; },
     removeChild(filho) {
       const i = el.childNodes.indexOf(filho);
@@ -48,6 +50,7 @@ function elementoFalso(tag, ns, doc) {
 
 function documentoFalso() {
   const doc = {
+    activeElement: null,
     createElement(tag) { return elementoFalso(tag, null, doc); },
     createElementNS(ns, tag) { return elementoFalso(tag, ns, doc); },
     createTextNode(texto) { return { nodeType: 3, texto: String(texto), ownerDocument: doc }; },
@@ -473,8 +476,9 @@ test('manifesto válido e ícones locais existem', () => {
   assert.equal(manifest.name, 'PokeIdle Multi · Celular');
   assert.equal(typeof manifest.short_name, 'string');
   assert.ok(manifest.short_name.length > 0 && manifest.short_name.length <= 12);
-  assert.equal(manifest.start_url, './index.html');
+  assert.equal(manifest.start_url, './');
   assert.equal(manifest.scope, './');
+  assert.equal(manifest.id, './');
   assert.equal(manifest.display, 'standalone');
   assert.equal(manifest.lang, 'pt-BR');
   assert.match(manifest.background_color, /^#[0-9a-f]{6}$/i);
@@ -637,7 +641,7 @@ function comOuvintes(el) {
   return el;
 }
 
-function paginaFalsa(fetchSnapshot) {
+function paginaFalsa(fetchSnapshot, extra) {
   const anuncio = { textContent: '' };
   const doc = alvoFalso({
     hidden: false,
@@ -648,8 +652,17 @@ function paginaFalsa(fetchSnapshot) {
   });
   const tela = comOuvintes(elementoFalso('main', null, doc));
   doc.getElementById = id => (id === 'tela' ? tela : id === 'anuncio' ? anuncio : null);
-  const win = alvoFalso({ fetchSnapshot });
-  return { win, doc, tela, anuncio };
+  const rolagens = [];
+  const win = alvoFalso(Object.assign({
+    fetchSnapshot,
+    matchMedia: () => ({ matches: false }),
+    scrollTo(a, b) {
+      rolagens.push(typeof a === 'object' && a !== null
+        ? { top: a.top, behavior: a.behavior }
+        : { top: a, behavior: 'auto' });
+    }
+  }, extra || {}));
+  return { win, doc, tela, anuncio, rolagens };
 }
 
 test('controlador: busca ao iniciar visível, repete a cada 10 s e não sobrepõe', async () => {
@@ -1399,5 +1412,119 @@ test('página: abas, cartão, "Ver todos" e teclado trocam a tela sem disparar f
   pagina.tela.emitir('click', { target: abrir });
   assert.equal(pagina.tela.getAttribute('data-conta-selecionada'), '1');
   assert.equal(chamadas, 1);
+  ctrl.parar();
+});
+
+// =====================================================================
+// Foco preservado na atualização e rolagem ao topo na troca de conta
+// =====================================================================
+
+function abasDaTela(tela) {
+  return elementos(tela, 'button').filter(b => b.getAttribute('role') === 'tab');
+}
+
+function botaoDropsDaTela(tela) {
+  return elementos(tela, 'button').find(b =>
+    b.getAttribute('data-acao') === 'ver-todos' || b.getAttribute('data-acao') === 'ver-menos');
+}
+
+function estaNaTela(tela, no) {
+  return elementos(tela).includes(no);
+}
+
+test('foco: atualização periódica preserva a aba focada e o botão "Ver todos"', async () => {
+  const pagina = paginaFalsa(() => Promise.resolve(clone(detail)));
+  const ctrl = app.iniciarNaPagina(pagina.win, pagina.doc);
+  await assentar();
+
+  // Abre a Conta 1 e foca a aba.
+  pagina.tela.emitir('click', { target: abasDaTela(pagina.tela).find(b => b.getAttribute('data-conta') === '1') });
+  const abaAntiga = abasDaTela(pagina.tela).find(b => b.getAttribute('data-conta') === '1');
+  abaAntiga.focus();
+  assert.equal(pagina.doc.activeElement, abaAntiga);
+  assert.equal(abaAntiga.getAttribute('aria-selected'), 'true');
+
+  // Atualização periódica: o DOM é recriado, mas o foco vai para a nova aba equivalente.
+  ctrl.buscar();
+  await assentar();
+  const abaNova = abasDaTela(pagina.tela).find(b => b.getAttribute('data-conta') === '1');
+  assert.notEqual(abaNova, abaAntiga, 'nó novo depois do redesenho');
+  assert.equal(pagina.doc.activeElement, abaNova, 'foco restaurado na aba equivalente');
+  assert.equal(pagina.doc.activeElement.getAttribute('id'), 'aba-conta-1');
+  assert.equal(pagina.doc.activeElement.getAttribute('aria-selected'), 'true');
+
+  // Foco no botão "Ver todos": a atualização seguinte mantém o foco nele.
+  pagina.tela.emitir('click', { target: botaoDropsDaTela(pagina.tela) });
+  const dropsAntigo = botaoDropsDaTela(pagina.tela);
+  assert.equal(dropsAntigo.getAttribute('data-acao'), 'ver-menos');
+  dropsAntigo.focus();
+  ctrl.buscar();
+  await assentar();
+  const dropsNovo = botaoDropsDaTela(pagina.tela);
+  assert.notEqual(dropsNovo, dropsAntigo);
+  assert.equal(pagina.doc.activeElement, dropsNovo, 'foco restaurado no botão equivalente');
+  assert.equal(pagina.doc.activeElement.getAttribute('data-acao'), 'ver-menos');
+  assert.equal(pagina.doc.activeElement.getAttribute('aria-expanded'), 'true');
+
+  // Ocultar a aba não restaura foco em tela que não tem o elemento.
+  pagina.doc.hidden = true;
+  pagina.doc.visibilityState = 'hidden';
+  pagina.doc.emitir('visibilitychange');
+  assert.equal(estaNaTela(pagina.tela, pagina.doc.activeElement), false);
+  assert.equal(elementos(pagina.tela, 'button').length, 0);
+  ctrl.parar();
+});
+
+test('rolagem: trocar de conta/aba volta ao topo; atualização periódica não mexe', async () => {
+  const pagina = paginaFalsa(() => Promise.resolve(clone(detail)));
+  const ctrl = app.iniciarNaPagina(pagina.win, pagina.doc);
+  await assentar();
+  pagina.rolagens.length = 0;
+
+  // Do Resumo para a Conta 1 pelo cartão: rola ao topo.
+  const cartoes = elementos(pagina.tela, 'article');
+  pagina.tela.emitir('click', { target: cartoes[1] });
+  assert.equal(pagina.tela.getAttribute('data-conta-selecionada'), '3');
+  assert.equal(pagina.rolagens.length, 1, 'uma rolagem na troca');
+  assert.equal(pagina.rolagens[0].top, 0);
+  assert.equal(pagina.rolagens[0].behavior, 'smooth');
+
+  // Atualização periódica com a mesma vista: rolagem intocada.
+  ctrl.buscar();
+  await assentar();
+  assert.equal(pagina.tela.getAttribute('data-conta-selecionada'), '3');
+  assert.equal(pagina.rolagens.length, 1, 'atualização periódica não rola');
+
+  // "Ver todos" é local e não rola.
+  pagina.tela.emitir('click', { target: botaoDropsDaTela(pagina.tela) });
+  assert.equal(pagina.rolagens.length, 1, 'alternar drops não rola');
+
+  // Trocar de aba pelo teclado também volta ao topo.
+  const seta = { key: 'ArrowLeft', target: abasDaTela(pagina.tela).find(b => b.getAttribute('data-conta') === '3'), preventDefault() {} };
+  pagina.tela.emitir('keydown', seta);
+  assert.equal(pagina.tela.getAttribute('data-conta-selecionada'), '1');
+  assert.equal(pagina.rolagens.length, 2, 'troca de aba rola ao topo');
+  assert.equal(pagina.rolagens[1].top, 0);
+
+  // Voltar ao Resumo rola ao topo.
+  pagina.tela.emitir('click', { target: abasDaTela(pagina.tela).find(b => b.getAttribute('data-conta') === 'resumo') });
+  assert.equal(pagina.tela.getAttribute('data-vista'), 'resumo');
+  assert.equal(pagina.rolagens.length, 3);
+  assert.equal(pagina.rolagens[2].top, 0);
+  ctrl.parar();
+});
+
+test('rolagem: prefers-reduced-motion volta ao topo sem animação', async () => {
+  const pagina = paginaFalsa(() => Promise.resolve(clone(detail)), {
+    matchMedia: () => ({ matches: true })
+  });
+  const ctrl = app.iniciarNaPagina(pagina.win, pagina.doc);
+  await assentar();
+  pagina.rolagens.length = 0;
+  const cartoes = elementos(pagina.tela, 'article');
+  pagina.tela.emitir('click', { target: cartoes[0] });
+  assert.equal(pagina.tela.getAttribute('data-conta-selecionada'), '1');
+  assert.equal(pagina.rolagens.length, 1);
+  assert.deepEqual(pagina.rolagens[0], { top: 0, behavior: 'auto' });
   ctrl.parar();
 });
