@@ -380,7 +380,7 @@
       no('section', { class: 'estado estado-erro', 'aria-labelledby': 'titulo-estado' }, [
         icone('semconexao'),
         no('h1', { id: 'titulo-estado' }, ['Sem conexão']),
-        no('p', {}, ['Não foi possível atualizar agora. Verifique se o PC está ligado e tente de novo.']),
+        no('p', {}, ['Os dados foram ocultados porque não foi possível atualizar. Confira se o PC está ligado e se o Tailscale está conectado.']),
         no('button', { class: 'botao', type: 'button', 'data-acao': 'tentar' }, ['Tentar de novo'])
       ])
     ]);
@@ -458,7 +458,8 @@
         no('span', { class: 'aba-nome' }, ['Conta ' + conta.id]),
         no('span', { class: 'aba-presenca' }, [
           icone(presenca.icone),
-          no('span', { class: 'aba-presenca-texto' }, [presenca.rotulo])
+          no('span', { class: 'aba-presenca-texto' }, [presenca.rotulo]),
+          no('span', { class: 'aba-presenca-curta' }, ['Incerta'])
         ])
       ]));
     }
@@ -826,7 +827,7 @@
       erro ? no('p', { class: 'aviso-erro', role: 'alert' }, [erro]) : null,
       no('button', { class: 'botao', type: 'button', 'data-acao': 'parear' }, ['Parear']),
       no('p', { class: 'ajuda', id: 'codigo-ajuda' }, [
-        'O código vale por 90 segundos. Depois de digitar, compare a impressão da chave com a do PC.'
+        'O código vale por 90 segundos. Para gerar outro, abra Ajustes → Celular no PC e escolha Gerar código.'
       ])
     ]);
   }
@@ -842,14 +843,14 @@
           no('h1', { id: 'pareamento-titulo' }, ['Aguardando aprovação no PC'])
         ]),
         no('p', { class: 'pareamento-desc' }, [
-          'Compare a impressão abaixo com a mostrada no PC antes de aprovar.'
+          'Só aprove se a impressão da chave for igual nos dois aparelhos. Se for diferente, cancele.'
         ]),
         no('div', { class: 'impressao-bloco' }, [
           no('span', { class: 'impressao-rotulo' }, ['Impressão da chave']),
           no('code', { class: 'impressao', 'aria-label': 'Impressão da chave ' + impressao }, [impressao])
         ]),
         no('p', { class: 'ajuda' }, [
-          'Aprove no PC; verificando a cada ' + INTERVALO_APROVACAO_SEGUNDOS + ' s. O código expira em 90 segundos.'
+          'Aprove no PC; verificando a cada ' + INTERVALO_APROVACAO_SEGUNDOS + ' s. O pedido expira em 60 segundos.'
         ]),
         no('button', { class: 'botao', type: 'button', 'data-acao': 'japrovei' }, ['Já aprovei']),
         no('button', { class: 'botao botao-secundario', type: 'button', 'data-acao': 'cancelar' }, ['Cancelar'])
@@ -1207,6 +1208,68 @@
     }
   }
 
+  function contemNo(raiz, alvo) {
+    if (!raiz || !alvo) return false;
+    const pilha = [raiz];
+    while (pilha.length) {
+      const no = pilha.pop();
+      if (no === alvo) return true;
+      if (!no || typeof no !== 'object') continue;
+      for (const filho of no.childNodes || []) pilha.push(filho);
+    }
+    return false;
+  }
+
+  // Identidade estável para reencontrar o elemento focado depois do redesenho.
+  // Só usa atributos que o próprio renderer emite (id ou data-acao/data-conta).
+  function identidadeDeFoco(no) {
+    if (!no || typeof no.getAttribute !== 'function') return null;
+    const id = no.getAttribute('id');
+    if (typeof id === 'string' && id) return { id: id };
+    const acao = no.getAttribute('data-acao');
+    if (typeof acao !== 'string' || !acao) return null;
+    const conta = no.getAttribute('data-conta');
+    return { acao: acao, conta: typeof conta === 'string' ? conta : null };
+  }
+
+  function acharPorIdentidade(raiz, ident) {
+    if (!raiz || !ident) return null;
+    const pilha = [raiz];
+    while (pilha.length) {
+      const no = pilha.pop();
+      if (!no || typeof no !== 'object') continue;
+      if (typeof no.getAttribute === 'function') {
+        if (ident.id) {
+          if (no.getAttribute('id') === ident.id) return no;
+        } else if (no.getAttribute('data-acao') === ident.acao) {
+          const conta = no.getAttribute('data-conta');
+          if (ident.conta === null || (typeof conta === 'string' && conta === ident.conta)) return no;
+        }
+      }
+      for (const filho of no.childNodes || []) pilha.push(filho);
+    }
+    return null;
+  }
+
+  // Volta ao topo em troca de conta/aba. Sem animação quando o aparelho pede
+  // menos movimento.
+  function rolarParaTopo(win) {
+    if (!win || typeof win.scrollTo !== 'function') return;
+    let reduzido = false;
+    try {
+      if (typeof win.matchMedia === 'function') {
+        const consulta = win.matchMedia('(prefers-reduced-motion: reduce)');
+        reduzido = !!(consulta && consulta.matches);
+      }
+    } catch (erro) { /* sem preferência detectável: usa o caminho animado */ }
+    try {
+      if (reduzido) win.scrollTo(0, 0);
+      else win.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+    } catch (erro) {
+      try { win.scrollTo(0, 0); } catch (ignorado) { /* ignora */ }
+    }
+  }
+
   function tratarAcaoDeContas(controlador, tela, evento) {
     if (!controlador || !evento) return false;
     const alvo = evento.target;
@@ -1278,13 +1341,32 @@
     if (!tela) return null;
     const anuncio = doc.getElementById('anuncio');
     let ultimoAnuncio = '';
+    let vistaAnterior = null;
+
+    function chaveDaVista(arvore) {
+      const attrs = (arvore && arvore.attrs) || {};
+      if (attrs['data-estado'] !== 'contas') return null;
+      return String(attrs['data-vista'] || '') + ':' + String(attrs['data-conta-selecionada'] || '');
+    }
 
     function mostrar(arvore) {
+      const focoAnterior = doc.activeElement && contemNo(tela, doc.activeElement)
+        ? identidadeDeFoco(doc.activeElement)
+        : null;
       const entradaAnterior = acharEntrada(tela);
       if (entradaAnterior && typeof entradaAnterior === 'object' && 'value' in entradaAnterior) {
         entradaAnterior.value = '';
       }
       aplicar(tela, arvore);
+      if (focoAnterior) {
+        const equivalente = acharPorIdentidade(tela, focoAnterior);
+        if (equivalente) focar(equivalente);
+      }
+      // Só a troca de tela (conta/aba) reposiciona; a atualização periódica
+      // mantém a mesma vista e não mexe na rolagem.
+      const vista = chaveDaVista(arvore);
+      if (vista !== null && vista !== vistaAnterior) rolarParaTopo(win);
+      vistaAnterior = vista;
       const texto = (arvore && arvore.attrs && arvore.attrs['data-anuncio']) || '';
       if (anuncio && texto && texto !== ultimoAnuncio) {
         ultimoAnuncio = texto;
