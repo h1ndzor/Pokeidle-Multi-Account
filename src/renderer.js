@@ -1164,7 +1164,7 @@ const pw = id => document.getElementById(id);
 let passwordSnapshot;
 function clearPasswords() {
   if (document.activeElement?.dataset.binding) document.activeElement.blur();
-  for (const id of ['pw-current','pw-new','pw-confirm']) pw(id).value = '';
+  for (const id of ['pw-current','pw-new','pw-confirm','remote-secret']) pw(id).value = '';
   pw('pw-result').textContent = '';
 }
 window.poke.onClearPasswords?.(clearPasswords);

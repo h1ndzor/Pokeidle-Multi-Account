@@ -78,3 +78,20 @@ test('Ajustes: Salvar e Descobrir meu chat mostram a recusa e não prosseguem', 
     assert.equal(writes.length, 0);
   }
 });
+
+
+test('bloquear o app também limpa o link ou token dos avisos (remote-secret)', () => {
+  const renderer = fs.readFileSync(path.join(__dirname, '../src/renderer.js'), 'utf8');
+  const elements = Object.fromEntries(['pw-current', 'pw-new', 'pw-confirm', 'pw-result', 'remote-secret']
+    .map(id => [id, { value: 'valor-ficticio', textContent: 'resultado' }]));
+  const document = { activeElement: null, getElementById: id => elements[id], querySelector: () => ({}) };
+  let clear = null;
+  const window = { poke: { onClearPasswords: handler => { clear = handler; } } };
+  const start = renderer.indexOf("const passwordForm = document.querySelector('#password-settings');");
+  const end = renderer.indexOf('window.poke.onClearPasswords?.(clearPasswords);') + 'window.poke.onClearPasswords?.(clearPasswords);'.length;
+  vm.runInNewContext(renderer.slice(start, end), { document, window });
+  assert.equal(typeof clear, 'function');
+  clear();
+  for (const id of ['pw-current', 'pw-new', 'pw-confirm', 'remote-secret']) assert.equal(elements[id].value, '', id);
+  assert.equal(elements['pw-result'].textContent, '');
+});
