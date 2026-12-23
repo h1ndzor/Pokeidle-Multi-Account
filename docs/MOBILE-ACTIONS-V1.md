@@ -111,6 +111,13 @@ habilitada e condição da ação ainda verdadeira. A aprovação do PC depois d
 o pedido vencer, ser negado ou a sessão cair é ignorada. Não há repetição
 automática, fila nem nova tentativa depois de erro.
 
+O **ponto de efetivação** é a trava em memória (pausa ou silêncio) mudar.
+Falha antes dele (condição falsa, trava que lança) não deixa efeito e responde
+recusa. Falha de atualização visual depois dele (interromper o motor, observar
+o Auto-hunt, publicar a tela) é registrada e **não** transforma a ação aplicada
+em recusa: a resposta continua 200 `done`, com uso único e auditoria de
+aplicada.
+
 ## Recusa por padrão
 
 Não age, entre outros casos: `actions` ausente no servidor; opt-in desligado;

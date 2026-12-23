@@ -626,28 +626,19 @@ const passe = createPasse({
 });
 // Ações do celular: condição confiável e efeito síncrono. A pausa/silêncio vale só
 // até retomar/reativar ou fechar o app; não mexe em preferências nem no jogo.
-function mobileActionCheck(action, account) {
-  if (gate.locked || closing || !Number.isInteger(account) || account < 0 || account >= 4) return false;
-  if (account >= config.accountCount || config.enabled[account] !== true || !accounts[account]?.view) return false;
-  if (action === 'hunt.pause') return config.autoHunt[account] === true && !mobileHolds.paused(account) && !huntExecutor.busy(account);
-  if (action === 'hunt.resume') return mobileHolds.paused(account);
-  if (action === 'alerts.mute') return !mobileHolds.muted(account);
-  if (action === 'alerts.unmute') return mobileHolds.muted(account);
-  return false;
-}
-function mobileActionApply(action, account) {
-  if (!mobileActionCheck(action, account)) return false;
-  if (action === 'hunt.pause') { mobileHolds.pause(account); huntMotor.interromper(account); publish(); return true; }
-  if (action === 'hunt.resume') { if (!mobileHolds.resume(account)) return false; observeAutoHunt(account); publish(); return true; }
-  if (action === 'alerts.mute') { mobileHolds.mute(account); publish(); return true; }
-  if (action === 'alerts.unmute') { mobileHolds.unmute(account); publish(); return true; }
-  return false;
-}
+// A ponte isola falhas de atualização visual depois do ponto de efetivação.
+const mobileHost = require('./mobile-action-host').createMobileActionHost({
+  getConfig: () => config, getAccounts: () => accounts, getGate: () => gate,
+  isClosing: () => closing, isChanging: id => changingAccounts.has(id), holds: mobileHolds,
+  getExecutor: () => huntExecutor, getMotor: () => huntMotor,
+  observe: id => observeAutoHunt(id), publish: () => publish(),
+  report: () => appLog.warn('celular', 'Falha ao atualizar a tela depois de uma ação do celular.')
+});
 const mobile = require('./mobile-controller').createMobileController({
   version: app.getVersion(), packaged: app.isPackaged, gate, epoch: () => lockEpoch,
   closing: () => closing || restartingForBackup, config, save, appLog,
-  actionCheck: (action, account) => mobileActionCheck(action, account),
-  actionApply: (action, account) => mobileActionApply(action, account),
+  actionCheck: (action, account) => mobileHost.check(action, account),
+  actionApply: (action, account) => mobileHost.apply(action, account),
   confirm: async (message, detail) => (await dialog.showMessageBox(win, {
     type: 'question', title: 'Acesso pelo celular', message, detail,
     buttons: ['Cancelar', 'Confirmar'], defaultId: 0, cancelId: 0, noLink: true
