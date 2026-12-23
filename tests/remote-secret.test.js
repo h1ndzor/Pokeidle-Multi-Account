@@ -15,7 +15,7 @@ function setup(safeStorage, secret = '') {
     configPath: 'preferences.json', profiles: { active: () => null }, backup: { pin: value => value },
     writeRestricted: require('../src/restricted-write').writeRestricted,
     remoteDestino: { valor: 0 }, remote: { pause: () => paused.push(1) },
-    fs: { mkdirSync() {}, writeFileSync(file, data) { writes.push(data); }, renameSync() {} } };
+    fs: { mkdirSync() {}, openSync() { return 1; }, writeFileSync(file, data) { writes.push(data); }, closeSync() {}, renameSync() {} } };
   const block = (start, end) => main.slice(main.indexOf(start), main.indexOf(end, main.indexOf(start)));
   vm.runInNewContext(block('function sealSecret(', '// "Não incomodar"') +
     block('function save()', 'function downloadsFolder(') +

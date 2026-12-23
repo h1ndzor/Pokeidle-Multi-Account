@@ -9,8 +9,11 @@ const temporaryPath = target => `${target}.${process.pid}.${crypto.randomBytes(6
 
 function writeRestricted(fs, target, data) {
   const temporary = temporaryPath(target);
+  // Só o arquivo que ESTE escritor abriu pode ser apagado: se o nome já existia (EEXIST), ele é de outro.
+  let fd;
+  try { fd = fs.openSync(temporary, 'wx', 0o600); } catch (problem) { throw problem; }
   try {
-    fs.writeFileSync(temporary, data, { flag: 'wx', mode: 0o600 });
+    try { fs.writeFileSync(fd, data); } finally { fs.closeSync(fd); }
     fs.renameSync(temporary, target);
   } catch (problem) {
     try { fs.rmSync(temporary, { force: true }); } catch { /* O temporário fica; a próxima gravação usa outro nome. */ }

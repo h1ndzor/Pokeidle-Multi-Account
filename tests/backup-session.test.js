@@ -34,6 +34,8 @@ const backupText = (preferencias, extra = {}) => JSON.stringify({ app: 'pokeidle
 // Disco em memória: arquivos por caminho, a ordem das chamadas (operação e nome do arquivo) e falhas programadas.
 function fakeDisk(files = {}) {
   const store = new Map(Object.entries(files)), calls = [], deny = new Set(), modes = new Map(), writes = [];
+  let nextFd = 1;
+  const fdFiles = new Map();
   const check = (op, target) => {
     const base = path.basename(String(target));
     const alvo = base.replace(/\.\d+\.[0-9a-f]{12}\.tmp$/, '');
@@ -46,7 +48,22 @@ function fakeDisk(files = {}) {
     existsSync: target => { check('exists', target); return store.has(target); },
     statSync: target => { check('stat', target); if (!store.has(target)) throw Object.assign(new Error('ENOENT ' + target), { code: 'ENOENT' }); return { size: Buffer.byteLength(store.get(target)) }; },
     readFileSync: target => { check('read', target); return store.get(target); },
+    openSync: (target, flags, mode) => {
+      check('write', target);
+      if (flags === 'wx' && store.has(target)) throw Object.assign(new Error('EEXIST ' + target), { code: 'EEXIST' });
+      const fd = nextFd++;
+      fdFiles.set(fd, target);
+      store.set(target, ''); modes.set(target, mode ?? null);
+      writes.push({ target, flag: flags, mode });
+      return fd;
+    },
+    closeSync: fd => { fdFiles.delete(fd); },
     writeFileSync: (target, data, options = {}) => {
+      if (typeof target === 'number') {
+        const file = fdFiles.get(target);
+        store.set(file, store.get(file) + String(data));
+        return;
+      }
       check('write', target);
       if (options.flag === 'wx' && store.has(target)) throw Object.assign(new Error('EEXIST ' + target), { code: 'EEXIST' });
       store.set(target, String(data)); modes.set(target, options.mode ?? null);
@@ -219,7 +236,7 @@ test('apply que falha deixa as preferências como estavam, limpa os temporários
     // Falta na cópia de segurança: nada mais acontece e a cópia antiga fica.
     ['rename', 'guardar a cópia de segurança', 'cópia antiga', [...read, 'read preferences.json', 'write preferences.antes-do-backup.json.tmp', 'rename preferences.antes-do-backup.json', 'rm preferences.antes-do-backup.json.tmp']],
     // Falha ao gravar as preferências: a cópia de segurança já foi feita e fica; as preferências não mudam.
-    ['write preferences.json', 'gravar as preferências', current(), [...read, 'read preferences.json', 'write preferences.antes-do-backup.json.tmp', 'rename preferences.antes-do-backup.json', 'write preferences.json.tmp', 'rm preferences.json.tmp']]
+    ['write preferences.json', 'gravar as preferências', current(), [...read, 'read preferences.json', 'write preferences.antes-do-backup.json.tmp', 'rename preferences.antes-do-backup.json', 'write preferences.json.tmp']]
   ];
   for (const [denied, stage, copy, calls] of cases) {
     const { session, disk, lines } = setup({ [FILE]: current(), [TARGET]: backupText(IMPORTED), [BEFORE]: 'cópia antiga' });
