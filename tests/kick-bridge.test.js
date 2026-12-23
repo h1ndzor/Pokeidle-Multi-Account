@@ -8,7 +8,9 @@ const TOKEN = 'ab'.repeat(16);
 
 function request(port, { method = 'GET', path = '/', headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, method, path, headers: { Host: `127.0.0.1:${port}`, ...headers } }, res => {
+    // agent: false: o caminho local não pode passar pelo agente global, que segue HTTP_PROXY
+    // quando NODE_USE_ENV_PROXY=1 (Node 24) e responde no lugar da ponte (ex.: 407 em vez de 400).
+    const req = http.request({ host: '127.0.0.1', port, method, path, agent: false, headers: { Host: `127.0.0.1:${port}`, ...headers } }, res => {
       let data = ''; res.on('data', c => { data += c; }); res.on('end', () => resolve({ status: res.statusCode, body: data, type: res.headers['content-type'] }));
     });
     req.on('error', reject);
