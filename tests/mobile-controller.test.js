@@ -587,3 +587,42 @@ test('ações: desligar o opt-in com pedido aberto registra a invalidação uma 
   assert.equal(f.dialogs.filter(([message]) => message === 'Permitir ação pelo celular?').length, 1);
   assert.deepEqual(applied, []);
 });
+
+test('ações: revogar o aparelho pelo controlador cancela o pendente antes de auditar a revogação', async t => {
+  const resolvers = [], applied = [];
+  let f;
+  f = fixture(t, {
+    actionCheck: () => true,
+    actionApply: (action, account) => { applied.push([action, account]); return true; },
+    confirm: (message, detail) => {
+      f.dialogs.push([message, detail]);
+      if (message === 'Permitir ação pelo celular?') return new Promise(resolve => resolvers.push(resolve));
+      return true;
+    }
+  });
+  const { intentOp } = require('../src/mobile-actions');
+  await f.run('actions-opt-in', true);
+  const { port, approve, proofOp } = await pair(f);
+  await f.run('pair-approve', approve);
+  const signed = await proofOp(intentOp('alerts.mute', 0));
+  const created = await post(port, 'action', { ...signed, action: 'alerts.mute', account: '0' });
+  assert.equal(created.status, 202);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(resolvers.length, 1);
+  await f.run('revoke', approve.id);
+  const log = JSON.stringify(f.logs);
+  const asked = log.indexOf('Ação pedida');
+  const cancelled = log.indexOf('Ação cancelada');
+  const revoked = log.indexOf('Autorização revogada');
+  assert.ok(asked >= 0 && cancelled > asked && revoked > cancelled, log);
+  assert.equal((log.match(/Ação cancelada/g) || []).length, 1);
+  // A resposta tardia do diálogo não aplica; novo pedido do aparelho revogado é recusado.
+  resolvers[0](true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(applied, []);
+  const again = await proofOp(intentOp('alerts.mute', 0));
+  const refused = await post(port, 'action', { ...again, action: 'alerts.mute', account: '0' });
+  assert.equal(refused.status, 401);
+  assert.equal(f.dialogs.filter(([message]) => message === 'Permitir ação pelo celular?').length, 1);
+  assert.deepEqual(applied, []);
+});

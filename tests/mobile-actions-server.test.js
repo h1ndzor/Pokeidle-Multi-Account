@@ -24,8 +24,10 @@ async function setup(t, { enabled = true, applyAdvance = 0 } = {}) {
   let wall = 0, mono = 0, enabledNow = enabled, resolveDialog = null;
   const audit = createMobileAudit({ appLog: { info: (...a) => logs.push(a), warn: (...a) => logs.push(a) } });
   const gate = { locked: false, generation: 0 };
-  const auth = createMobileAuth({ origin, now: () => wall, monotonic: () => mono, audit });
-  const actions = createMobileActions({
+  let actions = null;
+  const auth = createMobileAuth({ origin, now: () => wall, monotonic: () => mono, audit,
+    onDeviceLost: id => actions?.cancelForDevice(id) });
+  actions = createMobileActions({
     enabled: () => enabledNow,
     active: () => true,
     check: () => true,
@@ -81,6 +83,16 @@ async function setup(t, { enabled = true, applyAdvance = 0 } = {}) {
 }
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
+
+async function pendingAction(f, p) {
+  const signed = await p.proof(intentOp('alerts.mute', 0), { action: 'alerts.mute', account: '0' });
+  const created = await f.call(ACTION, signed.body);
+  assert.equal(created.status, 202);
+  const ticket = JSON.parse(created.text);
+  await flush();
+  assert.equal(f.dialogs.length, 1);
+  return ticket;
+}
 
 test('ações: sem actions no servidor, rota responde 403 e não existe efeito', async t => {
   const logs = [];
@@ -303,4 +315,87 @@ test('ações: fechar o servidor cancela o pendente e audita uma vez; resposta t
   log = JSON.stringify(f.logs);
   assert.doesNotMatch(log, /Ação aplicada/);
   assert.doesNotMatch(log, /Ação negada/);
+});
+
+test('ações: revogar o aparelho dono encerra o pedido pendente uma vez antes de perder o ordinal', async t => {
+  const f = await setup(t);
+  const p = await f.phone();
+  const ticket = await pendingAction(f, p);
+  assert.equal(f.auth.revoke(p.deviceId), true);
+  // Resposta positiva tardia do diálogo não aplica depois de o aparelho sair.
+  f.answer(true);
+  await flush();
+  assert.deepEqual(f.applied, []);
+  await f.server.close();
+  const log = JSON.stringify(f.logs);
+  const asked = log.indexOf('Ação pedida');
+  const cancelled = log.indexOf('Ação cancelada');
+  const revoked = log.indexOf('Autorização revogada');
+  assert.ok(asked >= 0 && cancelled > asked && revoked > cancelled, log);
+  assert.equal((log.match(/Ação cancelada/g) || []).length, 1);
+  assert.doesNotMatch(log, /Ação aplicada|Ação negada|Ação expirada/);
+  assert.equal(log.includes(ticket.id), false);
+  assert.equal(log.includes(p.deviceId), false);
+});
+
+test('ações: revogar todos encerra o pendente uma vez antes da revogação', async t => {
+  const f = await setup(t);
+  const p = await f.phone();
+  const ticket = await pendingAction(f, p);
+  f.auth.revokeAll();
+  await f.server.close();
+  const log = JSON.stringify(f.logs);
+  const asked = log.indexOf('Ação pedida');
+  const cancelled = log.indexOf('Ação cancelada');
+  const revoked = log.indexOf('Autorização revogada');
+  assert.ok(asked >= 0 && cancelled > asked && revoked > cancelled, log);
+  assert.equal((log.match(/Ação cancelada/g) || []).length, 1);
+  assert.equal((log.match(/Autorização revogada/g) || []).length, 1);
+  assert.doesNotMatch(log, /Ação aplicada|Ação negada|Ação expirada/);
+  assert.equal(log.includes(ticket.id), false);
+});
+
+test('ações: expirar o aparelho encerra o pendente uma vez antes da expiração', async t => {
+  const f = await setup(t);
+  const p = await f.phone();
+  const ticket = await pendingAction(f, p);
+  f.advance(1_800_000); // 30 min sem uso: a autorização vence
+  assert.deepEqual(f.auth.list(), []); // detecta o vencimento (sob demanda)
+  f.answer(true);
+  await flush();
+  assert.deepEqual(f.applied, []);
+  await f.server.close();
+  const log = JSON.stringify(f.logs);
+  const asked = log.indexOf('Ação pedida');
+  const cancelled = log.indexOf('Ação cancelada');
+  const expired = log.indexOf('Autorização expirada');
+  assert.ok(asked >= 0 && cancelled > asked && expired > cancelled, log);
+  assert.equal((log.match(/Ação cancelada/g) || []).length, 1);
+  assert.equal((log.match(/Autorização expirada/g) || []).length, 1);
+  assert.doesNotMatch(log, /Ação aplicada|Ação negada|Autorização revogada/);
+  assert.equal(log.includes(ticket.id), false);
+});
+
+test('ações: revogar outro aparelho não cancela a intenção pendente do primeiro', async t => {
+  const f = await setup(t);
+  const p = await f.phone();
+  const other = await f.phone();
+  const ticket = await pendingAction(f, p);
+  assert.equal(f.auth.revoke(other.deviceId), true);
+  // O pedido do aparelho 1 continua pendente e ainda pode ser confirmado depois do PC.
+  const status = await p.proof(confirmOp(ticket.id), { id: ticket.id });
+  const waiting = await f.call(CONFIRM, status.body);
+  assert.equal(waiting.status, 202);
+  assert.deepEqual(JSON.parse(waiting.text), { state: 'pending', expiresIn: 30 });
+  let log = JSON.stringify(f.logs);
+  assert.match(log, /Autorização revogada · aparelho 2/);
+  assert.doesNotMatch(log, /Ação cancelada|Ação negada|Ação aplicada/);
+  f.answer(true);
+  await flush();
+  const signed = await p.proof(confirmOp(ticket.id), { id: ticket.id });
+  const done = await f.call(CONFIRM, signed.body);
+  assert.equal(done.status, 200);
+  assert.deepEqual(f.applied, [['alerts.mute', 0]]);
+  log = JSON.stringify(f.logs);
+  assert.match(log, /Ação aplicada · aparelho 1: Silenciar avisos da conta 1/);
 });

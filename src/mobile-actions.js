@@ -230,7 +230,13 @@ function createMobileActions({
     settle(old, event === 'action-off' ? 'action-off' : 'action-cancelled');
     return true;
   }
-  return { intent, confirm: confirmIntent, cancel };
+  // Encerra o pendente apenas quando ele pertence ao aparelho que perdeu o
+  // acesso; revogar outro aparelho não cancela a intenção alheia.
+  function cancelForDevice(deviceId) {
+    if (!pending || pending.deviceId !== deviceId) return false;
+    return cancel();
+  }
+  return { intent, confirm: confirmIntent, cancel, cancelForDevice };
 }
 
 module.exports = { TTL, LABELS, NAMES, validAction, intentOp, confirmOp, parseIntentOp, parseConfirmOp,

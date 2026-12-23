@@ -35,7 +35,8 @@ function parseKey(value) {
 // O Map deve ser novo, privado, em RAM. Nenhum callback assíncrono na transação.
 function createMobileAuth({
   origin, audit, now = Date.now, monotonic = () => performance.now(),
-  randomInt = crypto.randomInt, randomBytes = crypto.randomBytes, devices = new Map()
+  randomInt = crypto.randomInt, randomBytes = crypto.randomBytes, devices = new Map(),
+  onDeviceLost = null
 }) {
   if (typeof origin !== 'string' || !origin.startsWith('https://') || new URL(origin).origin !== origin ||
       !(devices instanceof Map) || devices.size !== 0) throw new TypeError('Configuração móvel inválida');
@@ -64,7 +65,16 @@ function createMobileAuth({
     audit?.record(reason);
   }
 
+  // Avisa antes de apagar o último registro do aparelho, para o pedido de ação
+  // pendente ser encerrado e auditado enquanto o ordinal ainda existe.
+  function deviceLost(id) {
+    if (typeof onDeviceLost !== 'function') return;
+    try { onDeviceLost(id); } catch { /* a perda do aparelho não depende da ação */ }
+  }
+
   function revoke(id) {
+    if (!devices.has(id)) return false;
+    deviceLost(id);
     if (!devices.delete(id)) return false;
     audit?.record('revoked', id);
     return true;
@@ -98,6 +108,7 @@ function createMobileAuth({
     if (pending && expired(pending.start, MIN)) cancelPair('timeout');
     for (const [id, d] of devices) {
       if (expired(d.issued, DAY) || expired(d.last, 30 * MIN)) {
+        deviceLost(id);
         devices.delete(id);
         audit?.record('expired', id);
         continue;

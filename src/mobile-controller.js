@@ -63,10 +63,12 @@ function createMobileController({ version, packaged, gate, epoch, closing, confi
       : '\n\nO celular só poderá consultar as contas; ações pelo celular estão desligadas.'), current);
     if (!current() || session || origin !== pref.origin) throw Error(cancelled);
     const audit = createMobileAudit({ appLog });
-    const auth = createMobileAuth({ origin, audit });
+    let actions = null;
+    const auth = createMobileAuth({ origin, audit,
+      onDeviceLost: id => { actions?.cancelForDevice?.(id); } });
     const events = createMobileEvents({ config: () => config, now: Date.now });
     const s = { origin, auth, events, epoch: epoch(), port: null };
-    s.actions = createMobileActions({
+    actions = s.actions = createMobileActions({
       enabled: () => pref.enabled === true && config.mobileActionsEnabled === true,
       active: () => live(s), audit, confirm,
       check: (action, account) => actionCheck(action, account),

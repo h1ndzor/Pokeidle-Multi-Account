@@ -107,7 +107,10 @@ Só existe também **um diálogo nativo de ação em voo**: enquanto o diálogo
 aberto não é respondido (mesmo que o pedido já tenha vencido ou sido
 cancelado), um novo pedido responde 409 e não abre outro diálogo. Resposta
 tardia do diálogo antigo é ignorada e não aplica nada; um pedido invalidado
-antes de o diálogo abrir não abre diálogo.
+antes de o diálogo abrir não abre diálogo. A pendência é conferida no mesmo
+passo em que o diálogo é invocado: cancelar entre a reserva do slot e a
+abertura não chama o diálogo e libera o slot; erro no diálogo também libera o
+slot (o pedido fica negado).
 
 ### 2. Confirmar — `POST /api/v1/action/confirm`
 
@@ -185,6 +188,17 @@ negado o pedido, a negação não é repetida no cancelamento, na expiração ne
 confirmação seguinte. O texto é sempre o resumo fixo, sem id do pedido, chave,
 assinatura, corpo ou endereço; o aparelho entra só pelo número.
 
+Revogar o aparelho dono (individualmente ou em conjunto) ou expirar a
+autorização encerra o pedido pendente dele uma única vez como “Ação cancelada”,
+antes de “Autorização revogada” ou “Autorização expirada”; revogar outro
+aparelho não cancela a intenção de um aparelho diferente. A autorização vence a
+partir de 24 h da emissão ou 30 min sem uso; o vencimento é detectado na
+próxima chamada ao autorizador (pedido do celular, comando local ou a ronda de
+1 min do servidor, que chama `auth.list()`). O pedido de ação vence aos 30 s;
+esse vencimento é detectado sob demanda, na próxima tentativa de pedir ou
+confirmar, no cancelamento/parada ou quando o aparelho é revogado ou expirado
+— a ronda do servidor não avalia os 30 s do pedido.
+
 Tentativas de aparelho desconhecido entram só na contagem de recusas, como
 hoje. A auditoria não decide a ação: falha ao registrar não autoriza nem
 desfaz um efeito.
@@ -200,7 +214,11 @@ auditoria sem segredo e a chave local. Também cobrem a fronteira HTTP na
 expiração da autorização durante a aplicação (conexão encerrada sem recusa
 depois do efeito único), o limite de um diálogo de ação em voo (expiração,
 parada do servidor e resposta tardia) e o registro único da invalidação
-auditada com motivo fixo.
+auditada com motivo fixo. Cobrem também a revogação individual, a revogação
+geral, a expiração do aparelho e a revogação de outro aparelho sem cancelar a
+intenção alheia (com “Ação cancelada” uma única vez antes de “Autorização
+revogada”/“Autorização expirada”), e o cancelamento entre a reserva do slot e a
+abertura do diálogo (zero chamadas de `confirm`; erro do diálogo libera o slot).
 
 Fora desta rodada: botões na PWA; “Não incomodar” global; trocar a conta em
 foco; imagem ou toque; ações com o app bloqueado; aumento de cota ou escopo.
