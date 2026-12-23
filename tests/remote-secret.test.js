@@ -13,6 +13,7 @@ function setup(safeStorage, secret = '') {
   const ctx = { config, safeStorage, Buffer, path, validSecret, validChat,
     REMOTE_CHANNELS: CHANNELS, REMOTE_DEFAULT_TYPES: DEFAULT_TYPES,
     configPath: 'preferences.json', profiles: { active: () => null }, backup: { pin: value => value },
+    writeRestricted: require('../src/restricted-write').writeRestricted,
     fs: { mkdirSync() {}, writeFileSync(file, data) { writes.push(data); }, renameSync() {} } };
   const block = (start, end) => main.slice(main.indexOf(start), main.indexOf(end, main.indexOf(start)));
   vm.runInNewContext(block('function sealSecret(', '// "Não incomodar"') +
@@ -88,10 +89,33 @@ test('bloquear o app também limpa o link ou token dos avisos (remote-secret)', 
   let clear = null;
   const window = { poke: { onClearPasswords: handler => { clear = handler; } } };
   const start = renderer.indexOf("const passwordForm = document.querySelector('#password-settings');");
-  const end = renderer.indexOf('window.poke.onClearPasswords?.(clearPasswords);') + 'window.poke.onClearPasswords?.(clearPasswords);'.length;
+  const end = renderer.indexOf('window.poke.onClearPasswords?.(clearOnLock);') + 'window.poke.onClearPasswords?.(clearOnLock);'.length;
   vm.runInNewContext(renderer.slice(start, end), { document, window });
   assert.equal(typeof clear, 'function');
   clear();
   for (const id of ['pw-current', 'pw-new', 'pw-confirm', 'remote-secret']) assert.equal(elements[id].value, '', id);
   assert.equal(elements['pw-result'].textContent, '');
+});
+
+test('salvar ou remover a senha que falha não apaga o rascunho do aviso remoto', async () => {
+  const renderer = fs.readFileSync(path.join(__dirname, '../src/renderer.js'), 'utf8');
+  const elements = Object.fromEntries(['pw-current', 'pw-new', 'pw-confirm', 'pw-idle', 'pw-result', 'remote-secret', 'pw-remove', 'pw-lock']
+    .map(id => [id, { value: id === 'remote-secret' ? 'rascunho-ficticio' : id.startsWith('pw-') ? 'valor' : '', textContent: '', dataset: {} }]));
+  elements['pw-idle'].value = '5';
+  const document = { activeElement: null, getElementById: id => elements[id], querySelector: () => ({}) };
+  let clear = null;
+  const window = { poke: {
+    onClearPasswords: handler => { clear = handler; },
+    command: async () => { throw new Error('Senha atual incorreta'); }
+  } };
+  const mobileView = { clearPasswords() {} };
+  const start = renderer.indexOf("const passwordForm = document.querySelector('#password-settings');");
+  const end = renderer.indexOf("const sc = window.PokeShortcuts;");
+  vm.runInNewContext(renderer.slice(start, end), { document, window, mobileView, errorText: error => error.message });
+  await elements['pw-remove'].onclick();
+  assert.equal(elements['pw-result'].textContent, 'Senha atual incorreta');
+  for (const id of ['pw-current', 'pw-new', 'pw-confirm']) assert.equal(elements[id].value, '', id);
+  assert.equal(elements['remote-secret'].value, 'rascunho-ficticio', 'o erro ao mexer na senha não apaga o campo remoto');
+  clear();
+  assert.equal(elements['remote-secret'].value, '', 'o bloqueio continua limpando o campo remoto');
 });

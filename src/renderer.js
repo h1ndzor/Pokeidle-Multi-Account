@@ -1171,10 +1171,13 @@ const pw = id => document.getElementById(id);
 let passwordSnapshot;
 function clearPasswords() {
   if (document.activeElement?.dataset.binding) document.activeElement.blur();
-  for (const id of ['pw-current','pw-new','pw-confirm','remote-secret']) pw(id).value = '';
+  for (const id of ['pw-current','pw-new','pw-confirm']) pw(id).value = '';
   pw('pw-result').textContent = '';
 }
-window.poke.onClearPasswords?.(clearPasswords);
+// Ao bloquear o app, o rascunho do link/token dos avisos também sai da tela. Salvar ou remover a senha local
+// NÃO apaga esse rascunho: a senha pode falhar e o campo é de outra configuração.
+function clearOnLock() { clearPasswords(); pw('remote-secret').value = ''; }
+window.poke.onClearPasswords?.(clearOnLock);
 async function passwordAction(name) {
   const current = pw('pw-current').value;
   const value = name === 'password-now' ? undefined : name === 'password-remove' ? {current} :
