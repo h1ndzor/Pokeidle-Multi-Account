@@ -21,7 +21,7 @@ function fixture(t, opts = {}) {
     remote: { types: { shiny: true, drop: true } }, privateAlerts: false };
   const f = { gate, config, logs, dialogs, servers, epoch: 0, yes: true, trusted: true };
   const controller = createMobileController({
-    config, gate, epoch: () => f.epoch, closing: () => false, packaged: true, version: '1.3.0-beta.1',
+    config, gate, epoch: () => f.epoch, closing: () => false, packaged: true, version: '1.4.0-beta.1',
     save() {}, appLog: { info: log, warn: log },
     confirm(...args) { dialogs.push(args); return f.yes; },
     makeServer(deps) {

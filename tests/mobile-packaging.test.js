@@ -37,8 +37,8 @@ for (const [name, config] of configs) {
   });
 }
 
-test('a 1.3.0-beta.1 resolve para beta e o lockfile acompanha a versão empacotada', () => {
-  assert.equal(resolve(undefined, '1.3.0-beta.1'), 'beta');
+test('a 1.4.0-beta.1 resolve para beta e o lockfile acompanha a versão empacotada', () => {
+  assert.equal(resolve(undefined, '1.4.0-beta.1'), 'beta');
   assert.equal(lock.version, pkg.version);
   assert.equal(lock.packages[''].version, pkg.version);
 });

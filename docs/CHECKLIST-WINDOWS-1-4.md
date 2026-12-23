@@ -1,6 +1,6 @@
 # Teste no Windows — 1.4.0-beta.1
 
-> **Só com um build 1.4 identificado:** este roteiro vale quando existe um build 1.4 para instalar. O `package.json` desta ponta ainda declara `1.3.0-beta.1`; se o app mostrar a 1.3 (ou outra versão anterior), não há build 1.4 aqui e este teste não se aplica — pare e relate. Downgrade e migração no Windows não foram ensaiados.
+> **Só com um build 1.4 identificado:** este roteiro vale quando existe um build 1.4 para instalar. O `package.json` desta ponta declara `1.4.0-beta.1`; se o app mostrar a 1.3 (ou outra versão anterior), o build não é 1.4 e este teste não se aplica — pare e relate. Downgrade e migração no Windows não foram ensaiados.
 
 Yuri, quando houver o build 1.4, instale-o por cima da 1.3 (sem apagar os dados) e confirme a versão no app. Esta versão junta a segurança das preferências, a fila de avisos revalidada, o resumo de estoque e, opcionalmente, as ações pelo celular. Nada aqui controla o jogo.
 
