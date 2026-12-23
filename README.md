@@ -23,6 +23,8 @@ Baixe o [instalador online](https://github.com/h1ndzor/Pokeidle-Multi-Account/re
 
 Disponível para Windows x64. Não precisa de Node.js para usar. O instalador ainda não possui assinatura digital.
 
+**Instale em uma pasta só do app.** Na instalação, use uma pasta vazia e exclusiva (a sugerida pelo instalador serve), não uma pasta de documentos nem uma com outros programas. **Backups e arquivos pessoais ficam fora dessa pasta**: guarde em Documentos ou em outro lugar próprio. O desinstalador e a troca de versão podem apagar tudo o que estiver junto do app na mesma pasta; os dados e logins das contas ficam em `%APPDATA%\PokeIdleMulti`, fora da pasta do app, e não são afetados.
+
 O **instalador online** `PokeIdle-Multi-Install.exe` está disponível nas releases. Ao clicar em **Baixar e instalar**, ele busca a última versão estável no GitHub, mostra o progresso, verifica a integridade do download e abre a instalação normal. Você pode cancelar o download. Requer internet e .NET Framework 4.5 ou superior (incluído nas versões modernas do Windows). O arquivo inicial é pequeno, mas baixa o instalador completo; o tamanho do app instalado não muda.
 
 Para instalar a beta manualmente, siga o [guia de release](docs/GUIA-RELEASE.md). Ela é um pré-lançamento, não a versão oferecida pelo instalador online. Para atualizar de uma beta anterior, como a 1.0.0-beta.9, use **Ajustes → Atualizações** e clique em **Atualizar**.
@@ -250,6 +252,17 @@ O app verifica ao abrir e a cada 6 horas. Novas versões são baixadas automatic
 
 Cookies e dados locais são preservados. Quem está numa versão até a 0.4.0 ainda vê o assistente de instalação uma última vez, porque quem instala é o código da versão antiga; depois disso fica tudo silencioso.
 
+### Se o app não abrir depois de uma atualização
+
+Uma atualização interrompida no meio (computador desligado, antivírus, disco cheio) pode deixar a instalação incompleta. O reparo é instalar de novo por cima, do mesmo jeito:
+
+1. Baixe o **instalador completo** da versão que você usa (o `PokeIdle Multi Setup X.Y.Z.exe` da release no GitHub, ou o [instalador online](https://github.com/h1ndzor/Pokeidle-Multi-Account/releases/latest/download/PokeIdle-Multi-Install.exe)). Confira o SHA-256 quando a release informar um.
+2. Feche o PokeIdle Multi, inclusive o ícone da bandeja. Se ele nem abrir para fechar, siga para o passo seguinte do mesmo jeito.
+3. Rode o instalador com o **mesmo usuário do Windows** e na **mesma pasta** de antes (a sugerida pelo instalador). Não precisa desinstalar antes: reinstalar por cima preserva os dados, e desinstalar pode apagar arquivos que estiverem junto do app na mesma pasta.
+4. Abra o app. Logins e preferências ficam em `%APPDATA%\PokeIdleMulti`, fora da pasta do app, e continuam valendo.
+
+Se as preferências voltarem ao padrão, veja o aviso da abertura: o app guarda o arquivo que não conseguiu ler numa cópia ao lado (`preferences.quebrado-….json`, na pasta de dados do app) e pergunta antes de começar com os padrões; os logins das contas não são tocados. A atualização não faz o app voltar para uma versão mais antiga; se uma instalação não terminar, o registro (Ajustes → Registro de erros) mostra a versão esperada e a versão que ficou.
+
 ## Novidades da versão
 
 Depois que o app é atualizado, as novidades da versão que ficou instalada aparecem **uma vez**, em **Ajustes → Sobre**: um cartão **Novidades da versão X.Y.Z** fica acima das versões dos componentes, e a aba **Sobre** ganha o indicador **nova** até você dispensar.
@@ -301,6 +314,8 @@ Acima das linhas, o cartão **Relatório de problema** tem o botão **Copiar rel
 ## Backup das configurações
 
 Em **Ajustes → Backup** você salva as configurações do app num arquivo `.json` e pode devolvê-las depois, no mesmo computador ou em outro. O backup guarda só as configurações do app: não leva senhas, logins das contas, o destino dos avisos no celular nem credenciais da Twitch ou da Kick. Da Kick, só leva a opção de prioridade e a lista ordenada de canais.
+
+Guarde o arquivo do backup **fora da pasta de instalação do app** (Documentos ou Downloads servem): tudo o que ficar junto do app pode sumir numa atualização ou desinstalação.
 
 - **Exportar configurações:** abre a janela de salvar, já na pasta Downloads e com o nome `pokeidle-multi-backup-AAAA-MM-DD.json`. Depois de salvar, a seção mostra **Backup salvo:** e o nome do arquivo (só o nome, nunca a pasta). Se você fechar a janela sem salvar, mostra “Exportação cancelada.”.
 - **Importar configurações:** abre a janela de abrir. Depois de escolher o arquivo, o app o confere e pergunta **Importar N configurações (M ignoradas)? O app vai reiniciar para valer.**, com **Confirmar** e **Cancelar**. **Ignoradas** é o que estava no arquivo e o app deixou de fora: chave que não é configuração dele ou valor que parece senha ou token.
