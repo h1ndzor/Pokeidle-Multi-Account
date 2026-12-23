@@ -2,9 +2,39 @@
 
 const { GRUPOS, JANELA_LONGA_MS, registrarConfirmado, calcular } = require('./estoque');
 
-// Ainda não há fixtures reais dos interruptores e listas. Habilitar um leitor
-// por grupo só após confirmar o protocolo; não aceitar leitores vindos do IPC.
-const LEITORES_CONFIRMADOS = Object.freeze({});
+// Formato confirmado pela amostra real de 23/12: `balls` e `items` são objetos
+// id->número; `automation` traz listas numéricas (ballIds, reviveIds, potionIds)
+// e os interruptores autoRevive e autoPotion (booleanos). Só poções e revives
+// têm interruptor confirmado. O nome do interruptor de lançar bolas não foi
+// confirmado, então bolas continua indisponível.
+const MAX_QTD = 1e12;
+function leitorConfirmado(campoIds, campoAtivo) {
+  return (lista, automation) => {
+    if (!lista || typeof lista !== 'object' || Array.isArray(lista)) return null;
+    if (!automation || typeof automation !== 'object' || Array.isArray(automation)) return null;
+    const ativo = Object.hasOwn(automation, campoAtivo) ? automation[campoAtivo] : undefined;
+    if (typeof ativo !== 'boolean') return null;
+    const ids = Object.hasOwn(automation, campoIds) ? automation[campoIds] : undefined;
+    if (!Array.isArray(ids) || !ids.length) return null;
+    const vistos = new Set(), itens = [];
+    for (const bruto of ids) {
+      if (typeof bruto !== 'number' || !Number.isSafeInteger(bruto) || bruto < 0 || bruto > 1e12) return null;
+      const id = String(bruto);
+      if (vistos.has(id)) continue;
+      vistos.add(id);
+      if (!Object.hasOwn(lista, id)) return null; // ausência não é zero
+      const qtd = lista[id];
+      if (typeof qtd !== 'number' || !Number.isSafeInteger(qtd) || qtd < 0 || qtd > MAX_QTD) return null;
+      itens.push({ id, qtd });
+    }
+    return { ativo, itens };
+  };
+}
+
+const LEITORES_CONFIRMADOS = Object.freeze({
+  pocoes: leitorConfirmado('potionIds', 'autoPotion'),
+  revives: leitorConfirmado('reviveIds', 'autoRevive')
+});
 const nomes = { bolas: 'Bolas', pocoes: 'Poções', revives: 'Revives' };
 function painelDe(relatorio) {
   const grupos = {};
