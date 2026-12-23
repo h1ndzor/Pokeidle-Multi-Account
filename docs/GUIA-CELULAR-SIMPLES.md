@@ -26,11 +26,13 @@ Use sempre os nomes **reais** que o seu Tailscale mostrar.
 
 1. No PC, instale o Tailscale oficial: https://tailscale.com/download
 2. No celular, instale o aplicativo do Tailscale (loja de aplicativos).
-3. Entre com a **mesma conta** nos dois aparelhos.
+3. Entre na **mesma rede privada (tailnet)** nos dois aparelhos. Em rede
+   administrada por outra pessoa, use as contas que o administrador autorizou.
 4. No celular, aceite o aviso de conexão VPN.
 
 **O que você deve ver:** no site do Tailscale (console), em **Machines**, os
-dois aparelhos aparecem como conectados.
+dois aparelhos aparecem conectados na mesma rede. Em rede administrada, peça
+ao administrador para confirmar que os dois aparelhos estão associados a ela.
 
 > ⚠️ **Antes de emitir certificados (passo 2):** no console do Tailscale, dê ao
 > PC um nome neutro (exemplo: `painel`) e **confira também o nome da sua rede**
@@ -89,7 +91,9 @@ comando do Tailscale para copiar.
 > resultado desconhecido), **não prossiga**. Resolva o aviso primeiro.
 >
 > A verificação é uma **fotografia do momento**: ela não fica vigiando nada e
-> **não prova** que as restrições da rede continuam valendo depois.
+> **não testa a ACL** (as permissões da rede). Ela não diz se outro aparelho
+> consegue abrir o painel; essa conferência é separada e precisa ser feita
+> pelo administrador antes do pareamento (passo 2).
 
 ---
 
@@ -106,11 +110,12 @@ comando do Tailscale para copiar.
 
 3. **Deixe essa janela aberta.**
 
-**O que você deve ver:** o Tailscale responde que o endereço está disponível
-"somente na sua tailnet", apontando para a porta local (a mesma porta que o
-seu app mostra). Se algo aparecer diferente — ou se ele pedir para **trocar
-uma rota que já existe** ou **publicar na internet** — pressione **Ctrl+C**
-e pare.
+**O que você deve ver:** o Tailscale responde **"Available within your
+tailnet"** com o **mesmo endereço HTTPS** confirmado no passo 3 (sem barra
+no final) e a linha `/ proxy http://127.0.0.1:PORTA`, com a porta local atual
+(a mesma que o app mostra). Se o endereço, a porta ou qualquer outra coisa
+aparecer diferente — ou se ele pedir para **trocar uma rota que já existe**
+ou **publicar na internet** — pressione **Ctrl+C** e pare.
 
 ---
 
@@ -183,15 +188,24 @@ Na versão 1.3, o painel é **somente leitura**:
 
 ## Se o app do PC for bloqueado
 
-Quando o app do PC é bloqueado (ou o PC suspende), o celular **limpa tudo**.
-Pode aparecer a tela **"Bloqueado no PC"** — mas também pode aparecer um
-**erro de conexão**, porque o bloqueio **fecha** o serviço no PC.
+Quando o app do PC é bloqueado (ou o PC suspende), o bloqueio **fecha o
+serviço no PC** e o painel no celular para de receber dados. Pode aparecer a
+tela **"Bloqueado no PC"** — mas também pode aparecer um **erro de conexão**.
 
-**Desbloquear o PC não religa o acesso sozinho.** Para voltar a usar:
+> O bloqueio **não apaga** o que já foi entregue ao celular: dados que já
+> apareceram na tela podem continuar na memória do aparelho, em capturas ou
+> em cópias. O bloqueio apenas corta o envio de dados novos.
 
-1. Encerre o Serve e confira a rota (veja a seção seguinte).
-2. No PC, **ligue o acesso de novo** em **Ajustes → Celular** (refaça o passo 3).
-3. **Pareie o celular de novo** na nova sessão (passo 7).
+**Desbloquear o PC não religa o acesso sozinho.** Para voltar a usar, refaça
+uma sessão nova, do começo:
+
+1. Encerre o Serve antigo e confira que a rota sumiu (veja a seção seguinte; se
+   não achar a janela original, siga o que está escrito lá).
+2. No PC, refaça o **passo 3** inteiro: **Verificar Tailscale**, conferir a
+   origem, **ligar o acesso** e **verificar de novo**.
+3. Rode o **novo comando** que o app mostrar (passo 4) e deixe a janela aberta.
+4. **Feche e abra o painel pelo ícone** na tela inicial do celular.
+5. **Pareie o celular de novo** (passo 7).
 
 ---
 
@@ -211,7 +225,8 @@ Pode aparecer a tela **"Bloqueado no PC"** — mas também pode aparecer um
 Encerrar direito tem duas partes: fechar o Serve **e conferir que a rota
 realmente sumiu**.
 
-1. Na janela do PowerShell, pressione **Ctrl+C** para encerrar o Serve.
+1. Na janela do PowerShell **onde o Serve está rodando**, pressione **Ctrl+C**
+   para encerrar o Serve.
 2. Em **outra** janela do PowerShell, confira que a rota sumiu:
 
    ```powershell
@@ -220,22 +235,35 @@ realmente sumiu**.
 
    (mesmo caminho do passo 4). A rota do painel (a porta 443) **não pode mais
    aparecer** aí.
-3. Desligue o acesso em **Ajustes → Celular** no app.
-4. Só depois bloqueie, suspenda ou desligue o PC.
+3. Se a rota **continuar aparecendo** depois do Ctrl+C: **não rode de novo o
+   comando do passo 4**, **não religue** o acesso, **não use** essa porta e
+   **não faça reset global** do Tailscale por conta própria. **Chame o
+   administrador** e pare aqui.
+4. Com a rota sumida, desligue o acesso em **Ajustes → Celular** no app.
+5. Só depois bloqueie, suspenda ou desligue o PC.
 
 ### Se o app ou o PC parar antes (queda, suspensão, bloqueio)
 
-1. Interrompa o Serve **assim que puder**: rode de novo o comando do passo 4
-   no PowerShell e pressione **Ctrl+C**; depois confira com o `serve status`
-   do item 2 acima.
-2. Se a rota **continuar aparecendo** depois do Ctrl+C: **não religue** o
-   acesso, **não use** essa porta de novo e **não faça reset global** do
-   Tailscale por conta própria. **Chame o administrador.**
+1. Interrompa o Serve **assim que puder**, na **janela original** dele (onde
+   ele está rodando): vá até ela e pressione **Ctrl+C**. **Não rode o comando
+   do passo 4 de novo** para tentar encerrar — esse comando **inicia** um
+   proxy novo; rodá-lo pode republicar uma porta antiga ocupada por outro
+   programa, falhar por conflito e deixar a rota antiga no lugar.
+2. Confira a rota **sem criar outra**, em **outra** janela do PowerShell, com
+   o `serve status` do item 2 acima.
+3. Se a rota **continuar aparecendo** — ou se você **não encontrar** a janela
+   original para interromper o Serve (por exemplo, o PC reiniciou): **não
+   religue** o acesso, **não use** essa porta de novo, **não rode** o comando
+   do passo 4 e **não faça reset global** do Tailscale por conta própria.
+   **Chame o administrador.**
 
 > Fechar o servidor do app **não garante** que a rota saia do Tailscale do
 > Windows, e outro programa pode ocupar a porta — por isso a conferência
 > manual é sempre necessária (esse comportamento ainda não foi todo testado
 > no Windows).
+>
+> ⚠️ **Não distribua este guia antes de validar no Windows** os casos de
+> encerramento normal, bloqueio, suspensão e queda do app ou do PC.
 
 ---
 
@@ -248,7 +276,7 @@ realmente sumiu**.
 | **"Muitas tentativas"** (erro 429) | O celular fez pedidos demais | **Espere alguns minutos** sem tentar de novo — a tela pode mostrar só "Aguarde um pouco", sem o tempo exato; não fique apertando o botão |
 | **"Indisponível"** ou página não abre | PC desligado, app bloqueado, Tailscale desconectado ou Serve encerrado | Confirme: PC ligado, app **desbloqueado**, Tailscale conectado nos dois, janela do PowerShell aberta com o Serve rodando |
 | **Aviso de certificado no navegador** | Algo na conexão segura não confere — pode ser MagicDNS ou HTTPS Certificates desligados (passo 2), mas também endereço digitado errado; o aviso sozinho não diz qual é | Não siga adiante no aviso: confira o **endereço** e refaça o **passo 2**; persistindo, **pare** e chame o administrador |
-| **"Bloqueado no PC"** ou erro de conexão de repente | O app do PC foi bloqueado e o serviço **fechou** | Normal: desbloqueie no PC, **ligue o acesso de novo** e **pareie de novo** — a sessão anterior não volta sozinha |
+| **"Bloqueado no PC"** ou erro de conexão de repente | O app do PC foi bloqueado e o serviço **fechou** | Normal: desbloqueie no PC e refaça a sessão **desde o começo** (seção "Se o app do PC for bloqueado"): encerre o Serve antigo, confira a rota, repita o **passo 3**, rode o novo comando do **passo 4**, reabra o painel pelo ícone e **pareie de novo** — a sessão anterior não volta sozinha |
 
 Ainda com problema? Veja os guias técnicos abaixo e o checklist de teste.
 
