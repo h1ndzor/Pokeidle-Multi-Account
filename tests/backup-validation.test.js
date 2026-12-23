@@ -170,3 +170,40 @@ test('backup grande demais e JSON malformado são recusados sem tocar no disco e
   assert.ok(!erro.includes(MARK));
   assert.match(erro, /em português|corrompido/);
 });
+
+test('null legado em nome de conta e tarefa é aceito; null em qualquer outra posição continua recusado', () => {
+  const back = parseBackup(backupText({ names: [null, 'B', 'C', 'D'],
+    objectives: { tasks: [null, { id: 'tarefa-1', text: 'Objetivo fictício', period: 'diaria', doneAt: 0 }] } }), { strict: true });
+  assert.equal(back.ok, true, back.erro);
+  assert.deepEqual(back.preferencias.names, [null, 'B', 'C', 'D']);
+  assert.deepEqual(back.preferencias.objectives.tasks, [null, { id: 'tarefa-1', text: 'Objetivo fictício', period: 'diaria', doneAt: 0 }]);
+  const cases = [
+    { names: [{}, 'B', 'C', 'D'] }, { colors: [null, '#000000', '#000000', '#000000'] },
+    { zoom: [null, 1, 1, 1] }, { zoomFull: [null, 1, 1, 1] }, { muted: [null, false, false, false] },
+    { lightPinned: [null, false, false, false] }, { enabled: [null, true, true, true] },
+    { browsers: [null, 'default', 'default', 'default'] }, { order: [null, 1, 2, 3] },
+    { torreSwap: { enabled: [null, false, false, false] } }, { passeAuto: [null, false, false, false] },
+    { passeRemind: [null, true, true, true] }, { accountAlerts: { windows: [null, true, true, true] } },
+    { torreAuto: { enabled: [null, false, false, false] } }, { torreAuto: { alvo: [null, 10, 10, 10] } },
+    { torreAuto: { done: [null, '', '', ''] } }, { torreAuto: { hour: [null, 18, 18, 18] } },
+    { torreAuto: { remind: [null, true, true, true] } }, { torreAuto: { remindHour: [null, 16, 16, 16] } },
+    { kick: { priority: [null] } }, { alertRules: [null] },
+    { schedules: [null, { enabled: false, ranges: [] }, { enabled: false, ranges: [] }, { enabled: false, ranges: [] }] },
+    { objectives: { tasks: [42] } }, { objectives: { tasks: [{ id: 'tarefa-1', text: null, period: 'diaria', doneAt: 0 }] } }
+  ];
+  for (const bad of cases) {
+    const out = refused(backupText({ names: ['A', 'B', 'C', 'D'], ...bad }));
+    assert.match(out, /tipo inválido|formato inválido|fora do limite/, JSON.stringify(bad));
+  }
+});
+
+test('campo desconhecido no envelope recusa o arquivo inteiro; os metadados históricos seguem aceitos', () => {
+  const text = backupText({ alerts: false }, { futureField: MARK, futureNested: { a: 1 } });
+  const erro = refused(text, /campo que esta versão do app não conhece/);
+  assert.ok(!erro.includes(MARK) && !erro.includes('futureField'), 'sem ecoar nome ou valor do campo');
+  assert.equal(parseBackup(text).ok, false, 'também recusa sem o modo estrito');
+  // Envelope só com os campos históricos passa (versao e criadoEm são metadados aceitos).
+  assert.equal(parseBackup(backupText({ alerts: false }), { strict: true }).ok, true);
+  // Em preferencias a regra continua como antes: desconhecida recusa no modo estrito.
+  assert.match(refused(backupText({ alerts: false, futureOption: MARK })), /configuração que esta versão do app não conhece/);
+});

@@ -217,7 +217,7 @@ test('mergeInto ignora o que não está na lista e o que parece segredo, mesmo r
     url: CIPHER, names: ['token=1', 'A', 'B', 'C'], alerts: () => true });
   assert.equal(merged.remote.secret, CIPHER); assert.equal(merged.kick.token, TOKEN);
   assert.deepEqual(merged.twitch, before.twitch); assert.deepEqual(merged.window, before.window);
-  assert.deepEqual([merged.url, merged.names, merged.alerts], [before.url, [null, 'A', 'B', 'C'], before.alerts]);
+  assert.deepEqual([merged.url, merged.names, merged.alerts], [before.url, ['Principal', 'A', 'B', 'C'], before.alerts], 'nome barrado no backup não desloca as contas: a conta mantém o nome atual');
 });
 
 test('mergeInto sem nada para importar devolve uma cópia fiel, sem lançar nem poluir o protótipo', () => {

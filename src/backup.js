@@ -11,11 +11,15 @@
 //   (pokeidle.io) ou em um subdomínio dele. O carregamento normal só confere o https: sem esta regra, um backup de outra
 //   pessoa poderia apontar as contas para um site falso. O que não passa é descartado e contado.
 // - parseBackup lê o texto do arquivo: até 256 KB, JSON com `app` e `formato` certos, só dados simples (sem funções),
-//   sem as chaves perigosas __proto__, constructor e prototype em qualquer nível e com até 6 níveis. O que não está na
-//   lista é descartado e contado. As mensagens de erro são em português e nunca repetem o conteúdo do arquivo.
+//   sem as chaves perigosas __proto__, constructor e prototype em qualquer nível e com até 6 níveis. O envelope só pode
+//   ter as chaves históricas app, formato, versao, criadoEm e preferencias: qualquer outra recusa o arquivo. Dentro de
+//   `preferencias`, o que não está na lista é descartado e contado (e, com strict, recusado). As mensagens de erro são
+//   em português e nunca repetem o conteúdo do arquivo.
 // - Com `{ strict: true }` (usado ao importar), validatePreferences confere o conteúdo cru com as mesmas regras de
 //   tipos, tamanhos, faixas e chaves conhecidas que o carregamento de preferências aplica (src/main.js): qualquer
-//   configuração desconhecida, tipo errado ou valor fora do limite recusa o backup inteiro, sem ecoar valores.
+//   configuração desconhecida, tipo errado ou valor fora do limite recusa o backup inteiro, sem ecoar valores. As
+//   listas do formato legado (versões 1.0 a 1.3) podem trazer null onde o filtro barrou um texto: em `names` a posição
+//   fica reservada e em `objectives.tasks` a tarefa é ignorada; null em qualquer outra lista é recusado.
 // - mergeInto devolve uma cópia das preferências atuais com as chaves importadas por cima. Tudo o que não está na lista
 //   (inclusive os segredos) fica como estava, e nenhum objeto recebido é alterado.
 // - As três funções nunca lançam: entrada estranha vira resultado vazio ou erro.
@@ -153,6 +157,7 @@ function validatePreferences(preferencias) {
           if (!Array.isArray(value)) return bad(key, BAD_TYPE);
           if (value.length !== 4) return bad(key, BAD_RANGE);
           for (const name of value) {
+            if (name === null) continue; // Nome barrado pelo filtro nas versões 1.0 a 1.3: a posição fica com o nome atual da conta.
             if (typeof name !== 'string') return bad(key, BAD_TYPE);
             const clean = name.trim();
             if (!clean || clean.length > 24) return bad(key, BAD_RANGE);
@@ -203,6 +208,7 @@ function validatePreferences(preferencias) {
           {
             const ids = new Set();
             for (const task of value.tasks) {
+              if (task === null) continue; // Tarefa omitida pelo filtro nas versões 1.0 a 1.3.
               if (!object(task)) return bad(key, BAD_FORMAT);
               if (!only(task, ['id', 'text', 'period', 'doneAt'])) return bad(key, BAD_KEY);
               if (typeof task.id !== 'string') return bad(key, BAD_TYPE);
@@ -435,6 +441,7 @@ function parseBackup(text, options) {
   try { parsed = JSON.parse(body); } catch { return fail('O arquivo do backup está corrompido ou não é um backup.'); }
   if (!container(parsed) || parsed.app !== APP) return fail('Este arquivo não é um backup do PokeIdle Multi.');
   if (parsed.formato !== FORMAT) return fail('Este backup usa um formato que esta versão do app não conhece. Atualize o app e tente de novo.');
+  if (Object.keys(parsed).some(key => !['app', 'formato', 'versao', 'criadoEm', 'preferencias'].includes(key))) return fail('Backup recusado: o arquivo traz um campo que esta versão do app não conhece.');
   if (!container(parsed.preferencias)) return fail('O backup não tem a lista de preferências no formato esperado.');
   const state = fresh();
   const preferencias = pick(parsed.preferencias, state, true);
@@ -454,8 +461,18 @@ function cloneOf(value) {
 }
 
 // Preferências atuais com as chaves da lista que vêm do backup por cima; o resto (inclusive os segredos) é copiado como está.
+// O null de um nome barrado pelo filtro legado não desloca as contas: cada posição mantém o nome que já está aqui.
+// Tarefa null (omitida pelo filtro legado) não volta como tarefa.
 function mergeInto(saved, preferencias) {
   const current = cloneOf(container(saved) ? saved : {}), incoming = pick(preferencias, fresh());
+  if (Array.isArray(incoming.names)) incoming.names = incoming.names.map((name, index) => {
+    if (name !== null) return name;
+    const kept = Array.isArray(current.names) ? current.names[index] : undefined;
+    return typeof kept === 'string' && kept.trim() ? kept : null;
+  });
+  if (incoming.objectives && Array.isArray(incoming.objectives.tasks)) {
+    incoming.objectives = { ...incoming.objectives, tasks: incoming.objectives.tasks.filter(task => task !== null) };
+  }
   if (incoming.kick) incoming.kick = { ...current.kick, ...incoming.kick };
   return Object.assign(current, incoming);
 }
