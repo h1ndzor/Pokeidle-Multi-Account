@@ -4,7 +4,7 @@ const { EventEmitter } = require('node:events');
 const { createUpdates, CHECK_EVERY_MS } = require('../src/app-updates');
 
 // Atualizador falso: verifica e baixa em operações separadas.
-function fixture(enabled = true, onError = () => {}) {
+function fixture(enabled = true, onError = () => {}, { preference, version = '0.4.0' } = {}) {
   const updater = new EventEmitter(), calls = [], announced = [], timers = [];
   updater.checkForUpdates = async () => {
     calls.push('check');
@@ -16,7 +16,7 @@ function fixture(enabled = true, onError = () => {}) {
     calls.push('download'); updater.emit('download-progress', { percent: 65 }); updater.emit('update-downloaded', { version: '0.5.0' });
   };
   updater.quitAndInstall = (silent, runAfter) => calls.push(`install silent=${silent} runAfter=${runAfter}`);
-  const control = createUpdates({ updater, enabled, version: '0.4.0', disabledReason: 'disabled', notify() {},
+  const control = createUpdates({ updater, enabled, version, preference, disabledReason: 'disabled', notify() {},
     prepareInstall: async () => calls.push('flush'), announce: version => announced.push(version), onError, every: (fn, ms) => timers.push({ fn, ms }) });
   return { updater, calls, control, announced, timers };
 }
@@ -114,6 +114,37 @@ test('estável não oferece manifesto de pré-lançamento nem aceita conclusão 
   updater.emit('update-downloaded',{version:'2.0.0-beta.1'});
   await control.action('install');
   assert.equal(control.getState().phase,'current'); assert.deepEqual(calls,[]);
+});
+
+test('reinstalar a estável com Beta salvo traz a beta de volta na verificação', async () => {
+  const { updater, control } = fixture(true, () => {}, { preference: 'beta', version: '1.2.0' });
+  assert.equal(control.getState().channel, 'beta');
+  updater.checkForUpdates = () => updater.emit('update-available', { version: '1.3.0-beta.1' });
+  await control.action('check');
+  assert.equal(control.getState().phase, 'available');
+  assert.equal(control.getState().nextVersion, '1.3.0-beta.1');
+});
+
+test('sem escolha salva, a estável 1.2.0 não aceita a beta oferecida', async () => {
+  const { updater, control } = fixture(true, () => {}, { version: '1.2.0' });
+  assert.equal(control.getState().channel, 'stable');
+  updater.checkForUpdates = () => updater.emit('update-available', { version: '1.3.0-beta.1' });
+  await control.action('check');
+  assert.equal(control.getState().phase, 'current');
+  assert.equal(control.getState().nextVersion, '');
+});
+
+test('escolher Estável antes de sair da beta guarda a escolha e não rebaixa a versão', async () => {
+  const saved = [];
+  const { updater, control } = fixture(true, () => {}, { preference: 'beta', version: '1.3.0-beta.1' });
+  control.setChannel('stable', c => saved.push(c));
+  assert.deepEqual(saved, ['stable']);
+  assert.equal(control.getState().channel, 'stable');
+  updater.checkForUpdates = () => updater.emit('update-available', { version: '1.3.0-beta.1' });
+  await control.action('check');
+  assert.equal(updater.allowPrerelease, false);
+  assert.equal(updater.allowDowngrade, false);
+  assert.equal(control.getState().phase, 'current');
 });
 
 test('bloquear cancela o download, descarta conclusão tardia e retoma após desbloquear', async () => {

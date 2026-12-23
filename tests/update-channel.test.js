@@ -11,6 +11,17 @@ test('troca explícita prevalece; nenhum canal permite downgrade', () => {
     assert.deepEqual(flags(c),{allowPrerelease:c==='beta',allowDowngrade:false});
   }
 });
+test('voltar à estável: Beta salvo continua valendo; sem escolha, o canal segue a versão instalada', () => {
+  // Caso 1: "Beta" salvo explicitamente sobrevive a reinstalar a estável 1.2.0 e aceita a beta de novo.
+  assert.equal(resolve('beta', '1.2.0'), 'beta');
+  assert.equal(flags('beta').allowPrerelease, true);
+  // Caso 2: sem escolha salva, a estável 1.2.0 acompanha a versão instalada; a beta instalada acompanha a beta.
+  assert.equal(resolve(undefined, '1.2.0'), 'stable');
+  assert.equal(resolve(undefined, '1.3.0-beta.1'), 'beta');
+  // Escolher Estável antes de sair da beta guarda a escolha e não rebaixa a versão.
+  assert.equal(resolve('stable', '1.3.0-beta.1'), 'stable');
+  assert.equal(flags('stable').allowDowngrade, false);
+});
 test('não converte texto livre nem objetos hostis', () => {
   for (const v of [[],null,42,'Beta','__proto__','file:///tmp/test',{toString(){throw Error()}}]) {
     assert.equal(valid(v),false); assert.equal(resolve(v,'1.0.0'),'stable'); assert.equal(flags(v).allowPrerelease,false);

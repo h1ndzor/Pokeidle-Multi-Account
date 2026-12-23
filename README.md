@@ -242,6 +242,8 @@ A economia real depende do jogo e do computador. Testes automatizados verificam 
 
 Em **Ajustes → Atualizações**, escolha **Estável** para receber só versões finais ou **Beta** para incluir versões de teste. Sem uma escolha salva, o canal acompanha a versão instalada. Mudar o canal vale na próxima verificação; não baixa nada nem permite voltar a uma versão mais antiga.
 
+**Voltar de uma versão de teste para a estável:** escolha **Estável** antes de fechar o app. A escolha fica salva nas preferências e continua valendo depois de reinstalar a estável por cima; sem escolha salva, o canal acompanha a versão instalada. Depois de reinstalar, abra **Ajustes → Atualizações** e confira o canal de novo. Mudar para **Estável** não rebaixa a versão instalada: só deixa de oferecer versões de teste na próxima verificação.
+
 O app verifica ao abrir e a cada 6 horas. Novas versões são baixadas automaticamente. A atualização pronta é instalada ao sair do app desbloqueado. Com o app bloqueado, o download fica suspenso e sair não instala.
 
 - **⬆ Atualizar** (ou **Reiniciar agora** em Ajustes → Atualizações): o app fecha, instala em silêncio e reabre sozinho, do tamanho e na posição em que estava, em uns 30 segundos. As contas voltam logadas e caçando. Se alguma conta estiver na arena do Boss, na Torre, no Místico ou no Safari, o app pergunta antes e pode **esperar** e reiniciar sozinho quando nenhuma estiver nesses lugares (dá para cancelar a espera nas Configurações).
@@ -313,6 +315,8 @@ Em **Ajustes → Backup** você salva as configurações do app num arquivo `.js
 - **Alertas:** notificações gerais e por tipo, opções por conta para Windows e celular (`accountAlerts.windows` e `accountAlerts.remote`), regras (`alertRules`), Não incomodar, modo privacidade e frequência e horário do resumo no celular (`periodSummary`).
 - **Jogo:** endereço do jogo, objetivos próprios, agenda semanal por conta (`schedules`), Torre (troca, entrada, alvo, horários, lembretes e datas de conclusão) e Passe (resgate e lembretes). A caça automática não é salva nas preferências atuais; se houver um `autoHunt` válido em arquivo antigo, ele sai com as quatro contas desligadas.
 - **Kick:** em `preferencias.kick`, só a opção de prioridade (`priorityEnabled`) e a lista ordenada de canais (`priority`). Isso não inclui a chave nem as outras opções da ponte.
+
+O canal de atualização salvo (`updateChannel`) vai no backup. Se você importar um backup feito com **Beta**, o app volta a aceitar versões de teste; depois de reiniciar, confira o canal em **Ajustes → Atualizações**.
 
 **O que NÃO vai:** senhas, logins, canal, chat, link ou token e seleção de tipos dos avisos no celular (bloco `preferencias.remote`), configuração da Twitch, demais opções da Kick, histórico de sessões (`period-stats.json`), escolha automática por andar da Torre, opções das extensões Rotom Sniper e /hunt, tentativas de caça automática, tamanho e posição das janelas, datas de voto, conclusão da configuração inicial e última versão vista.
 
