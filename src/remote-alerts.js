@@ -117,6 +117,25 @@ function createRemoteAlerts({ settings, fetch = globalThis.fetch, now = Date.now
       for (const controller of pending) { try { controller.abort(); } catch { /* segue */ } }
       for (const item of items) if (typeof item.confirmar === 'function') confirmarSeguro(item.confirmar, false);
     },
+    // Depois de salvar uma preferência: tira da fila os itens revogados (tipo desligado ou conta
+    // sem permissão), confirmando false uma vez, e preserva os outros. Item já despachado não
+    // volta atrás: o resultado dele chega pelo envio em andamento. Religar antes de drenar não
+    // ressuscita o item que já saiu da fila.
+    discardRevoked() {
+      let s = null;
+      try { s = settings(); } catch { s = null; }
+      const ficam = [], saem = [];
+      for (const item of queue) {
+        let revogado = !s;
+        if (s) {
+          if (item.type !== undefined && s.types?.[item.type] !== true) revogado = true;
+          else { try { revogado = permitido({ type: item.type, account: item.account }) === false; } catch { revogado = true; } }
+        }
+        (revogado ? saem : ficam).push(item);
+      }
+      queue.splice(0, queue.length, ...ficam);
+      for (const item of saem) if (typeof item.confirmar === 'function') confirmarSeguro(item.confirmar, false);
+    },
     // Um aviso de "Últimos avisos". Devolve se entrou na fila. Com `confirmar`, o destino
     // fica sabendo o resultado: false na recusa na hora, no descarte da fila cheia ou no
     // erro de envio; true quando o serviço confirma a entrega.

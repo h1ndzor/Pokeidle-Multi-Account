@@ -2208,6 +2208,8 @@ else {
         if (previous.channel !== config.remote.channel || previous.secret !== config.remote.secret || previous.chat !== config.remote.chat) {
           remoteDestino.valor++;
           remote.pause(); // pendências do destino antigo não saem no novo
+        } else if (Object.keys(config.remote.types).some(key => previous.types?.[key] !== config.remote.types[key])) {
+          remote.discardRevoked(); // tipo desligado não ressuscita na fila mesmo se religado depois
         }
       }
       // Teste pedido pela pessoa: funciona mesmo com os alertas desligados.
@@ -2273,6 +2275,7 @@ else {
         const previous = Object.fromEntries(keys.map(key => [key, config.accountAlerts[key][value.id]]));
         for (const key of keys) config.accountAlerts[key][value.id] = value[key];
         try { save(); } catch (error) { for (const key of keys) config.accountAlerts[key][value.id] = previous[key]; throw error; }
+        if (keys.includes('remote')) remote.discardRevoked(); // conta sem avisos remotos sai da fila
       }
       else if (command === 'order') {
         // Coloca a conta na posição escolhida; quem estava lá vai para a posição antiga dela.

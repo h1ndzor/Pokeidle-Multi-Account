@@ -277,3 +277,45 @@ test('falha ao atualizar a tela não vira falha de envio nem trava a fila', asyn
   assert.deepEqual(remote.status(), { at: 1, ok: true, text: 'enviado' });
   assert.equal(changes, 2, 'a tela tentou atualizar nos dois envios');
 });
+
+test('revogar tipo e religar antes de drenar não envia o aviso antigo; preserva os outros e o já despachado', async () => {
+  let liberar; const presa = new Promise(resolve => { liberar = resolve; });
+  const enviados = [], resultados = [];
+  const settings = { channel: 'discord', secret: DISCORD, chat: '', types: { ...DEFAULT_TYPES }, destination: 'x' };
+  const remote = createRemoteAlerts({ settings: () => settings,
+    fetch: async (url, init) => { enviados.push(JSON.parse(init.body).content); if (enviados.length === 1) await presa; return { ok: true, status: 200 }; },
+    wait: async () => {}, now: () => 1 });
+  assert.equal(remote.forward({ type: 'quedas', title: 'a', text: 'primeira', account: 0, confirmar: ok => resultados.push(['1', ok]) }), true);
+  assert.equal(remote.forward({ type: 'quedas', title: 'a', text: 'revogada', account: 0, confirmar: ok => resultados.push(['2', ok]) }), true);
+  assert.equal(remote.forward({ type: 'shiny', title: 'a', text: 'preservada', account: 0, confirmar: ok => resultados.push(['3', ok]) }), true);
+  settings.types.quedas = false; // preferência gravada
+  remote.discardRevoked(); // só a revogada sai, confirmando false na hora
+  settings.types.quedas = true; // religada antes de drenar
+  liberar();
+  await flush();
+  assert.deepEqual(enviados, ['**a**\nprimeira', '**a**\npreservada'], 'a revogada não sai mesmo com o tipo religado');
+  assert.deepEqual(resultados, [['2', false], ['1', true], ['3', true]], 'a já despachada segue e termina true');
+  remote.pause();
+  assert.equal(resultados.filter(r => r[0] === '2').length, 1, 'confirmação única da revogada');
+});
+
+test('revogar conta remove só as pendências dela e não ressuscita ao religar', async () => {
+  let liberar; const presa = new Promise(resolve => { liberar = resolve; });
+  let conta0 = true;
+  const enviados = [], resultados = [];
+  const settings = { channel: 'discord', secret: DISCORD, chat: '', types: { ...DEFAULT_TYPES }, destination: 'x' };
+  const remote = createRemoteAlerts({ settings: () => settings,
+    permitido: ({ account }) => account !== 0 || conta0,
+    fetch: async (url, init) => { enviados.push(JSON.parse(init.body).content); if (enviados.length === 1) await presa; return { ok: true, status: 200 }; },
+    wait: async () => {}, now: () => 1 });
+  assert.equal(remote.forward({ type: 'shiny', title: 'a', text: 'primeira', account: 2, confirmar: ok => resultados.push(['1', ok]) }), true);
+  assert.equal(remote.forward({ type: 'shiny', title: 'a', text: 'conta revogada', account: 0, confirmar: ok => resultados.push(['2', ok]) }), true);
+  assert.equal(remote.forward({ type: 'shiny', title: 'a', text: 'outra conta', account: 1, confirmar: ok => resultados.push(['3', ok]) }), true);
+  conta0 = false; // preferência gravada
+  remote.discardRevoked();
+  conta0 = true; // religada antes de drenar
+  liberar();
+  await flush();
+  assert.deepEqual(enviados, ['**a**\nprimeira', '**a**\noutra conta'], 'só a conta revogada sai da fila');
+  assert.deepEqual(resultados, [['2', false], ['1', true], ['3', true]]);
+});
