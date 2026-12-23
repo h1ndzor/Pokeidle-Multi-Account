@@ -536,7 +536,8 @@ function estoqueSetup(config, { real = false, muted } = {}) {
   }
   return { ...ctx, ler, page, estado, enviados, bolas: qtd => ({ balls: [itens(qtd)] }),
     painel: () => ctx.monitor.accountState(0)?.estoque,
-    recentes: () => ctx.monitor.state().recent.filter(e => e.type === 'estoque') };
+    // O resumo periódico virou tipo próprio ('estoqueResumo'); os avisos continuam 'estoque'.
+    recentes: () => ctx.monitor.state().recent.filter(e => e.type === 'estoque' || e.type === 'estoqueResumo') };
 }
 
 test('estoque real: aliases tentativos e IDs não provam interruptores nem contagens', async () => {
@@ -604,7 +605,7 @@ test('estoque: celular independente, resumo sem nomes a cada 6 h e cancelamento'
 
 test('estoque: Não incomodar conserva apenas histórico marcado, inclusive resumo', async () => {
   const { ler, bolas, notes, enviados, recentes } = estoqueSetup({ notify: { estoque: true }, remote: { types: { estoque: true } } },
-    { muted: (id, type) => id === 0 && type === 'estoque' });
+    { muted: (id, type) => id === 0 && (type === 'estoque' || type === 'estoqueResumo') });
   await ler(undefined, 'welcome');
   await ler(bolas(0), 'estado', 21600000);
   assert.equal(recentes().length, 2);
