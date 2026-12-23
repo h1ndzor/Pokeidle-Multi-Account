@@ -16,13 +16,18 @@ function fixture(opts = {}) {
   let answer = opts.answer ?? true, time = 1000, huge = false, checks = 0, applies = 0;
   let mono = 5000, hugeMono = false, throwWall = false;
   let enabled = opts.enabled ?? false, active = opts.active ?? true;
+  const pendingAnswers = [];
+  let manual = opts.manualConfirm === true;
   const state = { action: 'hunt.pause', account: 1, okCheck: true, okApply: true, throwCheck: false, throwApply: false };
   const actions = createMobileActions({
     enabled: () => enabled,
     active: () => active,
     check: () => { checks++; if (state.throwCheck) throw new Error('check'); return state.okCheck; },
     apply: () => { applies++; if (state.throwApply) throw new Error('apply'); return state.okApply; },
-    confirm: (message, detail) => { dialogs.push([message, detail]); return answer; },
+    confirm: (message, detail) => {
+      dialogs.push([message, detail]);
+      return manual ? new Promise(resolve => pendingAnswers.push(resolve)) : answer;
+    },
     audit: { record: (event, device, detail) => events.push([event, device, detail]) },
     now: () => { if (throwWall) throw new Error('relógio'); return huge ? Number.MAX_SAFE_INTEGER + 1 : time; },
     monotonic: () => (hugeMono ? NaN : mono),
@@ -33,6 +38,9 @@ function fixture(opts = {}) {
     set enabled(v) { enabled = v; }, get enabled() { return enabled; },
     set active(v) { active = v; }, get active() { return active; },
     set answer(v) { answer = v; },
+    set manual(v) { manual = v; },
+    resolveNext(v) { const resolve = pendingAnswers.shift(); assert.ok(resolve, 'havia diálogo aberto'); resolve(v); },
+    get openDialogs() { return pendingAnswers.length; },
     advance(ms) { time += ms; mono += ms; },
     advanceWall(ms) { time += ms; },
     advanceMono(ms) { mono += ms; },
@@ -274,4 +282,53 @@ test('ações: leitura inválida ou regressiva de qualquer relógio invalida o p
     assert.equal(again.status, 409, mode);
     assert.equal(f.applies, 0, mode);
   }
+});
+
+test('ações: no máximo um diálogo de ação em voo; pedido novo espera o antigo sair e resposta tardia não aplica', async () => {
+  const f = fixture({ enabled: true, manualConfirm: true });
+  assert.equal(ask(f).ok, true);
+  await flush();
+  assert.equal(f.dialogs.length, 1);
+  assert.equal(f.openDialogs, 1);
+  // O pedido vence com o diálogo ainda aberto; novo pedido é recusado sem abrir outro.
+  f.advance(30_000);
+  const blocked = ask(f, 'alerts.mute', 0);
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.status, 409);
+  assert.equal(f.dialogs.length, 1);
+  assert.equal(f.openDialogs, 1);
+  assert.equal(f.applies, 0);
+  assert.ok(f.events.some(([event]) => event === 'action-expired'));
+  // Resposta tardia do diálogo antigo não aplica nem abre caminho para o pedido já recusado.
+  f.resolveNext(true);
+  await flush();
+  assert.equal(f.openDialogs, 0);
+  assert.equal(f.applies, 0);
+  assert.ok(!f.events.some(([event]) => event === 'action-done'));
+  // Só depois de o diálogo sair um novo pedido abre um novo diálogo (um por vez).
+  const next = ask(f, 'alerts.mute', 0);
+  assert.equal(next.ok, true);
+  await flush();
+  assert.equal(f.dialogs.length, 2);
+  assert.equal(f.openDialogs, 1);
+  f.resolveNext(true);
+  await flush();
+  const done = await confirm(f);
+  assert.equal(done.ok, true);
+  assert.equal(done.status, 200);
+  assert.equal(done.effect, true);
+  assert.equal(f.applies, 1);
+});
+
+test('ações: pedido cancelado antes de o diálogo abrir não abre diálogo e libera o slot', async () => {
+  const f = fixture({ enabled: true, manualConfirm: true });
+  assert.equal(ask(f).ok, true);
+  assert.equal(f.actions.cancel(), true);
+  await flush();
+  assert.equal(f.dialogs.length, 0);
+  assert.equal(f.openDialogs, 0);
+  assert.equal(ask(f, 'alerts.mute', 0).ok, true);
+  await flush();
+  assert.equal(f.dialogs.length, 1);
+  assert.equal(f.openDialogs, 1);
 });

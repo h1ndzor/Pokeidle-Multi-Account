@@ -20,6 +20,8 @@ function createMobileController({ version, packaged, gate, epoch, closing, confi
   const available = packaged === true && resolve(undefined, version) === 'beta';
   const pref = config.mobileAccess;
   pref.enabled = false;
+  // Um único diálogo nativo de ação em voo, inclusive entre sessões/paradas.
+  const dialogSlot = { busy: false };
   let session = null, revision = 0, checking = false;
 
   function stop() {
@@ -68,7 +70,7 @@ function createMobileController({ version, packaged, gate, epoch, closing, confi
       enabled: () => pref.enabled === true && config.mobileActionsEnabled === true,
       active: () => live(s), audit, confirm,
       check: (action, account) => actionCheck(action, account),
-      apply: (action, account) => actionApply(action, account)
+      apply: (action, account) => actionApply(action, account), dialogSlot
     });
     try {
       s.server = makeServer({ origin, auth, audit, actions: s.actions,

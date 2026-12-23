@@ -68,10 +68,12 @@ function createMobileHolds() {
 // vez: novo pedido enquanto outro está pendente é recusado, não enfileirado.
 function createMobileActions({
   enabled, check, apply, confirm, active = () => true, audit,
-  now = Date.now, monotonic = () => performance.now(), randomBytes = crypto.randomBytes
+  now = Date.now, monotonic = () => performance.now(), randomBytes = crypto.randomBytes,
+  dialogSlot = { busy: false }
 }) {
   if (typeof enabled !== 'function' || typeof check !== 'function' || typeof apply !== 'function' ||
-      typeof confirm !== 'function' || typeof active !== 'function') throw new TypeError('Ação móvel inválida');
+      typeof confirm !== 'function' || typeof active !== 'function' ||
+      !dialogSlot || typeof dialogSlot !== 'object') throw new TypeError('Ação móvel inválida');
   let pending = null;
   let previous = null;
 
@@ -134,6 +136,7 @@ function createMobileActions({
     const detail = label(action, account);
     if (!isEnabled() || !isActive()) return refuse('action-off', deviceId, detail);
     if (pending) return refuse('action-denied', deviceId, detail, 409);
+    if (dialogSlot.busy) return refuse('action-denied', deviceId, detail, 409);
     if (!allowed(action, account)) return refuse('action-denied', deviceId, detail);
     const id = randomBytes(16).toString('base64url');
     if (!ID.test(id)) return refuse('action-denied', deviceId, detail);
@@ -141,26 +144,32 @@ function createMobileActions({
       start: { wall: t.wall, mono: t.mono } };
     pending = entry;
     record('action-asked', deviceId, detail);
-    // O diálogo no PC corre em paralelo; a resposta imediata só diz que o pedido existe.
-    Promise.resolve().then(() => confirm('Permitir ação pelo celular?',
-      detail + '. Confirme somente se foi você que pediu no celular. Cancelar ou negar não executa nada.'))
-      .then(yes => {
-        if (pending !== entry || entry.state !== 'pending') return;
-        const at = tick();
-        if (at === null || expire(at)) return;
-        if (!isEnabled() || !isActive()) return;
-        if (yes !== true || !allowed(action, account)) {
-          entry.state = 'denied';
-          record('action-denied', deviceId, detail);
-          return;
-        }
-        entry.state = 'approved';
-      }, () => {
-        if (pending === entry && entry.state === 'pending') {
-          entry.state = 'denied';
-          record('action-denied', deviceId, detail);
-        }
-      });
+    // O diálogo no PC corre em paralelo; a resposta imediata só diz que o
+    // pedido existe. Um único diálogo de ação em voo: o slot só sai quando a
+    // promessa termina (resposta, erro, ou pedido inválido antes de abrir).
+    Promise.resolve().then(() => {
+      if (pending !== entry || entry.state !== 'pending') return;
+      dialogSlot.busy = true;
+      return Promise.resolve().then(() => confirm('Permitir ação pelo celular?',
+        detail + '. Confirme somente se foi você que pediu no celular. Cancelar ou negar não executa nada.'))
+        .then(yes => {
+          if (pending !== entry || entry.state !== 'pending') return;
+          const at = tick();
+          if (at === null || expire(at)) return;
+          if (!isEnabled() || !isActive()) return;
+          if (yes !== true || !allowed(action, account)) {
+            entry.state = 'denied';
+            record('action-denied', deviceId, detail);
+            return;
+          }
+          entry.state = 'approved';
+        }, () => {
+          if (pending === entry && entry.state === 'pending') {
+            entry.state = 'denied';
+            record('action-denied', deviceId, detail);
+          }
+        }).finally(() => { dialogSlot.busy = false; });
+    });
     return { ok: true, status: 202, effect: true,
       body: { id, action, account, summary: detail, expiresIn: TTL / 1000 } };
   }
@@ -193,7 +202,11 @@ function createMobileActions({
       body: { state: 'done', action: entry.action, account: entry.account } };
   }
 
-  function cancel() { pending = null; }
+  function cancel() {
+    if (!pending) return false;
+    pending = null;
+    return true;
+  }
   return { intent, confirm: confirmIntent, cancel };
 }
 
