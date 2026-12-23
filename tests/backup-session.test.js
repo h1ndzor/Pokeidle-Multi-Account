@@ -260,7 +260,9 @@ test('no processo principal, salvar passa pelo que a sessão do backup decidir: 
   assert.ok(start > 0);
   const file = '/dados/pokeidle/preferences.json', disk = fakeDisk();
   const config = { names: ['Na memória', 'B', 'C', 'D'], economy: false, remote: { secret: CIPHER }, window: null };
-  const context = { profiles: require('../src/performance-profiles'), fs: disk, path, configPath: file, config, appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory } };
+  const context = { profiles: require('../src/performance-profiles'), fs: disk, path, configPath: file, config, appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory },
+    // Guarda liberada: neste teste a leitura da abertura foi boa; a recusa é da abertura com arquivo ruim.
+    prefsGuard: { canSave: () => true }, prefsRefusalLogged: false, describe: () => 'x' };
   vm.runInNewContext(main.slice(start, main.indexOf('\n}\n', start) + 3), context);
   const saved = () => JSON.parse(disk.store.get(file));
   context.save();
@@ -368,6 +370,9 @@ function loadMain(disk) {
   const layout = require('../src/ui-layout'), torre = require('../src/torre-auto');
   // O JSON e o validador usam o mesmo Object.prototype, como no processo principal.
   const context = { JSON, mobilePolicy: require('../src/mobile-policy'), huntV2:require('../src/hunt-v2'), autoHunt: require('../src/auto-hunt'), setup: require('../src/setup'), shortcuts: require('../src/shortcuts'), channels: require('../src/update-channel'), alertRules: require('../src/alert-rules'), periods: require('../src/period-summary'), validPriority: require('../src/kick-priority').validPriority, schedule: require('../src/schedule'), profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
+    // Guarda das preferências de verdade (preferences-guard.js) e o registro substituto: o carregamento roda como está.
+    createPreferencesGuard: require('../src/preferences-guard').createPreferencesGuard, classifyStart: require('../src/preferences-guard').classifyStart,
+    localStamp: require('../src/app-log').localStamp, describe: require('../src/app-log').describe, appLog: { error() {}, info() {}, warn() {} }, path,
     hiddenEconomy: require('../src/hidden-economy'),
     choicePrefs: require("../src/torre-escolha-pref").choicePrefs,
     seenVersionOf: require('../src/release-notes').seenVersionOf, // A versão já vista das novidades (release-notes.js).

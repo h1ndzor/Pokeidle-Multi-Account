@@ -13,6 +13,8 @@ function setup(safeStorage, secret = '') {
   const ctx = { config, safeStorage, Buffer, path, validSecret, validChat,
     REMOTE_CHANNELS: CHANNELS, REMOTE_DEFAULT_TYPES: DEFAULT_TYPES,
     configPath: 'preferences.json', profiles: { active: () => null }, backup: { pin: value => value },
+    // A guarda das preferências permite gravar neste teste (leitura boa na abertura); a recusa é da abertura real.
+    prefsGuard: { canSave: () => true }, prefsRefusalLogged: false, appLog: { error() {} }, describe: () => 'x',
     fs: { mkdirSync() {}, writeFileSync(file, data) { writes.push(data); }, renameSync() {} } };
   const block = (start, end) => main.slice(main.indexOf(start), main.indexOf(end, main.indexOf(start)));
   vm.runInNewContext(block('function sealSecret(', '// "Não incomodar"') +

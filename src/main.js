@@ -58,6 +58,9 @@ const { autoUpdater: applicationUpdater } = require('electron-updater');
 const channels = require('./update-channel');
 const mobilePolicy = require('./mobile-policy');
 const { createUpdates } = require('./app-updates');
+const { classifyStart, createPreferencesGuard } = require('./preferences-guard');
+const { flushWithLimit } = require('./session-flush');
+const { createUpdateMarker } = require('./update-marker');
 let updates;
 
 // Nome estável: desenvolvimento e aplicativo instalado usam os mesmos dados.
@@ -66,6 +69,9 @@ let updates;
 const devProfile = !app.isPackaged && process.argv.includes('--dev-profile');
 app.setPath('userData', path.join(app.getPath('appData'), devProfile ? 'PokeIdleMulti-Dev' : 'PokeIdleMulti'));
 const configPath = path.join(app.getPath('userData'), 'preferences.json');
+// Marca da versão esperada de uma atualização (robustez): gravada quando o instalador assume o fechamento e
+// conferida na abertura seguinte, para o registro dizer se a atualização chegou ou não.
+const updateMarker = createUpdateMarker({ file: path.join(app.getPath('userData'), 'atualizacao-em-andamento.json'), fs });
 // Registro de erros e eventos (Ajustes → Registro de erros): fica em <dados do app>\logs e nunca guarda senhas.
 const appLog = createAppLog({ dir: path.join(app.getPath('userData'), 'logs'), fs, now: Date.now, stamp: localStamp });
 const watchGoogleLogin = createGoogleLoginLog(appLog);
@@ -131,8 +137,39 @@ const bools = (value, fallback) => (Array.isArray(value) && value.length === 4 ?
 const isOrder = value => Array.isArray(value) && value.length === 4 && [0, 1, 2, 3].every(id => value.includes(id));
 const NOTIFY_KEYS = Object.keys(config.notify);
 const MEMORY_LIMITS = [400, 500, 600, 800, 1000], MEMORY_HOURS = [0, 0.5, 1, 2, 4, 6, 8, 12, 24];
-try {
-  const saved = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+// Guarda das preferências (robustez): só arquivo AUSENTE é primeira execução. Arquivo presente que não lê
+// (permissão, pasta) ou que não é um JSON válido não vira "valores padrão": as gravações automáticas ficam
+// suspensas, o original é preservado numa cópia local nova, exclusiva e restrita (0600) quando dá para lê-lo,
+// e a abertura pergunta se a pessoa quer começar com os padrões. Sem a guarda, um JSON truncado do disco seria
+// substituído em silêncio pela primeira gravação.
+const prefsFolder = path.dirname(configPath);
+const prefsGuard = createPreferencesGuard({ stamp: localStamp(Date.now()), exists: nome => fs.existsSync(path.join(prefsFolder, nome)) });
+let prefsRefusalLogged = false;
+let saved = {}, savedRaw = null, prefsErro = null;
+// Preserva o original e suspende as gravações automáticas. A cópia é nova e exclusiva e nasce restrita (0600;
+// no Windows vale a ACL equivalente do usuário). A cópia que falha não derruba a suspensão.
+function suspendPreferences(reason, raw, warning) {
+  prefsGuard.suspend(reason);
+  saved = {};
+  let extra = '';
+  if (raw !== null) {
+    try {
+      const copy = path.join(prefsFolder, prefsGuard.copyName());
+      fs.writeFileSync(copy, raw, { mode: 0o600 });
+      extra = ' O original foi preservado em ' + path.basename(copy) + '.';
+    } catch (copyError) { extra = ' A cópia de preservação falhou (' + describe(copyError) + ').'; }
+  }
+  appLog.error('preferencias', warning + extra + ' Gravações automáticas suspensas.');
+}
+const prefsExists = fs.existsSync(configPath);
+if (prefsExists) { try { savedRaw = fs.readFileSync(configPath, 'utf8'); } catch (error) { prefsErro = error; } }
+let prefsValid = false;
+if (savedRaw !== null) { try { saved = JSON.parse(savedRaw); prefsValid = true; } catch { prefsValid = false; } }
+const prefsLoad = classifyStart({ exists: prefsExists, readable: savedRaw !== null, valid: prefsValid });
+if (prefsLoad.outcome === 'suspended') suspendPreferences(prefsLoad.reason, prefsLoad.preserve ? savedRaw : null,
+  prefsLoad.reason === 'unreadable' ? 'O preferences.json não pôde ser lido' + (prefsErro ? ' (' + describe(prefsErro) + ')' : '') + '.' : 'O preferences.json não é um JSON válido.');
+// Na primeira execução (arquivo ausente) as atribuições nem rodam: a memória já nasce com os padrões, como antes.
+if (prefsLoad.outcome !== 'first-run') try {
   config.estritoSites = saved.estritoSites === true;
   config.setupDone = setup.completed(true, saved);
   if (shortcuts.valid(saved.shortcuts)) config.shortcuts = saved.shortcuts;
@@ -229,7 +266,11 @@ try {
   // Opções de versões mais novas do app: ficam guardadas como estão, para uma versão antiga não apagá-las ao salvar.
   for (const [key, value] of Object.entries(saved)) if (!(key in config)) config[key] = value;
   if (saved.notify && typeof saved.notify === 'object') for (const [key, value] of Object.entries(saved.notify)) if (!(key in config.notify) && typeof value === 'boolean') config.notify[key] = value;
-} catch { /* Primeira execução: usamos os valores padrão. */ }
+} catch (error) {
+  // Meia carga (chave inesperada no meio das atribuições) também não pode virar "padrões": suspende como nas
+  // outras leituras ruins e preserva o original; a memória fica com os valores padrão até a pessoa decidir.
+  suspendPreferences('invalid', savedRaw, 'Uma chave das preferências não pôde ser aplicada (' + describe(error) + ').');
+}
 if (config.accountCount === 3) config.enabled[3] = false;
 // Novidades da versão (Ajustes → Sobre): a seção da versão atual do ATUALIZACOES.md, que acompanha o código, mostrada uma vez
 // depois de cada atualização. Nas preferências vai só a versão já vista (chave `seenVersion`); o texto das novidades nunca é gravado.
@@ -871,6 +912,11 @@ async function twitchCommand(command, value) {
 // por cima da memória (backup.pin). Sem isto, um salvar comum daqui até o reinício (voto, posição da janela, opção mudada)
 // gravaria a memória, que ainda não tem o backup, e o desfaria.
 function save() {
+  if (!prefsGuard.canSave()) {
+    // Com a leitura ruim na abertura, nada é gravado: nem por mudança na tela, nem pelo fechamento.
+    if (!prefsRefusalLogged) { prefsRefusalLogged = true; appLog.error('preferencias', 'Gravação recusada porque a leitura das preferências falhou na abertura. Nada foi gravado; a mudança fica só nesta sessão.'); }
+    throw Error('As preferências não puderam ser lidas na abertura; as gravações automáticas estão suspensas e nada foi gravado.');
+  }
   try {
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
     const temporary = `${configPath}.tmp`;
@@ -1485,6 +1531,37 @@ function saveWindowState() {
     save();
   } catch { /* Na próxima abertura a janela usa o tamanho padrão. */ }
 }
+// Prazo e rodadas para gravar as sessões ao sair: passado o prazo, o fechamento segue (nunca fica preso aqui).
+const FLUSH_ATTEMPTS = 2, FLUSH_TIMEOUT_MS = 10000;
+function sessionFlushes() { return accounts.filter(a => a.view).map(a => () => a.view.webContents.session.cookies.flushStore()); }
+// Fechamento comum: grava as sessões com uma segunda rodada; se alguma conta continuar sem gravar, desarma a
+// instalação automática desta saída — melhor não atualizar do que fechar e pedir login de novo sem avisar.
+// O resultado individual é registrado sem dado de sessão (só contagens) e a janela fecha de todo jeito.
+async function flushSessionsOnClose() {
+  const result = await flushWithLimit({ stores: sessionFlushes(), attempts: FLUSH_ATTEMPTS, timeoutMs: FLUSH_TIMEOUT_MS });
+  if (result.failed) {
+    appLog.error('sessoes', 'Não foi possível gravar as sessões de ' + result.failed + ' conta(s) ao fechar, nem na segunda rodada.');
+    updates?.disarmInstall('Versão pronta, mas não instala ao fechar nesta saída: as sessões não puderam ser gravadas antes. Verifique atualizações de novo quando abrir.');
+  } else if (result.tried > 1) appLog.warn('sessoes', 'As sessões só gravaram na segunda rodada.');
+  try { if (win && !win.isDestroyed()) win.destroy(); } catch { /* A janela já tinha sido destruída. */ }
+}
+// Redefinição explícita das preferências: só aparece quando a leitura falhou na abertura, e nunca substitui nada
+// sem confirmação. "Deixar como está" é o padrão (Enter não escolhe começar de novo). O arquivo problemático vai
+// para a cópia preservada ao lado; os logins das contas ficam na pasta de dados do app e não são tocados.
+async function offerPreferencesReset() {
+  try {
+    const answer = await dialog.showMessageBox(win, { type: 'warning', title: 'Preferências do PokeIdle Multi',
+      message: 'As preferências não puderam ser lidas. O app está sem gravar mudanças, para não substituir o arquivo.',
+      detail: 'Começar com os padrões guarda o arquivo atual numa cópia ao lado e recria as preferências do zero; os logins das contas não são tocados. Você também pode fechar o app e recuperar o arquivo por conta própria.',
+      buttons: ['Começar com os padrões', 'Deixar como está'], defaultId: 1, cancelId: 1 });
+    if (answer.response !== 0) { appLog.info('preferencias', 'Começar com os padrões não foi confirmado; as gravações continuam suspensas.'); return; }
+    try { fs.renameSync(configPath, path.join(prefsFolder, prefsGuard.copyName())); }
+    catch (error) { appLog.error('preferencias', 'Não foi possível guardar o arquivo atual ao redefinir (' + describe(error) + '). Nada mudou.'); return; }
+    prefsGuard.resume();
+    try { save(); appLog.info('preferencias', 'Preferências recriadas com os valores padrão; gravações liberadas.'); }
+    catch (error) { appLog.error('preferencias', 'O arquivo novo com os padrões não pôde ser gravado (' + describe(error) + '). As gravações seguem liberadas para tentar de novo.'); }
+  } catch { /* A janela fechou antes da resposta: segue suspenso. */ }
+}
 function createWindow(startHidden) {
   closing = false;
   win = new BrowserWindow({ show: !startHidden, width: 1360, height: 900, ...savedBounds(), minWidth: 620, minHeight: 480,
@@ -1574,9 +1651,9 @@ function createWindow(startHidden) {
     reportWindow?.close();
     clearInterval(networkTimer); clearInterval(ultraTimer); clearInterval(dailyTimer); accounts.forEach(a => a.health?.stop());
     monitor.stopAll(); sniper.closeAll(); applyKeepAwake(); void kickBridge.stop();
-    // Garante que as gravações pendentes de cookies sejam enviadas ao disco.
-    Promise.allSettled(accounts.filter(a => a.view).map(a => a.view.webContents.session.cookies.flushStore()))
-      .finally(() => win.destroy());
+    // Cookies pendentes vão para o disco com prazo e uma segunda rodada; se alguma sessão não gravar, a
+    // instalação automática desta saída é desarmada (flushSessionsOnClose). O fechamento nunca fica preso aqui.
+    void flushSessionsOnClose();
   });
   win.on('closed', () => {
     trayControl.destroy();
@@ -1663,13 +1740,21 @@ else {
       announce: next => { appLog.info('atualizacao', 'Versão ' + next + ' baixada e pronta para instalar'); if (config.alerts && !silences(config.quietHours, [], new Date())) showNotification('PokeIdle Multi', `Versão ${next} baixada. Clique em "⬆ Atualizar" para reiniciar agora (uns 30 segundos).`); },
       prepareInstall: async () => {
         saveWindowState();
-        await Promise.all(accounts.filter(a => a.view).map(a => a.view.webContents.session.cookies.flushStore()));
+        // "⬆ Atualizar": as sessões gravam com prazo e uma segunda rodada; se alguma continuar sem gravar, a
+        // instalação é abortada com o app ainda aberto, para não fechar perdendo login sem avisar.
+        const sessions = await flushWithLimit({ stores: sessionFlushes(), attempts: FLUSH_ATTEMPTS, timeoutMs: FLUSH_TIMEOUT_MS });
+        if (sessions.failed) { appLog.error('sessoes', 'Sessões de ' + sessions.failed + ' conta(s) sem gravar antes de reiniciar; a atualização não começou.'); throw Error('Não foi possível gravar as sessões de ' + sessions.failed + ' conta(s). A atualização não começou.'); }
       }
     });
     if (gate.locked) updates.setLocked(true);
+    // Conferência da atualização anterior: a marca diz a versão esperada; o registro diz se ela chegou ou não.
+    const expected = updateMarker.consume();
+    if (expected && expected !== app.getVersion()) appLog.error('atualizacao', 'A atualização para a versão ' + expected + ' não terminou: o app continua na ' + app.getVersion() + '. Verifique atualizações de novo em Ajustes.');
+    else if (expected) appLog.info('atualizacao', 'Atualização para a versão ' + expected + ' concluída.');
     releaseNotes.start(); // Primeira execução, ou versão sem novidades no arquivo: grava a versão atual, sem mostrar nada.
     // Permite ao instalador encerrar o app sem o fluxo normal de fechamento interceptar.
-    require('electron').autoUpdater.on('before-quit-for-update', () => { trayControl.markQuitting(); closing = true; mobile.stop(); livesApp.stop(); closeTwitch(); });
+    // A versão esperada fica marcada para a conferência na abertura seguinte; o prazo da tela de instalação para aqui.
+    require('electron').autoUpdater.on('before-quit-for-update', () => { updateMarker.mark(updates?.getState().nextVersion); updates?.markQuitting(); trayControl.markQuitting(); closing = true; livesApp.stop(); mobile.stop(); closeTwitch(); });
     // Apenas a interface local recebe acesso a estes comandos.
     ipcMain.handle('command', async (event, command, value) => {
       const epoch = lockEpoch;
@@ -2363,6 +2448,7 @@ else {
     }
     try { autostart.apply(config.startWithWindows); } catch (error) { console.warn('Falha ao sincronizar início com o Windows:', error); appLog.warn('windows', 'Falha ao sincronizar início com o Windows: ' + describe(error)); }
     createWindow(autostart.supported && config.trayMode && autostart.startedByWindows(process.argv));
+    if (prefsGuard.suspended) void offerPreferencesReset(); // Só quando a leitura das preferências falhou.
     if (config.twitch.enabled) void twitchRunner.refreshAuth();
     const idleTimer = setInterval(() => {
       if (!closing && !gate.locked && gate.idle(require('electron').powerMonitor.getSystemIdleTime())) enterLock();
