@@ -157,10 +157,17 @@ function createMobileActions({
     Promise.resolve().then(() => {
       if (pending !== entry || entry.state !== 'pending') return;
       dialogSlot.busy = true;
-      return Promise.resolve().then(() => confirm('Permitir ação pelo celular?',
-        detail + '. Confirme somente se foi você que pediu no celular. Cancelar ou negar não executa nada.'))
+      let asked = false;
+      return Promise.resolve().then(() => {
+        // Conferir e invocar o diálogo no mesmo passo: cancelar entre a
+        // reserva do slot e a abertura não chama confirm.
+        if (pending !== entry || entry.state !== 'pending') return;
+        asked = true;
+        return confirm('Permitir ação pelo celular?',
+          detail + '. Confirme somente se foi você que pediu no celular. Cancelar ou negar não executa nada.');
+      })
         .then(yes => {
-          if (pending !== entry || entry.state !== 'pending') return;
+          if (!asked || pending !== entry || entry.state !== 'pending') return;
           const at = tick();
           if (at === null || expire(at)) return;
           if (!isEnabled() || !isActive()) return;
@@ -171,7 +178,7 @@ function createMobileActions({
           }
           entry.state = 'approved';
         }, () => {
-          if (pending === entry && entry.state === 'pending') {
+          if (asked && pending === entry && entry.state === 'pending') {
             entry.state = 'denied';
             settle(entry, 'action-denied');
           }

@@ -376,3 +376,70 @@ test('ações: pedido cancelado antes de o diálogo abrir não abre diálogo e l
   assert.equal(f.dialogs.length, 1);
   assert.equal(f.openDialogs, 1);
 });
+
+test('ações: cancelar depois de uma única microtarefa não chama confirm e libera o slot', async () => {
+  const events = [];
+  let confirms = 0, resolveConfirm = null;
+  const actions = createMobileActions({
+    enabled: () => true, active: () => true, check: () => true, apply: () => true,
+    confirm: () => { confirms++; return new Promise(resolve => { resolveConfirm = resolve; }); },
+    audit: { record: (event, deviceId, detail) => events.push([event, deviceId, detail]) },
+    randomBytes: () => Buffer.from('0123456789abcdef')
+  });
+  const r = actions.intent({ action: 'alerts.mute', account: 0, deviceId: 'aparelho-1' });
+  assert.equal(r.ok, true);
+  // Uma única microtarefa: o slot já foi reservado, mas o diálogo ainda não abriu.
+  await Promise.resolve();
+  assert.equal(confirms, 0);
+  assert.equal(actions.cancel(), true);
+  assert.equal(actions.cancel(), false);
+  await flush();
+  assert.equal(confirms, 0);
+  assert.deepEqual(events, [
+    ['action-asked', 'aparelho-1', 'Silenciar avisos da conta 1'],
+    ['action-cancelled', 'aparelho-1', 'Silenciar avisos da conta 1']
+  ]);
+  // O slot foi liberado: o pedido seguinte abre um diálogo e conclui uma vez.
+  const next = actions.intent({ action: 'alerts.mute', account: 1, deviceId: 'aparelho-1' });
+  assert.equal(next.ok, true);
+  await flush();
+  assert.equal(confirms, 1);
+  resolveConfirm(true);
+  await flush();
+  const done = actions.confirm({ id: next.body.id, deviceId: 'aparelho-1' });
+  assert.equal(done.ok, true);
+  assert.equal(done.status, 200);
+});
+
+test('ações: erro do diálogo libera o slot e não deixa outro diálogo bloqueado', async () => {
+  for (const mode of ['throw', 'reject']) {
+    let confirms = 0, fail = true;
+    const events = [];
+    const actions = createMobileActions({
+      enabled: () => true, active: () => true, check: () => true, apply: () => true,
+      confirm: () => {
+        confirms++;
+        if (!fail) return true;
+        if (mode === 'throw') throw new Error('diálogo falhou');
+        return Promise.reject(new Error('diálogo falhou'));
+      },
+      audit: { record: (event, deviceId, detail) => events.push([event, deviceId, detail]) },
+      randomBytes: () => Buffer.from('0123456789abcdef')
+    });
+    const first = actions.intent({ action: 'alerts.mute', account: 0, deviceId: 'aparelho-1' });
+    assert.equal(first.ok, true, mode);
+    await flush();
+    assert.equal(confirms, 1, mode);
+    const denied = actions.confirm({ id: first.body.id, deviceId: 'aparelho-1' });
+    assert.equal(denied.ok, false, mode);
+    assert.equal(events.filter(([event]) => event === 'action-denied').length, 1, mode);
+    fail = false;
+    const second = actions.intent({ action: 'alerts.mute', account: 1, deviceId: 'aparelho-1' });
+    assert.equal(second.ok, true, mode);
+    await flush();
+    assert.equal(confirms, 2, mode);
+    const done = actions.confirm({ id: second.body.id, deviceId: 'aparelho-1' });
+    assert.equal(done.ok, true, mode);
+    assert.equal(done.status, 200, mode);
+  }
+});
