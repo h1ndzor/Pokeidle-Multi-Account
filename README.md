@@ -246,7 +246,7 @@ Em **Ajustes → Atualizações**, escolha **Estável** para receber só versõe
 
 **Voltar de uma versão de teste para a estável:** escolha **Estável** antes de fechar o app. A escolha fica salva nas preferências e continua valendo depois de reinstalar a estável por cima; sem escolha salva, o canal acompanha a versão instalada. Depois de reinstalar, abra **Ajustes → Atualizações** e confira o canal de novo. Mudar para **Estável** não rebaixa a versão instalada: só deixa de oferecer versões de teste na próxima verificação.
 
-O app verifica ao abrir e a cada 6 horas. Novas versões são baixadas automaticamente. A atualização pronta é instalada ao sair do app desbloqueado. Com o app bloqueado, o download fica suspenso e sair não instala.
+O app verifica ao abrir e a cada 6 horas. Novas versões são baixadas automaticamente. A atualização pronta é instalada ao sair do app desbloqueado — pelo **⬆ Atualizar**, pelo ✕ ou pela bandeja; se alguma sessão não puder ser gravada ao fechar, essa saída não instala e o registro mostra o motivo (na abertura seguinte, **Verificar** oferece a versão de novo). Uma versão cuja instalação já falhou deixa de instalar ao fechar sozinha: fica pronta para um **⬆ Atualizar** explícito. Com o app bloqueado, o download fica suspenso e sair não instala.
 
 - **⬆ Atualizar** (ou **Reiniciar agora** em Ajustes → Atualizações): o app fecha, instala em silêncio e reabre sozinho, do tamanho e na posição em que estava, em uns 30 segundos. As contas voltam logadas e caçando. Se alguma conta estiver na arena do Boss, na Torre, no Místico ou no Safari, o app pergunta antes e pode **esperar** e reiniciar sozinho quando nenhuma estiver nesses lugares (dá para cancelar a espera nas Configurações).
 
@@ -254,14 +254,15 @@ Cookies e dados locais são preservados. Quem está numa versão até a 0.4.0 ai
 
 ### Se o app não abrir depois de uma atualização
 
-Uma atualização interrompida no meio (computador desligado, antivírus, disco cheio) pode deixar a instalação incompleta. O reparo é instalar de novo por cima, do mesmo jeito:
+Uma atualização interrompida no meio (computador desligado, antivírus, disco cheio) pode deixar a instalação incompleta. O reparo é instalar de novo por cima, na versão que você quer usar — o reparo não adivinha qual era a anterior:
 
-1. Baixe o **instalador completo** da versão que você usa (o `PokeIdle Multi Setup X.Y.Z.exe` da release no GitHub, ou o [instalador online](https://github.com/h1ndzor/Pokeidle-Multi-Account/releases/latest/download/PokeIdle-Multi-Install.exe)). Confira o SHA-256 quando a release informar um.
-2. Feche o PokeIdle Multi, inclusive o ícone da bandeja. Se ele nem abrir para fechar, siga para o passo seguinte do mesmo jeito.
-3. Rode o instalador com o **mesmo usuário do Windows** e na **mesma pasta** de antes (a sugerida pelo instalador). Não precisa desinstalar antes: reinstalar por cima preserva os dados, e desinstalar pode apagar arquivos que estiverem junto do app na mesma pasta.
-4. Abra o app. Logins e preferências ficam em `%APPDATA%\PokeIdleMulti`, fora da pasta do app, e continuam valendo.
+1. Descubra a versão que você usa (o instalador que você baixou, a pasta do app ou o registro de erros de antes do problema). Se você estava numa **beta**, o [instalador online](https://github.com/h1ndzor/Pokeidle-Multi-Account/releases/latest/download/PokeIdle-Multi-Install.exe) não serve para o reparo: ele busca a última versão **estável**, não necessariamente a que estava instalada. Baixe o `PokeIdle Multi Setup X.Y.Z.exe` da release certa no GitHub e confira o SHA-256 quando a release informar um.
+2. Antes de instalar, tire da pasta do app os arquivos que você mesmo colocou lá (documentos, atalhos, backups): a troca de versão pode apagar o que estiver junto do app. Deixe backups e arquivos pessoais fora dessa pasta, como sempre.
+3. Feche o PokeIdle Multi, inclusive o ícone da bandeja. Se ele nem abrir para fechar, siga para o passo seguinte do mesmo jeito.
+4. Rode o instalador com o **mesmo usuário do Windows** e na **mesma pasta** de antes (a sugerida pelo instalador). Não precisa desinstalar antes; desinstalar pode apagar arquivos que estiverem junto do app na mesma pasta.
+5. Abra o app. Logins e preferências ficam em `%APPDATA%\PokeIdleMulti`, fora da pasta do app, e normalmente continuam valendo — a reinstalação em si não recupera logins nem configurações: se algo ficar faltando, entre nas contas de novo e refaça a preferência.
 
-Se as preferências voltarem ao padrão, veja o aviso da abertura: o app guarda o arquivo que não conseguiu ler numa cópia ao lado (`preferences.quebrado-….json`, na pasta de dados do app) e pergunta antes de começar com os padrões; os logins das contas não são tocados. A atualização não faz o app voltar para uma versão mais antiga; se uma instalação não terminar, o registro (Ajustes → Registro de erros) mostra a versão esperada e a versão que ficou.
+Se as preferências voltarem ao padrão, veja o aviso da abertura: o app suspende as gravações, pergunta antes de começar com os padrões e, quando o conteúdo dá para ser lido, guarda o original numa cópia ao lado (`preferences.quebrado-….json`, na pasta de dados do app). A cópia não é garantida — em disco cheio ou sem nome livre ela pode falhar, e o registro mostra o motivo. Os logins das contas não são tocados pela guarda. A atualização não faz o app voltar para uma versão mais antiga; se uma instalação não terminar, o registro (Ajustes → Registro de erros) mostra a versão esperada e a versão que ficou.
 
 ## Novidades da versão
 
