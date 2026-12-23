@@ -341,7 +341,8 @@ test('ponta a ponta no processo principal: na janela, o aviso fica na Atividade 
     notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: false, reminders: true },
     remote: { channel: 'off', secret: '', chat: '', types: { ...DEFAULT_TYPES } }, quietHours: { ...NIGHT }, privateAlerts: false };
   const forwarded = [];
-  const context = { gate: {locked:false}, config, silences, outing, mobileHolds: { muted: () => false }, Date: fakeDate(clock), mobile: { forward: row => forwarded.push(row) }, remote: { forward: alert => phone.push(alert) }, Notification, notifications: new Set(), closing: false,
+  const mobileHolds = require('../src/mobile-actions').createMobileHolds();
+  const context = { gate: {locked:false}, config, silences, outing, mobileHolds, Date: fakeDate(clock), mobile: { forward: row => forwarded.push(row) }, remote: { forward: alert => phone.push(alert) }, Notification, notifications: new Set(), closing: false,
     focused, focusAccount: account => focused.push(account), setTimeout: () => ({ unref() {} }) };
   vm.runInNewContext(until(main, 'function alertChannels(', '\nconst remote = createRemoteAlerts({') + '\n' + until(main, 'function showNotification(', '  notification.show();\n}') +
     '  notification.show();\n}\nglobalThis.wired = {\n' + notify + '\n' + forward + ',\n' + muted + '\n};', context);
@@ -414,15 +415,32 @@ test('ponta a ponta no processo principal: na janela, o aviso fica na Atividade 
   frame([drop]);
   await fire();
   assert.deepEqual([marks()[0], phone.length, windows.length], [true, 5, 3], 'só o Windows ligado: é segurado e marcado, e nada sai para nenhum canal durante a janela');
+  // Silêncio temporário do celular: fora da janela, segura os avisos da conta (Windows e celular), mas shiny passa.
+  clock.now = at(12, 0).getTime(); config.alerts = true; config.remote.channel = 'telegram';
+  config.remote.secret = 'enc:' + 'x'.repeat(24); config.remote.chat = '123456'; config.remote.types = { ...DEFAULT_TYPES };
+  config.accountAlerts.windows = [true, true, true, true]; config.accountAlerts.remote = [true, true, true, true]; config.notify.drop = true;
+  mobileHolds.mute(0);
+  frame([drop]);
+  await fire();
+  assert.deepEqual([marks()[0], phone.length, windows.length], [true, 5, 3], 'avisos da conta silenciada não saem nem para o Windows nem para o celular');
+  config.privateAlerts = false;
+  frame([capture('Mew', { shiny: true })]);
+  await fire();
+  assert.deepEqual([marks()[0], phone.at(-1).type, windows.at(-1).options.body], [false, 'shiny', '✨ Shiny capturado: Mew Nv 5']);
+  mobileHolds.unmute(0);
+  frame([drop]);
+  await fire();
+  assert.deepEqual([marks()[0], phone.length, windows.length], [false, 7, 5], 'sem o silêncio, o aviso volta a sair');
 });
 
 test('no processo principal, o alerta de saúde da página respeita o "Não incomodar" (fica na Atividade, marcado) e o modo privacidade', () => {
   const text = until(mainOf(), 'notify: message => {\n        if (accounts[i] !== account) return;', '      log: (kind, text, detail) =>').trim().replace(/,$/, '');
   const held = [], shown = [], asked = [], account = {}, accounts = [account];
+  const mobileHolds = require('../src/mobile-actions').createMobileHolds();
   let quiet = true;
   const config = { names: ['Principal'], alerts: true, accountAlerts: { windows: [true] } };
   // A decisão de mentira respeita o canal: só segura quando a janela vale (quiet) e o aviso sairia pelo canal recebido.
-  const context = { accounts, i: 0, account, config, mobileHolds: { muted: () => false }, quietHolds: (...args) => { asked.push(args); return quiet && args[2]; }, monitor: { held: (...args) => held.push(args) }, showNotification: (...args) => shown.push(args) };
+  const context = { accounts, i: 0, account, config, mobileHolds, quietHolds: (...args) => { asked.push(args); return quiet && args[2]; }, monitor: { held: (...args) => held.push(args) }, showNotification: (...args) => shown.push(args) };
   vm.runInNewContext('globalThis.notify = ({\n' + text + '\n}).notify;', context);
   context.notify('Página sem responder');
   assert.deepEqual([asked, held, shown], [[[0, 'quedas', true, false]], [[0, 'quedas', '⚠️ Página sem responder']], []], 'na janela: só a Atividade, marcado');
@@ -441,6 +459,13 @@ test('no processo principal, o alerta de saúde da página respeita o "Não inco
   accounts[0] = {}; // A conta já foi fechada ou recriada: o alerta antigo não faz nada.
   context.notify('Página interrompida');
   assert.deepEqual([asked.length, held.length, shown.length], [4, 1, 3]);
+  // Silêncio temporário da conta: a saúde também fica só na Atividade, marcada.
+  accounts[0] = account; mobileHolds.mute(0);
+  context.notify('Página sem responder');
+  assert.deepEqual([held.length, shown.length, held.at(-1)], [2, 3, [0, 'quedas', '⚠️ Página sem responder']]);
+  mobileHolds.unmute(0);
+  context.notify('Página sem responder');
+  assert.equal(shown.length, 4);
 });
 
 test('no processo principal, o comando do "Não incomodar" e do modo privacidade chega só pela interface principal, grava por save() e desfaz se a gravação falhar', () => {
