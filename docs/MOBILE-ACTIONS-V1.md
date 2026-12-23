@@ -21,11 +21,13 @@ Só existem quatro nomes. Qualquer outro valor é recusado sem efeito.
 | `alerts.mute` | 0–3 | Silencia os avisos daquela conta, exceto `shiny`. |
 | `alerts.unmute` | 0–3 | Retira o silêncio temporário daquela conta. |
 
-`account` é a posição 0–3 (a tela mostra “conta 1” a “conta 4”), sempre como
-string no JSON. A conta precisa estar habilitada no app, não estar em
-transição e ter view viva (webContents presente e não destruída); isso é
-conferido tanto no pedido quanto na aplicação, e a conta que quebra entre a
-aprovação e a confirmação é recusada sem efeito.
+`account` é a posição 0–3 (a tela mostra “conta 1” a “conta 4”). No corpo do
+pedido (`/api/v1/action`) e no `op` assinado vai como string `"0"`–`"3"`; nas
+respostas (202 e 200) `account` volta como número `0`–`3`. A conta precisa
+estar habilitada no app, não estar em transição e ter view viva (webContents
+presente e não destruída); isso é conferido tanto no pedido quanto na
+aplicação, e a conta que quebra entre a aprovação e a confirmação é recusada
+sem efeito.
 
 - **Hunt:** pausar só é aceito com o Auto-hunt ligado na conta (`autoHunt`) e
   sem execução reservada em andamento. A trava age sobre o que o app faria
@@ -54,7 +56,9 @@ aprovação e a confirmação é recusada sem efeito.
   desbloqueada). Ligar pede confirmação nativa no PC; cancelar mantém
   desligado; falha ao salvar desfaz a escolha. Desligar não pede diálogo.
 - Desligar o opt-in apaga o pedido pendente e recusa pedidos novos; as travas
-  já aplicadas continuam até retomar/reativar ou fechar o app.
+  já aplicadas continuam até retomar/reativar ou fechar o app. O pedido
+  pendente apagado ao desligar é registrado uma vez como “Ação recusada: opção
+  desligada”.
 - O status local ganha `actions` (booleano). Ele não autoriza nada sozinho.
 
 ## Rotas (somente POST em `/api/v1/*`)
@@ -91,13 +95,19 @@ de uso único.
 Corpo exato: `{deviceId, nonce, signature, action, account}` (todos strings).
 
 **202** `{id, action, account, summary, expiresIn}` — `id` aleatório (16 bytes
-base64url), `summary` texto fixo (ex.: “Pausar hunt automática da conta 2”),
-`expiresIn` 30 (segundos). Ao criar, o PC abre o diálogo nativo **em paralelo**:
+base64url), `account` número 0–3, `summary` texto fixo (ex.: “Pausar hunt
+automática da conta 2”), `expiresIn` 30 (segundos). Ao criar, o PC abre o
+diálogo nativo **em paralelo**:
 “Permitir ação pelo celular?” com o resumo fixo e o aviso de que cancelar ou
 negar não executa nada. A resposta do celular não espera o diálogo.
 
 Só existe **um pedido pendente por vez**. Outro pedido enquanto um está
 pendente responde 409. Vencido o prazo, o pedido some e pode ser feito outro.
+Só existe também **um diálogo nativo de ação em voo**: enquanto o diálogo
+aberto não é respondido (mesmo que o pedido já tenha vencido ou sido
+cancelado), um novo pedido responde 409 e não abre outro diálogo. Resposta
+tardia do diálogo antigo é ignorada e não aplica nada; um pedido invalidado
+antes de o diálogo abrir não abre diálogo.
 
 ### 2. Confirmar — `POST /api/v1/action/confirm`
 
@@ -107,7 +117,13 @@ Corpo exato: `{deviceId, nonce, signature, id}`.
   pode consultar de novo com novo desafio e nova assinatura. Consultar não
   aplica nem consome o pedido.
 - **200** `{state:"done", action, account}` — o PC aprovou, a condição foi
-  revalidada e o efeito foi aplicado **uma única vez**.
+  revalidada e o efeito foi aplicado **uma única vez**. Esse 200 só é
+  entregue se a autorização do aparelho ainda valer no envio. Se ela vencer
+  durante a aplicação síncrona, a ação continua aplicada uma única vez (e
+  auditada como “Ação aplicada”), mas o servidor não manda 200 nem 401 com
+  recusa: encerra a conexão sem resposta, deixando o desfecho indeterminado
+  para o celular, sem reenviar dados ao aparelho vencido. Repetir não reaplica:
+  o pedido já foi consumido.
 - **403/409** `{"error":"denied"}` — negado, vencido, de outro aparelho,
   desconhecido, opt-in desligado, estado mudou ou o efeito falhou. O pedido é
   consumido e não se repete.
@@ -128,7 +144,8 @@ Falha antes dele (condição falsa, trava que lança) não deixa efeito e respon
 recusa. Falha de atualização visual depois dele (interromper o motor, observar
 o Auto-hunt, publicar a tela) é registrada e **não** transforma a ação aplicada
 em recusa: a resposta continua 200 `done`, com uso único e auditoria de
-aplicada.
+aplicada, desde que a autorização do aparelho ainda valha na entrega (ver
+acima).
 
 ## Recusa por padrão
 
@@ -140,6 +157,15 @@ diálogo respondido depois de invalidado; condição da ação falsa ou que lan�
 efeito retornou falso ou lançou; relógio inválido. **Erro ou dado inválido
 nunca vira ação.**
 
+**Recusa com corpo só quando nada foi criado nem aplicado:** `401`, `403` ou
+`409` com `{"error":"denied"}` significa que este pedido não deixou efeito.
+Se a autorização do aparelho vencer (ou a conexão cair) depois de o pedido
+ter sido criado ou a ação aplicada, a conexão é encerrada sem resposta HTTP
+(desfecho indeterminado), sem novo `refused` na auditoria; o “Ação pedida” ou
+“Ação aplicada” já registrado é a prova local. O celular não deve supor que
+uma queda de conexão equivale a recusa nem repetir às cegas: o pedido é de
+uso único e some ao vencer.
+
 ## Auditoria (Registro de erros)
 
 Eventos fixos no mesmo registro do acesso pelo celular, com o número do
@@ -147,8 +173,17 @@ aparelho e o resumo fixo da ação (sem id do pedido, chave, assinatura, corpo
 ou endereço):
 
 - “Ação pedida · aparelho N: Pausar hunt automática da conta 2”
-- “Ação negada”, “Ação expirada” ou “Ação recusada: opção desligada”
+- “Ação negada · aparelho N: …”, “Ação expirada · aparelho N: …”, “Ação
+  cancelada · aparelho N: …” ou “Ação recusada: opção desligada · aparelho N: …”
 - “Ação aplicada · aparelho N: …” (só depois de o efeito confirmar)
+
+Cada pedido tem um único desfecho terminal na auditoria: aplicada, negada,
+expirada, cancelada ou recusada pela opção desligada. Parar o servidor cancela
+o pendente e registra “Ação cancelada”; desligar o opt-in registra “Ação
+recusada: opção desligada”; vencido o prazo, “Ação expirada”. Se o PC já havia
+negado o pedido, a negação não é repetida no cancelamento, na expiração nem na
+confirmação seguinte. O texto é sempre o resumo fixo, sem id do pedido, chave,
+assinatura, corpo ou endereço; o aparelho entra só pelo número.
 
 Tentativas de aparelho desconhecido entram só na contagem de recusas, como
 hoje. A auditoria não decide a ação: falha ao registrar não autoriza nem
@@ -161,7 +196,11 @@ desfaz um efeito.
 lista fechada, opt-in desligado, aparelho não autenticado, ação fora da lista,
 prova de snapshot em rota de ação, PC negando, diálogo com erro, pedido
 vencido, estado mudado, efeito que falha ou lança, uso único, outro aparelho,
-auditoria sem segredo e a chave local.
+auditoria sem segredo e a chave local. Também cobrem a fronteira HTTP na
+expiração da autorização durante a aplicação (conexão encerrada sem recusa
+depois do efeito único), o limite de um diálogo de ação em voo (expiração,
+parada do servidor e resposta tardia) e o registro único da invalidação
+auditada com motivo fixo.
 
 Fora desta rodada: botões na PWA; “Não incomodar” global; trocar a conta em
 foco; imagem ou toque; ações com o app bloqueado; aumento de cota ou escopo.
