@@ -2,7 +2,7 @@
 
 > **Só com um build 1.4 identificado:** este roteiro vale quando existe um build 1.4 para instalar. O `package.json` desta ponta ainda declara `1.3.0-beta.1`; se o app mostrar a 1.3 (ou outra versão anterior), não há build 1.4 aqui e este teste não se aplica — pare e relate. Downgrade e migração no Windows não foram ensaiados.
 
-Yuri, quando houver o build 1.4, instale-o por cima da 1.3 (sem apagar os dados) e confirme a versão no app. Esta versão junta a segurança das preferências, a fila de avisos revalidada e o resumo de estoque. Nada aqui controla o jogo.
+Yuri, quando houver o build 1.4, instale-o por cima da 1.3 (sem apagar os dados) e confirme a versão no app. Esta versão junta a segurança das preferências, a fila de avisos revalidada, o resumo de estoque e, opcionalmente, as ações pelo celular. Nada aqui controla o jogo.
 
 ## 1. Preferências continuam abrindo e salvando
 
@@ -31,6 +31,14 @@ Yuri, quando houver o build 1.4, instale-o por cima da 1.3 (sem apagar os dados)
 - [ ] Se ligar, espere o período; **não estranhe se nada chegar**, porque a leitura do estoque no jogo ainda não foi confirmada. Se chegar, anote o canal, o horário e o texto. Desligue a opção e reinicie o app para confirmar que ela continua desligada.
 
 **Sobre o período:** o intervalo de 6 h conta a partir do último aceite gravado. Depois de uma tentativa que falhou, a nova tentativa espera 10 minutos contados de quando a tentativa foi **marcada, antes do envio** — não de quando o erro volta. Por isso, um resultado tardio pode consumir parte ou todo esse intervalo. Se a gravação falhar, o controle fica só na memória e o resumo pode se repetir depois de reiniciar.
+
+## 5. Ações pelo celular (opcional; a PWA ainda não tem botões de ação)
+
+- [ ] Em **Ajustes → Celular**, confira a chave **Permitir ações pelo celular**: ela começa desligada e o texto ao lado explica que pausas e silêncios são temporários e pertencem ao app.
+- [ ] Ligue a chave: deve pedir confirmação nativa no PC; **Cancelar** mantém desligada e **Confirmar** liga. Feche e reabra o app: a escolha continua. Desligue: não pede confirmação e continua desligada ao reabrir.
+- [ ] Confira que ligar ou desligar essa chave não mudou as opções de Auto hunt nem de avisos (o que estava ligado continua igual).
+- [ ] Exporte em **Ajustes → Backup → Exportar configurações** e confira que o arquivo não tem `mobileActionsEnabled` (a opção fica fora do backup). Importe de volta e confira que a chave continua como estava.
+- [ ] Esta versão ainda não tem botões de ação no painel do celular: com a chave ligada, não há como pedir uma ação pelo telefone. Se aparecer algo diferente, anote. O diálogo de ação, o efeito e a auditoria em Windows, telefone e Tailscale reais seguem **não confirmados**; este roteiro não os cobre.
 
 **Se falhar:** mande a versão do app e do Windows, o passo que falhou, a hora aproximada e a mensagem exibida. Se puder, envie uma captura com nomes, endereço e dados de conta ocultos. Não envie senha, código, impressão de pareamento, chave ou o conteúdo de `preferences.json`.
 
