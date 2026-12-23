@@ -811,21 +811,36 @@ test('estoque: erro ao consultar o Não incomodar adia o resumo sem marcar pend�
   assert.equal(resumos().length, 1, 'consulta normal de volta: o período vencido sai');
 });
 
-test('estoque: hibernar/desligar a conta não perde a confirmação em trânsito nem duplica a tentativa', async () => {
+test('estoque: desligar a opção de verdade não perde a tentativa viva e a confirmação grava o último envio', async () => {
   const prefs = novoEstadoResumo();
   const resumo = createResumoEstoque({ prefs: prefs });
-  const { ler, enviados, options, estado: jogo, monitor } = estoqueSetup({ remote: { types: { estoqueResumo: true } } },
+  const { ler, enviados, options, estado: jogo } = estoqueSetup({ remote: { types: { estoqueResumo: true } } },
+    { estoqueResumo: id => ({ ligado: options.remote.types.estoqueResumo, destinoOk: () => true, ...resumo.contrato(id) }) });
+  const resumos = () => enviados.filter(e => /Estoque — /.test(e.text));
+  await ler(undefined, 'welcome');
+  await ler(jogo, 'estado', 21600000);
+  assert.equal(resumos().length, 1);
+  // Desligar o tipo de verdade (o contrato lê a opção) e ler não derruba a tentativa viva.
+  options.remote.types.estoqueResumo = false;
+  await ler(jogo, 'estado', 20000);
+  resumos()[0].confirmar(true);
+  assert.ok(prefs.estoqueResumoAt[0] > 0, 'confirmação grava o último envio ainda com a opção desligada');
+  assert.equal(prefs.estoqueResumoTentativaEm[0], 0, 'pendência limpa');
+  // Religar e avançar além da espera de retentativa (10 min) não manda outra: o período já foi confirmado.
+  options.remote.types.estoqueResumo = true;
+  await ler(jogo, 'estado', 600001);
+  assert.equal(resumos().length, 1, 'reativada, não duplica o período confirmado');
+});
+
+test('estoque: hibernar a conta (forget) não perde a confirmação em trânsito', async () => {
+  const prefs = novoEstadoResumo();
+  const resumo = createResumoEstoque({ prefs: prefs });
+  const { ler, enviados, estado: jogo, monitor } = estoqueSetup({ remote: { types: { estoqueResumo: true } } },
     { estoqueResumo: id => ({ ligado: true, destinoOk: () => true, ...resumo.contrato(id) }) });
   const resumos = () => enviados.filter(e => /Estoque — /.test(e.text));
   await ler(undefined, 'welcome');
   await ler(jogo, 'estado', 21600000);
   assert.equal(resumos().length, 1);
-  // Desligar o tipo e ler não derruba a tentativa viva; religar não manda outra.
-  options.remote.types.estoqueResumo = false;
-  await ler(jogo, 'estado', 20000);
-  options.remote.types.estoqueResumo = true;
-  await ler(jogo, 'estado', 21600000);
-  assert.equal(resumos().length, 1, 'tentativa viva não é esquecida nem duplicada');
   // A conta hiberna (forget): a confirmação que chega depois ainda grava o último envio.
   monitor.forget(0);
   resumos()[0].confirmar(true);
