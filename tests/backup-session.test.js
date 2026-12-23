@@ -33,7 +33,9 @@ const backupText = (preferencias, extra = {}) => JSON.stringify({ app: 'pokeidle
 
 // Disco em memória: arquivos por caminho, a ordem das chamadas (operação e nome do arquivo) e falhas programadas.
 function fakeDisk(files = {}) {
-  const store = new Map(Object.entries(files)), calls = [], deny = new Set();
+  const store = new Map(Object.entries(files)), calls = [], deny = new Set(), handles = new Map();
+  let nextHandle = 1;
+  const nameOf = target => (typeof target === 'number' ? handles.get(target) : target);
   const check = (op, target) => {
     calls.push(op + ' ' + path.basename(String(target)));
     if (deny.has(op)) throw Object.assign(new Error(op + ': Permission denied ' + target), { code: 'EACCES' });
@@ -45,9 +47,10 @@ function fakeDisk(files = {}) {
     statSync: target => { check('stat', target); if (!store.has(target)) throw Object.assign(new Error('ENOENT ' + target), { code: 'ENOENT' }); return { size: Buffer.byteLength(store.get(target)) }; },
     // Fiel ao fs real: arquivo ausente lança ENOENT (a leitura direta da abertura decide por esse código).
     readFileSync: target => { check('read', target); if (!store.has(target)) throw Object.assign(new Error('ENOENT ' + target), { code: 'ENOENT' }); return store.get(target); },
-    openSync: target => { if (store.has(target)) throw Object.assign(new Error('EEXIST ' + target), { code: 'EEXIST' }); check('open', target); store.set(target, ''); return 7; },
-    closeSync: () => {},
-    writeFileSync: (target, data) => { check('write', target); store.set(target, String(data)); },
+    openSync: target => { if (store.has(target)) throw Object.assign(new Error('EEXIST ' + target), { code: 'EEXIST' }); check('open', target); store.set(target, ''); const handle = nextHandle++; handles.set(handle, target); return handle; },
+    closeSync: handle => { handles.delete(handle); },
+    // Escrita pelo descritor aberto (o save e o writeAtomic gravam pelo fd, não reabrem pelo nome).
+    writeFileSync: (target, data) => { const name = nameOf(target); check('write', name); store.set(name, String(data)); },
     copyFileSync: (from, to) => { check('copy', to); store.set(to, store.get(from)); },
     renameSync: (from, to) => { check('rename', to); store.set(to, store.get(from)); store.delete(from); },
     rmSync: target => { check('rm', target); store.delete(target); }
@@ -259,14 +262,14 @@ test('pin: depois de aplicar, gravar mantém o backup por cima da memória, meno
 
 test('no processo principal, salvar passa pelo que a sessão do backup decidir: depois de aplicar, o backup fica por cima da memória', () => {
   const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
-  const start = main.indexOf('function save() {');
-  assert.ok(start > 0);
+  const start = main.indexOf('function save() {'), end = main.indexOf('// Pasta de Downloads', start);
+  assert.ok(start > 0 && end > start);
   const file = '/dados/pokeidle/preferences.json', disk = fakeDisk();
   const config = { names: ['Na memória', 'B', 'C', 'D'], economy: false, remote: { secret: CIPHER }, window: null };
   const context = { profiles: require('../src/performance-profiles'), fs: disk, path, configPath: file, config, crypto: require('node:crypto'), appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory },
     // Guarda liberada: neste teste a leitura da abertura foi boa; a recusa é da abertura com arquivo ruim.
     prefsGuard: { canSave: () => true }, prefsRefusalLogged: false, describe: () => 'x' };
-  vm.runInNewContext(main.slice(start, main.indexOf('\n}\n', start) + 3), context);
+  vm.runInNewContext(main.slice(start, end), context);
   const saved = () => JSON.parse(disk.store.get(file));
   context.save();
   assert.deepEqual(saved(), config, 'sem backup aplicado, grava a memória como sempre');
@@ -367,7 +370,7 @@ test('"Reiniciar agora" do backup manda os cookies das contas para o disco antes
 
 // O carregamento das preferências do src/main.js (valores padrão e leitura do preferences.json), rodado como está sobre o disco
 // falso: é o que acontece quando o app reinicia. Devolve a configuração carregada.
-function loadMain(disk) {
+function loadMain(disk, extra = {}) {
   const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
   const start = main.indexOf('let config = {'), tail = 'if (config.accountCount === 3) config.enabled[3] = false;';
   const end = main.indexOf(tail, start);
@@ -386,10 +389,24 @@ function loadMain(disk) {
     normalizeViewMode: layout.normalizeViewMode, normalizeConfig: require('../src/twitch-farm').normalizeConfig, normalizeLight: require('../src/light-mode').normalizeLight,
     normalizePinned: require('../src/light-mode').normalizePinned, sanitizeTasks: require('../src/objectives').sanitizeTasks, browserIds: require('../src/browser-links').browserIds,
     TORRE_TARGETS: torre.TARGETS, validHour: torre.validHour, ENTRY_HOUR: torre.ENTRY_HOUR, TORRE_REMIND_HOUR: torre.REMIND_HOUR,
-    REMOTE_DEFAULT_TYPES: require('../src/remote-alerts').DEFAULT_TYPES, REMOTE_CHANNELS: require('../src/remote-alerts').CHANNELS };
+    REMOTE_DEFAULT_TYPES: require('../src/remote-alerts').DEFAULT_TYPES, REMOTE_CHANNELS: require('../src/remote-alerts').CHANNELS, ...extra };
   vm.runInNewContext(main.slice(start, end + tail.length) + '\nglobalThis.loaded = config;', context); // \`let\` no topo do script não vira propriedade do contexto.
   return JSON.parse(JSON.stringify(context.loaded));
 }
+
+test('abertura: erro tardio no carregamento não aplica meia carga e suspende com o original preservado', () => {
+  const prefs = { ...onDisk(), alerts: false, economy: true, names: ['Nova 1', 'Nova 2', 'Nova 3', 'Nova 4'] };
+  const disk = fakeDisk({ [FILE]: JSON.stringify(prefs) });
+  const lines = [];
+  const profiles = { ...require('../src/performance-profiles'), active: () => { throw Error('falha tardia'); } };
+  const loaded = loadMain(disk, { profiles, appLog: { error: (...a) => lines.push(a.join(' ')), info() {}, warn() {} } });
+  assert.equal(loaded.alerts, true, 'campo lido antes do erro não fica meio carregado: volta ao padrão');
+  assert.deepEqual(loaded.names, ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4']);
+  assert.equal(loaded.economy, false);
+  assert.ok(lines.some(line => line.includes('Uma chave das preferências não pôde ser aplicada') && line.includes('falha tardia')));
+  assert.equal(disk.store.get(FILE), JSON.stringify(prefs), 'o original continua no lugar, intacto');
+  assert.ok([...disk.store.keys()].some(name => name.includes('.quebrado-')), 'o original foi preservado na cópia');
+});
 
 test('ponta a ponta: o que o backup exporta e aplica passa pelo carregamento real das preferências (src/main.js) quando o app reinicia', () => {
   // Duas máquinas: a que exporta (A) e a que recebe o backup (B). Cada uma com os próprios segredos e dados.
