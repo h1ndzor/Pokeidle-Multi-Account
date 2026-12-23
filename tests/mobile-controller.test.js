@@ -128,13 +128,14 @@ async function pair(f) {
   assert.equal(pending.code, undefined);
   const { id, fingerprint } = pending;
   const approve = { id, fingerprint, approve: true };
-  async function proof() {
-    const { data: { nonce } } = await post(port, 'challenge', { deviceId, op: 'snapshot' });
-    const bytes = Buffer.from(['pokeidle-mobile-v1', origin, deviceId, 'snapshot', nonce].join('\n'));
+  async function proofOp(op) {
+    const { data: { nonce } } = await post(port, 'challenge', { deviceId, op });
+    const bytes = Buffer.from(['pokeidle-mobile-v1', origin, deviceId, op, nonce].join('\n'));
     const signature = crypto.sign('sha256', bytes, { key: keys.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
     return { deviceId, nonce, signature };
   }
-  return { port, approve, proof, secrets: [deviceId, ticket.code, publicKey, fingerprint] };
+  const proof = () => proofOp('snapshot');
+  return { port, approve, proof, proofOp, secrets: [deviceId, ticket.code, publicKey, fingerprint] };
 }
 
 test('celular: confirmação nativa no código e aprovação; negação e troca de impressão', async t => {
@@ -164,7 +165,7 @@ test('celular: ponta a ponta assinada, status mínimo, auditoria e eventos sem c
   const status = await f.run('pair-approve', approve);
   assert.equal(f.dialogs.length, 3);
   assert.deepEqual(Object.keys(status.devices[0]), ['id','issuedAt','lastUsedAt','expiresAt']);
-  assert.deepEqual(Object.keys(status), ['available','enabled','origin','port','devices','pair']);
+  assert.deepEqual(Object.keys(status), ['available','enabled','origin','port','devices','pair','actions']);
   const at = Date.now();
   controller.forward({ ...event, at: 0 });
   controller.forward({ ...event, at });
@@ -409,4 +410,71 @@ test('celular: conta e live sem preload ou integração Node', () => {
     assert.match(block, /sandbox: true/);
     assert.doesNotMatch(block, /preload/);
   }
+});
+
+test('ações: desligadas por padrão; opt-in próprio pede confirmação no PC, salva e desfaz se falhar', async t => {
+  const saves = [];
+  let fail = false;
+  const f = fixture(t, { save() { saves.push(1); if (fail) throw new Error('disco cheio'); } });
+  const { validCommand } = require('../src/mobile-policy');
+  assert.equal(validCommand('mobile-actions-opt-in', true), true);
+  assert.equal(validCommand('mobile-actions-opt-in', false), true);
+  for (const bad of [undefined, null, 'true', 1, {}]) assert.equal(validCommand('mobile-actions-opt-in', bad), false);
+  assert.equal(allowed('ui', 'mobile-actions-opt-in', true), true);
+  assert.equal(allowed('game', 'mobile-actions-opt-in', true), false);
+  assert.equal((await f.run('status')).actions, false);
+  // Cancelar o diálogo não liga nem salva.
+  f.yes = false;
+  await assert.rejects(f.run('actions-opt-in', true));
+  assert.equal(f.config.mobileActionsEnabled, undefined);
+  assert.equal(saves.length, 0);
+  // Confirmar no PC liga e grava; perguntar de novo com o mesmo valor não repete.
+  f.yes = true;
+  const on = await f.run('actions-opt-in', true);
+  assert.equal(on.actions, true);
+  assert.equal(f.config.mobileActionsEnabled, true);
+  assert.equal(saves.length, 1);
+  assert.equal((await f.run('actions-opt-in', true)).actions, true);
+  assert.equal(saves.length, 1);
+  // Falha de disco desfaz a escolha em memória.
+  await f.run('actions-opt-in', false);
+  assert.equal(f.config.mobileActionsEnabled, false);
+  fail = true;
+  await assert.rejects(f.run('actions-opt-in', true));
+  assert.equal(f.config.mobileActionsEnabled, false);
+  // Desligar não pede diálogo e grava.
+  fail = false;
+  const before = f.dialogs.length;
+  assert.equal((await f.run('actions-opt-in', false)).actions, false);
+  assert.equal(f.dialogs.length, before);
+});
+
+test('ações: pelo servidor do controlador, opt-in desligado recusa; ligado executa após o PC confirmar', async t => {
+  const applied = [], asked = [];
+  const f = fixture(t, {
+    actionCheck: (action, account) => { asked.push([action, account]); return action === 'hunt.pause' && account === 0; },
+    actionApply: (action, account) => { applied.push([action, account]); return true; }
+  });
+  f.yes = true;
+  const { port, proofOp, approve } = await pair(f);
+  await f.run('pair-approve', approve);
+  const { intentOp, confirmOp } = require('../src/mobile-actions');
+  const sendAction = async () => {
+    const signed = await proofOp(intentOp('hunt.pause', 0));
+    return post(port, 'action', { ...signed, action: 'hunt.pause', account: '0' });
+  };
+  const off = await sendAction();
+  assert.equal(off.status, 403);
+  assert.deepEqual([asked, applied, f.config.mobileActionsEnabled], [[], [], undefined]);
+  // Liga o opt-in com confirmação nativa no PC.
+  await f.run('actions-opt-in', true);
+  const created = await sendAction();
+  assert.equal(created.status, 202);
+  const ticket = created.data;
+  await new Promise(resolve => setImmediate(resolve));
+  const signedConfirm = await proofOp(confirmOp(ticket.id));
+  const result = await post(port, 'action/confirm', { ...signedConfirm, id: ticket.id });
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.data, { state: 'done', action: 'hunt.pause', account: 0 });
+  assert.deepEqual(applied, [['hunt.pause', 0]]);
 });

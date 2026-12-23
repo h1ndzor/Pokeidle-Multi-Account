@@ -1,0 +1,219 @@
+'use strict';
+
+// Ações nomeadas do celular: lista fechada, opt-in desligado por padrão,
+// confirmação no PC, uso único, validade e recusa por padrão.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  LABELS, NAMES, validAction, intentOp, confirmOp, parseIntentOp, parseConfirmOp,
+  validOp, summary, createMobileHolds, createMobileActions
+} = require('../src/mobile-actions');
+
+const id = 'MDEyMzQ1Njc4OWFiY2RlZg'; // 22 caracteres, igual ao randomBytes do fixture
+
+function fixture(opts = {}) {
+  const events = [], dialogs = [];
+  let answer = opts.answer ?? true, time = 1000, huge = false, checks = 0, applies = 0;
+  let enabled = opts.enabled ?? false, active = opts.active ?? true;
+  const state = { action: 'hunt.pause', account: 1, okCheck: true, okApply: true, throwCheck: false, throwApply: false };
+  const actions = createMobileActions({
+    enabled: () => enabled,
+    active: () => active,
+    check: () => { checks++; if (state.throwCheck) throw new Error('check'); return state.okCheck; },
+    apply: () => { applies++; if (state.throwApply) throw new Error('apply'); return state.okApply; },
+    confirm: (message, detail) => { dialogs.push([message, detail]); return answer; },
+    audit: { record: (event, device, detail) => events.push([event, device, detail]) },
+    now: () => (huge ? Number.MAX_SAFE_INTEGER + 1 : time),
+    randomBytes: () => Buffer.from('0123456789abcdef')
+  });
+  return {
+    actions, events, dialogs, state,
+    set enabled(v) { enabled = v; }, get enabled() { return enabled; },
+    set active(v) { active = v; }, get active() { return active; },
+    set answer(v) { answer = v; },
+    advance(ms) { time += ms; },
+    set huge(v) { huge = v; },
+    get checks() { return checks; }, get applies() { return applies; }
+  };
+}
+const flush = () => new Promise(resolve => setImmediate(resolve));
+const ask = (f, action = 'hunt.pause', account = 1) => f.actions.intent({ action, account, deviceId: 'aparelho-1' });
+const confirm = (f, extra = {}) => f.actions.confirm({ id, deviceId: 'aparelho-1', ...extra });
+
+test('ações: lista fechada, rótulos fixos e operações assinadas', () => {
+  assert.deepEqual(NAMES, ['hunt.pause', 'hunt.resume', 'alerts.mute', 'alerts.unmute']);
+  assert.deepEqual(Object.keys(LABELS), NAMES);
+  for (const action of NAMES) {
+    for (let account = 0; account < 4; account++) {
+      assert.equal(validAction(action, account), true);
+      assert.equal(intentOp(action, account), 'acao-intencao/' + action + '/' + account);
+      assert.deepEqual(parseIntentOp(intentOp(action, account)), { action, account });
+      assert.equal(validOp(intentOp(action, account)), true);
+    }
+  }
+  for (const [action, account] of [['hunt.pause', 4], ['hunt.pause', -1], ['hunt.pause', 1.5], ['hunt.pause', '1'],
+    ['hunt.stop', 1], ['', 1], [null, 1], ['__proto__', 1], ['constructor', 0]]) {
+    assert.equal(validAction(action, account), false);
+    assert.equal(intentOp(action, account), null);
+  }
+  assert.equal(confirmOp(id), 'acao-confirmar/' + id);
+  assert.equal(parseConfirmOp(confirmOp(id)), id);
+  assert.equal(validOp('acao-confirmar/' + id), true);
+  for (const op of ['', 'snapshot ', 'acao-intencao/hunt.pause/9', 'acao-intencao/hunt.pause/1 ',
+    'acao-confirmar/curto', 'acao-confirmar/' + id + 'x', null, {}, 1]) assert.equal(validOp(op), false);
+  assert.equal(summary('alerts.mute', 2), 'Silenciar avisos da conta 3');
+  assert.equal(summary('hunt.resume', 9), '');
+  assert.equal(summary('outro', 1), '');
+});
+
+test('ações: recusa por padrão — opt-in desligado não cria pedido, não abre diálogo e não age', async () => {
+  const f = fixture();
+  const r = await ask(f);
+  assert.equal(r.ok, false);
+  assert.equal(r.status, 403);
+  assert.equal(f.dialogs.length, 0);
+  assert.equal(f.applies, 0);
+  assert.deepEqual(f.events, [['action-off', 'aparelho-1', 'Pausar hunt automática da conta 2']]);
+  assert.equal((await confirm(f)).ok, false);
+});
+
+test('ações: ação fora da lista ou conta inválida é recusada mesmo com opt-in ligado', async () => {
+  const f = fixture({ enabled: true });
+  for (const [action, account] of [['hunt.stop', 1], ['alerts.mute', 4], ['alerts.mute', '1'], ['', 0], ['__proto__', 0]]) {
+    const r = await f.actions.intent({ action, account, deviceId: 'aparelho-1' });
+    assert.equal(r.ok, false);
+    assert.equal(r.status, 403);
+  }
+  assert.equal(f.dialogs.length, 0);
+  assert.equal(f.applies, 0);
+  assert.ok(f.events.every(([event]) => event === 'action-denied'));
+});
+
+test('ações: condição falsa, exceção na checagem ou relógio inválido não viram ação', async () => {
+  const f = fixture({ enabled: true });
+  f.state.okCheck = false;
+  assert.equal((await ask(f)).ok, false);
+  f.state.okCheck = true; f.state.throwCheck = true;
+  assert.equal((await ask(f)).ok, false);
+  f.state.throwCheck = false; f.huge = true;
+  assert.equal((await ask(f)).ok, false);
+  assert.equal(f.dialogs.length, 0);
+  assert.equal(f.applies, 0);
+});
+
+test('ações: PC nega ou diálogo lança erro — nada é aplicado', async () => {
+  const f = fixture({ enabled: true, answer: false });
+  assert.equal((await ask(f)).ok, true);
+  await flush();
+  assert.equal((await confirm(f)).ok, false);
+  assert.equal(f.applies, 0);
+  assert.ok(f.events.some(([event]) => event === 'action-denied'));
+  const failing = createMobileActions({
+    enabled: () => true, active: () => true, check: () => true, apply: () => { throw new Error('não devia aplicar'); },
+    confirm: () => { throw new Error('diálogo falhou'); }, audit: { record: () => {} }, randomBytes: () => Buffer.from('0123456789abcdef')
+  });
+  const r = failing.intent({ action: 'alerts.mute', account: 0, deviceId: 'aparelho-1' });
+  assert.equal(r.ok, true);
+  await flush();
+  assert.equal(failing.confirm({ id: r.body.id, deviceId: 'aparelho-1' }).ok, false);
+});
+
+test('ações: sem opt-in ou sem sessão viva, o pedido nem nasce', async () => {
+  for (const opts of [{ enabled: false }, { enabled: true, active: false }]) {
+    const f = fixture(opts);
+    const r = await ask(f);
+    assert.equal(r.ok, false);
+    assert.equal(r.status, 403);
+    assert.equal(f.dialogs.length, 0);
+    assert.equal(f.applies, 0);
+  }
+});
+
+test('ações: aprovada no PC, confirmada uma vez e aplicada uma única vez', async () => {
+  const f = fixture({ enabled: true });
+  const r = await ask(f);
+  assert.equal(r.ok, true);
+  assert.equal(r.status, 202);
+  assert.deepEqual(r.body, { id, action: 'hunt.pause', account: 1,
+    summary: 'Pausar hunt automática da conta 2', expiresIn: 30 });
+  assert.equal(f.applies, 0);
+  const early = await confirm(f);
+  assert.equal(early.status, 202);
+  assert.deepEqual(early.body, { state: 'pending', expiresIn: 30 });
+  await flush();
+  assert.equal(f.dialogs.length, 1);
+  assert.match(f.dialogs[0][0], /Permitir ação pelo celular\?/);
+  assert.match(f.dialogs[0][1], /Pausar hunt automática da conta 2/);
+  assert.equal(f.applies, 0);
+  const done = await confirm(f);
+  assert.equal(done.ok, true);
+  assert.equal(done.status, 200);
+  assert.deepEqual(done.body, { state: 'done', action: 'hunt.pause', account: 1 });
+  assert.equal(f.applies, 1);
+  assert.ok(f.events.some(([event]) => event === 'action-asked'));
+  assert.ok(f.events.some(([event]) => event === 'action-done'));
+  const again = await confirm(f);
+  assert.equal(again.ok, false);
+  assert.equal(f.applies, 1);
+});
+
+test('ações: pedido vence em 30 s, id de outro aparelho não confirma e novo pedido espera o anterior', async () => {
+  const f = fixture({ enabled: true });
+  const r = await ask(f);
+  await flush();
+  assert.notEqual((await confirm(f, { deviceId: 'aparelho-2' })).ok, true);
+  const second = await ask(f, 'alerts.mute', 0);
+  assert.equal(second.ok, false);
+  assert.equal(second.status, 409);
+  f.advance(30_000);
+  const late = await confirm(f);
+  assert.equal(late.ok, false);
+  assert.equal(late.status, 409);
+  assert.equal(f.applies, 0);
+  assert.ok(f.events.some(([event]) => event === 'action-expired'));
+  // Depois de vencer, outro pedido pode ser feito.
+  assert.equal((await ask(f, 'alerts.mute', 0)).ok, true);
+});
+
+test('ações: estado mudou ou efeito falhou depois do PC — recusa sem repetir e consome o pedido', async () => {
+  for (const change of ['check', 'apply-false', 'apply-throw']) {
+    const f = fixture({ enabled: true });
+    const r = await ask(f);
+    await flush();
+    if (change === 'check') f.state.okCheck = false;
+    if (change === 'apply-false') f.state.okApply = false;
+    if (change === 'apply-throw') f.state.throwApply = true;
+    const c = await confirm(f);
+    assert.equal(c.ok, false);
+    assert.equal(c.status, 409);
+    assert.ok(f.applies <= 1);
+    assert.equal((await confirm(f)).ok, false);
+    assert.ok(!f.events.some(([event]) => event === 'action-done'));
+  }
+});
+
+test('ações: travas temporárias são só em memória, por conta válida e independentes', () => {
+  const h = createMobileHolds();
+  for (const account of [null, undefined, -1, 4, 1.5, '0']) {
+    assert.equal(h.paused(account), false);
+    assert.equal(h.muted(account), false);
+    assert.equal(h.pause(account), false);
+    assert.equal(h.mute(account), false);
+    assert.equal(h.resume(account), false);
+    assert.equal(h.unmute(account), false);
+  }
+  assert.equal(h.pause(0), true);
+  assert.equal(h.pause(0), false);
+  assert.equal(h.paused(0), true);
+  assert.equal(h.paused(1), false);
+  assert.equal(h.muted(0), false);
+  assert.equal(h.mute(0), true);
+  assert.equal(h.mute(0), false);
+  assert.equal(h.paused(0), true);
+  assert.equal(h.resume(0), true);
+  assert.equal(h.muted(0), true);
+  assert.equal(h.paused(0), false);
+  assert.equal(h.unmute(0), true);
+  assert.equal(h.muted(0), false);
+  assert.equal(h.resume(0), false);
+});

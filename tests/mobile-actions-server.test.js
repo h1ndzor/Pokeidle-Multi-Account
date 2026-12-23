@@ -1,0 +1,207 @@
+'use strict';
+
+// POST /api/v1/action e /api/v1/action/confirm no servidor real: mesma
+// autenticação por aparelho, assinatura ligada à ação e à conta, confirmação
+// no PC, uso único e recusa por padrão.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const http = require('node:http');
+const { createMobileServer } = require('../src/mobile-server');
+const { createMobileAudit } = require('../src/mobile-audit');
+const { createMobileAuth } = require('../src/mobile-auth');
+const { createMobileActions, intentOp, confirmOp } = require('../src/mobile-actions');
+
+const host = 'pc.example:8443';
+const origin = 'https://' + host;
+const headers = { Host: host, Origin: origin, 'Content-Type': 'application/json' };
+const denied = '{"error":"denied"}';
+const ACTION = '/api/v1/action';
+const CONFIRM = '/api/v1/action/confirm';
+
+async function setup(t, { enabled = true } = {}) {
+  const logs = [], dialogs = [], applied = [];
+  let time = 0, enabledNow = enabled, resolveDialog = null;
+  const audit = createMobileAudit({ appLog: { info: (...a) => logs.push(a), warn: (...a) => logs.push(a) } });
+  const gate = { locked: false, generation: 0 };
+  const auth = createMobileAuth({ origin, now: () => time, monotonic: () => time, audit });
+  const actions = createMobileActions({
+    enabled: () => enabledNow,
+    active: () => true,
+    check: () => true,
+    apply: (action, account) => { applied.push([action, account]); return true; },
+    confirm: (message, detail) => { dialogs.push([message, detail]); return new Promise(resolve => { resolveDialog = resolve; }); },
+    audit, now: () => time, randomBytes: () => Buffer.from('0123456789abcdef')
+  });
+  const server = createMobileServer({ origin, audit, auth, actions, monotonic: () => time, state: () => gate, snapshot: () => ({}) });
+  t.after(async () => { await server.close(); assert.ok(logs.every(([source]) => source === 'celular')); });
+  const port = await server.start();
+  function call(path, body, method = body === undefined ? 'GET' : 'POST') {
+    return new Promise((resolve, reject) => {
+      const req = http.request({ host: '127.0.0.1', port, path, method, agent: false, headers }, res => {
+        let text = ''; res.setEncoding('utf8');
+        res.on('data', chunk => { text += chunk; });
+        res.on('end', () => resolve({ status: res.statusCode, text }));
+      });
+      req.on('error', reject);
+      req.end(body === undefined ? undefined : JSON.stringify(body));
+    });
+  }
+  async function phone() {
+    const keys = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const publicKey = keys.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url');
+    const { code } = auth.openPair();
+    const paired = await call('/api/v1/pair', { code, publicKey });
+    assert.equal(paired.status, 202);
+    const { deviceId } = JSON.parse(paired.text);
+    assert.equal(auth.decide(deviceId, true), true);
+    async function proof(op, extra = {}) {
+      const challenge = await call('/api/v1/challenge', { deviceId, op });
+      if (challenge.status !== 200) return { challenge, body: null };
+      const { nonce } = JSON.parse(challenge.text);
+      const message = ['pokeidle-mobile-v1', origin, deviceId, op, nonce].join('\n');
+      const signature = crypto.sign('sha256', Buffer.from(message),
+        { key: keys.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+      return { challenge, body: { deviceId, nonce, signature, ...extra } };
+    }
+    return { deviceId, keys, publicKey, proof };
+  }
+  return { call, phone, audit, actions, logs, dialogs, applied, auth,
+    setEnabled: v => { enabledNow = v; }, advance: ms => { time += ms; },
+    answer: yes => { const r = resolveDialog; resolveDialog = null; assert.ok(r, 'o diálogo do PC abriu'); r(yes); },
+    get resolveDialog() { return resolveDialog; } };
+}
+
+const flush = () => new Promise(resolve => setImmediate(resolve));
+
+test('ações: sem actions no servidor, rota responde 403 e não existe efeito', async t => {
+  const logs = [];
+  const audit = createMobileAudit({ appLog: { info: (...a) => logs.push(a), warn: (...a) => logs.push(a) } });
+  let time = 0;
+  const auth = createMobileAuth({ origin, now: () => time, monotonic: () => time, audit });
+  const server = createMobileServer({ origin, audit, auth, monotonic: () => time, state: () => ({ locked: false, generation: 0 }), snapshot: () => ({}) });
+  t.after(() => server.close());
+  const port = await server.start();
+  const result = await new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: ACTION, method: 'POST', agent: false, headers }, res => {
+      let text = ''; res.on('data', c => { text += c; }); res.on('end', () => resolve({ status: res.statusCode, text }));
+    });
+    req.on('error', reject); req.end('{}');
+  });
+  assert.equal(result.status, 403);
+  assert.equal(result.text, denied);
+});
+
+test('ações: opt-in desligado, aparelho não autenticado, ação fora da lista e GET são recusados sem efeito', async t => {
+  const f = await setup(t, { enabled: false });
+  const p = await f.phone();
+  // Opt-in desligado: o pedido assinado chega, mas não cria diálogo nem ação.
+  const off = await p.proof(intentOp('hunt.pause', 0), { action: 'hunt.pause', account: '0' });
+  assert.equal(off.challenge.status, 200);
+  const offRes = await f.call(ACTION, off.body);
+  assert.equal(offRes.status, 403); assert.equal(offRes.text, denied);
+  assert.equal(f.dialogs.length + f.applied.length, 0);
+  // Aparelho que não está pareado (id válido, sem estado): desafio é descartado e a prova falha.
+  const stranger = 'AAAAAAAAAAAAAAAAAAAAAA';
+  const strangerBody = { deviceId: stranger, nonce: 'A'.repeat(43), signature: 'A'.repeat(86), action: 'hunt.pause', account: '0' };
+  const strangerRes = await f.call(ACTION, strangerBody);
+  assert.equal(strangerRes.status, 401); assert.equal(strangerRes.text, denied);
+  // Ação fora da lista nem ganha desafio; trocar a ação depois do desafio não aproveita a assinatura.
+  const badChallenge = await f.call('/api/v1/challenge', { deviceId: p.deviceId, op: 'acao-intencao/hunt.stop/0' });
+  assert.equal(badChallenge.status, 400);
+  const signed = await p.proof(intentOp('hunt.pause', 0));
+  const switched = await f.call(ACTION, { ...signed.body, action: 'hunt.stop', account: '0' });
+  assert.equal(switched.status, 403);
+  // Assinatura de snapshot não serve para ação, nem a de ação para snapshot.
+  const snap = await p.proof('snapshot');
+  const wrong = await f.call(ACTION, { ...snap.body, action: 'hunt.pause', account: '0' });
+  assert.equal(wrong.status, 401);
+  // Só POST na rota de ação.
+  const get = await f.call(ACTION);
+  assert.equal(get.status, 405);
+  assert.equal(f.dialogs.length + f.applied.length, 0);
+});
+
+test('ações: pedido assinado, confirmação no PC, uso único, auditoria e limites de tempo', async t => {
+  const f = await setup(t);
+  const p = await f.phone();
+  const { deviceId } = p;
+  // 1. Pedido de pausa.
+  const intent = await p.proof(intentOp('hunt.pause', 1), { action: 'hunt.pause', account: '1' });
+  const created = await f.call(ACTION, intent.body);
+  assert.equal(created.status, 202);
+  const ticket = JSON.parse(created.text);
+  assert.deepEqual(ticket, { id: 'MDEyMzQ1Njc4OWFiY2RlZg', action: 'hunt.pause', account: 1,
+    summary: 'Pausar hunt automática da conta 2', expiresIn: 30 });
+  await flush();
+  assert.equal(f.dialogs.length, 1);
+  assert.match(f.dialogs[0][1], /Pausar hunt automática da conta 2/);
+  assert.deepEqual(f.applied, []);
+  // 2. Ainda sem resposta do PC: 202 pendente (não age).
+  const pending = await p.proof(confirmOp(ticket.id), { id: ticket.id });
+  const waiting = await f.call(CONFIRM, pending.body);
+  assert.equal(waiting.status, 202);
+  assert.deepEqual(JSON.parse(waiting.text), { state: 'pending', expiresIn: 30 });
+  assert.deepEqual(f.applied, []);
+  // 3. Outro aparelho não confirma o pedido.
+  const other = await f.phone();
+  const stolen = await other.proof(confirmOp(ticket.id), { id: ticket.id });
+  const stolenRes = await f.call(CONFIRM, stolen.body);
+  assert.equal(stolenRes.status, 409);
+  assert.deepEqual(f.applied, []);
+  // 4. PC aprova; a confirmação do dono aplica uma única vez.
+  f.answer(true);
+  await flush();
+  assert.deepEqual(f.applied, []);
+  const done = await p.proof(confirmOp(ticket.id), { id: ticket.id });
+  const applied = await f.call(CONFIRM, done.body);
+  assert.equal(applied.status, 200);
+  assert.deepEqual(JSON.parse(applied.text), { state: 'done', action: 'hunt.pause', account: 1 });
+  assert.deepEqual(f.applied, [['hunt.pause', 1]]);
+  // 5. Repetir a confirmação (novo desafio e prova válidos) não repete a ação.
+  const again = await p.proof(confirmOp(ticket.id), { id: ticket.id });
+  const repeated = await f.call(CONFIRM, again.body);
+  assert.equal(repeated.status, 409);
+  assert.deepEqual(f.applied, [['hunt.pause', 1]]);
+  // 6. Auditoria registra nomes fixos, sem id do pedido, aparelho nem assinatura.
+  const audit = JSON.stringify(f.logs);
+  assert.match(audit, /Ação pedida · aparelho 1: Pausar hunt automática da conta 2/);
+  assert.match(audit, /Ação aplicada · aparelho 1: Pausar hunt automática da conta 2/);
+  assert.ok(!audit.includes(ticket.id));
+  assert.ok(!audit.includes(deviceId));
+  for (const secret of [deviceId, p.publicKey, done.body.signature])
+    assert.ok(!JSON.stringify([created.text, waiting.text, applied.text, repeated.text]).includes(secret));
+});
+
+test('ações: PC nega e pedido vence em 30 s — nada é aplicado; falha na assinatura não consome efeito', async t => {
+  const f = await setup(t);
+  const p = await f.phone();
+  const intent = await p.proof(intentOp('alerts.mute', 0), { action: 'alerts.mute', account: '0' });
+  const created = await f.call(ACTION, intent.body);
+  assert.equal(created.status, 202);
+  const ticket = JSON.parse(created.text);
+  await flush();
+  f.answer(false);
+  await flush();
+  const deniedConfirm = await p.proof(confirmOp(ticket.id), { id: ticket.id });
+  const deniedRes = await f.call(CONFIRM, deniedConfirm.body);
+  assert.equal(deniedRes.status, 403);
+  assert.deepEqual(f.applied, []);
+  // Pedido novo, agora expirado antes da confirmação.
+  const second = await p.proof(intentOp('alerts.mute', 0), { action: 'alerts.mute', account: '0' });
+  const created2 = await f.call(ACTION, second.body);
+  assert.equal(created2.status, 202);
+  const ticket2 = JSON.parse(created2.text);
+  await flush();
+  f.answer(true);
+  await flush();
+  f.advance(30_000);
+  const old = await p.proof(confirmOp(ticket2.id), { id: ticket2.id });
+  const oldRes = await f.call(CONFIRM, old.body);
+  assert.equal(oldRes.status, 409);
+  assert.deepEqual(f.applied, []);
+  const audit = JSON.stringify(f.logs);
+  assert.match(audit, /Ação negada/);
+  assert.match(audit, /Ação expirada/);
+  assert.ok(!audit.includes(ticket.id) && !audit.includes(ticket2.id));
+});

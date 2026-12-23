@@ -4,6 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
+const { intentOp, confirmOp } = require('./mobile-actions');
 
 const MAX_BODY = 4096;
 const MINUTE = 60_000;
@@ -28,7 +29,8 @@ const FILES = [
   ['icon-192.png', 'image/png'],
   ['icon-512.png', 'image/png']
 ];
-const API = new Set(['/api/v1/pair', '/api/v1/challenge', '/api/v1/snapshot']);
+const ACTION = '/api/v1/action', ACTION_CONFIRM = '/api/v1/action/confirm';
+const API = new Set(['/api/v1/pair', '/api/v1/challenge', '/api/v1/snapshot', ACTION, ACTION_CONFIRM]);
 
 // Todos os campos v1 são strings sem ":" (inclusive os nomes). Contar os
 // separadores antes de JSON.parse descartar chaves repetidas, mesmo escapadas.
@@ -42,13 +44,15 @@ function parse(buffer) {
 }
 
 function createMobileServer({
-  origin, auth, state, snapshot, audit, monotonic = () => performance.now(),
+  origin, auth, state, snapshot, audit, actions = null, monotonic = () => performance.now(),
   assetsDir = path.join(__dirname, 'mobile-web'),
   listen = server => server.listen(0, '127.0.0.1')
 }) {
   if (![state, snapshot, audit?.record, audit?.flush, auth?.disable, auth?.invalidatePending,
         auth?.setLocked, auth?.list, auth?.pair, auth?.challenge, auth?.verify, monotonic]
-      .every(fn => typeof fn === 'function')) throw new TypeError('Dependência móvel inválida');
+      .every(fn => typeof fn === 'function') ||
+      (actions !== null && !(typeof actions?.intent === 'function' && typeof actions?.confirm === 'function')))
+    throw new TypeError('Dependência móvel inválida');
   const url = new URL(origin);
   if (url.protocol !== 'https:' || url.origin !== origin || !url.host || url.port === '0')
     throw new TypeError('Origem móvel inválida');
@@ -152,6 +156,27 @@ function createMobileServer({
         if (req.rawTrailers.length) return deny(400);
         const body = parse(buffer);
         if (!body) return deny(400);
+        if (req.url === ACTION || req.url === ACTION_CONFIRM) {
+          if (!actions) return deny(403);
+          const proof = { deviceId: body.deviceId, nonce: body.nonce, signature: body.signature };
+          const keys = req.url === ACTION
+            ? ['deviceId', 'nonce', 'signature', 'action', 'account']
+            : ['deviceId', 'nonce', 'signature', 'id'];
+          if (Object.keys(body).length !== keys.length || !keys.every(k => Object.hasOwn(body, k)))
+            return deny(400);
+          const account = req.url === ACTION && /^[0-3]$/.test(body.account) ? Number(body.account) : -1;
+          const expected = req.url === ACTION ? intentOp(body.action, account) : confirmOp(body.id);
+          if (!expected) return deny(403);
+          const grant = auth.verify(origin, proof);
+          if (grant.status !== 200) return deny(grant.status);
+          if (grant.op !== expected || grant.locked !== entry.epoch.locked || !grant.current())
+            return deny(401);
+          const result = req.url === ACTION
+            ? actions.intent({ action: body.action, account, deviceId: body.deviceId })
+            : actions.confirm({ id: body.id, deviceId: body.deviceId });
+          if (!result?.ok) return deny(result?.status ?? 403);
+          return send(result.status, JSON.stringify(result.body), JSON_TYPE, grant);
+        }
         if (req.url !== '/api/v1/snapshot') {
           const pair = req.url === '/api/v1/pair';
           const result = pair ? auth.pair(origin, body) : auth.challenge(origin, body);
