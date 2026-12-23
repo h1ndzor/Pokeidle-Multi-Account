@@ -30,6 +30,9 @@ function decide(s, now, destination = null) {
     memory.failed = false; // desligar e religar é o reconhecimento explícito
     return cancel('Desligado');
   }
+  // Pausa temporária (celular) não é desligamento: preserva falha, tentativas e
+  // bloqueio. Só o desligamento local acima reconhece a falha.
+  if (s.suspended === true) return cancel('Pausado pelo celular');
   if (memory.failed) return pause('Falha no retorno. Confira a conta e religue a opção.');
   if (s.locked) return cancel('Aplicativo bloqueado');
   if (!s.active) return cancel('Conta desligada ou suspensa');

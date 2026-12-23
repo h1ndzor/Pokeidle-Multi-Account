@@ -99,7 +99,7 @@ function createExecutor({ read, persist, note, paused = () => {}, now = Date.now
   function check(t, x, at) {
     if (t.switching && (!x.switchEnabled || x.tower || x.arena || x.safari || x.mystic || x.home || x.modal || x.problem))
       return fail(t,'Troca interrompida.');
-    if (!x.enabled || !x.active || x.locked || !x.inSchedule || x.manual || x.expanded ||
+    if (!x.enabled || x.suspended || !x.active || x.locked || !x.inSchedule || x.manual || x.expanded ||
         x.wc !== t.wc || t.wc.isDestroyed() || x.towerPending || x.busy)
       return fail(t,'Retorno interrompido.');
     if (at < t.start || at >= t.deadline) {

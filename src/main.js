@@ -1123,15 +1123,17 @@ const huntMotor = huntV2.criar({
 });
 function huntSample(i) {
   const held = mobileHolds.paused(i);
-  const enabled = config.autoHunt[i] && !held, account = accounts[i], pref = config.schedules[i];
+  // `enabled` é a preferência local; a pausa do celular vai à parte em
+  // `suspended` para não ser confundida com o desligamento que reconhece falha.
+  const enabled = !!config.autoHunt[i], account = accounts[i], pref = config.schedules[i];
   const wc = account?.view?.webContents;
   const v2 = config.huntV2[i].pref;
-  const active = (enabled || (v2.sugerirHunt && !held)) && !closing && config.enabled[i] && i < config.accountCount &&
+  const active = (enabled || v2.sugerirHunt) && !held && !closing && config.enabled[i] && i < config.accountCount &&
     !!wc && !wc.isDestroyed() && !changingAccounts.has(i);
   const sample = active ? gameStates.get(i)?.autoHuntSnapshot() : null;
   return {
-    ...sample, enabled, active, wc, base:config.url, attempts:config.huntAttempts[i],
-    switchEnabled:enabled && v2.sugerirHunt && v2.modo === 'trocar' && config.hunt.enabled[i] && hunt.loaded(i),
+    ...sample, enabled, suspended: held, active, wc, base:config.url, attempts:config.huntAttempts[i],
+    switchEnabled:enabled && !held && v2.sugerirHunt && v2.modo === 'trocar' && config.hunt.enabled[i] && hunt.loaded(i),
     document:account?.huntDocument, locked:gate.locked,
     expanded: selected === i, inSchedule: !pref.enabled || schedule.inside(pref, new Date()),
     towerPending: active && (torreSwap.busy(i) || torreAuto.busy(i) || choiceRunner.blocked(i) ||
