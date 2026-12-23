@@ -4,7 +4,11 @@
 // tentativa pendente, destino pronto e Não incomodar. A confirmação entra por resultadoResumo.
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
 const { criarEstoque, textoResumo, RESUMO_MAX, RESUMO_RETRY_MS } = require('../src/estoque-monitor');
+const { createResumoEstoque } = require('../src/estoque-resumo');
 const { DEFAULT_TYPES, REMOTE_TYPES } = require('../src/remote-alerts');
 
 const T0 = Date.UTC(2026, 11, 22, 12, 0, 0);
@@ -20,7 +24,13 @@ const leitores = {
   revives: leitor(['20'], [2])
 };
 const entrada = sessao => ({ sessao, balls: { 1: 10, 2: 5 }, items: { 10: 4, 20: 2 }, automation: {} });
-const soResumo = (extra = {}) => ({ ligado: true, destinoOk: true, silenciado: false, ultimo: null, pendenteEm: null, marcarTentativa: () => {}, salvar: () => {}, ...extra });
+let tokens = 0;
+const soResumo = (extra = {}) => ({
+  ligado: true, destinoOk: true, silenciado: false, ultimo: null, pendenteEm: null, emVoo: false,
+  marcarTentativa: () => 't' + (++tokens),
+  confirmar: (token, ok, agora) => { if (ok === true && typeof extra.salvar === 'function') extra.salvar(agora); },
+  ...extra
+});
 const bloqueioDe = chave => (chave === 'destinoOk' ? false : true); // o estado que bloqueia cada chave
 
 function resumosDe(instancia, agora, resumo) {
@@ -37,7 +47,7 @@ test('resumo desligado por padrão: sem opt-in não sai mensagem', () => {
 test('a tentativa marca a pendência; o último envio só é gravado na confirmação', () => {
   const e = criarEstoque(leitores);
   let tentativa = null, salvo = null;
-  const resumo = soResumo({ marcarTentativa: ts => { tentativa = ts; }, salvar: ts => { salvo = ts; } });
+  const resumo = soResumo({ marcarTentativa: ts => { tentativa = ts; return 't'; }, salvar: ts => { salvo = ts; } });
   const saida = resumosDe(e, T0, resumo);
   assert.equal(saida.length, 1);
   assert.match(saida[0], /Bolas: /);
@@ -53,7 +63,7 @@ test('a tentativa marca a pendência; o último envio só é gravado na confirma
 test('falha de entrega não consome as 6 h e vira retentativa depois do intervalo', () => {
   const e = criarEstoque(leitores);
   let tentativas = 0, salvo = null;
-  const resumo = extra => soResumo({ marcarTentativa: () => { tentativas++; }, salvar: ts => { salvo = ts; }, ...extra });
+  const resumo = extra => soResumo({ marcarTentativa: () => { tentativas++; return 't'; }, salvar: ts => { salvo = ts; }, ...extra });
   assert.equal(resumosDe(e, T0, resumo()).length, 1);
   e.resultadoResumo(false, T0 + MIN);
   assert.deepEqual(resumosDe(e, T0 + MIN, resumo({ pendenteEm: T0 })), [], 'recém-falhada: espera');
@@ -129,15 +139,9 @@ function criarContrato(falhaSave = false) {
   const prefs = { estoqueResumoAt: [0, 0, 0, 0], estoqueResumoTentativaEm: [0, 0, 0, 0] };
   const logs = [];
   const gravar = () => { if (falhaSave) throw new Error('disco cheio'); };
-  const horario = v => (Number.isSafeInteger(v) && v > 0 ? v : null);
-  const contrato = id => ({
-    ligado: true, destinoOk: () => true, silenciado: false,
-    ultimo: horario(prefs.estoqueResumoAt[id]),
-    pendenteEm: horario(prefs.estoqueResumoTentativaEm[id]),
-    marcarTentativa: ts => { if (!Number.isSafeInteger(ts) || ts <= 0) return; prefs.estoqueResumoTentativaEm[id] = ts; try { gravar(); } catch { logs.push('tentativa'); } },
-    salvar: ts => { if (!Number.isSafeInteger(ts) || ts <= 0) return; prefs.estoqueResumoAt[id] = ts; prefs.estoqueResumoTentativaEm[id] = 0; try { gravar(); } catch { logs.push('ultimo'); } }
-  });
-  return { prefs, logs, contrato };
+  const resumo = createResumoEstoque({ prefs, gravar, log: aviso => logs.push(/tentativa/.test(aviso) ? 'tentativa' : 'ultimo') });
+  const contrato = id => ({ ligado: true, destinoOk: () => true, silenciado: false, ...resumo.contrato(id) });
+  return { prefs, logs, contrato, resumo };
 }
 
 test('erro de gravação: mensagem sai, memória fica certa e não repete no mesmo uso', () => {
@@ -199,4 +203,81 @@ test('backup nunca leva a opção do resumo nem os horários operacionais', () =
   const misturado = mergeInto({ estoqueResumoAt: [1, 0, 0, 0], estoqueResumoTentativaEm: [0, 2, 0, 0] }, lido.preferencias);
   assert.deepEqual(misturado.estoqueResumoAt, [1, 0, 0, 0], 'destino mantém o último envio dele');
   assert.deepEqual(misturado.estoqueResumoTentativaEm, [0, 2, 0, 0], 'destino mantém a pendência dele');
+});
+
+test('tentativa por token: enquanto viva não abre outra; retorno antigo ou repetido não resolve a nova', () => {
+  const prefs = { estoqueResumoAt: [0, 0, 0, 0], estoqueResumoTentativaEm: [0, 0, 0, 0] };
+  const r = createResumoEstoque({ prefs });
+  const t1 = r.marcarTentativa(0, T0);
+  assert.ok(t1 !== null);
+  assert.equal(r.marcarTentativa(0, T0 + 1000), null, 'pedido ainda vivo não abre outra tentativa');
+  assert.equal(r.contrato(0).emVoo, true);
+  assert.equal(r.confirmar(0, t1, false, T0 + 2000), true, 'falha conclui a tentativa viva');
+  assert.equal(prefs.estoqueResumoTentativaEm[0], T0, 'a pendência fica no horário da tentativa');
+  assert.equal(r.contrato(0).emVoo, false);
+  const t2 = r.marcarTentativa(0, T0 + RETRY);
+  assert.ok(t2 !== null && t2 !== t1);
+  assert.equal(r.confirmar(0, t1, true, T0 + RETRY + 1000), false, 'retorno atrasado da tentativa antiga é ignorado');
+  assert.equal(prefs.estoqueResumoAt[0], 0, 'não grava o último envio pelo token antigo');
+  assert.equal(r.confirmar(0, t2, true, T0 + RETRY + 2000), true);
+  assert.equal(prefs.estoqueResumoAt[0], T0 + RETRY + 2000);
+  assert.equal(prefs.estoqueResumoTentativaEm[0], 0, 'sucesso limpa a pendência');
+  assert.equal(r.confirmar(0, t2, true, T0 + RETRY + 3000), false, 'retorno repetido não regrava');
+  assert.equal(prefs.estoqueResumoAt[0], T0 + RETRY + 2000);
+});
+
+test('tentativa viva bloqueia nova tentativa mesmo com o prazo de retentativa vencido', () => {
+  const e = criarEstoque(leitores);
+  const t1 = soResumo({ emVoo: false });
+  assert.equal(resumosDe(e, T0, t1).length, 1);
+  assert.deepEqual(resumosDe(e, T0 + RETRY + 60000, soResumo({ ultimo: null, pendenteEm: T0, emVoo: true })), [], 'tentativa viva não sobrepõe');
+  assert.deepEqual(resumosDe(e, T0 + RETRY + 120000, soResumo({ ultimo: null, pendenteEm: T0, emVoo: false })).length, 1, 'depois de concluída, a retentativa sai');
+});
+
+test('persistência real: tentativa e confirmação atravessam arquivo e reabertura; token antigo não resolve a nova', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pokeidle-resumo-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'preferences.json');
+  const prefs = { estoqueResumoAt: [0, 0, 0, 0], estoqueResumoTentativaEm: [0, 0, 0, 0] };
+  const gravarDe = dados => () => fs.writeFileSync(file, JSON.stringify(dados));
+  fs.writeFileSync(file, JSON.stringify(prefs));
+  const r1 = createResumoEstoque({ prefs, gravar: gravarDe(prefs) });
+  const t1 = r1.marcarTentativa(0, T0);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).estoqueResumoTentativaEm[0], T0, 'a pendência já está no disco antes da mensagem');
+  // "Reinício": nova instância lê o arquivo; a tentativa antiga vira pendência (sem pedido vivo) e não pode ser resolvida pelo token antigo.
+  const prefs2 = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const r2 = createResumoEstoque({ prefs: prefs2, gravar: gravarDe(prefs2) });
+  assert.deepEqual([r2.contrato(0).emVoo, r2.contrato(0).pendenteEm, r2.contrato(0).ultimo], [false, T0, null]);
+  assert.equal(r2.confirmar(0, t1, true, T0 + 1000), false, 'token de antes do reinício não resolve tentativa nova');
+  const t2 = r2.marcarTentativa(0, T0 + RETRY);
+  assert.ok(t2 !== t1);
+  assert.equal(r2.confirmar(0, t2, true, T0 + RETRY + 5000), true);
+  const prefs3 = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual([prefs3.estoqueResumoAt[0], prefs3.estoqueResumoTentativaEm[0]], [T0 + RETRY + 5000, 0], 'confirmação gravada e pendência limpa');
+  const r3 = createResumoEstoque({ prefs: prefs3 });
+  assert.deepEqual([r3.contrato(0).ultimo, r3.contrato(0).pendenteEm, r3.contrato(0).emVoo], [T0 + RETRY + 5000, null, false]);
+});
+
+test('falha de gravação mantém a memória da sessão e só registra o motivo', () => {
+  const prefs = { estoqueResumoAt: [0, 0, 0, 0], estoqueResumoTentativaEm: [0, 0, 0, 0] };
+  const logs = [];
+  const r = createResumoEstoque({ prefs, gravar: () => { throw new Error('disco cheio'); }, log: aviso => logs.push(aviso) });
+  const token = r.marcarTentativa(0, T0);
+  assert.ok(token !== null);
+  assert.equal(prefs.estoqueResumoTentativaEm[0], T0, 'pendência em memória mesmo sem disco');
+  assert.equal(r.contrato(0).emVoo, true);
+  assert.equal(r.confirmar(0, token, true, T0 + 5000), true);
+  assert.equal(prefs.estoqueResumoAt[0], T0 + 5000, 'último envio em memória mesmo sem disco');
+  assert.deepEqual(logs.length, 2);
+  assert.ok(logs.every(texto => typeof texto === 'string' && !/\d{4,}/.test(texto)), 'log sem dados sensíveis');
+});
+
+test('o processo principal usa o controle por conta fora do estado do jogo', () => {
+  const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+  const monitor = fs.readFileSync(path.join(__dirname, '../src/monitor.js'), 'utf8');
+  assert.match(main, /const resumoEstoque = createResumoEstoque\(\{\s*prefs: config,\s*gravar: \(\) => save\(\),/);
+  assert.match(main, /\.\.\.resumoEstoque\.contrato\(id\)/);
+  assert.match(monitor, /const token = instancia\.tentativaResumo\?\.\(\)/);
+  assert.match(monitor, /base\.confirmar\(token, ok === true, now\(\)\)/);
+  assert.equal(/estoques\.get\(id\); if \(instancia\) instancia\.resultadoResumo/.test(monitor), false, 'a confirmação não depende mais da instância esquecível');
 });

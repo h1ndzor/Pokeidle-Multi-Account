@@ -23,6 +23,7 @@ const { createRotomSniper, isHunt } = require('./rotom-sniper');
 const alertRules = require('./alert-rules');
 const ruleEngine = alertRules.create();
 const { createMonitor } = require('./monitor');
+const { createResumoEstoque } = require('./estoque-resumo');
 const { choicePrefs, saveChoice } = require('./torre-escolha-pref');
 const { createChoiceRunner } = require('./torre-escolha-run');
 const { probePanels } = require('./torre-escolha-sonda');
@@ -533,30 +534,24 @@ function flushRare() {
 setInterval(flushRare, 5000).unref();
 app.on('before-quit', flushRare);
 const diagnostics = createDiagnostics(appLog);
+// Resumo do estoque a cada 6 h: o controle da tentativa fica fora do estado descartável do jogo
+// (hibernação, desligamento e reabertura não perdem a confirmação em trânsito).
+const resumoEstoque = createResumoEstoque({
+  prefs: config,
+  gravar: () => save(),
+  log: aviso => appLog.warn('estoque', 'Resumo do estoque: não foi possível gravar ' + aviso + '.')
+});
 const monitor = createMonitor({
   discarded: diagnostics.frames,
-  // Resumo do estoque a cada 6 h (opt-in em Avisos no celular): o último envio fica no preferences.json,
-  // então reiniciar o app antes de 6 h não repete o resumo.
   // Resumo do estoque a cada 6 h (opt-in em Avisos no celular). O "último envio" só é gravado
   // quando o celular confirma a entrega; a tentativa entra em estoqueResumoTentativaEm antes da
   // mensagem sair, então reiniciar antes da confirmação não manda o mesmo resumo de novo na hora.
-  // Falha de gravação segue em memória (sem repetir no mesmo uso) e vira um aviso no log, sem
-  // dados sensíveis. Erro de gravação ao reinício: no máximo um envio repetido, nunca uma rajada.
+  // O acompanhamento fica em estoque-resumo.js; falha de gravação segue em memória e vira aviso
+  // no log, sem dados sensíveis.
   estoqueResumo: id => ({
     ligado: config.remote?.types?.estoqueResumo === true,
     destinoOk: () => !gate.locked && !closing && config.accountAlerts.remote[id] !== false && remote.configured(),
-    ultimo: Number.isSafeInteger(config.estoqueResumoAt?.[id]) && config.estoqueResumoAt[id] > 0 ? config.estoqueResumoAt[id] : null,
-    pendenteEm: Number.isSafeInteger(config.estoqueResumoTentativaEm?.[id]) && config.estoqueResumoTentativaEm[id] > 0 ? config.estoqueResumoTentativaEm[id] : null,
-    marcarTentativa: ts => {
-      if (!Number.isSafeInteger(ts) || ts <= 0) return;
-      config.estoqueResumoTentativaEm[id] = ts;
-      try { save(); } catch { appLog.warn('estoque', 'Resumo do estoque: não foi possível gravar a tentativa de envio.'); }
-    },
-    salvar: ts => {
-      if (!Number.isSafeInteger(ts) || ts <= 0) return;
-      config.estoqueResumoAt[id] = ts; config.estoqueResumoTentativaEm[id] = 0;
-      try { save(); } catch { appLog.warn('estoque', 'Resumo do estoque: não foi possível gravar o horário do último envio.'); }
-    }
+    ...resumoEstoque.contrato(id)
   }),
   ruleSample: (id,wc,data) => !closing && !gate.locked && accounts[id]?.view?.webContents === wc ? ruleEngine.sample(config.alertRules,id,data,performance.now()) : [],
   ruleForget: id => ruleEngine.interrupt(id),

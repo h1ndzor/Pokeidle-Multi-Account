@@ -23,12 +23,13 @@ function textoResumo(painel) {
     .map(k => nomes[k] + ': ' + painel.grupos[k].duracaoTexto).join('; ')).slice(0, RESUMO_MAX);
 }
 
-// Resumo periódico (a cada 6 h). `resumo` vem do app principal, por conta:
-// { ligado, ultimo, pendenteEm, destinoOk, silenciado, marcarTentativa, salvar }.
+// Resumo periódico (a cada 6 h). `resumo` vem do app principal, por conta (estoque-resumo.js):
+// { ligado, ultimo, pendenteEm, emVoo, destinoOk, silenciado, marcarTentativa, confirmar }.
 // - `ultimo`: horário (ms, inteiro) do último envio CONFIRMADO pelo celular, guardado fora daqui.
 // - `pendenteEm`: horário (ms, inteiro) da última tentativa que entrou na fila e ainda não teve
 //   resultado; sobrevive ao reinício para não mandar de novo o que pode já ter chegado.
-// O "último envio" só é gravado (`salvar`) quando a entrega é confirmada. Sem destino pronto
+// - `emVoo`: já existe tentativa viva daquela conta; nenhuma leitura abre outra enquanto isso.
+// O "último envio" só é gravado (`confirmar` com ok=true) quando a entrega é confirmada. Sem destino pronto
 // (canal, bloqueio, pausa), em silêncio (Não incomodar) ou sem dado fresco, nada sai e as 6 h
 // NÃO são consumidas: a leitura seguinte volta a avaliar. Falha de fila ou de envio vira
 // retentativa depois de RESUMO_RETRY_MS.
@@ -41,26 +42,38 @@ function horarioResumo(valor, agora) {
   return typeof valor === 'number' && Number.isSafeInteger(valor) && valor > 0 &&
     valor <= agora + RESUMO_FUTURO_MAX_MS ? valor : null;
 }
+// `destinoOk` e `silenciado` só são consultados quando o resumo realmente pode sair (opt-in, dado
+// fresco, período vencido e sem tentativa viva): desligado, não consulta canal nem silêncio.
+function destinoPronto(resumo) {
+  try { const v = typeof resumo.destinoOk === 'function' ? resumo.destinoOk() : resumo.destinoOk; return v !== false; } catch { return false; }
+}
+function emSilencio(resumo) {
+  try { const v = typeof resumo.silenciado === 'function' ? resumo.silenciado() : resumo.silenciado; return v === true; } catch { return true; }
+}
 
 function criarEstoque(leitores = LEITORES_CONFIRMADOS) {
   let sessao, estado, painel = painelDe(null);
-  let resumoVivo = null; // o contrato mais recente, para a confirmação da tentativa em andamento
-  let emVoo = false;     // existe tentativa esperando confirmação (dedupe de resultados)
+  let resumoVivo = null; // contrato mais recente, para resultadoResumo (testes e compatibilidade)
+  let tokenAtual = null; // token criado na última leitura, para quem monta a confirmação do aviso
+  let tokenPendente = null, resumoDaTentativa = null;
   return {
     painel: entrada => entrada && entrada.sessao === sessao ? painel : painelDe(null),
-    // Resultado da tentativa em andamento: ok = entregue no celular, grava o último envio;
-    // falha = fica como pendente e a retentativa espera RESUMO_RETRY_MS (sem novo envio já).
+    // Token da tentativa criada nesta leitura (ou null). O app principal usa o token para confirmar
+    // mesmo depois de a instância desta conta ser esquecida (hibernação/desligamento).
+    tentativaResumo: () => tokenAtual,
+    // Resultado da tentativa mais recente nesta instância: ok = entregue, grava o último envio;
+    // falha = fica pendente e a retentativa espera RESUMO_RETRY_MS (sem novo envio já).
     resultadoResumo(ok, agora) {
-      if (!emVoo) return;
-      emVoo = false;
-      if (ok !== true) return;
-      try { if (resumoVivo && typeof resumoVivo.salvar === 'function') resumoVivo.salvar(agora); }
+      if (tokenPendente === null) return;
+      const token = tokenPendente, resumo = resumoDaTentativa ?? resumoVivo;
+      tokenPendente = null;
+      try { if (typeof resumo?.confirmar === 'function') resumo.confirmar(token, ok === true, agora); }
       catch { /* erro de gravação é registrado por quem grava, sem dado sensível */ }
     },
     ler(entrada, agora, ligado, resumo = null) {
       const resumoLigado = resumo !== null && resumo.ligado === true;
+      tokenAtual = null;
       if (resumo !== null) resumoVivo = resumo;
-      if (!ligado && !resumoLigado) emVoo = false;
       if (!entrada || entrada.sessao !== sessao) {
         estado = null;
         sessao = entrada?.sessao;
@@ -79,16 +92,19 @@ function criarEstoque(leitores = LEITORES_CONFIRMADOS) {
       // Resumo de 6 h, só com destino pronto e fora do Não incomodar: sem isso nada sai e as
       // 6 h não são consumidas. A tentativa entra na fila marcada antes da mensagem; o "último
       // envio" só vira quando a confirmação de entrega volta por resultadoResumo.
-      if (resumoLigado && resumo.destinoOk !== false && resumo.silenciado !== true) {
+      if (resumoLigado) {
         const ultimo = horarioResumo(resumo.ultimo, agora);
         const pendente = horarioResumo(resumo.pendenteEm, agora);
         const venceu = ultimo === null || agora - ultimo >= JANELA_LONGA_MS;
         const podeTentar = pendente === null || agora - pendente >= RESUMO_RETRY_MS;
-        if (venceu && podeTentar) {
-          emVoo = true;
-          try { if (typeof resumo.marcarTentativa === 'function') resumo.marcarTentativa(agora); }
+        if (venceu && podeTentar && resumo.emVoo !== true && !emSilencio(resumo) && destinoPronto(resumo)) {
+          let token = null;
+          try { if (typeof resumo.marcarTentativa === 'function') token = resumo.marcarTentativa(agora) ?? null; }
           catch { /* falha de gravação não impede a tentativa; quem grava registra */ }
-          mensagens.push(textoResumo(painel));
+          if (token !== null && token !== undefined) {
+            tokenAtual = token; tokenPendente = token; resumoDaTentativa = resumo;
+            mensagens.push(textoResumo(painel));
+          }
         }
       }
       return mensagens;
