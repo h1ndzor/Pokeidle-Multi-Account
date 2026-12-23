@@ -6,9 +6,9 @@ como **ver** o painel do PokeIdle no celular, com o PC perto de você.
 > **Importante:** por padrão, o celular só **olha** (o acesso é **somente
 > leitura**). A beta 1.4 tem uma chave opcional, **Permitir ações pelo
 > celular**, em **Ajustes → Celular**; ela vem **desligada** e, mesmo ligada,
-> a página do celular ainda **não tem botões de ação**. Ou seja: ele não
-> controla o jogo nem muda nada no PC. O PC precisa ficar **ligado** e com o
-> aplicativo **desbloqueado** (com a senha colocada).
+> a página do celular ainda **não tem botões de ação**: a interface não
+> oferece ações sobre o jogo nem sobre os avisos do PC. O PC precisa ficar
+> **ligado** e com o aplicativo **desbloqueado** (com a senha colocada).
 > O acesso funciona pela sua rede privada do **Tailscale** — não abra portas no
 > roteador e **não use o Funnel** (isso publicaria o painel na internet).
 
@@ -186,13 +186,23 @@ Na beta 1.4, o painel no celular é **somente leitura**:
 - Equipe, local, XP/h, drops e avisos — igualzinho ao que o PC mostra.
 - Trocar de conta para ver os dados de cada uma.
 
-**Não dá para:** controlar o jogo, mudar ajustes ou enviar comandos.
+**Pela página, não dá para:** controlar o jogo, mudar ajustes ou silenciar
+avisos do PC. A interface não oferece ações sobre o jogo nem sobre os avisos
+do PC; o único botão que age é o **Desparear este aparelho**, que muda só o
+estado do telefone (veja **Como revogar**).
 
 > A beta 1.4 tem em **Ajustes → Celular** a chave opcional **Permitir ações
 > pelo celular**. Ela vem **desligada** e pede confirmação no PC para ligar.
-> Mesmo ligada, a página do celular **ainda não tem botões de ação**: não há
-> como pedir nada pelo telefone nesta versão. Detalhes no
+> Mesmo ligada, a página do celular **ainda não tem botões de ação**: as
+> ações só existem na **API** opcional, e só enquanto a chave estiver ligada
+> — pausar ou retomar o Auto-hunt e silenciar ou reativar avisos de uma
+> conta, sempre com confirmação no PC. Detalhes no
 > [MOBILE-ACTIONS-V1.md](MOBILE-ACTIONS-V1.md).
+>
+> ⚠️ O **diálogo** de ação no PC, o **efeito** e a **auditoria** dessas ações
+> em **Windows, telefone e Tailscale reais** seguem **não confirmados** em
+> teste (roteiro no [CHECKLIST-WINDOWS-1-4.md](CHECKLIST-WINDOWS-1-4.md);
+> ele ainda não os cobre).
 
 ---
 
@@ -232,7 +242,8 @@ uma sessão nova, do começo:
    **Revogar** no que quiser (ou **Revogar todos**, na dúvida).
 2. O aparelho revogado perde o acesso na hora e só volta com um novo pareamento.
 
-> ⚠️ Apagar o ícone ou "desparear" só no celular **não** corta o acesso — a
+> ⚠️ Apagar o ícone ou tocar **Desparear este aparelho** na página do celular
+> **não** corta o acesso: esse botão muda **só o estado do telefone** — a
 > revogação precisa ser feita **no PC**. Revogar não desliga o proxy.
 
 ---
@@ -316,8 +327,9 @@ Ainda com problema? Veja os guias técnicos abaixo e o checklist de teste.
 - [MOBILE-PWA.md](MOBILE-PWA.md) — como o painel celular funciona por dentro.
 - [MOBILE-SECURITY.md](MOBILE-SECURITY.md) — segurança do acesso móvel.
 - [MOBILE-ADMIN-V1.md](MOBILE-ADMIN-V1.md) — comandos de administração no PC.
-- [MOBILE-ACTIONS-V1.md](MOBILE-ACTIONS-V1.md) — ações pelo celular (contrato;
-  a PWA ainda não tem botões de ação).
+- [MOBILE-ACTIONS-V1.md](MOBILE-ACTIONS-V1.md) — ações pelo celular (contrato
+  da API opcional, que só aceita pedidos com a chave ligada; a PWA ainda não
+  tem botões de ação).
 - [CHECKLIST-WINDOWS-1-4.md](CHECKLIST-WINDOWS-1-4.md) — teste manual no
   Windows da 1.4 (1.4.0-beta.1).
 - [CHECKLIST-WINDOWS-1-3.md](CHECKLIST-WINDOWS-1-3.md) — teste manual no
