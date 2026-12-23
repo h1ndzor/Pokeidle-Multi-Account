@@ -362,6 +362,9 @@ let sectionRequest = null, sectionSerial = 0;
 let toggleView;
 let gridShortcutView;
 let closing = false;
+// Saída assumida pelo instalador (before-quit-for-update): é a única exceção em que o fechamento comum em
+// andamento deixa um close passar, porque o instalador já tomou conta da saída.
+let quittingForInstall = false;
 const autostart = createAutostart({ app, platform: process.platform, isPackaged: app.isPackaged, execPath: process.execPath });
 const trayControl = createTrayControl({
   enabled: () => config.trayMode,
@@ -1841,7 +1844,7 @@ else {
     releaseNotes.start(); // Primeira execução, ou versão sem novidades no arquivo: grava a versão atual, sem mostrar nada.
     // Permite ao instalador encerrar o app sem o fluxo normal de fechamento interceptar.
     // A versão esperada fica marcada para a conferência na abertura seguinte; o prazo da tela de instalação para aqui.
-    require('electron').autoUpdater.on('before-quit-for-update', () => { updateMarker.mark(updates?.getState().nextVersion); updates?.markQuitting(); trayControl.markQuitting(); closing = true; livesApp.stop(); mobile.stop(); closeTwitch(); });
+    require('electron').autoUpdater.on('before-quit-for-update', () => { quittingForInstall = true; closing = true; livesApp.stop(); mobile.stop(); closeTwitch(); updates?.markQuitting(); trayControl.markQuitting(); markUpdateAttempt(); });
     // Apenas a interface local recebe acesso a estes comandos.
     ipcMain.handle('command', async (event, command, value) => {
       const epoch = lockEpoch;
@@ -2566,6 +2569,26 @@ else {
       timer.unref();
       updates.start();
     }
+  });
+  // Instalação automática ao sair (robustez da marca): o electron-updater instala no evento 'quit' do app e
+  // nesse caminho NÃO emite before-quit-for-update. Quando a saída comum chega ao fim com a instalação ainda
+  // armada (versão pronta, app desbloqueado, sessões gravadas), o fechamento é do instalador: a marca sai como
+  // no caminho manual. Ela registra a TENTATIVA, não o resultado — a conferência da abertura seguinte é quem
+  // diz se a versão chegou. Falha ao gravar a marca é registrada e nunca segura a saída.
+  const installArmed = () => Boolean(updates) && applicationUpdater.autoInstallOnAppQuit === true && updates.getState().phase === 'ready';
+  function markUpdateAttempt() {
+    const target = updates?.getState().nextVersion;
+    if (!target) return;
+    if (!updateMarker.mark(target)) appLog.error('atualizacao', 'Não foi possível registrar a versão esperada da atualização; a conferência na próxima abertura não vai poder dizer se ela chegou.');
+  }
+  // Ouvinte registrado na carga do módulo; o do instalador só depois de um download terminar: a marca sai antes
+  // da instalação. Só a saída comum (código 0) com a instalação ainda armada marca — a saída do instalador já
+  // foi marcada no evento próprio, e um desarme (sessões sem gravar) aqui já vale.
+  app.on('quit', (_event, exitCode) => {
+    if (exitCode !== 0 || quittingForInstall || !installArmed()) return;
+    updates?.markQuitting();
+    trayControl.markQuitting();
+    markUpdateAttempt();
   });
   app.on('before-quit', () => { livesApp.stop(); closeTwitch(); trayControl.markQuitting(); reportWindow?.close(); });
   app.on('window-all-closed', () => app.quit());
