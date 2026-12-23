@@ -151,6 +151,7 @@ test('main e vigia: Centro sem XP exige origem autorizada, sem destino na interf
     torreSwap:{busy:idle},
     huntV2:require('../src/hunt-v2'),save:idle,autoHunt:require('../src/auto-hunt'), config, closing:false, changingAccounts:new Set(),
     gameStates:new Map([[0,game]]),gate:{locked:false},selected:null,schedule:{inside:idle},
+    mobileHolds:require('../src/mobile-actions').createMobileHolds(),
     torreAuto:{occupied:idle,busy:idle,dayState:()=> 'desconhecida'},choiceRunner:{blocked:idle},
     recovery:[],passe:{summary:idleView},ultra:{summary:idleView},sniper:{state:idleView,cockpitOpen:idle},hunt:{state:idleView}
   };
@@ -173,5 +174,12 @@ test('main e vigia: Centro sem XP exige origem autorizada, sem destino na interf
   assert.match(read().reason,/bloqueado/);
   ctx.gate.locked=false;
   config.schedules[0].enabled=config.torreAuto.enabled[0]=false;
+  assert.match(read().reason,/Aguardando/);
+  // Pausa temporária do celular: o Auto-hunt fica desligado sem mudar a preferência; retomar volta ao normal.
+  ctx.mobileHolds.pause(0);
+  const paused = read();
+  assert.deepEqual([paused.enabled, /Desligado/.test(paused.reason)], [false, true]);
+  assert.equal(config.autoHunt[0], true);
+  assert.equal(ctx.mobileHolds.resume(0), true);
   assert.match(read().reason,/Aguardando/);
 });

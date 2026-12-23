@@ -341,7 +341,7 @@ test('ponta a ponta no processo principal: na janela, o aviso fica na Atividade 
     notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: false, reminders: true },
     remote: { channel: 'off', secret: '', chat: '', types: { ...DEFAULT_TYPES } }, quietHours: { ...NIGHT }, privateAlerts: false };
   const forwarded = [];
-  const context = { gate: {locked:false}, config, silences, outing, Date: fakeDate(clock), mobile: { forward: row => forwarded.push(row) }, remote: { forward: alert => phone.push(alert) }, Notification, notifications: new Set(), closing: false,
+  const context = { gate: {locked:false}, config, silences, outing, mobileHolds: { muted: () => false }, Date: fakeDate(clock), mobile: { forward: row => forwarded.push(row) }, remote: { forward: alert => phone.push(alert) }, Notification, notifications: new Set(), closing: false,
     focused, focusAccount: account => focused.push(account), setTimeout: () => ({ unref() {} }) };
   vm.runInNewContext(until(main, 'function alertChannels(', '\nconst remote = createRemoteAlerts({') + '\n' + until(main, 'function showNotification(', '  notification.show();\n}') +
     '  notification.show();\n}\nglobalThis.wired = {\n' + notify + '\n' + forward + ',\n' + muted + '\n};', context);
@@ -422,7 +422,7 @@ test('no processo principal, o alerta de saúde da página respeita o "Não inco
   let quiet = true;
   const config = { names: ['Principal'], alerts: true, accountAlerts: { windows: [true] } };
   // A decisão de mentira respeita o canal: só segura quando a janela vale (quiet) e o aviso sairia pelo canal recebido.
-  const context = { accounts, i: 0, account, config, quietHolds: (...args) => { asked.push(args); return quiet && args[2]; }, monitor: { held: (...args) => held.push(args) }, showNotification: (...args) => shown.push(args) };
+  const context = { accounts, i: 0, account, config, mobileHolds: { muted: () => false }, quietHolds: (...args) => { asked.push(args); return quiet && args[2]; }, monitor: { held: (...args) => held.push(args) }, showNotification: (...args) => shown.push(args) };
   vm.runInNewContext('globalThis.notify = ({\n' + text + '\n}).notify;', context);
   context.notify('Página sem responder');
   assert.deepEqual([asked, held, shown], [[[0, 'quedas', true, false]], [[0, 'quedas', '⚠️ Página sem responder']], []], 'na janela: só a Atividade, marcado');
