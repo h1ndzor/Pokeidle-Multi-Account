@@ -257,6 +257,58 @@ test('trocar de canal esquece a versão que falhou', async () => {
   assert.equal(updater.autoInstallOnAppQuit, true, 'canal novo, ciclo novo');
 });
 
+test('falha ao persistir o canal não esquece a versão que falhou (nem desarma a saída)', async () => {
+  const { updater, control, timers } = fixture();
+  control.start();
+  await control.action('check'); await control.action('download');
+  updater.quitAndInstall = () => {};
+  await control.action('install');
+  updater.emit('error', new Error('não saiu'));
+  const eio = Object.assign(Error('EIO: disco falhou'), { code: 'EIO' });
+  assert.throws(() => control.setChannel('beta', () => { throw eio; }), /EIO/);
+  assert.equal(control.getState().channel, 'stable', 'o canal não mudou');
+  assert.equal(control.getState().phase, 'error', 'o estado do atualizador não mudou');
+  await timers[0].fn(); // tique periódico com a mesma oferta
+  const state = control.getState();
+  assert.equal(state.phase, 'ready');
+  assert.equal(state.nextVersion, '0.5.0');
+  assert.equal(updater.autoInstallOnAppQuit, false, 'a versão que falhou continua sem instalar ao fechar sozinha');
+});
+
+test('escolher o mesmo canal não esquece a versão que falhou', async () => {
+  const { updater, control, timers } = fixture();
+  control.start();
+  await control.action('check'); await control.action('download');
+  updater.quitAndInstall = () => {};
+  await control.action('install');
+  updater.emit('error', new Error('não saiu'));
+  const saved = [];
+  control.setChannel('stable', c => saved.push(c)); // mesmo canal: persiste, mas não recomeça o ciclo
+  assert.deepEqual(saved, ['stable']);
+  await timers[0].fn();
+  assert.equal(control.getState().phase, 'ready');
+  assert.equal(updater.autoInstallOnAppQuit, false, 'sem troca efetiva, a lembrança da falha continua');
+});
+
+test('exceção síncrona de quitAndInstall é falha da tentativa, não falha genérica', async () => {
+  const reported = [];
+  const { updater, control, timers, calls } = fixture(true, error => reported.push(error.message));
+  control.start();
+  await control.action('check'); await control.action('download');
+  updater.quitAndInstall = () => { throw Error('instalador explodiu'); };
+  await control.action('install');
+  const state = control.getState();
+  assert.equal(state.phase, 'error');
+  assert.match(state.message, /Verificar/, 'mensagem da falha da tentativa');
+  assert.doesNotMatch(state.message, /Confira a conexão/, 'não vira falha genérica de conexão');
+  assert.equal(updater.autoInstallOnAppQuit, false);
+  assert.deepEqual(reported, ['instalador explodiu'], 'o erro original vai ao registro');
+  assert.deepEqual(calls, ['check', 'download', 'flush'], 'não registra instalação que não aconteceu');
+  await timers[0].fn(); // tique periódico com a mesma oferta
+  assert.equal(control.getState().phase, 'ready');
+  assert.equal(updater.autoInstallOnAppQuit, false, 'a versão que falhou não instala ao fechar sozinha');
+});
+
 test('falha no preparo da instalação tem mensagem própria, sem virar problema de conexão', async () => {
   const { control } = fixture(true, () => {}, { prepareInstall: async () => { throw Error('Não foi possível gravar as sessões de 2 conta(s). A atualização não começou.'); } });
   await control.action('check'); await control.action('download');

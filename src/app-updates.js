@@ -99,7 +99,10 @@ function createUpdates({ updater, enabled, version, preference, disabledReason, 
           return;
         }
         if (locked || state.phase !== 'installing') return;
-        updater.quitAndInstall(true, true); // silenciosa, e o app abre de novo sozinho
+        // Exceção síncrona do instalador é falha desta tentativa (como o evento de erro): libera Verificar e
+        // lembra a versão para o fechamento comum não instalar sozinho de novo.
+        try { updater.quitAndInstall(true, true); } // silenciosa, e o app abre de novo sozinho
+        catch (error) { onError(error); installFailed(); return; }
         // Se o fechamento não começar (erro sem evento ou chamada sem efeito), o prazo devolve a tela: volta
         // para "error", que só verifica de novo quando a pessoa pedir — sem repetir a instalação em laço.
         clearInstallTimer();
@@ -119,10 +122,15 @@ function createUpdates({ updater, enabled, version, preference, disabledReason, 
     },
     setChannel(value, persist) {
       if (!channels.valid(value) || ['checking','downloading','installing'].includes(state.phase)) throw Error('Canal indisponível.');
-      disarmed = false; failedVersion = ''; // Canal novo, ciclo novo.
+      // Persiste primeiro: se a gravação falhar, nada do estado muda (a lembrança da versão que falhou e o
+      // desarme desta saída continuam valendo) — o chamador desfaz o config e relança o erro.
       persist(value);
-      if (value !== state.channel) set({ channel: value, nextVersion: '', percent: 0,
+      // Só canal realmente diferente recomeça o ciclo; escolher o mesmo canal não esquece a versão que falhou.
+      if (value !== state.channel) {
+        disarmed = false; failedVersion = '';
+        set({ channel: value, nextVersion: '', percent: 0,
         phase: enabled ? 'idle' : 'disabled', message: enabled ? 'Canal alterado. Verifique quando quiser.' : disabledReason });
+      }
     },
     // O fechamento para instalar começou: para o prazo de segurança e silencia erros do encerramento.
     markQuitting() { quitting = true; clearInstallTimer(); },
