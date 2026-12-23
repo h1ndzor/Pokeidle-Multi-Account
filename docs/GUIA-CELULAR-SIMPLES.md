@@ -200,12 +200,18 @@ tela **"Bloqueado no PC"** — mas também pode aparecer um **erro de conexão**
 uma sessão nova, do começo:
 
 1. Encerre o Serve antigo e confira que a rota sumiu (veja a seção seguinte; se
-   não achar a janela original, siga o que está escrito lá).
+   o `serve status` falhar ou der uma resposta que você não entenda, pare e
+   chame o administrador; se não achar a janela original, siga o que está
+   escrito lá).
 2. No PC, refaça o **passo 3** inteiro: **Verificar Tailscale**, conferir a
    origem, **ligar o acesso** e **verificar de novo**.
 3. Rode o **novo comando** que o app mostrar (passo 4) e deixe a janela aberta.
 4. **Feche e abra o painel pelo ícone** na tela inicial do celular.
-5. **Pareie o celular de novo** (passo 7).
+5. **Antes de parear**, repita a conferência do **passo 5**: confirme (ou peça
+   ao administrador para confirmar) que **outro aparelho** da rede **não
+   consegue abrir** a página. As permissões podem ter mudado desde a última
+   sessão, e a verificação do app não testa a ACL.
+6. **Pareie o celular de novo** (passo 7).
 
 ---
 
@@ -234,10 +240,14 @@ realmente sumiu**.
    ```
 
    (mesmo caminho do passo 4). A rota do painel (a porta 443) **não pode mais
-   aparecer** aí.
-3. Se a rota **continuar aparecendo** depois do Ctrl+C: **não rode de novo o
-   comando do passo 4**, **não religue** o acesso, **não use** essa porta e
-   **não faça reset global** do Tailscale por conta própria. **Chame o
+   aparecer** aí. Só considere que ela sumiu quando a resposta mostrar isso com
+   clareza. Se o comando **falhar** ou a resposta vier em branco, com erro ou
+   de um jeito que você não entenda, isso **não** confirma que a rota sumiu:
+   **pare aqui**, não desligue o acesso e chame o administrador (veja o item 3).
+3. Se a rota **continuar aparecendo** depois do Ctrl+C — ou se a consulta
+   `serve status` falhar ou não der para confirmar que ela sumiu: **não rode de
+   novo o comando do passo 4**, **não religue** o acesso, **não use** essa porta
+   e **não faça reset global** do Tailscale por conta própria. **Chame o
    administrador** e pare aqui.
 4. Com a rota sumida, desligue o acesso em **Ajustes → Celular** no app.
 5. Só depois bloqueie, suspenda ou desligue o PC.
@@ -251,11 +261,16 @@ realmente sumiu**.
    programa, falhar por conflito e deixar a rota antiga no lugar.
 2. Confira a rota **sem criar outra**, em **outra** janela do PowerShell, com
    o `serve status` do item 2 acima.
-3. Se a rota **continuar aparecendo** — ou se você **não encontrar** a janela
+3. Se a rota **continuar aparecendo**, se o `serve status` **falhar** ou der
+   resposta que você não entenda — ou se você **não encontrar** a janela
    original para interromper o Serve (por exemplo, o PC reiniciou): **não
    religue** o acesso, **não use** essa porta de novo, **não rode** o comando
    do passo 4 e **não faça reset global** do Tailscale por conta própria.
    **Chame o administrador.**
+
+   Com a rota confirmada como sumida, refaça uma sessão nova (seção **Se o app
+   do PC for bloqueado**), incluindo a conferência de que **outro aparelho não
+   abre** a página (passo 5) antes de parear.
 
 > Fechar o servidor do app **não garante** que a rota saia do Tailscale do
 > Windows, e outro programa pode ocupar a porta — por isso a conferência
@@ -276,7 +291,7 @@ realmente sumiu**.
 | **"Muitas tentativas"** (erro 429) | O celular fez pedidos demais | **Espere alguns minutos** sem tentar de novo — a tela pode mostrar só "Aguarde um pouco", sem o tempo exato; não fique apertando o botão |
 | **"Indisponível"** ou página não abre | PC desligado, app bloqueado, Tailscale desconectado ou Serve encerrado | Confirme: PC ligado, app **desbloqueado**, Tailscale conectado nos dois, janela do PowerShell aberta com o Serve rodando |
 | **Aviso de certificado no navegador** | Algo na conexão segura não confere — pode ser MagicDNS ou HTTPS Certificates desligados (passo 2), mas também endereço digitado errado; o aviso sozinho não diz qual é | Não siga adiante no aviso: confira o **endereço** e refaça o **passo 2**; persistindo, **pare** e chame o administrador |
-| **"Bloqueado no PC"** ou erro de conexão de repente | O app do PC foi bloqueado e o serviço **fechou** | Normal: desbloqueie no PC e refaça a sessão **desde o começo** (seção "Se o app do PC for bloqueado"): encerre o Serve antigo, confira a rota, repita o **passo 3**, rode o novo comando do **passo 4**, reabra o painel pelo ícone e **pareie de novo** — a sessão anterior não volta sozinha |
+| **"Bloqueado no PC"** ou erro de conexão de repente | O app do PC foi bloqueado e o serviço **fechou** | Normal: desbloqueie no PC e refaça a sessão **desde o começo** (seção "Se o app do PC for bloqueado"): encerre o Serve antigo, confira a rota (só siga com a resposta clara de que sumiu; falha ou resposta confusa = pare e chame o administrador), repita o **passo 3**, rode o novo comando do **passo 4**, confirme que **outro aparelho não abre** a página (**passo 5**), reabra o painel pelo ícone e **pareie de novo** — a sessão anterior não volta sozinha |
 
 Ainda com problema? Veja os guias técnicos abaixo e o checklist de teste.
 
