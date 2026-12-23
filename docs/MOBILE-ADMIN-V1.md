@@ -15,7 +15,7 @@ Contrato para Ajustes no **PC**, não para a PWA. Use `await window.poke.command
 
 - `mobile-status` — sem valor. Consulta local, não gera código nem altera a inatividade.
 - `mobile-set-origin` — string canônica, por exemplo `https://meu-pc.minha-rede.ts.net` ou `https://meu-pc.minha-rede.ts.net:8443`. Exigir confirmação explícita do endereço pelo usuário. Letras minúsculas, dígitos e hífens internos, dois rótulos antes de ts.net; sem caminho (nem barra final), IP, localhost, credenciais, consulta, fragmento, porta 0 ou :443 explícita. Mudança desliga e revoga antes de salvar. Validação de formato, não prova de domínio ou verificação do proxy.
-- `mobile-start` — sem valor. Confirmação nativa no PC com a origem. Acesso somente leitura. Não há ativação automática nem mesmo após desbloquear.
+- `mobile-start` — sem valor. Confirmação nativa no PC com a origem. Acesso de leitura; com a opção de ações ligada, o celular também pode pedir ações da lista fechada, sempre com confirmação no PC. Não há ativação automática nem mesmo após desbloquear.
 - `mobile-stop` — sem valor. Fecha e apaga aparelhos, pareamento e eventos. Também ocorre ao bloquear, suspender, trocar/remover senha, restaurar backup, mudar origem ou sair.
 - `mobile-pair-open` — sem valor. Confirmação nativa no PC. Novo código substitui o anterior e cancela eventual aprovação pendente.
 - `mobile-pair-approve` — **somente** `{id, fingerprint, approve}`, os dois primeiros do pedido exibido, sem expiresIn. Booleano true pede nova confirmação nativa com a impressão; false nega imediatamente. Cancelar o diálogo não equivale a negar o pedido; use false para descartá-lo.

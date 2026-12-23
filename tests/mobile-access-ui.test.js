@@ -20,7 +20,9 @@ test('aba e seção de Acesso pelo celular: aviso, controles rotulados, estado e
   const panel = html.slice(html.indexOf('<section id="mobile-panel"'), html.indexOf('</section>', html.indexOf('<section id="mobile-panel"')));
   assert.ok(panel.length > 1000);
   assert.doesNotMatch(panel, /\s(?:style|on\w+)\s*=/i);
-  assert.match(panel, /<p class="section-desc" id="mobile-warning">Por padrão, só leitura\. Precisa de senha no app, Tailscale e esta versão beta instalada\. O PC precisa ficar ligado e desbloqueado\.<\/p>/);
+  assert.match(panel, /<p class="section-desc" id="mobile-warning">Por padrão, só leitura\. Se você permitir ações, o celular pode pedir pausar ou retomar a hunt automática e silenciar avisos, sempre com confirmação aqui no PC\. Precisa de senha no app, Tailscale e esta versão beta instalada\. O PC precisa ficar ligado e desbloqueado\.<\/p>/);
+  assert.ok(html.includes('id="mobile-warning">' + viewApi.WARNING + '</p>'), 'o módulo e a tela usam o mesmo aviso');
+  assert.match(panel, /O celular consulta as contas; ações só se você permitir abaixo, sempre com confirmação no PC\./);
   assert.match(panel, /<p id="mobile-state" class="mobile-state" role="status" aria-live="polite">Indisponível<\/p>/);
   assert.match(panel, /<div id="mobile-error" class="status-box error" role="alert"><\/div>/);
   assert.match(panel, /<div id="mobile-note" class="status-box" role="status" aria-live="polite"><\/div>/);
@@ -43,6 +45,7 @@ test('aba e seção de Acesso pelo celular: aviso, controles rotulados, estado e
   assert.match(panel, /<ul id="mobile-devices" class="mobile-devices" aria-label="Aparelhos autorizados"><\/ul>/);
   assert.match(panel, /<input type="checkbox" id="mobile-actions-enabled" class="switch" role="switch" aria-describedby="mobile-actions-note">/);
   assert.match(panel, /Desligado por padrão\. Ligar pede confirmação no PC\./);
+  assert.match(panel, /pertencem ao app e não somem ao desligar o acesso do celular nem ao parar o servidor do celular\./);
   for (const id of ['mobile-state', 'mobile-reason', 'mobile-enabled', 'mobile-actions-enabled', 'mobile-origin', 'mobile-origin-apply', 'mobile-origin-current',
     'mobile-suggested', 'mobile-check', 'mobile-check-status', 'mobile-check-list', 'mobile-instructions-box', 'mobile-instructions',
     'mobile-serve-box', 'mobile-serve-command', 'mobile-error', 'mobile-note', 'mobile-pair-open', 'mobile-pair-region',

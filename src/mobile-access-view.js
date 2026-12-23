@@ -8,7 +8,7 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.PokeMobileAccess = api;
 })(typeof window !== 'undefined' ? window : globalThis, function () {
-  const WARNING = 'Por padrão, só leitura. Precisa de senha no app, Tailscale e esta versão beta instalada. O PC precisa ficar ligado e desbloqueado.';
+  const WARNING = 'Por padrão, só leitura. Se você permitir ações, o celular pode pedir pausar ou retomar a hunt automática e silenciar avisos, sempre com confirmação aqui no PC. Precisa de senha no app, Tailscale e esta versão beta instalada. O PC precisa ficar ligado e desbloqueado.';
   const SERVE_WARNING = 'Antes de desligar, bloquear ou sair, encerre o Serve no terminal com Ctrl+C.';
   const ORIGIN_HINT = 'Use https://maquina.rede.ts.net sem barra no final.';
   const PAIR_SECONDS = 90;

@@ -56,7 +56,9 @@ function createMobileController({ version, packaged, gate, epoch, closing, confi
   async function start(current) {
     if (session || !validOrigin(pref.origin)) throw Error('Confira a origem HTTPS e se o acesso já está ligado.');
     const origin = pref.origin;
-    await ask('Ligar o acesso de leitura pelo celular?', origin, current);
+    await ask('Ligar o acesso pelo celular?', origin + (config.mobileActionsEnabled === true
+      ? '\n\nO celular poderá consultar as contas e pedir ações permitidas (pausar ou retomar a hunt automática e silenciar avisos). Cada ação ainda pede sua confirmação aqui no PC.'
+      : '\n\nO celular só poderá consultar as contas; ações pelo celular estão desligadas.'), current);
     if (!current() || session || origin !== pref.origin) throw Error(cancelled);
     const audit = createMobileAudit({ appLog });
     const auth = createMobileAuth({ origin, audit });
@@ -160,7 +162,10 @@ function createMobileController({ version, packaged, gate, epoch, closing, confi
       if (!pending || short(pending.deviceId) !== value.id || pending.fingerprint !== value.fingerprint)
         throw Error(expired);
       if (value.approve) {
-        await ask('Autorizar leitura neste celular?', 'Confira se o celular mostra a mesma impressão: ' + pending.fingerprint, current);
+        await ask('Autorizar este celular?', 'Confira se o celular mostra a mesma impressão: ' + pending.fingerprint +
+          (config.mobileActionsEnabled === true
+            ? '. O celular poderá consultar as contas e pedir ações permitidas (pausar ou retomar a hunt automática e silenciar avisos), sempre com confirmação aqui no PC.'
+            : '. O celular só poderá consultar as contas; ações pelo celular estão desligadas.'), current);
         if (!current() || !auth.decide(pending.deviceId, true)) throw Error(expired);
       } else auth.decide(pending.deviceId, false);
     } else if (name === 'mobile-revoke') {

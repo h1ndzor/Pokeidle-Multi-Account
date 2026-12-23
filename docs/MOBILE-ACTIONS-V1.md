@@ -40,8 +40,10 @@ aprovação e a confirmação é recusada sem efeito.
 - As duas travas são só memória do processo principal, independentes entre si
   e por conta. Valem até retomar/reativar ou fechar o app. **Não se desfazem
   sozinhas** ao desligar o acesso do celular, revogar aparelhos, bloquear,
-  trocar a origem ou desligar o opt-in; para voltar antes de fechar o app é
-  preciso uma ação de retomar/reativar (pelo celular ou fechando o app).
+  trocar a origem, desligar o opt-in ou **parar/reiniciar o servidor do
+  celular** (elas pertencem ao processo principal; parar o servidor descarta
+  só o pedido pendente). Para voltar antes de fechar o app é preciso uma ação
+  de retomar/reativar (pelo celular ou fechando o app).
 
 ## Opt-in próprio (PC)
 

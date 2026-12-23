@@ -478,3 +478,24 @@ test('ações: pelo servidor do controlador, opt-in desligado recusa; ligado exe
   assert.deepEqual(result.data, { state: 'done', action: 'hunt.pause', account: 0 });
   assert.deepEqual(applied, [['hunt.pause', 0]]);
 });
+
+test('ações: consentimento de ligar e aprovar descreve ações quando o opt-in está ligado', async t => {
+  for (const actionsOn of [false, true]) {
+    const f = fixture(t);
+    f.config.mobileActionsEnabled = actionsOn;
+    const { approve } = await pair(f);
+    await f.run('pair-approve', approve);
+    assert.equal(f.dialogs[0][0], 'Ligar o acesso pelo celular?');
+    assert.equal(f.dialogs.at(-1)[0], 'Autorizar este celular?');
+    for (const text of [f.dialogs[0][1], f.dialogs.at(-1)[1]]) {
+      if (actionsOn) {
+        assert.match(text, /pedir ações permitidas/);
+        assert.match(text, /confirmação aqui no PC/);
+        assert.doesNotMatch(text, /só poderá consultar|somente leitura|de leitura/);
+      } else {
+        assert.match(text, /só poderá consultar as contas/);
+        assert.match(text, /ações pelo celular estão desligadas/);
+      }
+    }
+  }
+});
