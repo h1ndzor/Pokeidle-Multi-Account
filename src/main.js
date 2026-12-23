@@ -990,10 +990,9 @@ function writeAtomic(target, text) {
 function writeExclusive(target, data) {
   const descriptor = fs.openSync(target, 'wx', 0o600);
   try {
-    fs.writeFileSync(descriptor, data);
-    fs.closeSync(descriptor);
+    try { fs.writeFileSync(descriptor, data); }
+    finally { fs.closeSync(descriptor); }
   } catch (error) {
-    try { fs.closeSync(descriptor); } catch { /* descritor já fechado ou inválido */ }
     try { fs.rmSync(target, { force: true }); } catch { /* fica para a próxima limpeza */ }
     throw error;
   }

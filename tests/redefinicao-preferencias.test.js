@@ -439,6 +439,56 @@ test('redefinição (guarda real): nome ocupado/EEXIST, erro antes de criar e co
   }
 });
 
+test('writeExclusive fecha o descritor uma única vez (sucesso, erro de gravação e erro de fechamento)', t => {
+  const dir = folder(t);
+  const load = overrides => {
+    const context = { path, fs: fsWith(overrides) };
+    vm.runInNewContext(SLICE_WRITE_EXCLUSIVE, context);
+    return context;
+  };
+
+  // 1) Sucesso: um único fechamento e conteúdo gravado.
+  const closedOk = [];
+  const okTarget = path.join(dir, 'ok.json');
+  load({ closeSync: fd => { closedOk.push(fd); return fs.closeSync(fd); } }).writeExclusive(okTarget, 'conteúdo');
+  assert.equal(closedOk.length, 1, 'sucesso: fecha uma vez');
+  assert.equal(fs.readFileSync(okTarget, 'utf8'), 'conteúdo');
+
+  // 2) Falha ao gravar: fecha uma vez e apaga só a cópia desta tentativa.
+  const closedWrite = [];
+  const writeTarget = path.join(dir, 'falha-escrita.json');
+  assert.throws(() => load({
+    writeFileSync: (p, ...rest) => { if (typeof p === 'number') throw Object.assign(Error('ENOSPC simulado'), { code: 'ENOSPC' }); return fs.writeFileSync(p, ...rest); },
+    closeSync: fd => { closedWrite.push(fd); return fs.closeSync(fd); }
+  }).writeExclusive(writeTarget, 'x'), /ENOSPC/);
+  assert.equal(closedWrite.length, 1, 'falha ao gravar: fecha uma vez');
+  assert.equal(fs.existsSync(writeTarget), false, 'a cópia parcial foi apagada');
+
+  // 3) Erro no fechamento depois de liberar o descritor: não fecha de novo (nem atinge outro arquivo que reutilize o número).
+  const closeTarget = path.join(dir, 'falha-fechar.json');
+  const otherFile = path.join(dir, 'outro.json');
+  fs.writeFileSync(otherFile, 'outro');
+  let closeCalls = 0;
+  let otherFd = null;
+  const failingClose = load({
+    closeSync: fd => {
+      closeCalls++;
+      if (closeCalls === 1) {
+        fs.closeSync(fd);
+        otherFd = fs.openSync(otherFile, 'r');
+        throw Object.assign(Error('EIO no fechamento'), { code: 'EIO' });
+      }
+      return fs.closeSync(fd);
+    }
+  });
+  assert.throws(() => failingClose.writeExclusive(closeTarget, 'x'), /EIO no fechamento/);
+  assert.equal(closeCalls, 1, 'erro de fechamento: não tenta fechar o descritor duas vezes');
+  assert.ok(fs.fstatSync(otherFd).isFile(), 'o outro arquivo aberto no intervalo continua aberto');
+  fs.closeSync(otherFd);
+  assert.equal(fs.existsSync(closeTarget), false, 'a cópia criada nesta tentativa foi apagada');
+  assert.equal(fs.readFileSync(okTarget, 'utf8'), 'conteúdo', 'o arquivo anterior segue intacto');
+});
+
 test('writeAtomic grava de uma vez, restrito, e limpa o temporário quando a gravação falha', t => {
   const dir = folder(t);
   const target = path.join(dir, 'alvo.json');
