@@ -16,9 +16,12 @@ function setup(safeStorage, secret = '') {
     REMOTE_CHANNELS: CHANNELS, REMOTE_DEFAULT_TYPES: DEFAULT_TYPES,
     configPath: 'preferences.json', profiles: { active: () => null }, backup: { pin: value => value },
     appLog: { error: () => {} }, describe: error => String(error?.message || error),
-    writeRestricted: require('../src/restricted-write').writeRestricted,
     remoteDestino: { valor: 0 }, remote: { pause: () => paused.push(1), discardRevoked: () => discarded.push(1) },
-    fs: { mkdirSync() {}, openSync() { return 1; }, writeFileSync(file, data) { writes.push(data); }, closeSync() {}, renameSync() {}, rmSync() {} } };
+    // A guarda das preferências permite gravar neste teste (leitura boa na abertura); a recusa é da abertura real.
+    prefsGuard: { canSave: () => true }, prefsRefusalLogged: false,
+    // Temporário exclusivo: o save abre o candidato com 'wx' antes de gravar (crypto do Node para o nome).
+    crypto: require('node:crypto'),
+    fs: { mkdirSync() {}, openSync() { return 7; }, closeSync() {}, writeFileSync(file, data) { writes.push(data); }, renameSync() {}, rmSync() {} } };
   const block = (start, end) => main.slice(main.indexOf(start), main.indexOf(end, main.indexOf(start)));
   vm.runInNewContext(block('function sealSecret(', '// "Não incomodar"') +
     block('function save()', 'function downloadsFolder(') +

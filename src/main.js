@@ -14,7 +14,6 @@ const { pathToFileURL } = require('node:url');
 const { browserIds, detectBrowsers, webURL, openBrowserLink } = require('./browser-links');
 const { installAccountPermissions, blockAccountDownloads } = require('./permissions');
 const { gameURL } = require('./backup');
-const { writeRestricted } = require('./restricted-write');
 const { accountURL, gameStart, guardAccount } = require('./site-policy');
 const { isVoteURL, createVotePopups } = require('./vote-popups');
 const { recoveryOf } = require('./recovery-card');
@@ -60,6 +59,9 @@ const { autoUpdater: applicationUpdater } = require('electron-updater');
 const channels = require('./update-channel');
 const mobilePolicy = require('./mobile-policy');
 const { createUpdates } = require('./app-updates');
+const { startRead, createPreferencesGuard } = require('./preferences-guard');
+const { flushWithLimit } = require('./session-flush');
+const { createUpdateMarker } = require('./update-marker');
 let updates;
 
 // Nome estável: desenvolvimento e aplicativo instalado usam os mesmos dados.
@@ -68,6 +70,9 @@ let updates;
 const devProfile = !app.isPackaged && process.argv.includes('--dev-profile');
 app.setPath('userData', path.join(app.getPath('appData'), devProfile ? 'PokeIdleMulti-Dev' : 'PokeIdleMulti'));
 const configPath = path.join(app.getPath('userData'), 'preferences.json');
+// Marca da versão esperada de uma atualização (robustez): gravada quando o instalador assume o fechamento e
+// conferida na abertura seguinte, para o registro dizer se a atualização chegou ou não.
+const updateMarker = createUpdateMarker({ file: path.join(app.getPath('userData'), 'atualizacao-em-andamento.json'), fs });
 // Registro de erros e eventos (Ajustes → Registro de erros): fica em <dados do app>\logs e nunca guarda senhas.
 const appLog = createAppLog({ dir: path.join(app.getPath('userData'), 'logs'), fs, now: Date.now, stamp: localStamp });
 const watchGoogleLogin = createGoogleLoginLog(appLog);
@@ -136,113 +141,169 @@ let config = { estritoSites: false, setupDone: setup.completed(fs.existsSync(con
   // Vigia da live da Kick (script no Firefox): só para a conta que usa os bônus da Kick.
   kick: { priorityEnabled: false, priority: [], enabled: false, account: 3, autoSwitch: true, autoReload: true, dailyReward: true, token: '' },
   remote: { channel: 'off', secret: '', chat: '', types: { ...REMOTE_DEFAULT_TYPES } } };
+// Padrões de fábrica congelados antes de qualquer atribuição do arquivo: a redefinição explícita ("começar com
+// os padrões") volta para esta cópia de verdade, e não para a meia carga que a abertura pode ter aplicado antes
+// de falhar.
+const factoryConfig = structuredClone(config);
 const bools = (value, fallback) => (Array.isArray(value) && value.length === 4 ? value.map(v => (typeof v === 'boolean' ? v : fallback)) : null);
 const isOrder = value => Array.isArray(value) && value.length === 4 && [0, 1, 2, 3].every(id => value.includes(id));
 const NOTIFY_KEYS = Object.keys(config.notify);
 const MEMORY_LIMITS = [400, 500, 600, 800, 1000], MEMORY_HOURS = [0, 0.5, 1, 2, 4, 6, 8, 12, 24];
-try {
-  const saved = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-  config.estritoSites = saved.estritoSites === true;
-  config.setupDone = setup.completed(true, saved);
-  if (shortcuts.valid(saved.shortcuts)) config.shortcuts = saved.shortcuts;
-  if (channels.valid(saved.updateChannel)) config.updateChannel = saved.updateChannel;
-  config.mobileAccess = mobilePolicy.preferences(saved.mobileAccess);
-  config.mobileActionsEnabled = saved.mobileActionsEnabled === true;
-  config.appearance = appearanceOf(saved.appearance);
-  config.rail = normalizeRail(saved.rail);
-  config.focusColumn = normalizeRail(saved.focusColumn);
-  config.twitch = normalizeConfig(saved.twitch);
-  config.objectives = { tasks: sanitizeTasks(saved.objectives?.tasks) };
+// Guarda das preferências (robustez): só ausência CONFIRMADA (ENOENT na leitura direta) é primeira execução.
+// A consulta de existência não serve para decidir — devolve false tanto para ausência quanto para erro
+// passageiro de consulta, e esse false viraria "primeira execução", autorizando a primeira gravação a
+// substituir o original. Arquivo presente que não lê (permissão, pasta) ou que não é um JSON válido com raiz
+// objeto (uma lista não é preferência) não vira "valores padrão": as gravações automáticas ficam suspensas, o
+// original é preservado numa cópia local nova, exclusiva e restrita (0600) quando dá para lê-lo, e a abertura
+// pergunta se a pessoa quer começar com os padrões. Sem a guarda, um JSON truncado do disco seria substituído
+// em silêncio pela primeira gravação.
+const prefsFolder = path.dirname(configPath);
+const prefsGuard = createPreferencesGuard({ stamp: localStamp(Date.now()), exists: nome => fs.existsSync(path.join(prefsFolder, nome)) });
+let prefsRefusalLogged = false;
+let saved = {}, savedRaw = null, prefsErro = null;
+// Preserva o original e suspende as gravações automáticas. A cópia é nova e exclusiva (criação com 'wx':
+// consultar e depois escrever não reserva o nome) e nasce restrita (0600; no Windows vale a ACL equivalente do
+// usuário). Sem nome livre ou com colisão, a cópia falha sozinha e nada é substituído; a suspensão não depende
+// da cópia.
+function suspendPreferences(reason, raw, warning) {
+  prefsGuard.suspend(reason);
+  saved = {};
+  let extra = '';
+  if (raw !== null) {
+    let copy = '';
+    try {
+      // O nome é validado ANTES de juntar o caminho: copyName devolve null quando esgota.
+      const copyName = prefsGuard.copyName();
+      if (!copyName) throw Error('nenhum nome de cópia livre');
+      copy = path.join(prefsFolder, copyName);
+      // writeExclusive só apaga o que criou depois da abertura exclusiva dar certo: nome ocupado ou erro
+      // antes de criar deixam o arquivo que já estava no caminho intacto.
+      writeExclusive(copy, raw);
+      extra = ' O original foi preservado em ' + path.basename(copy) + '.';
+    } catch (copyError) { extra = ' A cópia de preservação falhou (' + describe(copyError) + ').'; }
+  }
+  appLog.error('preferencias', warning + extra + ' Gravações automáticas suspensas.');
+}
+// Leitura direta com motivo: o resultado inteiro vai para a decisão pura (startRead), que só trata como
+// primeira execução o ENOENT confirmado.
+const prefsRead = (() => { try { return { raw: fs.readFileSync(configPath, 'utf8') }; } catch (error) { return { error }; } })();
+const prefsLoad = startRead(prefsRead);
+if (prefsLoad.saved !== undefined) saved = prefsLoad.saved;
+if ('raw' in prefsRead) savedRaw = prefsRead.raw;
+else if (prefsLoad.exists) prefsErro = prefsRead.error; // presente e não leu: o motivo vai para o registro
+if (prefsLoad.outcome === 'suspended') suspendPreferences(prefsLoad.reason, prefsLoad.preserve ? savedRaw : null,
+  prefsLoad.reason === 'unreadable' ? 'O preferences.json não pôde ser lido' + (prefsErro ? ' (' + describe(prefsErro) + ')' : '') + '.' : 'O preferences.json não é um JSON válido.');
+// Na primeira execução (arquivo ausente) as atribuições nem rodam: a memória já nasce com os padrões, como antes.
+if (prefsLoad.outcome !== 'first-run') try {
+  // Valida e aplica em conjunto: tudo é montado no rascunho `loaded` primeiro; a memória (config) só é
+  // trocada no fim, se nenhuma atribuição falhar. Um erro tardio não deixa meia carga aplicada.
+  const loaded = structuredClone(config);
+  loaded.estritoSites = saved.estritoSites === true;
+  loaded.setupDone = setup.completed(true, saved);
+  if (shortcuts.valid(saved.shortcuts)) loaded.shortcuts = saved.shortcuts;
+  if (channels.valid(saved.updateChannel)) loaded.updateChannel = saved.updateChannel;
+  loaded.mobileAccess = mobilePolicy.preferences(saved.mobileAccess);
+  loaded.mobileActionsEnabled = saved.mobileActionsEnabled === true;
+  loaded.appearance = appearanceOf(saved.appearance);
+  loaded.rail = normalizeRail(saved.rail);
+  loaded.focusColumn = normalizeRail(saved.focusColumn);
+  loaded.twitch = normalizeConfig(saved.twitch);
+  loaded.objectives = { tasks: sanitizeTasks(saved.objectives?.tasks) };
   // A simulação antiga e backups nunca autorizam navegar. Consentimento só nesta sessão.
-  config.huntV2 = huntV2.carregar(saved.huntV2);
-  config.huntAttempts = autoHunt.history(saved.huntAttempts);
-  config.schedules = schedule.normalize(saved.schedules);
-  config.accountCount = saved.accountCount === 3 ? 3 : 4;
-  config.viewMode = normalizeViewMode(saved.viewMode);
-  config.alerts = saved.alerts !== false; config.autoRecover = saved.autoRecover === true;
-  if (Array.isArray(saved.names) && saved.names.length === 4) config.names = saved.names.map((v,i) => typeof v === 'string' && v.trim() ? v.trim().slice(0,24) : config.names[i]);
-  if (Array.isArray(saved.colors) && saved.colors.length === 4) config.colors = saved.colors.map((v,i) => /^#[0-9a-f]{6}$/i.test(v) ? v : config.colors[i]);
-  config.lightMode = normalizeLight(saved.lightMode);
-  config.lightPinned = normalizePinned(saved.lightPinned);
-  config.startWithWindows = saved.startWithWindows === true;
-  config.trayMode = saved.trayMode === true;
-  config.economy = saved.economy === true;
-  config.hiddenEconomy = hiddenEconomy.normalize(saved.hiddenEconomy);
-  config.keepAwake = saved.keepAwake === true;
+  loaded.huntV2 = huntV2.carregar(saved.huntV2);
+  loaded.huntAttempts = autoHunt.history(saved.huntAttempts);
+  loaded.schedules = schedule.normalize(saved.schedules);
+  loaded.accountCount = saved.accountCount === 3 ? 3 : 4;
+  loaded.viewMode = normalizeViewMode(saved.viewMode);
+  loaded.alerts = saved.alerts !== false; loaded.autoRecover = saved.autoRecover === true;
+  if (Array.isArray(saved.names) && saved.names.length === 4) loaded.names = saved.names.map((v,i) => typeof v === 'string' && v.trim() ? v.trim().slice(0,24) : loaded.names[i]);
+  if (Array.isArray(saved.colors) && saved.colors.length === 4) loaded.colors = saved.colors.map((v,i) => /^#[0-9a-f]{6}$/i.test(v) ? v : loaded.colors[i]);
+  loaded.lightMode = normalizeLight(saved.lightMode);
+  loaded.lightPinned = normalizePinned(saved.lightPinned);
+  loaded.startWithWindows = saved.startWithWindows === true;
+  loaded.trayMode = saved.trayMode === true;
+  loaded.economy = saved.economy === true;
+  loaded.hiddenEconomy = hiddenEconomy.normalize(saved.hiddenEconomy);
+  loaded.keepAwake = saved.keepAwake === true;
   if (saved.sniper && typeof saved.sniper === 'object') {
-    if (Array.isArray(saved.sniper.enabled) && saved.sniper.enabled.length === 4) config.sniper.enabled = saved.sniper.enabled.map(v => v !== false);
-    config.sniper.autoUpdate = saved.sniper.autoUpdate !== false;
+    if (Array.isArray(saved.sniper.enabled) && saved.sniper.enabled.length === 4) loaded.sniper.enabled = saved.sniper.enabled.map(v => v !== false);
+    loaded.sniper.autoUpdate = saved.sniper.autoUpdate !== false;
   }
   if (saved.hunt && typeof saved.hunt === 'object') {
-    if (Array.isArray(saved.hunt.enabled) && saved.hunt.enabled.length === 4) config.hunt.enabled = saved.hunt.enabled.map(v => v !== false);
-    config.hunt.autoUpdate = saved.hunt.autoUpdate !== false;
+    if (Array.isArray(saved.hunt.enabled) && saved.hunt.enabled.length === 4) loaded.hunt.enabled = saved.hunt.enabled.map(v => v !== false);
+    loaded.hunt.autoUpdate = saved.hunt.autoUpdate !== false;
   }
-  if (saved.notify && typeof saved.notify === 'object') for (const key of NOTIFY_KEYS) if (typeof saved.notify[key] === 'boolean') config.notify[key] = saved.notify[key];
+  if (saved.notify && typeof saved.notify === 'object') for (const key of NOTIFY_KEYS) if (typeof saved.notify[key] === 'boolean') loaded.notify[key] = saved.notify[key];
   if (saved.memory && typeof saved.memory === 'object') {
-    config.memory.enabled = saved.memory.enabled !== false;
-    if (MEMORY_LIMITS.includes(saved.memory.limitMb)) config.memory.limitMb = saved.memory.limitMb;
-    if (MEMORY_HOURS.includes(saved.memory.hours)) config.memory.hours = saved.memory.hours;
+    loaded.memory.enabled = saved.memory.enabled !== false;
+    if (MEMORY_LIMITS.includes(saved.memory.limitMb)) loaded.memory.limitMb = saved.memory.limitMb;
+    if (MEMORY_HOURS.includes(saved.memory.hours)) loaded.memory.hours = saved.memory.hours;
   }
-  config.performanceProfile = Object.hasOwn(saved, 'performanceProfile') ? saved.performanceProfile :
-    profiles.describe(config).find(p => !p.changes.length)?.id;
-  config.performanceProfile = profiles.active(config);
+  loaded.performanceProfile = Object.hasOwn(saved, 'performanceProfile') ? saved.performanceProfile :
+    profiles.describe(loaded).find(p => !p.changes.length)?.id;
+  loaded.performanceProfile = profiles.active(loaded);
   // Tamanho, posição e maximizada: o app reabre como estava (inclusive depois de atualizar).
-  config.reportBounds = saved.reportBounds ?? null;
-  config.miniReport = saved.miniReport === true;
+  loaded.reportBounds = saved.reportBounds ?? null;
+  loaded.miniReport = saved.miniReport === true;
   const bounds = saved.window?.bounds;
   if (bounds && ['x', 'y', 'width', 'height'].every(k => Number.isInteger(bounds[k])) && bounds.width >= 620 && bounds.height >= 480) {
-    config.window = { bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }, maximized: saved.window.maximized === true };
+    loaded.window = { bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }, maximized: saved.window.maximized === true };
   }
-  config.torreEscolha = choicePrefs(saved.torreEscolha);
-  if (Array.isArray(saved.torreSwap?.enabled) && saved.torreSwap.enabled.length === 4) config.torreSwap.enabled = saved.torreSwap.enabled.map(v => v === true);
-  if (Array.isArray(saved.passeAuto) && saved.passeAuto.length === 4) config.passeAuto = saved.passeAuto.map(v => v === true);
+  loaded.torreEscolha = choicePrefs(saved.torreEscolha);
+  if (Array.isArray(saved.torreSwap?.enabled) && saved.torreSwap.enabled.length === 4) loaded.torreSwap.enabled = saved.torreSwap.enabled.map(v => v === true);
+  if (Array.isArray(saved.passeAuto) && saved.passeAuto.length === 4) loaded.passeAuto = saved.passeAuto.map(v => v === true);
   if (saved.remote && typeof saved.remote === 'object') {
-    if (REMOTE_CHANNELS.includes(saved.remote.channel)) config.remote.channel = saved.remote.channel;
-    if (typeof saved.remote.secret === 'string' && saved.remote.secret.length <= 4000) config.remote.secret = saved.remote.secret;
-    if (typeof saved.remote.chat === 'string' && saved.remote.chat.length <= 64) config.remote.chat = saved.remote.chat;
-    if (saved.remote.types && typeof saved.remote.types === 'object') for (const key of Object.keys(REMOTE_DEFAULT_TYPES)) if (typeof saved.remote.types[key] === 'boolean') config.remote.types[key] = saved.remote.types[key];
+    if (REMOTE_CHANNELS.includes(saved.remote.channel)) loaded.remote.channel = saved.remote.channel;
+    if (typeof saved.remote.secret === 'string' && saved.remote.secret.length <= 4000) loaded.remote.secret = saved.remote.secret;
+    if (typeof saved.remote.chat === 'string' && saved.remote.chat.length <= 64) loaded.remote.chat = saved.remote.chat;
+    if (saved.remote.types && typeof saved.remote.types === 'object') for (const key of Object.keys(REMOTE_DEFAULT_TYPES)) if (typeof saved.remote.types[key] === 'boolean') loaded.remote.types[key] = saved.remote.types[key];
   }
-  if (Array.isArray(saved.torreAuto?.enabled) && saved.torreAuto.enabled.length === 4) config.torreAuto.enabled = saved.torreAuto.enabled.map(v => v === true);
-  if (Array.isArray(saved.torreAuto?.alvo) && saved.torreAuto.alvo.length === 4) config.torreAuto.alvo = saved.torreAuto.alvo.map(v => (TORRE_TARGETS.includes(v) ? v : 10));
-  if (Array.isArray(saved.torreAuto?.done) && saved.torreAuto.done.length === 4) config.torreAuto.done = saved.torreAuto.done.map(v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''));
-  if (Array.isArray(saved.torreAuto?.hour) && saved.torreAuto.hour.length === 4) config.torreAuto.hour = saved.torreAuto.hour.map(v => (validHour(v) ? v : ENTRY_HOUR));
-  if (Array.isArray(saved.torreAuto?.remindHour) && saved.torreAuto.remindHour.length === 4) config.torreAuto.remindHour = saved.torreAuto.remindHour.map(v => (validHour(v) ? v : TORRE_REMIND_HOUR));
-  config.torreAuto.remind = bools(saved.torreAuto?.remind, true) ?? config.torreAuto.remind;
-  config.passeRemind = bools(saved.passeRemind, true) ?? config.passeRemind;
-  config.accountAlerts.windows = bools(saved.accountAlerts?.windows, true) ?? config.accountAlerts.windows;
-  config.accountAlerts.remote = bools(saved.accountAlerts?.remote, true) ?? config.accountAlerts.remote;
+  if (Array.isArray(saved.torreAuto?.enabled) && saved.torreAuto.enabled.length === 4) loaded.torreAuto.enabled = saved.torreAuto.enabled.map(v => v === true);
+  if (Array.isArray(saved.torreAuto?.alvo) && saved.torreAuto.alvo.length === 4) loaded.torreAuto.alvo = saved.torreAuto.alvo.map(v => (TORRE_TARGETS.includes(v) ? v : 10));
+  if (Array.isArray(saved.torreAuto?.done) && saved.torreAuto.done.length === 4) loaded.torreAuto.done = saved.torreAuto.done.map(v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''));
+  if (Array.isArray(saved.torreAuto?.hour) && saved.torreAuto.hour.length === 4) loaded.torreAuto.hour = saved.torreAuto.hour.map(v => (validHour(v) ? v : ENTRY_HOUR));
+  if (Array.isArray(saved.torreAuto?.remindHour) && saved.torreAuto.remindHour.length === 4) loaded.torreAuto.remindHour = saved.torreAuto.remindHour.map(v => (validHour(v) ? v : TORRE_REMIND_HOUR));
+  loaded.torreAuto.remind = bools(saved.torreAuto?.remind, true) ?? loaded.torreAuto.remind;
+  loaded.passeRemind = bools(saved.passeRemind, true) ?? loaded.passeRemind;
+  loaded.accountAlerts.windows = bools(saved.accountAlerts?.windows, true) ?? loaded.accountAlerts.windows;
+  loaded.accountAlerts.remote = bools(saved.accountAlerts?.remote, true) ?? loaded.accountAlerts.remote;
   // Os horários são conferidos aqui: janela inválida no arquivo volta desligada, com o padrão (quiet-hours.js).
-  config.alertRules = alertRules.valid(saved.alertRules) ? saved.alertRules : [];
-  config.periodSummary = periods.validPref(saved.periodSummary) ? saved.periodSummary : { ...periods.defaults };
-  config.quietHours = quietOf(saved.quietHours); config.privateAlerts = privacyOf(saved.privateAlerts);
-  if (isOrder(saved.order)) config.order = [...saved.order];
+  loaded.alertRules = alertRules.valid(saved.alertRules) ? saved.alertRules : [];
+  loaded.periodSummary = periods.validPref(saved.periodSummary) ? saved.periodSummary : { ...periods.defaults };
+  loaded.quietHours = quietOf(saved.quietHours); loaded.privateAlerts = privacyOf(saved.privateAlerts);
+  if (isOrder(saved.order)) loaded.order = [...saved.order];
   if (saved.kick && typeof saved.kick === 'object') {
-    for (const key of ['enabled', 'autoSwitch', 'autoReload', 'dailyReward', 'priorityEnabled']) if (typeof saved.kick[key] === 'boolean') config.kick[key] = saved.kick[key];
-    if (validPriority(saved.kick.priority)) config.kick.priority = [...saved.kick.priority];
-    if (Number.isInteger(saved.kick.account) && saved.kick.account >= 0 && saved.kick.account <= 3) config.kick.account = saved.kick.account;
-    if (typeof saved.kick.token === 'string' && /^[a-f0-9]{32}$/.test(saved.kick.token)) config.kick.token = saved.kick.token;
+    for (const key of ['enabled', 'autoSwitch', 'autoReload', 'dailyReward', 'priorityEnabled']) if (typeof saved.kick[key] === 'boolean') loaded.kick[key] = saved.kick[key];
+    if (validPriority(saved.kick.priority)) loaded.kick.priority = [...saved.kick.priority];
+    if (Number.isInteger(saved.kick.account) && saved.kick.account >= 0 && saved.kick.account <= 3) loaded.kick.account = saved.kick.account;
+    if (typeof saved.kick.token === 'string' && /^[a-f0-9]{32}$/.test(saved.kick.token)) loaded.kick.token = saved.kick.token;
   }
-  if (Array.isArray(saved.votedAt) && saved.votedAt.length === 4) config.votedAt = saved.votedAt.map(v => Number.isFinite(v) && v > 0 ? v : 0);
+  if (Array.isArray(saved.votedAt) && saved.votedAt.length === 4) loaded.votedAt = saved.votedAt.map(v => Number.isFinite(v) && v > 0 ? v : 0);
   // Horários do resumo do estoque: só inteiros positivos em ms; lixo no arquivo vira zero (recomeça).
-  if (Array.isArray(saved.estoqueResumoAt) && saved.estoqueResumoAt.length === 4) config.estoqueResumoAt = saved.estoqueResumoAt.map(v => Number.isSafeInteger(v) && v > 0 ? v : 0);
-  if (Array.isArray(saved.estoqueResumoTentativaEm) && saved.estoqueResumoTentativaEm.length === 4) config.estoqueResumoTentativaEm = saved.estoqueResumoTentativaEm.map(v => Number.isSafeInteger(v) && v > 0 ? v : 0);
-  if (Array.isArray(saved.enabled) && saved.enabled.length === 4) config.enabled = saved.enabled.map(v => v !== false);
-  if (Array.isArray(saved.muted) && saved.muted.length === 4) config.muted = saved.muted.map(value => value === true);
+  if (Array.isArray(saved.estoqueResumoAt) && saved.estoqueResumoAt.length === 4) loaded.estoqueResumoAt = saved.estoqueResumoAt.map(v => Number.isSafeInteger(v) && v > 0 ? v : 0);
+  if (Array.isArray(saved.estoqueResumoTentativaEm) && saved.estoqueResumoTentativaEm.length === 4) loaded.estoqueResumoTentativaEm = saved.estoqueResumoTentativaEm.map(v => Number.isSafeInteger(v) && v > 0 ? v : 0);
+  if (Array.isArray(saved.enabled) && saved.enabled.length === 4) loaded.enabled = saved.enabled.map(v => v !== false);
+  if (Array.isArray(saved.muted) && saved.muted.length === 4) loaded.muted = saved.muted.map(value => value === true);
   if (Array.isArray(saved.browsers) && saved.browsers.length === 4) {
-    config.browsers = saved.browsers.map(b => browserIds.includes(b) ? b : 'default');
+    loaded.browsers = saved.browsers.map(b => browserIds.includes(b) ? b : 'default');
   }
   if (Array.isArray(saved.zoomFull) && saved.zoomFull.length === 4) {
-    config.zoomFull = saved.zoomFull.map(z => Number.isFinite(z) ? Math.min(2, Math.max(0.5, z)) : 1);
+    loaded.zoomFull = saved.zoomFull.map(z => Number.isFinite(z) ? Math.min(2, Math.max(0.5, z)) : 1);
   }
-  try { if (new URL(saved.url).protocol === 'https:') config.url = saved.url; } catch { /* Endereço inválido: fica o padrão. */ }
+  try { if (new URL(saved.url).protocol === 'https:') loaded.url = saved.url; } catch { /* Endereço inválido: fica o padrão. */ }
   if (Array.isArray(saved.zoom) && saved.zoom.length === 4) {
-    config.zoom = saved.zoom.map(z => Number.isFinite(z) ? Math.min(2, Math.max(0.5, z)) : 1);
+    loaded.zoom = saved.zoom.map(z => Number.isFinite(z) ? Math.min(2, Math.max(0.5, z)) : 1);
   }
-  config.seenVersion = seenVersionOf(saved.seenVersion);
+  loaded.seenVersion = seenVersionOf(saved.seenVersion);
   // Opções de versões mais novas do app: ficam guardadas como estão, para uma versão antiga não apagá-las ao salvar.
-  for (const [key, value] of Object.entries(saved)) if (!(key in config)) config[key] = value;
-  if (saved.notify && typeof saved.notify === 'object') for (const [key, value] of Object.entries(saved.notify)) if (!(key in config.notify) && typeof value === 'boolean') config.notify[key] = value;
-} catch { /* Primeira execução: usamos os valores padrão. */ }
+  for (const [key, value] of Object.entries(saved)) if (!(key in loaded)) loaded[key] = value;
+  if (saved.notify && typeof saved.notify === 'object') for (const [key, value] of Object.entries(saved.notify)) if (!(key in loaded.notify) && typeof value === 'boolean') loaded.notify[key] = value;
+  config = loaded;
+} catch (error) {
+  // Meia carga (chave inesperada no meio das atribuições) também não pode virar "padrões": suspende como nas
+  // outras leituras ruins e preserva o original; a memória fica com os valores padrão até a pessoa decidir.
+  suspendPreferences('invalid', savedRaw, 'Uma chave das preferências não pôde ser aplicada (' + describe(error) + ').');
+}
 if (config.accountCount === 3) config.enabled[3] = false;
 // Novidades da versão (Ajustes → Sobre): a seção da versão atual do ATUALIZACOES.md, que acompanha o código, mostrada uma vez
 // depois de cada atualização. Nas preferências vai só a versão já vista (chave `seenVersion`); o texto das novidades nunca é gravado.
@@ -322,6 +383,9 @@ let sectionRequest = null, sectionSerial = 0;
 let toggleView;
 let gridShortcutView;
 let closing = false;
+// Saída assumida pelo instalador (before-quit-for-update): é a única exceção em que o fechamento comum em
+// andamento deixa um close passar, porque o instalador já tomou conta da saída.
+let quittingForInstall = false;
 const autostart = createAutostart({ app, platform: process.platform, isPackaged: app.isPackaged, execPath: process.execPath });
 const trayControl = createTrayControl({
   enabled: () => config.trayMode,
@@ -923,11 +987,67 @@ async function twitchCommand(command, value) {
 // por cima da memória (backup.pin). Sem isto, um salvar comum daqui até o reinício (voto, posição da janela, opção mudada)
 // gravaria a memória, que ainda não tem o backup, e o desfaria.
 function save() {
+  if (!prefsGuard.canSave()) {
+    // Com a leitura ruim na abertura, nada é gravado: nem por mudança na tela, nem pelo fechamento.
+    if (!prefsRefusalLogged) { prefsRefusalLogged = true; appLog.error('preferencias', 'Gravação recusada porque a leitura das preferências falhou na abertura. Nada foi gravado; a mudança fica só nesta sessão.'); }
+    throw Error('As preferências não puderam ser lidas na abertura; as gravações automáticas estão suspensas e nada foi gravado.');
+  }
+  // Mesmo fluxo da redefinição (writeAtomic): temporário novo, exclusivo e restrito (0600), escrito pelo próprio
+  // descritor e trocado por rename no fim; falhando em qualquer passo, só o temporário criado aqui é apagado.
   try {
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
-    writeRestricted(fs, configPath, JSON.stringify(backup.pin({ ...config, mobileAccess: config.mobileAccess?.origin ? mobilePolicy.preferences(config.mobileAccess) : undefined, autoHunt: undefined, performanceProfile: profiles.active(config) }), null, 2));
+    writeAtomic(configPath, preferenceText(config));
     config.performanceProfile = profiles.active(config);
-  } catch (error) { appLog.error('preferencias', 'Não foi possível salvar as preferências: ' + describe(error)); throw error; }
+  } catch (error) {
+    appLog.error('preferencias', 'Não foi possível salvar as preferências: ' + describe(error));
+    throw error;
+  }
+}
+// Temporário novo, exclusivo e restrito (0600) desde a criação; a criação com wx recusa caminho ocupado.
+// Devolve o nome e o descritor aberto: quem grava escreve pelo próprio descritor (o nome não é reaberto).
+function exclusiveTemp(target) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const candidate = `${target}.tmp-${crypto.randomBytes(8).toString('hex')}`;
+    try { return { temporary: candidate, descriptor: fs.openSync(candidate, 'wx', 0o600) }; }
+    catch (error) { if (error?.code !== 'EEXIST') throw error; }
+  }
+  throw Error('nenhum nome de temporário livre');
+}
+// O conteúdo exatamente como o app grava as preferências (a mesma serialização do save, com o pin do backup).
+function preferenceText(source) {
+  return JSON.stringify(backup.pin({ ...source, mobileAccess: source.mobileAccess?.origin ? mobilePolicy.preferences(source.mobileAccess) : undefined, autoHunt: undefined, performanceProfile: profiles.active(source) }), null, 2);
+}
+// Escreve `target` de uma vez: temporário exclusivo ao lado, escrito pelo descritor e troca por rename no fim.
+// Falhando (gravar, fechar ou trocar), o temporário criado aqui sai e o destino continua como estava.
+function writeAtomic(target, text) {
+  let temporary = '';
+  try {
+    const slot = exclusiveTemp(target);
+    temporary = slot.temporary;
+    try { fs.writeFileSync(slot.descriptor, text); }
+    finally { fs.closeSync(slot.descriptor); }
+    fs.renameSync(temporary, target);
+    temporary = '';
+  } catch (error) {
+    if (temporary) { try { fs.rmSync(temporary, { force: true }); } catch { /* fica para a próxima limpeza */ } }
+    throw error;
+  }
+}
+// Copia os bytes para um arquivo NOVO, exclusivo e restrito (0600), escrevendo pelo próprio descritor. Só a
+// abertura exclusiva bem-sucedida prova que o arquivo é desta tentativa: se a abertura falhar (nome ocupado,
+// EIO), nada é apagado; falhando a gravação ou o fechamento depois de criar, só a cópia criada aqui sai (não
+// fica cópia vazia nem parcial). A cópia nunca herda as permissões do original (nasce 0600). Quem chama confere
+// os bytes depois.
+function writeExclusive(target, data) {
+  const descriptor = fs.openSync(target, 'wx', 0o600);
+  try {
+    try { fs.writeFileSync(descriptor, data); }
+    finally { fs.closeSync(descriptor); }
+  } catch (error) {
+    try { fs.rmSync(target, { force: true }); } catch { /* fica para a próxima limpeza */ }
+    throw error;
+  }
+  return target;
 }
 // Pasta de Downloads para o diálogo de salvar o backup; se o sistema não a informa, o diálogo recebe só o nome do arquivo.
 function downloadsFolder() { try { return app.getPath('downloads'); } catch { return ''; } }
@@ -1538,6 +1658,100 @@ function saveWindowState() {
     save();
   } catch { /* Na próxima abertura a janela usa o tamanho padrão. */ }
 }
+// Prazo e rodadas para gravar as sessões ao sair: passado o prazo, o fechamento segue (nunca fica preso aqui).
+const FLUSH_ATTEMPTS = 2, FLUSH_TIMEOUT_MS = 10000;
+function sessionFlushes() { return accounts.filter(a => a.view).map(a => () => a.view.webContents.session.cookies.flushStore()); }
+// Fechamento comum: grava as sessões com uma segunda rodada; se alguma conta continuar sem gravar, desarma a
+// instalação automática desta saída — melhor não atualizar do que fechar e pedir login de novo sem avisar.
+// O resultado individual é registrado sem dado de sessão (só contagens) e a janela fecha de todo jeito.
+async function flushSessionsOnClose() {
+  const result = await flushWithLimit({ stores: sessionFlushes(), attempts: FLUSH_ATTEMPTS, timeoutMs: FLUSH_TIMEOUT_MS });
+  if (result.failed) {
+    appLog.error('sessoes', 'Não foi possível gravar as sessões de ' + result.failed + ' conta(s) ao fechar, nem na segunda rodada.');
+    updates?.disarmInstall('Versão pronta, mas não instala ao fechar nesta saída: as sessões não puderam ser gravadas antes. Verifique atualizações de novo quando abrir.');
+  } else if (result.tried > 1) appLog.warn('sessoes', 'As sessões só gravaram na segunda rodada.');
+  try { if (win && !win.isDestroyed()) win.destroy(); } catch { /* A janela já tinha sido destruída. */ }
+}
+// Fechamento comum da janela, numa sessão só: uma segunda chamada (clicar ✕ de novo, encerrar pelo Windows,
+// sair pelo menu da bandeja) não pode fechar por cima da gravação das sessões — com a versão pronta e a
+// instalação ainda armada, o app sairia na hora e o instalador rodaria sem esperar o resultado. A janela é
+// destruída uma única vez, pelo fim da gravação (flushSessionsOnClose). A exceção é a saída assumida pelo
+// instalador (quittingForInstall), que deixa o fechamento passar: o instalador já tomou conta dela.
+function commonClose(event) {
+  if (trayControl.onWindowClose(event) === 'hidden') return;
+  if (closing) {
+    if (!quittingForInstall) event.preventDefault();
+    return;
+  }
+  event.preventDefault();
+  saveWindowState();
+  closing = true;
+  livesApp.stop(); mobile.stop(); closeTwitch();
+  reportWindow?.close();
+  clearInterval(networkTimer); clearInterval(ultraTimer); clearInterval(dailyTimer); accounts.forEach(a => a.health?.stop());
+  monitor.stopAll(); sniper.closeAll(); applyKeepAwake(); void kickBridge.stop();
+  // Cookies pendentes vão para o disco com prazo e uma segunda rodada; se alguma sessão não gravar, a
+  // instalação automática desta saída é desarmada (flushSessionsOnClose). O fechamento nunca fica preso aqui.
+  void flushSessionsOnClose();
+}
+// Redefinição explícita das preferências: só aparece quando a leitura falhou na abertura, e nunca substitui nada
+// sem confirmação. "Deixar como está" é o padrão (Enter não escolhe começar de novo). O objeto no lugar precisa
+// ser um arquivo regular (lstat: link não conta); os bytes do original são copiados para uma cópia NOVA,
+// exclusiva e 0600, conferida em seguida. O original NÃO sai do lugar antes da troca: os padrões são escritos
+// num temporário exclusivo (pelo descritor) e só então o rename atômico substitui o destino. Se a cópia ou a
+// troca falhar, o original continua onde estava, a cópia/temporário criados aqui saem e as gravações seguem
+// suspensas — um início seguinte não pode virar "primeira execução" achando que deu certo.
+// Os logins das contas ficam na pasta de dados do app e não são tocados.
+async function offerPreferencesReset() {
+  try {
+    const answer = await dialog.showMessageBox(win, { type: 'warning', title: 'Preferências do PokeIdle Multi',
+      message: 'As preferências não puderam ser lidas. O app está sem gravar mudanças, para não substituir o arquivo.',
+      detail: 'Começar com os padrões guarda o arquivo atual numa cópia ao lado e recria as preferências do zero; os logins das contas não são tocados. Você também pode fechar o app e recuperar o arquivo por conta própria.',
+      buttons: ['Começar com os padrões', 'Deixar como está'], defaultId: 1, cancelId: 1 });
+    if (answer.response !== 0) { appLog.info('preferencias', 'Começar com os padrões não foi confirmado; as gravações continuam suspensas.'); return; }
+    // lstat (não segue links): exige que o próprio caminho seja um arquivo regular; pasta, link ou outro objeto não passa.
+    try { if (!fs.lstatSync(configPath).isFile()) throw Error('o objeto no lugar das preferências não é um arquivo regular'); }
+    catch (error) { appLog.error('preferencias', 'Redefinição recusada: não dá para guardar o objeto do lugar como cópia (' + describe(error) + '). Nada mudou.'); return; }
+    // Nome da cópia validado ANTES de juntar o caminho (copyName devolve null quando esgota); o motivo vai ao registro.
+    const copyName = prefsGuard.copyName();
+    if (!copyName) { appLog.error('preferencias', 'Redefinição recusada: nenhum nome de cópia livre para guardar o arquivo atual. Nada mudou.'); return; }
+    const copy = path.join(prefsFolder, copyName);
+    // Preserva os bytes numa cópia nova, exclusiva e 0600 (não herda o modo do original) e confirma que ela confere.
+    // O original continua no lugar; se não der para preservar, não prossegue. Só a abertura exclusiva desta
+    // tentativa prova que a cópia é nossa: erro antes dela (ler o original, nome ocupado, EIO) não apaga nada.
+    let created = false;
+    try {
+      const raw = fs.readFileSync(configPath);
+      writeExclusive(copy, raw);
+      created = true;
+      if (!fs.readFileSync(copy).equals(raw)) throw Error('a cópia não confere com o original');
+    } catch (error) {
+      if (created) { try { fs.rmSync(copy, { force: true }); } catch { /* fica para a próxima limpeza */ } }
+      appLog.error('preferencias', 'Não foi possível preservar o arquivo atual antes de redefinir (' + describe(error) + '). Nada mudou.');
+      return;
+    }
+    // Padrões preparados em temporário exclusivo e escritos pelo descritor; o rename final troca o destino de uma
+    // vez. Falhando, o temporário e a cópia criados aqui saem (a cópia foi criada e conferida nesta tentativa); o
+    // original anterior continua no lugar.
+    try { writeAtomic(configPath, preferenceText(factoryConfig)); }
+    catch (error) {
+      if (created) { try { fs.rmSync(copy, { force: true }); } catch { /* idem */ } }
+      prefsGuard.suspend(); // continua sem gravar; o original anterior segue no lugar
+      appLog.error('preferencias', 'O arquivo novo com os padrões não pôde assumir o lugar (' + describe(error) + '). O original continua no lugar; as gravações seguem suspensas.');
+      return;
+    }
+    resetConfigToFactory();
+    prefsGuard.resume();
+    appLog.info('preferencias', 'Preferências recriadas com os valores padrão; gravações liberadas.');
+  } catch { /* A janela fechou antes da resposta: segue suspenso. */ }
+}
+// Volta a memória para os padrões de fábrica, de verdade: a meia carga aplicada antes da suspensão sai
+// (mantendo a identidade do objeto, que a interface e o controlador do celular guardam por referência).
+function resetConfigToFactory() {
+  const fresh = structuredClone(factoryConfig);
+  for (const key of Object.keys(config)) delete config[key];
+  Object.assign(config, fresh);
+}
 function createWindow(startHidden) {
   closing = false;
   win = new BrowserWindow({ show: !startHidden, width: 1360, height: 900, ...savedBounds(), minWidth: 620, minHeight: 480,
@@ -1617,20 +1831,7 @@ function createWindow(startHidden) {
   });
   updateMetrics();
   for (const name of ['minimize', 'restore', 'show', 'hide']) win.on(name, () => { layout(); updateMetrics(); publish(); });
-  win.on('close', event => {
-    if (trayControl.onWindowClose(event) === 'hidden') return;
-    if (closing) return;
-    event.preventDefault();
-    saveWindowState();
-    closing = true;
-    livesApp.stop(); mobile.stop(); closeTwitch();
-    reportWindow?.close();
-    clearInterval(networkTimer); clearInterval(ultraTimer); clearInterval(dailyTimer); accounts.forEach(a => a.health?.stop());
-    monitor.stopAll(); sniper.closeAll(); applyKeepAwake(); void kickBridge.stop();
-    // Garante que as gravações pendentes de cookies sejam enviadas ao disco.
-    Promise.allSettled(accounts.filter(a => a.view).map(a => a.view.webContents.session.cookies.flushStore()))
-      .finally(() => win.destroy());
-  });
+  win.on('close', commonClose);
   win.on('closed', () => {
     trayControl.destroy();
     // WebContentsView exige limpeza explícita quando a janela termina.
@@ -1716,13 +1917,21 @@ else {
       announce: next => { appLog.info('atualizacao', 'Versão ' + next + ' baixada e pronta para instalar'); if (config.alerts && !silences(config.quietHours, [], new Date())) showNotification('PokeIdle Multi', `Versão ${next} baixada. Clique em "⬆ Atualizar" para reiniciar agora (uns 30 segundos).`); },
       prepareInstall: async () => {
         saveWindowState();
-        await Promise.all(accounts.filter(a => a.view).map(a => a.view.webContents.session.cookies.flushStore()));
+        // "⬆ Atualizar": as sessões gravam com prazo e uma segunda rodada; se alguma continuar sem gravar, a
+        // instalação é abortada com o app ainda aberto, para não fechar perdendo login sem avisar.
+        const sessions = await flushWithLimit({ stores: sessionFlushes(), attempts: FLUSH_ATTEMPTS, timeoutMs: FLUSH_TIMEOUT_MS });
+        if (sessions.failed) { appLog.error('sessoes', 'Sessões de ' + sessions.failed + ' conta(s) sem gravar antes de reiniciar; a atualização não começou.'); throw Error('Não foi possível gravar as sessões de ' + sessions.failed + ' conta(s). A atualização não começou.'); }
       }
     });
     if (gate.locked) updates.setLocked(true);
+    // Conferência da atualização anterior: a marca diz a versão esperada; o registro diz se ela chegou ou não.
+    const expected = updateMarker.consume();
+    if (expected && expected !== app.getVersion()) appLog.error('atualizacao', 'A atualização para a versão ' + expected + ' não terminou: o app continua na ' + app.getVersion() + '. Verifique atualizações de novo em Ajustes.');
+    else if (expected) appLog.info('atualizacao', 'Atualização para a versão ' + expected + ' concluída.');
     releaseNotes.start(); // Primeira execução, ou versão sem novidades no arquivo: grava a versão atual, sem mostrar nada.
     // Permite ao instalador encerrar o app sem o fluxo normal de fechamento interceptar.
-    require('electron').autoUpdater.on('before-quit-for-update', () => { trayControl.markQuitting(); closing = true; mobile.stop(); livesApp.stop(); closeTwitch(); });
+    // A versão esperada fica marcada para a conferência na abertura seguinte; o prazo da tela de instalação para aqui.
+    require('electron').autoUpdater.on('before-quit-for-update', () => { quittingForInstall = true; closing = true; livesApp.stop(); mobile.stop(); closeTwitch(); updates?.markQuitting(); trayControl.markQuitting(); markUpdateAttempt(); });
     // Apenas a interface local recebe acesso a estes comandos.
     ipcMain.handle('command', async (event, command, value) => {
       const epoch = lockEpoch;
@@ -2425,6 +2634,7 @@ else {
     }
     try { autostart.apply(config.startWithWindows); } catch (error) { console.warn('Falha ao sincronizar início com o Windows:', error); appLog.warn('windows', 'Falha ao sincronizar início com o Windows: ' + describe(error)); }
     createWindow(autostart.supported && config.trayMode && autostart.startedByWindows(process.argv));
+    if (prefsGuard.suspended) void offerPreferencesReset(); // Só quando a leitura das preferências falhou.
     if (config.twitch.enabled) void twitchRunner.refreshAuth();
     const idleTimer = setInterval(() => {
       if (!closing && !gate.locked && gate.idle(require('electron').powerMonitor.getSystemIdleTime())) enterLock();
@@ -2455,6 +2665,26 @@ else {
       timer.unref();
       updates.start();
     }
+  });
+  // Instalação automática ao sair (robustez da marca): o electron-updater instala no evento 'quit' do app e
+  // nesse caminho NÃO emite before-quit-for-update. Quando a saída comum chega ao fim com a instalação ainda
+  // armada (versão pronta, app desbloqueado, sessões gravadas), o fechamento é do instalador: a marca sai como
+  // no caminho manual. Ela registra a TENTATIVA, não o resultado — a conferência da abertura seguinte é quem
+  // diz se a versão chegou. Falha ao gravar a marca é registrada e nunca segura a saída.
+  const installArmed = () => Boolean(updates) && applicationUpdater.autoInstallOnAppQuit === true && updates.getState().phase === 'ready';
+  function markUpdateAttempt() {
+    const target = updates?.getState().nextVersion;
+    if (!target) return;
+    if (!updateMarker.mark(target)) appLog.error('atualizacao', 'Não foi possível registrar a versão esperada da atualização; a conferência na próxima abertura não vai poder dizer se ela chegou.');
+  }
+  // Ouvinte registrado na carga do módulo; o do instalador só depois de um download terminar: a marca sai antes
+  // da instalação. Só a saída comum (código 0) com a instalação ainda armada marca — a saída do instalador já
+  // foi marcada no evento próprio, e um desarme (sessões sem gravar) aqui já vale.
+  app.on('quit', (_event, exitCode) => {
+    if (exitCode !== 0 || quittingForInstall || !installArmed()) return;
+    updates?.markQuitting();
+    trayControl.markQuitting();
+    markUpdateAttempt();
   });
   app.on('before-quit', () => { livesApp.stop(); closeTwitch(); trayControl.markQuitting(); reportWindow?.close(); });
   app.on('window-all-closed', () => app.quit());

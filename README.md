@@ -23,6 +23,8 @@ Baixe o [instalador online](https://github.com/h1ndzor/Pokeidle-Multi-Account/re
 
 Disponível para Windows x64. Não precisa de Node.js para usar. O instalador ainda não possui assinatura digital.
 
+**Instale em uma pasta só do app.** Na instalação, use uma pasta vazia e exclusiva (a sugerida pelo instalador serve), não uma pasta de documentos nem uma com outros programas. **Backups e arquivos pessoais ficam fora dessa pasta**: guarde em Documentos ou em outro lugar próprio. O desinstalador e a troca de versão podem apagar tudo o que estiver junto do app na mesma pasta; os dados e logins das contas ficam em `%APPDATA%\PokeIdleMulti`, fora da pasta do app, e não são afetados.
+
 O **instalador online** `PokeIdle-Multi-Install.exe` está disponível nas releases. Ao clicar em **Baixar e instalar**, ele busca a última versão estável no GitHub, mostra o progresso, verifica a integridade do download e abre a instalação normal. Você pode cancelar o download. Requer internet e .NET Framework 4.5 ou superior (incluído nas versões modernas do Windows). O arquivo inicial é pequeno, mas baixa o instalador completo; o tamanho do app instalado não muda.
 
 Para instalar a beta manualmente, siga o [guia de release](docs/GUIA-RELEASE.md). Ela é um pré-lançamento, não a versão oferecida pelo instalador online. Para atualizar de uma beta anterior, como a 1.0.0-beta.9, use **Ajustes → Atualizações** e clique em **Atualizar**.
@@ -242,11 +244,25 @@ A economia real depende do jogo e do computador. Testes automatizados verificam 
 
 Em **Ajustes → Atualizações**, escolha **Estável** para receber só versões finais ou **Beta** para incluir versões de teste. Sem uma escolha salva, o canal acompanha a versão instalada. Mudar o canal vale na próxima verificação; não baixa nada nem permite voltar a uma versão mais antiga.
 
-O app verifica ao abrir e a cada 6 horas. Novas versões são baixadas automaticamente. A atualização pronta é instalada ao sair do app desbloqueado. Com o app bloqueado, o download fica suspenso e sair não instala.
+**Voltar de uma versão de teste para a estável:** escolha **Estável** antes de fechar o app. A escolha fica salva nas preferências e continua valendo depois de reinstalar a estável por cima; sem escolha salva, o canal acompanha a versão instalada. Depois de reinstalar, abra **Ajustes → Atualizações** e confira o canal de novo. Mudar para **Estável** não rebaixa a versão instalada: só deixa de oferecer versões de teste na próxima verificação.
 
-- **⬆ Atualizar** (ou **Reiniciar agora** em Ajustes → Atualizações): o app fecha, instala em silêncio e reabre sozinho, do tamanho e na posição em que estava, em uns 30 segundos. As contas voltam logadas e caçando. Se alguma conta estiver na arena do Boss, na Torre, no Místico ou no Safari, o app pergunta antes e pode **esperar** e reiniciar sozinho quando nenhuma estiver nesses lugares (dá para cancelar a espera nas Configurações).
+O app verifica ao abrir e a cada 6 horas. Novas versões são baixadas automaticamente. A atualização pronta é instalada ao sair do app desbloqueado — pelo **⬆ Atualizar**, pelo ✕ ou pela bandeja; se alguma sessão não puder ser gravada ao fechar, essa saída não instala e o registro mostra o motivo. A proteção vale para falhas detectadas nesta sessão: na abertura seguinte, use **Verificar** para tentar de novo. Nesta sessão, uma versão cuja instalação falhou deixa de instalar ao fechar sozinha: fica pronta para um **⬆ Atualizar** explícito; uma versão nova ou trocar o canal recomeça o ciclo. Com o app bloqueado, o download fica suspenso e sair não instala.
+
+- **⬆ Atualizar** (ou **Reiniciar agora** em Ajustes → Atualizações): o app fecha, instala em silêncio e reabre sozinho; costuma levar uns 30 segundos. A posição e o tamanho da janela são guardados antes — se essa gravação falhar, a janela abre no tamanho padrão. Se as sessões foram gravadas, as contas voltam logadas; se alguma não gravar, a instalação não começa e o registro mostra o motivo. Se alguma conta estiver na arena do Boss, na Torre, no Místico ou no Safari, o app pergunta antes e pode **esperar** e reiniciar sozinho quando nenhuma estiver nesses lugares (dá para cancelar a espera nas Configurações).
 
 Cookies e dados locais são preservados. Quem está numa versão até a 0.4.0 ainda vê o assistente de instalação uma última vez, porque quem instala é o código da versão antiga; depois disso fica tudo silencioso.
+
+### Se o app não abrir depois de uma atualização
+
+Uma atualização interrompida no meio (computador desligado, antivírus, disco cheio) pode deixar a instalação incompleta. O reparo é instalar de novo por cima, na versão que você quer usar — o reparo não adivinha qual era a anterior:
+
+1. Descubra a versão que você usa (o instalador que você baixou, a pasta do app ou o registro de erros de antes do problema). Se você estava numa **beta**, o [instalador online](https://github.com/h1ndzor/Pokeidle-Multi-Account/releases/latest/download/PokeIdle-Multi-Install.exe) não serve para o reparo: ele busca a última versão **estável**, não necessariamente a que estava instalada. Baixe o `PokeIdle Multi Setup X.Y.Z.exe` da release certa no GitHub e confira o SHA-256 quando a release informar um.
+2. Antes de instalar, tire da pasta do app os arquivos que você mesmo colocou lá (documentos, atalhos, backups): a troca de versão pode apagar o que estiver junto do app. Deixe backups e arquivos pessoais fora dessa pasta, como sempre.
+3. Feche o PokeIdle Multi, inclusive o ícone da bandeja. Se ele nem abrir para fechar, siga para o passo seguinte do mesmo jeito.
+4. Rode o instalador com o **mesmo usuário do Windows** e na **mesma pasta** de antes (a sugerida pelo instalador). Não precisa desinstalar antes; desinstalar pode apagar arquivos que estiverem junto do app na mesma pasta.
+5. Abra o app. Logins e preferências ficam em `%APPDATA%\PokeIdleMulti`, fora da pasta do app, e normalmente continuam valendo — a reinstalação em si não recupera logins nem configurações: se algo ficar faltando, entre nas contas de novo e refaça a preferência.
+
+Se as preferências voltarem ao padrão, veja o aviso da abertura: o app suspende as gravações, pergunta antes de começar com os padrões e, quando o conteúdo dá para ser lido, copia o original para um arquivo ao lado (`preferences.quebrado-….json`, na pasta de dados do app) antes de trocar o destino. A troca só acontece depois que a cópia é feita e conferida; se a cópia ou a troca falhar (disco cheio, sem nome livre), nada é substituído, as gravações continuam suspensas e o registro mostra o motivo. Os logins das contas não são tocados pela guarda. A atualização não faz o app voltar para uma versão mais antiga; se uma instalação não terminar, o registro (Ajustes → Registro de erros) mostra a versão esperada e a versão que ficou quando a marca da tentativa foi gravada e lida na abertura seguinte.
 
 ## Novidades da versão
 
@@ -300,6 +316,8 @@ Acima das linhas, o cartão **Relatório de problema** tem o botão **Copiar rel
 
 Em **Ajustes → Backup** você salva as configurações do app num arquivo `.json` e pode devolvê-las depois, no mesmo computador ou em outro. O backup guarda só as configurações do app: não leva senhas, logins das contas, o destino dos avisos no celular nem credenciais da Twitch ou da Kick. Da Kick, só leva a opção de prioridade e a lista ordenada de canais.
 
+Guarde o arquivo do backup **fora da pasta de instalação do app** (Documentos ou Downloads servem): tudo o que ficar junto do app pode sumir numa atualização ou desinstalação.
+
 - **Exportar configurações:** abre a janela de salvar, já na pasta Downloads e com o nome `pokeidle-multi-backup-AAAA-MM-DD.json`. Depois de salvar, a seção mostra **Backup salvo:** e o nome do arquivo (só o nome, nunca a pasta). Se você fechar a janela sem salvar, mostra “Exportação cancelada.”.
 - **Importar configurações:** abre a janela de abrir. Depois de escolher o arquivo, o app o confere e pergunta **Importar N configurações (M ignoradas)? O app vai reiniciar para valer.**, com **Confirmar** e **Cancelar**. **Ignoradas** é o que estava no arquivo e o app deixou de fora por parecer senha ou token: um nome de conta (a conta mantém o nome que já tem) ou o texto de um objetivo (a tarefa não volta). Chave que não é configuração desta versão, campo desconhecido no envelope, tipo errado ou valor fora do limite recusa o arquivo inteiro, sem importar nada. Backup de outra versão do app: exporte de novo numa versão compatível.
 - **A pergunta vale 2 minutos.** Passou esse tempo, ela some e a seção mostra “A prévia venceu. Escolha o arquivo de novo.”. **Cancelar** também fecha a pergunta, com “Importação cancelada.”.
@@ -315,6 +333,8 @@ Em **Ajustes → Backup** você salva as configurações do app num arquivo `.js
 - **Kick:** em `preferencias.kick`, só a opção de prioridade (`priorityEnabled`) e a lista ordenada de canais (`priority`). Isso não inclui a chave nem as outras opções da ponte.
 
 Se um nome de conta ou o texto de um objetivo for barrado pelo filtro, o backup guarda a posição vazia do nome (as contas não mudam de lugar) e omite a tarefa. A importação aceita esses arquivos gerados pelas versões 1.0 a 1.3 e trata a posição vazia como ausência: a conta fica com o nome que já tem no computador, sem restaurar o texto filtrado, e a tarefa omitida não volta.
+
+O canal de atualização salvo (`updateChannel`) vai no backup. Se você importar um backup feito com **Beta**, o app volta a aceitar versões de teste; depois de reiniciar, confira o canal em **Ajustes → Atualizações**.
 
 **O que NÃO vai:** senhas, logins, canal, chat, link ou token e seleção de tipos dos avisos no celular (bloco `preferencias.remote`), configuração da Twitch, demais opções da Kick, histórico de sessões (`period-stats.json`), escolha automática por andar da Torre, opções das extensões Rotom Sniper e /hunt, tentativas de caça automática, tamanho e posição das janelas, datas de voto, conclusão da configuração inicial e última versão vista.
 

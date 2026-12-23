@@ -498,7 +498,7 @@ test('no processo principal, o estado da interface leva a janela (e se vale agor
   const main = mainOf();
   assert.match(main, /const \{ DEFAULTS: QUIET_DEFAULTS, quietOf, privacyOf, isQuiet, silences, outing, withOptions \} = require\('\.\/quiet-hours'\);\n/);
   assert.match(main, /  quietHours: \{ \.\.\.QUIET_DEFAULTS \}, privateAlerts: false,\n/, 'os dois começam desligados, com a janela padrão do módulo');
-  assert.match(main, /  config\.quietHours = quietOf\(saved\.quietHours\); config\.privateAlerts = privacyOf\(saved\.privateAlerts\);\n/, 'o carregamento passa os dois pelo filtro do módulo');
+  assert.match(main, /  loaded\.quietHours = quietOf\(saved\.quietHours\); loaded\.privateAlerts = privacyOf\(saved\.privateAlerts\);\n/, 'o carregamento passa os dois pelo filtro do módulo (no rascunho, aplicado só no fim)');
   assert.match(main.match(/function state\(\) \{[\s\S]*?\n\}\n/)[0], /notify: \{ \.\.\.config\.notify \}, quietHours: \{ \.\.\.config\.quietHours, active: isQuiet\(config\.quietHours, new Date\(\)\) \}, privateAlerts: config\.privateAlerts,\n/);
   assert.match(main, /else if \(command === 'notify-test' && value === undefined\) showNotification\('PokeIdle Multi', 'Teste: as notificações do Windows estão funcionando\.'\);\n/, 'o teste do Windows não é segurado nem fica genérico');
   assert.match(main, /else if \(command === 'remote-test'\) \{ await remote\.test\(\); \}\n/, 'o teste do celular idem');

@@ -339,7 +339,7 @@ test('o estado da interface leva as novidades pendentes (ou null), e a versão a
   const main = mainOf();
   assert.match(main.match(/function state\(\) \{[\s\S]*?\n\}\n/)[0], /appVersion: app\.getVersion\(\), releaseNotes: releaseNotes\.view\(\), /);
   assert.match(main, / {2}seenVersion: '',\n/, 'a preferência começa vazia');
-  assert.match(main, /  config\.seenVersion = seenVersionOf\(saved\.seenVersion\);\n/, 'o carregamento das preferências passa a versão já vista pelo filtro');
+  assert.match(main, /  loaded\.seenVersion = seenVersionOf\(saved\.seenVersion\);\n/, 'o carregamento das preferências passa a versão já vista pelo filtro (no rascunho, aplicado só no fim)');
   assert.equal((main.match(/releaseNotes\.start\(\);/g) ?? []).length, 1);
   const at = main.indexOf('releaseNotes.start();');
   assert.ok(main.indexOf('if (!app.requestSingleInstanceLock()) {') < at && main.indexOf('app.whenReady().then(() => {') < at, 'só a cópia do app que ficou aberta grava');

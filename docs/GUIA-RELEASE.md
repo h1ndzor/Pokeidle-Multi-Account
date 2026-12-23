@@ -9,7 +9,7 @@ Enviar uma branch `build/...` ao GitHub também gera o instalador automaticament
 1. No repositório, abra **Actions → Instalador Windows → Run workflow**. Escolha a branch com a versão `<versão>` e confirme em **Run workflow**. Se alguém já gerou o instalador, vá direto ao passo 2.
 2. Abra a execução concluída com sucesso. No fim da página, em **Artifacts**, baixe **instalador-windows-<versão>** em até 14 dias e extraia o ZIP. Use **`PokeIdle Multi Setup <versão>.exe`**, não o instalador online.
 3. Antes de abrir o EXE, se tiver o 7-Zip, clique nele com o botão direito e escolha **CRC SHA → SHA-256** (no Windows 11, talvez precise de **Mostrar mais opções**). Compare os 64 caracteres com o arquivo `.txt` e o resumo da execução no GitHub. Se não coincidirem, não instale.
-4. Feche o app e instale por cima, com o mesmo usuário e na mesma pasta. Para voltar, feche a versão de teste e rode o instalador completo da versão anterior, sem apagar os dados. Veja a seção 2 para voltar à estável anterior. Pule a seção 1: ela é só para gerar o instalador no próprio PC.
+4. Feche o app e instale por cima, com o mesmo usuário e na mesma pasta. Para voltar, antes de fechar a versão de teste escolha **Estável** em **Ajustes → Atualizações**, depois feche o app e rode o instalador completo da versão anterior, sem apagar os dados. Veja a seção 2 para voltar à estável anterior. Pule a seção 1: ela é só para gerar o instalador no próprio PC.
 
 ## 1. Gerar o instalador
 
@@ -35,7 +35,7 @@ Enviar uma branch `build/...` ao GitHub também gera o instalador automaticament
 
    Só se a origem for conhecida e o hash inteiro coincidir, e se o Windows permitir, escolha **Mais informações → Executar assim mesmo**. Se o hash não bater, a origem for incerta ou o PC bloquear a execução por política, pare.
 3. Abra o app e vá a **Ajustes → Sobre**. Confira **`<versão>`** e veja se as contas conhecidas continuam lá.
-4. Para voltar, feche a versão de teste e reinstale a **estável anterior** pelo instalador completo indicado nas [releases oficiais](https://github.com/h1ndzor/Pokeidle-Multi-Account/releases). Se o instalador não aceitar voltar direto, desinstale a versão de teste e rode o instalador da estável anterior. A desinstalação padrão preserva os dados; não remova a pasta de dados. Confira a versão e os logins ao abrir.
+4. Para voltar, primeiro abra **Ajustes → Atualizações** e escolha **Estável**. Depois feche a versão de teste e reinstale a **estável anterior** pelo instalador completo indicado nas [releases oficiais](https://github.com/h1ndzor/Pokeidle-Multi-Account/releases). Se o instalador não aceitar voltar direto, desinstale a versão de teste e rode o instalador da estável anterior. A desinstalação padrão preserva os dados; não remova a pasta de dados. Ao abrir, confira a versão e os logins em **Ajustes → Sobre** e confira o canal de novo em **Ajustes → Atualizações**: se ficou **Beta**, escolha **Estável** outra vez. A escolha salva continua valendo depois de reinstalar; sem escolha salva, o canal acompanha a versão instalada. Mudar o canal não rebaixa a versão instalada: só deixa de oferecer versões de teste na próxima verificação. Se você importar um backup feito com **Beta**, confira o canal outra vez depois de reiniciar.
 
 ## 3. Checklist de teste manual no Windows
 
@@ -61,4 +61,4 @@ Se algo falhar, anote a **versão**, a **tela**, a **escala do Windows**, **o qu
 
 **No PC do amigo:** com o app instalado e desbloqueado, em **Ajustes → Atualizações**, escolha **Beta** e clique em **Verificar**. Se houver versão mais nova, o download é automático. Quando aparecer **Atualizar**, clique para reiniciar e instalar, ou escolha **Reiniciar agora** no painel.
 
-**Para retirar:** em **Releases**, abra apenas o pré-lançamento afetado e volte-o a rascunho, se disponível, ou exclua a release. Isso não reverte cópias já baixadas ou instaladas. Publique a correção com número maior ou reinstale manualmente a versão anterior (seção 2).
+**Para retirar:** em **Releases**, abra apenas o pré-lançamento afetado e volte-o a rascunho, se disponível, ou exclua a release. Isso não reverte cópias já baixadas ou instaladas. Publique a correção com número maior ou reinstale manualmente a versão anterior (seção 2). Antes de fechar a beta, escolha **Estável** em **Ajustes → Atualizações**; depois de reinstalar, confira o canal de novo.

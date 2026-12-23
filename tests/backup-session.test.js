@@ -33,9 +33,9 @@ const backupText = (preferencias, extra = {}) => JSON.stringify({ app: 'pokeidle
 
 // Disco em memória: arquivos por caminho, a ordem das chamadas (operação e nome do arquivo) e falhas programadas.
 function fakeDisk(files = {}) {
-  const store = new Map(Object.entries(files)), calls = [], deny = new Set(), modes = new Map(), writes = [];
+  const store = new Map(Object.entries(files)), calls = [], deny = new Set(), modes = new Map(), writes = [], handles = new Map();
   let nextFd = 1;
-  const fdFiles = new Map();
+  const nameOf = target => (typeof target === 'number' ? handles.get(target) : target);
   const check = (op, target) => {
     const base = path.basename(String(target));
     const alvo = base.replace(/\.\d+\.[0-9a-f]{12}\.tmp$/, '');
@@ -47,20 +47,25 @@ function fakeDisk(files = {}) {
     mkdirSync: () => {},
     existsSync: target => { check('exists', target); return store.has(target); },
     statSync: target => { check('stat', target); if (!store.has(target)) throw Object.assign(new Error('ENOENT ' + target), { code: 'ENOENT' }); return { size: Buffer.byteLength(store.get(target)) }; },
-    readFileSync: target => { check('read', target); return store.get(target); },
+    // Fiel ao fs real: arquivo ausente lança ENOENT (a leitura direta da abertura decide por esse código).
+    readFileSync: target => { check('read', target); if (!store.has(target)) throw Object.assign(new Error('ENOENT ' + target), { code: 'ENOENT' }); return store.get(target); },
     openSync: (target, flags, mode) => {
-      check('write', target);
+      // writeAtomic usa .tmp-<hex> (registra 'open'); restricted-write usa .<pid>.<hex>.tmp (registra 'write').
+      const exclusive = /\.tmp-[0-9a-f]+$/.test(path.basename(String(target)));
+      check(exclusive ? 'open' : 'write', target);
       if (flags === 'wx' && store.has(target)) throw Object.assign(new Error('EEXIST ' + target), { code: 'EEXIST' });
       const fd = nextFd++;
-      fdFiles.set(fd, target);
+      handles.set(fd, target);
       store.set(target, ''); modes.set(target, mode ?? null);
       writes.push({ target, flag: flags, mode });
       return fd;
     },
-    closeSync: fd => { fdFiles.delete(fd); },
+    closeSync: fd => { handles.delete(fd); },
     writeFileSync: (target, data, options = {}) => {
       if (typeof target === 'number') {
-        const file = fdFiles.get(target);
+        const file = nameOf(target);
+        // Escrita pelo descritor aberto (o save e o writeAtomic gravam pelo fd, não reabrem pelo nome).
+        if (/\.tmp-[0-9a-f]+$/.test(path.basename(String(file)))) check('write', file);
         store.set(file, store.get(file) + String(data));
         return;
       }
@@ -290,9 +295,10 @@ function saveWithMain(disk, config, backup) {
   const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
   const start = main.indexOf('function save() {');
   assert.ok(start > 0);
-  const context = { profiles: require('../src/performance-profiles'), mobilePolicy: require('../src/mobile-policy'), writeRestricted: require('../src/restricted-write').writeRestricted, describe: require('../src/app-log').describe, fs: disk, path, configPath: FILE, config, backup,
+  const context = { profiles: require('../src/performance-profiles'), mobilePolicy: require('../src/mobile-policy'), crypto: require('node:crypto'), describe: require('../src/app-log').describe, fs: disk, path, configPath: FILE, config, backup,
+    prefsGuard: { canSave: () => true }, prefsRefusalLogged: false,
     appLog: { error: (origin, text) => assert.fail('o salvar comum falhou: ' + text) } };
-  vm.runInNewContext(main.slice(start, main.indexOf('\n}\n', start) + 3), context);
+  vm.runInNewContext(main.slice(start, main.indexOf('// Pasta de Downloads', start)), context);
   context.save();
 }
 
@@ -383,9 +389,10 @@ function normalFlowBackup(disk) {
   const config = loadMain(disk);
   const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
   const start = main.indexOf('function save() {');
-  const context = { profiles: require('../src/performance-profiles'), mobilePolicy: require('../src/mobile-policy'), writeRestricted: require('../src/restricted-write').writeRestricted, describe: require('../src/app-log').describe, fs: disk, path, configPath: FILE, config,
+  const context = { profiles: require('../src/performance-profiles'), mobilePolicy: require('../src/mobile-policy'), crypto: require('node:crypto'), describe: require('../src/app-log').describe, fs: disk, path, configPath: FILE, config,
+    prefsGuard: { canSave: () => true }, prefsRefusalLogged: false,
     backup: { pin: memory => memory }, appLog: { error: (origin, text) => assert.fail('o salvar comum falhou: ' + text) } };
-  vm.runInNewContext(main.slice(start, main.indexOf('\n}\n', start) + 3), context);
+  vm.runInNewContext(main.slice(start, main.indexOf('// Pasta de Downloads', start)), context);
   context.save();
   const { exportOf } = require('../src/backup');
   return JSON.stringify(exportOf(JSON.parse(disk.store.get(FILE)), { version: '1.3.0-beta.1', now: NOW }), null, 2) + '\n';
@@ -416,12 +423,14 @@ test('amostra do fluxo normal de salvar: a fixture congelada é exatamente o bac
 
 test('no processo principal, salvar passa pelo que a sessão do backup decidir: depois de aplicar, o backup fica por cima da memória', () => {
   const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
-  const start = main.indexOf('function save() {');
-  assert.ok(start > 0);
+  const start = main.indexOf('function save() {'), end = main.indexOf('// Pasta de Downloads', start);
+  assert.ok(start > 0 && end > start);
   const file = '/dados/pokeidle/preferences.json', disk = fakeDisk();
   const config = { names: ['Na memória', 'B', 'C', 'D'], economy: false, remote: { secret: CIPHER }, window: null };
-  const context = { profiles: require('../src/performance-profiles'), fs: disk, path, configPath: file, config, appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory }, writeRestricted: require('../src/restricted-write').writeRestricted };
-  vm.runInNewContext(main.slice(start, main.indexOf('\n}\n', start) + 3), context);
+  const context = { profiles: require('../src/performance-profiles'), fs: disk, path, configPath: file, config, crypto: require('node:crypto'), appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory },
+    // Guarda liberada: neste teste a leitura da abertura foi boa; a recusa é da abertura com arquivo ruim.
+    prefsGuard: { canSave: () => true }, prefsRefusalLogged: false, describe: () => 'x' };
+  vm.runInNewContext(main.slice(start, end), context);
   const saved = () => JSON.parse(disk.store.get(file));
   context.save();
   assert.deepEqual(saved(), config, 'sem backup aplicado, grava a memória como sempre');
@@ -431,7 +440,9 @@ test('no processo principal, salvar passa pelo que a sessão do backup decidir: 
   context.save();
   assert.deepEqual(saved(), { ...config, ...imported });
   assert.deepEqual([config.names, config.economy], [['Na memória', 'B', 'C', 'D'], false], 'a memória do app não muda');
-  assert.deepEqual(semSufixo(disk.calls), ['write preferences.json.tmp', 'rename preferences.json', 'write preferences.json.tmp', 'rename preferences.json'], 'escrita atômica');
+  const semHex = call => call.replace(/\.tmp-[0-9a-f]+/, '.tmp-<exclusivo>');
+  assert.deepEqual(disk.calls.map(semHex), ['open preferences.json.tmp-<exclusivo>', 'write preferences.json.tmp-<exclusivo>', 'rename preferences.json', 'open preferences.json.tmp-<exclusivo>', 'write preferences.json.tmp-<exclusivo>', 'rename preferences.json'], 'temporário novo e exclusivo a cada gravação, troca no fim');
+  assert.notEqual(disk.calls[0], disk.calls[3], 'o nome do temporário não se repete (wx recusa caminho ocupado)');
 });
 
 test('no processo principal, os comandos do backup chegam só pela interface principal, sem valor e depois da conferência de origem', () => {
@@ -520,14 +531,22 @@ test('"Reiniciar agora" do backup manda os cookies das contas para o disco antes
 
 // O carregamento das preferências do src/main.js (valores padrão e leitura do preferences.json), rodado como está sobre o disco
 // falso: é o que acontece quando o app reinicia. Devolve a configuração carregada.
-function loadMain(disk) {
+function loadMain(disk, extra = {}) {
   const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
   const start = main.indexOf('let config = {'), tail = 'if (config.accountCount === 3) config.enabled[3] = false;';
   const end = main.indexOf(tail, start);
   assert.ok(start > 0 && end > start, 'o carregamento das preferências está onde se espera');
+  // A cópia exclusiva da suspensão é declarada mais abaixo no main.js (hoisted no processo principal);
+  // o recorte só traz o topo, então a função real entra aqui para o carregamento rodar como está.
+  const copyStart = main.indexOf('function writeExclusive(target, data) {');
+  const copyEnd = main.indexOf('\n}\n', copyStart) + 3;
+  assert.ok(copyStart > start && copyEnd > copyStart, 'writeExclusive está onde se espera');
   const layout = require('../src/ui-layout'), torre = require('../src/torre-auto');
   // O JSON e o validador usam o mesmo Object.prototype, como no processo principal.
-  const context = { JSON, mobilePolicy: require('../src/mobile-policy'), huntV2:require('../src/hunt-v2'), autoHunt: require('../src/auto-hunt'), setup: require('../src/setup'), shortcuts: require('../src/shortcuts'), channels: require('../src/update-channel'), alertRules: require('../src/alert-rules'), periods: require('../src/period-summary'), validPriority: require('../src/kick-priority').validPriority, schedule: require('../src/schedule'), profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
+  const context = { JSON, structuredClone, mobilePolicy: require('../src/mobile-policy'), huntV2:require('../src/hunt-v2'), autoHunt: require('../src/auto-hunt'), setup: require('../src/setup'), shortcuts: require('../src/shortcuts'), channels: require('../src/update-channel'), alertRules: require('../src/alert-rules'), periods: require('../src/period-summary'), validPriority: require('../src/kick-priority').validPriority, schedule: require('../src/schedule'), profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
+    // Guarda das preferências de verdade (preferences-guard.js) e o registro substituto: o carregamento roda como está.
+    createPreferencesGuard: require('../src/preferences-guard').createPreferencesGuard, startRead: require('../src/preferences-guard').startRead,
+    localStamp: require('../src/app-log').localStamp, describe: require('../src/app-log').describe, appLog: { error() {}, info() {}, warn() {} }, path,
     hiddenEconomy: require('../src/hidden-economy'),
     choicePrefs: require("../src/torre-escolha-pref").choicePrefs,
     seenVersionOf: require('../src/release-notes').seenVersionOf, // A versão já vista das novidades (release-notes.js).
@@ -536,10 +555,24 @@ function loadMain(disk) {
     normalizeViewMode: layout.normalizeViewMode, normalizeConfig: require('../src/twitch-farm').normalizeConfig, normalizeLight: require('../src/light-mode').normalizeLight,
     normalizePinned: require('../src/light-mode').normalizePinned, sanitizeTasks: require('../src/objectives').sanitizeTasks, browserIds: require('../src/browser-links').browserIds,
     TORRE_TARGETS: torre.TARGETS, validHour: torre.validHour, ENTRY_HOUR: torre.ENTRY_HOUR, TORRE_REMIND_HOUR: torre.REMIND_HOUR,
-    REMOTE_DEFAULT_TYPES: require('../src/remote-alerts').DEFAULT_TYPES, REMOTE_CHANNELS: require('../src/remote-alerts').CHANNELS };
-  vm.runInNewContext(main.slice(start, end + tail.length) + '\nglobalThis.loaded = config;', context); // \`let\` no topo do script não vira propriedade do contexto.
+    REMOTE_DEFAULT_TYPES: require('../src/remote-alerts').DEFAULT_TYPES, REMOTE_CHANNELS: require('../src/remote-alerts').CHANNELS, ...extra };
+  vm.runInNewContext(main.slice(copyStart, copyEnd) + '\n' + main.slice(start, end + tail.length) + '\nglobalThis.loaded = config;', context); // \`let\` no topo do script não vira propriedade do contexto.
   return JSON.parse(JSON.stringify(context.loaded));
 }
+
+test('abertura: erro tardio no carregamento não aplica meia carga e suspende com o original preservado', () => {
+  const prefs = { ...onDisk(), alerts: false, economy: true, names: ['Nova 1', 'Nova 2', 'Nova 3', 'Nova 4'] };
+  const disk = fakeDisk({ [FILE]: JSON.stringify(prefs) });
+  const lines = [];
+  const profiles = { ...require('../src/performance-profiles'), active: () => { throw Error('falha tardia'); } };
+  const loaded = loadMain(disk, { profiles, appLog: { error: (...a) => lines.push(a.join(' ')), info() {}, warn() {} } });
+  assert.equal(loaded.alerts, true, 'campo lido antes do erro não fica meio carregado: volta ao padrão');
+  assert.deepEqual(loaded.names, ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4']);
+  assert.equal(loaded.economy, false);
+  assert.ok(lines.some(line => line.includes('Uma chave das preferências não pôde ser aplicada') && line.includes('falha tardia')));
+  assert.equal(disk.store.get(FILE), JSON.stringify(prefs), 'o original continua no lugar, intacto');
+  assert.ok([...disk.store.keys()].some(name => name.includes('.quebrado-')), 'o original foi preservado na cópia');
+});
 
 test('ponta a ponta: o que o backup exporta e aplica passa pelo carregamento real das preferências (src/main.js) quando o app reinicia', () => {
   // Duas máquinas: a que exporta (A) e a que recebe o backup (B). Cada uma com os próprios segredos e dados.
@@ -780,8 +813,10 @@ test('no processo principal, save() grava preferences.json com modo restrito (qu
   const start = main.indexOf('function save() {');
   const file = path.join(dir, 'preferences.json');
   const config = { names: ['A', 'B', 'C', 'D'], remote: { secret: CIPHER }, window: null };
-  const context = { profiles: require('../src/performance-profiles'), fs, path, configPath: file, config, appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory }, writeRestricted: require('../src/restricted-write').writeRestricted };
-  vm.runInNewContext(main.slice(start, main.indexOf('\n}\n', start) + 3), context);
+  const context = { profiles: require('../src/performance-profiles'), mobilePolicy: require('../src/mobile-policy'), crypto: require('node:crypto'), describe: require('../src/app-log').describe, fs, path, configPath: file, config,
+    prefsGuard: { canSave: () => true }, prefsRefusalLogged: false,
+    appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory } };
+  vm.runInNewContext(main.slice(start, main.indexOf('// Pasta de Downloads', start)), context);
   context.save();
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 });
@@ -819,10 +854,10 @@ test('save() normal não reaproveita .tmp antigo 0644 e grava preferences.json r
   fs.writeFileSync(file, JSON.stringify({ names: ['Antiga', 'B', 'C', 'D'] }), { mode: 0o644 }); fs.chmodSync(file, 0o644);
   fs.writeFileSync(file + '.tmp', 'antigo', { mode: 0o644 }); fs.chmodSync(file + '.tmp', 0o644);
   const config = { names: ['A', 'B', 'C', 'D'], remote: { secret: CIPHER }, window: null };
-  const context = { profiles: require('../src/performance-profiles'), fs, path, configPath: file, config,
-    appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory },
-    writeRestricted: require('../src/restricted-write').writeRestricted };
-  vm.runInNewContext(main.slice(start, main.indexOf('\n}\n', start) + 3), context);
+  const context = { profiles: require('../src/performance-profiles'), mobilePolicy: require('../src/mobile-policy'), crypto: require('node:crypto'), describe: require('../src/app-log').describe, fs, path, configPath: file, config,
+    prefsGuard: { canSave: () => true }, prefsRefusalLogged: false,
+    appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory } };
+  vm.runInNewContext(main.slice(start, main.indexOf('// Pasta de Downloads', start)), context);
   context.save();
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).names, ['A', 'B', 'C', 'D']);
