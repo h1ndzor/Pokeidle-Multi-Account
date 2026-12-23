@@ -9,7 +9,8 @@
 // - apply exige uma prévia válida: guarda as preferências atuais em preferences.antes-do-backup.json (por cima da anterior)
 //   e só então grava o backup por cima delas. Se algum passo falha, o preferences.json fica como estava. A memória do app
 //   não muda: o carregamento normal valida cada chave quando o app reinicia.
-// - pin diz o que o app grava no preferences.json depois de um backup aplicado, para um salvar comum não desfazer o backup.
+// - pin diz o que o app grava no preferences.json depois de um backup aplicado, para um salvar comum não desfazer o backup
+//   (os nomes vêm como a escrita os resolveu: o null do arquivo fica com o nome local que a importação preservou).
 // - Toda gravação é atômica: arquivo temporário ao lado e troca por rename. O registro recebe só nome de arquivo, contagens
 //   e código de erro: nunca o conteúdo do arquivo nem caminho completo.
 const path = require('node:path');
@@ -112,6 +113,7 @@ function createBackupSession({ file, fs, log = {}, now = Date.now, version = '',
     pending = preview; // A vencida sai da memória.
     if (!preview) { fail('Backup não aplicado: não há prévia válida (não feita, vencida ou já usada).'); throw new Error(NO_PREVIEW); }
     let stage = 'ler as preferências atuais';
+    let gravado = null; // O que o disco passa a ter depois da escrita; os nomes já resolvidos servem ao estado do pin.
     try {
       const saved = current();
       stage = 'guardar a cópia de segurança';
@@ -123,10 +125,15 @@ function createBackupSession({ file, fs, log = {}, now = Date.now, version = '',
         } else fs.copyFileSync(file, temporary);
       });
       stage = 'gravar as preferências';
-      replace(file, temporary => fs.writeFileSync(temporary, JSON.stringify(mergeInto(saved, preview.preferencias), null, 2)));
+      gravado = mergeInto(saved, preview.preferencias); // O null de nome vira o nome local da posição.
+      replace(file, temporary => fs.writeFileSync(temporary, JSON.stringify(gravado, null, 2)));
     } catch (problem) { return refused('aplicar o backup, ao ' + stage, problem, code => 'O backup não pôde ser aplicado' + code + '. As preferências ficaram como estavam.'); }
     pending = null; // Uso único: cada prévia serve para uma aplicação.
     const preferencias = mergeInto(applied?.preferencias, preview.preferencias);
+    // O estado do pin é o que a escrita de fato resolveu: se o backup trouxe nomes, cada null ficou com o nome local do
+    // disco (ou seguiu null quando não havia nome local). Sem isto, um salvar comum voltava a gravar null e o nome local,
+    // preservado na importação, virava o nome padrão quando o app reiniciasse.
+    if (Object.hasOwn(preview.preferencias, 'names')) preferencias.names = gravado.names;
     applied = { preferencias, before: Object.fromEntries(Object.keys(preferencias).map(key => [key, key === 'kick' ? Object.fromEntries(Object.keys(preferencias.kick).map(k => [k, serial(memory?.kick?.[k])])) : serial(memory?.[key])])) };
     info('Backup aplicado: ' + many(Object.keys(preview.preferencias).length, 'preferência') + ' por cima das atuais; cópia de segurança em ' + path.basename(before) + '. Vale quando o app reiniciar.');
     return { ok: true, reiniciar: true };
@@ -134,8 +141,8 @@ function createBackupSession({ file, fs, log = {}, now = Date.now, version = '',
 
   // O que gravar no preferences.json depois de um backup aplicado. Sem isto, o salvar comum (voto, posição da janela, opção
   // mudada) gravaria a memória do app, que ainda não tem o backup, e o desfaria. As chaves do backup vão por cima da memória,
-  // menos as que a pessoa mudou nela depois de aplicar: essas ficam com o valor novo. Se a conta falhar, o backup vai por
-  // cima inteiro mesmo assim. Nunca altera a memória recebida.
+  // menos as que a pessoa mudou nela depois de aplicar: essas ficam com o valor novo. Os nomes já chegam resolvidos como
+  // na escrita da aplicação. Se a conta falhar, o backup vai por cima inteiro mesmo assim. Nunca altera a memória recebida.
   function pin(memory) {
     if (!applied || !memory || typeof memory !== 'object') return memory;
     try {

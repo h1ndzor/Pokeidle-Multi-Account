@@ -254,6 +254,64 @@ test('pin: depois de aplicar, gravar mantém o backup por cima da memória, meno
   for (const value of [null, undefined, 'lixo', 7]) assert.equal(session.pin(value), value);
 });
 
+// O salvar comum do src/main.js rodando de verdade sobre o disco falso, com a sessão de backup real: é o que acontece a
+// cada voto, posição da janela ou opção mudada depois de aplicar um backup, até o app reiniciar.
+function saveWithMain(disk, config, backup) {
+  const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+  const start = main.indexOf('function save() {');
+  assert.ok(start > 0);
+  const context = { profiles: require('../src/performance-profiles'), fs: disk, path, configPath: FILE, config, backup,
+    appLog: { error: (origin, text) => assert.fail('o salvar comum falhou: ' + text) } };
+  vm.runInNewContext(main.slice(start, main.indexOf('\n}\n', start) + 3), context);
+  context.save();
+}
+
+const TAREFA_LOCAL = { id: 'tarefa-local', text: 'Diária do dia', period: 'diaria', doneAt: 0 };
+const TAREFA_BACKUP = { id: 'tarefa-2', text: 'Pegar o Passe', period: 'semanal', doneAt: 0 };
+
+test('depois de importar nome filtrado, salvar comum por mudança alheia e recarregar mantém o nome local: Principal,B,C,D e só a tarefa do backup', () => {
+  const memory = { ...onDisk(), objectives: { tasks: [TAREFA_LOCAL] } };
+  const { session, disk } = setup({ [FILE]: current(), [TARGET]: backupText({ names: [null, 'B', 'C', 'D'], objectives: { tasks: [null, TAREFA_BACKUP] } }) });
+  session.previewFrom(TARGET);
+  session.apply(memory);
+  // Um salvar comum sem relação com nomes (o voto registrado), pelo salvar real do src/main.js:
+  memory.votedAt = [9, 0, 0, 0];
+  saveWithMain(disk, memory, session);
+  const saved = JSON.parse(disk.store.get(FILE));
+  assert.deepEqual(saved.names, ['Principal', 'B', 'C', 'D'], 'o nome local que a importação preservou não pode voltar a ser null no arquivo');
+  assert.deepEqual(saved.objectives.tasks, [TAREFA_BACKUP], 'só a tarefa do backup está no arquivo');
+  assert.equal(saved.remote.secret, CIPHER, 'o que não é backup continua como estava');
+  // O app reinicia e carrega as preferências do disco com o carregamento real:
+  const loaded = loadMain(disk);
+  assert.deepEqual(loaded.names, ['Principal', 'B', 'C', 'D'], 'nenhum nome pode virar o padrão ao recarregar');
+  assert.deepEqual(loaded.objectives.tasks, [TAREFA_BACKUP]);
+});
+
+test('duas importações seguidas com salvar comum entre elas e mudança explícita de nomes: o disco guarda o que cada escrita resolveu e a pessoa vence o backup', () => {
+  const second = path.join(DIR, 'b.json');
+  const memory = { ...onDisk(), objectives: { tasks: [TAREFA_LOCAL] } };
+  const { session, disk } = setup({ [FILE]: current(), [TARGET]: backupText({ names: [null, 'B', 'C', 'D'], objectives: { tasks: [null, TAREFA_BACKUP] } }),
+    [second]: backupText({ names: [null, 'X', 'Y', null] }) });
+  session.previewFrom(TARGET);
+  session.apply(memory);
+  memory.votedAt = [9, 0, 0, 0];
+  saveWithMain(disk, memory, session);
+  assert.deepEqual(JSON.parse(disk.store.get(FILE)).names, ['Principal', 'B', 'C', 'D'], 'a primeira importação sobrevive ao salvar comum');
+  // Segunda importação sem reiniciar e, de novo, um salvar comum por mudança alheia (a opção de alertas):
+  memory.alerts = false;
+  session.previewFrom(second);
+  session.apply(memory);
+  saveWithMain(disk, memory, session);
+  const saved = JSON.parse(disk.store.get(FILE));
+  assert.deepEqual(saved.names, ['Principal', 'X', 'Y', 'D'], 'as posições null da segunda importação ficam com o nome que o disco já tinha');
+  assert.equal(loadMain(disk).names.join(','), 'Principal,X,Y,D');
+  // A pessoa renomeia de propósito depois de aplicar: o salvar comum grava os nomes novos, não os do backup.
+  memory.names = ['Renomeada 1', 'X', 'Y', 'Renomeada 4'];
+  saveWithMain(disk, memory, session);
+  assert.deepEqual(JSON.parse(disk.store.get(FILE)).names, ['Renomeada 1', 'X', 'Y', 'Renomeada 4'], 'a mudança explícita não é desfeita pelo backup');
+  assert.deepEqual(loadMain(disk).names, ['Renomeada 1', 'X', 'Y', 'Renomeada 4']);
+});
+
 test('no processo principal, salvar passa pelo que a sessão do backup decidir: depois de aplicar, o backup fica por cima da memória', () => {
   const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
   const start = main.indexOf('function save() {');
