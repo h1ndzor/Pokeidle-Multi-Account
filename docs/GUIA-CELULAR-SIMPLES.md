@@ -93,7 +93,7 @@ comando do Tailscale para copiar.
 > A verificação é uma **fotografia do momento**: ela não fica vigiando nada e
 > **não testa a ACL** (as permissões da rede). Ela não diz se outro aparelho
 > consegue abrir o painel; essa conferência é separada e precisa ser feita
-> pelo administrador antes do pareamento (passo 2).
+> pelo administrador antes do pareamento (passo 5).
 
 ---
 
@@ -199,7 +199,8 @@ tela **"Bloqueado no PC"** — mas também pode aparecer um **erro de conexão**
 **Desbloquear o PC não religa o acesso sozinho.** Para voltar a usar, refaça
 uma sessão nova, do começo:
 
-1. Encerre o Serve antigo e confira que a rota sumiu (veja a seção seguinte; se
+1. Encerre o Serve antigo e confira que a rota sumiu (veja **Antes de bloquear
+   ou desligar o PC** e **Se o app ou o PC parar antes**; se
    o `serve status` falhar ou der uma resposta que você não entenda, pare e
    chame o administrador; se não achar a janela original, siga o que está
    escrito lá).
@@ -267,10 +268,11 @@ realmente sumiu**.
    religue** o acesso, **não use** essa porta de novo, **não rode** o comando
    do passo 4 e **não faça reset global** do Tailscale por conta própria.
    **Chame o administrador.**
-
-   Com a rota confirmada como sumida, refaça uma sessão nova (seção **Se o app
-   do PC for bloqueado**), incluindo a conferência de que **outro aparelho não
-   abre** a página (passo 5) antes de parear.
+4. Só se você **achou a janela original**, conseguiu interromper o Serve e a
+   consulta do item 2 **confirmou que a rota sumiu** — ou seja, se **nenhuma**
+   das paradas do item 3 vale no seu caso —, refaça uma sessão nova (seção
+   **Se o app do PC for bloqueado**), incluindo a conferência de que
+   **outro aparelho não abre** a página (passo 5) antes de parear.
 
 > Fechar o servidor do app **não garante** que a rota saia do Tailscale do
 > Windows, e outro programa pode ocupar a porta — por isso a conferência
