@@ -277,6 +277,13 @@ for (const [key, text] of Object.entries(REMOTE_LABELS)) {
   const input = document.createElement('input'); input.type = 'checkbox'; input.dataset.key = key;
   input.onchange = () => command('remote-options', { types: { [key]: input.checked } });
   label.append(input, document.createTextNode(' ' + text));
+  // O resumo de 6 h segue como infraestrutura: ainda não há leitura confirmada do estoque
+  // no jogo, então a opção pode ficar ligada sem nenhum envio sair. A pessoa precisa saber.
+  if (key === 'estoqueResumo') {
+    const nota = document.createElement('small');
+    nota.textContent = 'Ainda sem leitura confirmada do estoque no jogo: o resumo pode não sair ainda.';
+    label.append(nota);
+  }
   document.querySelector('#remote-types').append(label);
 }
 document.querySelector('#remote-channel').onchange = event => command('remote-options', { channel: event.target.value });
