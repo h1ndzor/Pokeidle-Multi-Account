@@ -143,7 +143,7 @@ function createMobileController({ version, packaged, gate, epoch, closing, confi
         const previous = config.mobileActionsEnabled;
         config.mobileActionsEnabled = false;
         try { save(); } catch { config.mobileActionsEnabled = previous; throw Error('Não foi possível salvar a opção de ações.'); }
-        session?.actions?.cancel();
+        session?.actions?.cancel('action-off');
         return status();
       }
       await ask('Permitir ações pelo celular?',

@@ -499,3 +499,91 @@ test('ações: consentimento de ligar e aprovar descreve ações quando o opt-in
     }
   }
 });
+
+test('ações: parada com diálogo em voo cancela e audita uma vez; nova sessão espera o diálogo sair e ignora resposta tardia', async t => {
+  const resolvers = [], applied = [];
+  let f;
+  f = fixture(t, {
+    actionCheck: () => true,
+    actionApply: (action, account) => { applied.push([action, account]); return true; },
+    confirm: (message, detail) => {
+      f.dialogs.push([message, detail]);
+      if (message === 'Permitir ação pelo celular?') return new Promise(resolve => resolvers.push(resolve));
+      return true;
+    }
+  });
+  const { intentOp } = require('../src/mobile-actions');
+  const actionDialogs = () => f.dialogs.filter(([message]) => message === 'Permitir ação pelo celular?').length;
+  await f.run('actions-opt-in', true);
+  const first = await pair(f);
+  await f.run('pair-approve', first.approve);
+  const signed = await first.proofOp(intentOp('alerts.mute', 0));
+  const created = await post(first.port, 'action', { ...signed, action: 'alerts.mute', account: '0' });
+  assert.equal(created.status, 202);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(resolvers.length, 1);
+  assert.equal(actionDialogs(), 1);
+  await f.run('stop');
+  const cancelled = JSON.stringify(f.logs);
+  assert.match(cancelled, /Ação cancelada · aparelho 1: Silenciar avisos da conta 1/);
+  assert.equal((cancelled.match(/Ação cancelada/g) || []).length, 1);
+  // Nova sessão: enquanto o diálogo antigo não sai, novo pedido é recusado sem abrir outro.
+  const second = await pair(f);
+  await f.run('pair-approve', second.approve);
+  const blockedSign = await second.proofOp(intentOp('alerts.mute', 0));
+  const blocked = await post(second.port, 'action', { ...blockedSign, action: 'alerts.mute', account: '0' });
+  assert.equal(blocked.status, 409);
+  assert.equal(actionDialogs(), 1);
+  assert.deepEqual(applied, []);
+  // Resposta tardia do diálogo antigo é ignorada e libera o slot.
+  resolvers[0](true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(applied, []);
+  const allowedSign = await second.proofOp(intentOp('alerts.mute', 0));
+  const opened = await post(second.port, 'action', { ...allowedSign, action: 'alerts.mute', account: '0' });
+  assert.equal(opened.status, 202);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(resolvers.length, 2);
+  assert.equal(actionDialogs(), 2);
+  resolvers[1](false);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(applied, []);
+});
+
+test('ações: desligar o opt-in com pedido aberto registra a invalidação uma vez e não aplica', async t => {
+  const resolvers = [], applied = [];
+  let f;
+  f = fixture(t, {
+    actionCheck: () => true,
+    actionApply: (action, account) => { applied.push([action, account]); return true; },
+    confirm: (message, detail) => {
+      f.dialogs.push([message, detail]);
+      if (message === 'Permitir ação pelo celular?') return new Promise(resolve => resolvers.push(resolve));
+      return true;
+    }
+  });
+  const { intentOp } = require('../src/mobile-actions');
+  await f.run('actions-opt-in', true);
+  const { port, approve, proofOp } = await pair(f);
+  await f.run('pair-approve', approve);
+  const signed = await proofOp(intentOp('alerts.mute', 0));
+  const created = await post(port, 'action', { ...signed, action: 'alerts.mute', account: '0' });
+  assert.equal(created.status, 202);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(resolvers.length, 1);
+  const status = await f.run('actions-opt-in', false);
+  assert.equal(status.actions, false);
+  const log = JSON.stringify(f.logs);
+  assert.match(log, /Ação recusada: opção desligada · aparelho 1: Silenciar avisos da conta 1/);
+  assert.equal((log.match(/Ação recusada: opção desligada/g) || []).length, 1);
+  assert.equal((log.match(/Ação cancelada/g) || []).length, 0);
+  // Resposta tardia do diálogo não aplica; opt-in desligado recusa novo pedido sem novo diálogo.
+  resolvers[0](true);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(applied, []);
+  const otherSign = await proofOp(intentOp('alerts.mute', 0));
+  const refused = await post(port, 'action', { ...otherSign, action: 'alerts.mute', account: '0' });
+  assert.equal(refused.status, 403);
+  assert.equal(f.dialogs.filter(([message]) => message === 'Permitir ação pelo celular?').length, 1);
+  assert.deepEqual(applied, []);
+});

@@ -284,6 +284,50 @@ test('ações: leitura inválida ou regressiva de qualquer relógio invalida o p
   }
 });
 
+test('ações: cancelar registra uma única invalidação auditada, sem duplicar negação já registrada', async () => {
+  // Cancelar com diálogo em voo: um desfecho terminal fixo; resposta tardia não aplica.
+  const f = fixture({ enabled: true, manualConfirm: true });
+  assert.equal(ask(f).ok, true);
+  await flush();
+  assert.equal(f.dialogs.length, 1);
+  assert.equal(f.openDialogs, 1);
+  assert.equal(f.actions.cancel(), true);
+  assert.equal(f.actions.cancel(), false);
+  assert.equal(f.actions.cancel('action-off'), false);
+  f.resolveNext(true);
+  await flush();
+  assert.equal(f.applies, 0);
+  assert.deepEqual(f.events.filter(([event]) => event === 'action-cancelled'),
+    [['action-cancelled', 'aparelho-1', 'Pausar hunt automática da conta 2']]);
+  assert.equal(f.events.filter(([event]) => event === 'action-asked').length, 1);
+  assert.equal(f.events.filter(([event]) => event === 'action-done').length, 0);
+  // PC negou: a confirmação seguinte não repete a negativa já registrada.
+  const denied = fixture({ enabled: true, answer: false });
+  assert.equal((await ask(denied)).ok, true);
+  await flush();
+  assert.equal((await confirm(denied)).ok, false);
+  assert.equal(denied.applies, 0);
+  assert.equal(denied.events.filter(([event]) => event === 'action-denied').length, 1);
+  // Expirar registra uma única vez; cancelar depois não acrescenta evento.
+  const expired = fixture({ enabled: true });
+  assert.equal((await ask(expired)).ok, true);
+  await flush();
+  expired.advance(30_000);
+  assert.equal((await confirm(expired)).ok, false);
+  assert.equal(expired.actions.cancel(), false);
+  assert.equal(expired.events.filter(([event]) => event === 'action-expired').length, 1);
+  assert.equal(expired.events.filter(([event]) => event === 'action-cancelled').length, 0);
+  // Opt-in desligado antes da confirmação: um único motivo auditado.
+  const off = fixture({ enabled: true });
+  assert.equal((await ask(off)).ok, true);
+  await flush();
+  off.enabled = false;
+  assert.equal((await confirm(off)).ok, false);
+  assert.equal(off.applies, 0);
+  assert.equal(off.events.filter(([event]) => event === 'action-off').length, 1);
+  assert.equal(off.events.filter(([event]) => event === 'action-denied').length, 0);
+});
+
 test('ações: no máximo um diálogo de ação em voo; pedido novo espera o antigo sair e resposta tardia não aplica', async () => {
   const f = fixture({ enabled: true, manualConfirm: true });
   assert.equal(ask(f).ok, true);

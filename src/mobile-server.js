@@ -307,6 +307,7 @@ function createMobileServer({
     if (!closed) {
       closed = true;
       clearInterval(timer);
+      try { actions?.cancel?.(); } catch { /* fechar não pode falhar pelo pedido */ }
       auth.disable();
       if (timer) audit.record('off');
       closing = new Promise(resolve => server.close(() => resolve()));

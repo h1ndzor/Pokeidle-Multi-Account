@@ -72,7 +72,7 @@ async function setup(t, { enabled = true, applyAdvance = 0 } = {}) {
     }
     return { deviceId, keys, publicKey, proof };
   }
-  return { call, phone, audit, actions, logs, dialogs, applied, auth,
+  return { call, phone, audit, actions, logs, dialogs, applied, auth, server,
     setEnabled: v => { enabledNow = v; },
     advance: ms => { wall += ms; mono += ms; },
     advanceWall: ms => { wall += ms; }, advanceMono: ms => { mono += ms; },
@@ -283,4 +283,24 @@ test('ações: autorização vence durante a aplicação — efeito único sem 4
   assert.doesNotMatch(log, /Recusas no período/);
   assert.equal(log.includes(ticket.id), false);
   assert.equal(log.includes(deviceId), false);
+});
+
+test('ações: fechar o servidor cancela o pendente e audita uma vez; resposta tardia não aplica', async t => {
+  const f = await setup(t);
+  const p = await f.phone();
+  const intent = await p.proof(intentOp('alerts.mute', 0), { action: 'alerts.mute', account: '0' });
+  const created = await f.call(ACTION, intent.body);
+  assert.equal(created.status, 202);
+  await flush();
+  assert.equal(f.dialogs.length, 1);
+  await f.server.close();
+  let log = JSON.stringify(f.logs);
+  assert.match(log, /Ação cancelada · aparelho 1: Silenciar avisos da conta 1/);
+  assert.equal((log.match(/Ação cancelada/g) || []).length, 1);
+  f.answer(true);
+  await flush();
+  assert.deepEqual(f.applied, []);
+  log = JSON.stringify(f.logs);
+  assert.doesNotMatch(log, /Ação aplicada/);
+  assert.doesNotMatch(log, /Ação negada/);
 });

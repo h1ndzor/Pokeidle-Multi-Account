@@ -81,6 +81,13 @@ function createMobileActions({
   const isActive = () => { try { return active() === true; } catch { return false; } };
   const label = (action, account) => summary(action, account);
   const record = (event, deviceId, detail) => { try { audit?.record?.(event, deviceId, detail); } catch { /* auditoria não decide a ação */ } };
+  // Um único desfecho auditado por pedido: não repetir a negação já registrada.
+  const settle = (entry, event) => {
+    if (entry.settled) return false;
+    entry.settled = true;
+    record(event, entry.deviceId, label(entry.action, entry.account));
+    return true;
+  };
   const refuse = (event, deviceId, detail, status = 403) => {
     record(event, deviceId, detail);
     return { ok: false, status };
@@ -93,7 +100,7 @@ function createMobileActions({
     if (!pending) return false;
     const old = pending;
     pending = null;
-    record('action-expired', old.deviceId, label(old.action, old.account));
+    settle(old, 'action-expired');
     return true;
   }
 
@@ -124,7 +131,7 @@ function createMobileActions({
     if (!pending || remaining(pending, t) > 0) return false;
     const old = pending;
     pending = null;
-    record('action-expired', old.deviceId, label(old.action, old.account));
+    settle(old, 'action-expired');
     return true;
   }
 
@@ -140,7 +147,7 @@ function createMobileActions({
     if (!allowed(action, account)) return refuse('action-denied', deviceId, detail);
     const id = randomBytes(16).toString('base64url');
     if (!ID.test(id)) return refuse('action-denied', deviceId, detail);
-    const entry = { id, action, account, deviceId, state: 'pending',
+    const entry = { id, action, account, deviceId, state: 'pending', settled: false,
       start: { wall: t.wall, mono: t.mono } };
     pending = entry;
     record('action-asked', deviceId, detail);
@@ -159,14 +166,14 @@ function createMobileActions({
           if (!isEnabled() || !isActive()) return;
           if (yes !== true || !allowed(action, account)) {
             entry.state = 'denied';
-            record('action-denied', deviceId, detail);
+            settle(entry, 'action-denied');
             return;
           }
           entry.state = 'approved';
         }, () => {
           if (pending === entry && entry.state === 'pending') {
             entry.state = 'denied';
-            record('action-denied', deviceId, detail);
+            settle(entry, 'action-denied');
           }
         }).finally(() => { dialogSlot.busy = false; });
     });
@@ -184,27 +191,36 @@ function createMobileActions({
     if (!entry || entry.id !== id || entry.deviceId !== deviceId)
       return refuse('action-denied', deviceId, 'pedido inválido', 409);
     if (expire(t)) return { ok: false, status: 409 };
-    const detail = label(entry.action, entry.account);
     if (!isEnabled() || !isActive()) {
       pending = null;
-      return refuse('action-off', deviceId, detail);
+      settle(entry, 'action-off');
+      return { ok: false, status: 403 };
     }
     if (entry.state === 'pending') return { ok: true, status: 202, body: { state: 'pending',
       expiresIn: Math.max(1, Math.ceil(remaining(entry, t) / 1000)) } };
     pending = null; // uso único, inclusive quando a recusa vem agora
-    if (entry.state !== 'approved') return refuse('action-denied', deviceId, detail);
-    if (!allowed(entry.action, entry.account)) return refuse('action-denied', deviceId, detail, 409);
+    if (entry.state !== 'approved') return { ok: false, status: 403 };
+    if (!allowed(entry.action, entry.account)) {
+      settle(entry, 'action-denied');
+      return { ok: false, status: 409 };
+    }
     let done = false;
     try { done = apply(entry.action, entry.account) === true; } catch { done = false; }
-    if (!done) return refuse('action-denied', deviceId, detail, 409);
-    record('action-done', deviceId, detail);
+    if (!done) {
+      settle(entry, 'action-denied');
+      return { ok: false, status: 409 };
+    }
+    settle(entry, 'action-done');
     return { ok: true, status: 200, effect: true,
       body: { state: 'done', action: entry.action, account: entry.account } };
   }
 
-  function cancel() {
+  // Invalidar um pendente registra um único desfecho fixo na auditoria.
+  function cancel(event = 'action-cancelled') {
     if (!pending) return false;
+    const old = pending;
     pending = null;
+    settle(old, event === 'action-off' ? 'action-off' : 'action-cancelled');
     return true;
   }
   return { intent, confirm: confirmIntent, cancel };
