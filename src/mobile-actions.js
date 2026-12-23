@@ -4,6 +4,7 @@
 // é ligado por padrão: exige opt-in local, pedido assinado pelo aparelho,
 // confirmação nativa no PC e uso único. Na dúvida, erro ou dado inválido, não age.
 const crypto = require('node:crypto');
+const { performance } = require('node:perf_hooks');
 
 const TTL = 30_000;
 const ID = /^[A-Za-z0-9_-]{22}$/;
@@ -67,15 +68,15 @@ function createMobileHolds() {
 // vez: novo pedido enquanto outro está pendente é recusado, não enfileirado.
 function createMobileActions({
   enabled, check, apply, confirm, active = () => true, audit,
-  now = Date.now, randomBytes = crypto.randomBytes
+  now = Date.now, monotonic = () => performance.now(), randomBytes = crypto.randomBytes
 }) {
   if (typeof enabled !== 'function' || typeof check !== 'function' || typeof apply !== 'function' ||
       typeof confirm !== 'function' || typeof active !== 'function') throw new TypeError('Ação móvel inválida');
   let pending = null;
+  let previous = null;
 
   const isEnabled = () => { try { return enabled() === true; } catch { return false; } };
   const isActive = () => { try { return active() === true; } catch { return false; } };
-  const time = () => { try { const t = now(); return Number.isSafeInteger(t) && t >= 0 ? t : null; } catch { return null; } };
   const label = (action, account) => summary(action, account);
   const record = (event, deviceId, detail) => { try { audit?.record?.(event, deviceId, detail); } catch { /* auditoria não decide a ação */ } };
   const refuse = (event, deviceId, detail, status = 403) => {
@@ -86,8 +87,39 @@ function createMobileActions({
     try { return check(action, account) === true; } catch { return false; }
   };
 
+  function invalidatePending() {
+    if (!pending) return false;
+    const old = pending;
+    pending = null;
+    record('action-expired', old.deviceId, label(old.action, old.account));
+    return true;
+  }
+
+  // Prazo medido pelos dois relógios: vence o primeiro. Leitura inválida ou
+  // regressiva (qualquer um dos relógios) invalida o pedido pendente.
+  function tick() {
+    let wall, mono;
+    try {
+      wall = now();
+      mono = monotonic();
+    } catch {
+      invalidatePending();
+      return null;
+    }
+    if (!Number.isSafeInteger(wall) || wall < 0 || !Number.isFinite(mono) || mono < 0 ||
+        (previous && (wall < previous.wall || mono < previous.mono))) {
+      invalidatePending();
+      return null;
+    }
+    previous = { wall, mono };
+    return previous;
+  }
+
+  const remaining = (entry, t) =>
+    Math.min(entry.start.wall + TTL - t.wall, entry.start.mono + TTL - t.mono);
+
   function expire(t) {
-    if (!pending || pending.expiresAt > t) return false;
+    if (!pending || remaining(pending, t) > 0) return false;
     const old = pending;
     pending = null;
     record('action-expired', old.deviceId, label(old.action, old.account));
@@ -95,7 +127,7 @@ function createMobileActions({
   }
 
   function intent({ action, account, deviceId }) {
-    const t = time();
+    const t = tick();
     if (t === null) return refuse('action-denied', deviceId, 'pedido inválido');
     expire(t);
     if (!validAction(action, account)) return refuse('action-denied', deviceId, 'pedido inválido');
@@ -105,7 +137,8 @@ function createMobileActions({
     if (!allowed(action, account)) return refuse('action-denied', deviceId, detail);
     const id = randomBytes(16).toString('base64url');
     if (!ID.test(id)) return refuse('action-denied', deviceId, detail);
-    const entry = { id, action, account, deviceId, state: 'pending', expiresAt: t + TTL };
+    const entry = { id, action, account, deviceId, state: 'pending',
+      start: { wall: t.wall, mono: t.mono } };
     pending = entry;
     record('action-asked', deviceId, detail);
     // O diálogo no PC corre em paralelo; a resposta imediata só diz que o pedido existe.
@@ -113,7 +146,7 @@ function createMobileActions({
       detail + '. Confirme somente se foi você que pediu no celular. Cancelar ou negar não executa nada.'))
       .then(yes => {
         if (pending !== entry || entry.state !== 'pending') return;
-        const at = time();
+        const at = tick();
         if (at === null || expire(at)) return;
         if (!isEnabled() || !isActive()) return;
         if (yes !== true || !allowed(action, account)) {
@@ -136,7 +169,7 @@ function createMobileActions({
   // válida; qualquer erro, mudança ou dúvida devolve recusa sem efeito.
   function confirmIntent({ id, deviceId }) {
     if (typeof id !== 'string' || !ID.test(id)) return refuse('action-denied', deviceId, 'pedido inválido');
-    const t = time();
+    const t = tick();
     if (t === null) return refuse('action-denied', deviceId, 'pedido inválido');
     const entry = pending;
     if (!entry || entry.id !== id || entry.deviceId !== deviceId)
@@ -147,7 +180,8 @@ function createMobileActions({
       pending = null;
       return refuse('action-off', deviceId, detail);
     }
-    if (entry.state === 'pending') return { ok: true, status: 202, body: { state: 'pending', expiresIn: Math.max(1, Math.ceil((entry.expiresAt - t) / 1000)) } };
+    if (entry.state === 'pending') return { ok: true, status: 202, body: { state: 'pending',
+      expiresIn: Math.max(1, Math.ceil(remaining(entry, t) / 1000)) } };
     pending = null; // uso único, inclusive quando a recusa vem agora
     if (entry.state !== 'approved') return refuse('action-denied', deviceId, detail);
     if (!allowed(entry.action, entry.account)) return refuse('action-denied', deviceId, detail, 409);

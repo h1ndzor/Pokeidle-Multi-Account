@@ -21,19 +21,19 @@ const CONFIRM = '/api/v1/action/confirm';
 
 async function setup(t, { enabled = true } = {}) {
   const logs = [], dialogs = [], applied = [];
-  let time = 0, enabledNow = enabled, resolveDialog = null;
+  let wall = 0, mono = 0, enabledNow = enabled, resolveDialog = null;
   const audit = createMobileAudit({ appLog: { info: (...a) => logs.push(a), warn: (...a) => logs.push(a) } });
   const gate = { locked: false, generation: 0 };
-  const auth = createMobileAuth({ origin, now: () => time, monotonic: () => time, audit });
+  const auth = createMobileAuth({ origin, now: () => wall, monotonic: () => mono, audit });
   const actions = createMobileActions({
     enabled: () => enabledNow,
     active: () => true,
     check: () => true,
     apply: (action, account) => { applied.push([action, account]); return true; },
     confirm: (message, detail) => { dialogs.push([message, detail]); return new Promise(resolve => { resolveDialog = resolve; }); },
-    audit, now: () => time, randomBytes: () => Buffer.from('0123456789abcdef')
+    audit, now: () => wall, monotonic: () => mono, randomBytes: () => Buffer.from('0123456789abcdef')
   });
-  const server = createMobileServer({ origin, audit, auth, actions, monotonic: () => time, state: () => gate, snapshot: () => ({}) });
+  const server = createMobileServer({ origin, audit, auth, actions, monotonic: () => mono, state: () => gate, snapshot: () => ({}) });
   t.after(async () => { await server.close(); assert.ok(logs.every(([source]) => source === 'celular')); });
   const port = await server.start();
   function call(path, body, method = body === undefined ? 'GET' : 'POST') {
@@ -67,7 +67,9 @@ async function setup(t, { enabled = true } = {}) {
     return { deviceId, keys, publicKey, proof };
   }
   return { call, phone, audit, actions, logs, dialogs, applied, auth,
-    setEnabled: v => { enabledNow = v; }, advance: ms => { time += ms; },
+    setEnabled: v => { enabledNow = v; },
+    advance: ms => { wall += ms; mono += ms; },
+    advanceWall: ms => { wall += ms; }, advanceMono: ms => { mono += ms; },
     answer: yes => { const r = resolveDialog; resolveDialog = null; assert.ok(r, 'o diálogo do PC abriu'); r(yes); },
     get resolveDialog() { return resolveDialog; } };
 }
@@ -204,4 +206,38 @@ test('ações: PC nega e pedido vence em 30 s — nada é aplicado; falha na ass
   assert.match(audit, /Ação negada/);
   assert.match(audit, /Ação expirada/);
   assert.ok(!audit.includes(ticket.id) && !audit.includes(ticket2.id));
+});
+
+test('ações: relógio monotônico expira a intenção mesmo com prova de confirmação nova', async t => {
+  const f = await setup(t);
+  const p = await f.phone();
+  async function requestAndApprove() {
+    const intent = await p.proof(intentOp('alerts.mute', 0), { action: 'alerts.mute', account: '0' });
+    const created = await f.call(ACTION, intent.body);
+    assert.equal(created.status, 202);
+    const ticket = JSON.parse(created.text);
+    await flush();
+    f.answer(true);
+    await flush();
+    return ticket;
+  }
+  // Monotônico passa de 30 s; civil fica em 29 s. Prova nova é gerada depois.
+  const first = await requestAndApprove();
+  f.advanceWall(29_000);
+  f.advanceMono(31_000);
+  const fresh = await p.proof(confirmOp(first.id), { id: first.id });
+  const refused = await f.call(CONFIRM, fresh.body);
+  assert.equal(refused.status, 409);
+  assert.equal(refused.text, denied);
+  assert.deepEqual(f.applied, []);
+  // Civil passa de 30 s; monotônico fica em 29 s.
+  const second = await requestAndApprove();
+  f.advanceWall(31_000);
+  f.advanceMono(29_000);
+  const fresh2 = await p.proof(confirmOp(second.id), { id: second.id });
+  const refused2 = await f.call(CONFIRM, fresh2.body);
+  assert.equal(refused2.status, 409);
+  assert.equal(refused2.text, denied);
+  assert.deepEqual(f.applied, []);
+  assert.match(JSON.stringify(f.logs), /Ação expirada/);
 });

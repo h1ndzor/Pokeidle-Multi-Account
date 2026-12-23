@@ -117,6 +117,10 @@ habilitada e condição da ação ainda verdadeira. A aprovação do PC depois d
 o pedido vencer, ser negado ou a sessão cair é ignorada. Não há repetição
 automática, fila nem nova tentativa depois de erro.
 
+O prazo de 30 s conta pelo relógio civil **e** pelo monotônico: vence o que
+chegar primeiro aos 30 s, e leitura inválida ou regressiva de qualquer um
+invalida o pedido (a prova de confirmação, mesmo nova, não reabre o prazo).
+
 O **ponto de efetivação** é a trava em memória (pausa ou silêncio) mudar.
 Falha antes dele (condição falsa, trava que lança) não deixa efeito e responde
 recusa. Falha de atualização visual depois dele (interromper o motor, observar

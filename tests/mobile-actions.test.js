@@ -14,6 +14,7 @@ const id = 'MDEyMzQ1Njc4OWFiY2RlZg'; // 22 caracteres, igual ao randomBytes do f
 function fixture(opts = {}) {
   const events = [], dialogs = [];
   let answer = opts.answer ?? true, time = 1000, huge = false, checks = 0, applies = 0;
+  let mono = 5000, hugeMono = false, throwWall = false;
   let enabled = opts.enabled ?? false, active = opts.active ?? true;
   const state = { action: 'hunt.pause', account: 1, okCheck: true, okApply: true, throwCheck: false, throwApply: false };
   const actions = createMobileActions({
@@ -23,7 +24,8 @@ function fixture(opts = {}) {
     apply: () => { applies++; if (state.throwApply) throw new Error('apply'); return state.okApply; },
     confirm: (message, detail) => { dialogs.push([message, detail]); return answer; },
     audit: { record: (event, device, detail) => events.push([event, device, detail]) },
-    now: () => (huge ? Number.MAX_SAFE_INTEGER + 1 : time),
+    now: () => { if (throwWall) throw new Error('relógio'); return huge ? Number.MAX_SAFE_INTEGER + 1 : time; },
+    monotonic: () => (hugeMono ? NaN : mono),
     randomBytes: () => Buffer.from('0123456789abcdef')
   });
   return {
@@ -31,8 +33,15 @@ function fixture(opts = {}) {
     set enabled(v) { enabled = v; }, get enabled() { return enabled; },
     set active(v) { active = v; }, get active() { return active; },
     set answer(v) { answer = v; },
-    advance(ms) { time += ms; },
+    advance(ms) { time += ms; mono += ms; },
+    advanceWall(ms) { time += ms; },
+    advanceMono(ms) { mono += ms; },
+    backWall(ms) { time -= ms; },
+    backMono(ms) { mono -= ms; },
+    set mono(v) { mono = v; },
     set huge(v) { huge = v; },
+    set hugeMono(v) { hugeMono = v; },
+    set throwWall(v) { throwWall = v; },
     get checks() { return checks; }, get applies() { return applies; }
   };
 }
@@ -216,4 +225,53 @@ test('ações: travas temporárias são só em memória, por conta válida e ind
   assert.equal(h.unmute(0), true);
   assert.equal(h.muted(0), false);
   assert.equal(h.resume(0), false);
+});
+
+test('ações: prazo de 30 s vence pelo primeiro relógio (civil ou monotônico)', async () => {
+  for (const [wall, mono] of [[29_000, 31_000], [31_000, 29_000]]) {
+    const f = fixture({ enabled: true });
+    assert.equal((await ask(f)).ok, true);
+    await flush();
+    f.advanceWall(wall);
+    f.advanceMono(mono);
+    const c = await confirm(f);
+    assert.equal(c.ok, false);
+    assert.equal(c.status, 409);
+    assert.equal(f.applies, 0);
+    assert.ok(f.events.some(([event]) => event === 'action-expired'));
+  }
+  // Aos 30 s exatos em ambos os relógios também vence.
+  const f = fixture({ enabled: true });
+  await ask(f);
+  await flush();
+  f.advanceWall(30_000);
+  f.advanceMono(30_000);
+  assert.equal((await confirm(f)).status, 409);
+  assert.equal(f.applies, 0);
+});
+
+test('ações: leitura inválida ou regressiva de qualquer relógio invalida o pedido', async () => {
+  const modes = ['wall-back', 'mono-back', 'wall-huge', 'mono-nan', 'throw'];
+  for (const mode of modes) {
+    const f = fixture({ enabled: true });
+    assert.equal((await ask(f)).ok, true);
+    await flush();
+    if (mode === 'wall-back') f.backWall(1);
+    if (mode === 'mono-back') f.backMono(1);
+    if (mode === 'wall-huge') f.huge = true;
+    if (mode === 'mono-nan') f.hugeMono = true;
+    if (mode === 'throw') f.throwWall = true;
+    const c = await confirm(f);
+    assert.equal(c.ok, false, mode);
+    assert.equal(c.status, 403, mode);
+    assert.equal(f.applies, 0, mode);
+    assert.ok(f.events.some(([event]) => event === 'action-expired'), mode);
+    // Restabelecido o relógio, o pedido já invalidado não volta a valer.
+    f.huge = false; f.hugeMono = false; f.throwWall = false; f.mono = 5000;
+    if (mode === 'wall-back') f.advanceWall(1);
+    const again = await confirm(f);
+    assert.equal(again.ok, false, mode);
+    assert.equal(again.status, 409, mode);
+    assert.equal(f.applies, 0, mode);
+  }
 });
