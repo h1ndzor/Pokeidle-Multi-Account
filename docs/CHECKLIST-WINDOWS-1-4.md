@@ -8,8 +8,9 @@ Yuri, quando houver o build 1.4, instale-o por cima da 1.3 (sem apagar os dados)
 
 - [ ] Abra o app com os dados que já existiam: contas, senha, bloqueio e opções devem estar como antes.
 - [ ] Mude uma opção em **Ajustes** (por exemplo, um aviso do Windows), feche o app e abra de novo. A mudança deve continuar.
-- [ ] No PowerShell, rode `icacls "$env:APPDATA\PokeIdleMulti\preferences.json"` e anote a saída. **Não envie o conteúdo do arquivo.** No Windows, o modo `0600` vale para POSIX (Linux/macOS); aqui o critério é o acesso efetivo de terceiros. Entradas de administradores (`Administradores`, `Administrator`) e de sistema (`SYSTEM`, `NT SERVICE\...`) são esperadas; relate se houver outros usuários ou grupos com permissão (ex.: `Users`, `Everyone`, `Authenticated Users`) ou qualquer permissão ampla fora de administrador/sistema.
+- [ ] No PowerShell, rode `icacls "$env:APPDATA\PokeIdleMulti\preferences.json"` e anote a saída. **Não envie o conteúdo do arquivo.** No Windows, o modo `0600` vale para POSIX (Linux/macOS); aqui o critério é o acesso efetivo de terceiros. A saída do `icacls` é só uma triagem da ACL (a lista de permissões), não prova de acesso efetivo. Entradas de administradores (`Administradores`, `Administrator`) e de sistema (`SYSTEM`, `NT SERVICE\...`) são esperadas; relate se houver outros usuários ou grupos com permissão (ex.: `Users`, `Everyone`, `Authenticated Users`) ou qualquer permissão ampla fora de administrador/sistema.
 - [ ] Gere uma cópia de segurança em **Ajustes → Backup → Exportar configurações** e rode `icacls` no arquivo exportado. Se conseguir observar o temporário `preferences.json.<pid>.<...>.tmp` durante um salvamento (ele é trocado pelo arquivo final logo em seguida), rode `icacls` nele também. O mesmo critério vale para a cópia e para o temporário.
+- [ ] Em **Ajustes → Backup → Importar configurações**, ao confirmar a importação o app grava antes as preferências atuais em `preferences.antes-do-backup.json` (por cima da anterior). Essa cópia automática de recuperação é distinta do arquivo exportado: rode `icacls "$env:APPDATA\PokeIdleMulti\preferences.antes-do-backup.json"` e aplique o mesmo critério.
 
 ## 2. Rascunho do link/token dos avisos
 
@@ -29,7 +30,7 @@ Yuri, quando houver o build 1.4, instale-o por cima da 1.3 (sem apagar os dados)
 - [ ] Deixe desligada e confira que nenhum resumo é enviado.
 - [ ] Se ligar, espere o período; **não estranhe se nada chegar**, porque a leitura do estoque no jogo ainda não foi confirmada. Se chegar, anote o canal, o horário e o texto. Desligue a opção e reinicie o app para confirmar que ela continua desligada.
 
-**Sobre o período:** o intervalo de 6 h conta a partir do último aceite gravado; depois de uma tentativa que falhou, a nova tentativa espera 10 minutos. Se a gravação falhar, o controle fica só na memória e o resumo pode se repetir depois de reiniciar.
+**Sobre o período:** o intervalo de 6 h conta a partir do último aceite gravado. Depois de uma tentativa que falhou, a nova tentativa espera 10 minutos contados de quando a tentativa foi **marcada, antes do envio** — não de quando o erro volta. Por isso, um resultado tardio pode consumir parte ou todo esse intervalo. Se a gravação falhar, o controle fica só na memória e o resumo pode se repetir depois de reiniciar.
 
 **Se falhar:** mande a versão do app e do Windows, o passo que falhou, a hora aproximada e a mensagem exibida. Se puder, envie uma captura com nomes, endereço e dados de conta ocultos. Não envie senha, código, impressão de pareamento, chave ou o conteúdo de `preferences.json`.
 
