@@ -1,4 +1,4 @@
-// Tela de Ajustes "Acesso pelo celular (beta, somente leitura)": estrutura,
+// Tela de Ajustes "Acesso pelo celular (beta)": estrutura,
 // textos do contrato local e controlador (o código de pareamento só vive aqui,
 // some ao expirar ou perder o foco e nunca vai para armazenamento ou log).
 const test = require('node:test');
@@ -12,7 +12,7 @@ const renderer = fs.readFileSync(path.join(__dirname, '../src/renderer.js'), 'ut
 const moduleSource = fs.readFileSync(path.join(__dirname, '../src/mobile-access-view.js'), 'utf8');
 
 test('aba e seção de Acesso pelo celular: aviso, controles rotulados, estado e alertas acessíveis', () => {
-  assert.match(html, /<button type="button" role="tab" id="tab-mobile" data-panel="mobile-panel" title="Acesso pelo celular \(beta, somente leitura\)" aria-label="Acesso pelo celular \(beta, somente leitura\)" aria-controls="mobile-panel">/);
+  assert.match(html, /<button type="button" role="tab" id="tab-mobile" data-panel="mobile-panel" title="Acesso pelo celular \(beta\)" aria-label="Acesso pelo celular \(beta\)" aria-controls="mobile-panel">/);
   assert.match(html, /<section id="mobile-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-mobile" tabindex="-1" hidden>/);
   const pages = require('../src/pages');
   assert.ok(pages.groups.ajustes.includes('mobile-panel'));
@@ -20,7 +20,7 @@ test('aba e seção de Acesso pelo celular: aviso, controles rotulados, estado e
   const panel = html.slice(html.indexOf('<section id="mobile-panel"'), html.indexOf('</section>', html.indexOf('<section id="mobile-panel"')));
   assert.ok(panel.length > 1000);
   assert.doesNotMatch(panel, /\s(?:style|on\w+)\s*=/i);
-  assert.match(panel, /<p class="section-desc" id="mobile-warning">Só leitura\. Precisa de senha no app, Tailscale e esta versão beta instalada\. O PC precisa ficar ligado e desbloqueado\.<\/p>/);
+  assert.match(panel, /<p class="section-desc" id="mobile-warning">Por padrão, só leitura\. Precisa de senha no app, Tailscale e esta versão beta instalada\. O PC precisa ficar ligado e desbloqueado\.<\/p>/);
   assert.match(panel, /<p id="mobile-state" class="mobile-state" role="status" aria-live="polite">Indisponível<\/p>/);
   assert.match(panel, /<div id="mobile-error" class="status-box error" role="alert"><\/div>/);
   assert.match(panel, /<div id="mobile-note" class="status-box" role="status" aria-live="polite"><\/div>/);
@@ -41,7 +41,9 @@ test('aba e seção de Acesso pelo celular: aviso, controles rotulados, estado e
   const serveBox = panel.slice(panel.indexOf('id="mobile-serve-box"'), panel.indexOf('id="mobile-pair-card"'));
   assert.doesNotMatch(serveBox, /<button/, 'o bloco do Serve não tem botão que execute o comando');
   assert.match(panel, /<ul id="mobile-devices" class="mobile-devices" aria-label="Aparelhos autorizados"><\/ul>/);
-  for (const id of ['mobile-state', 'mobile-reason', 'mobile-enabled', 'mobile-origin', 'mobile-origin-apply', 'mobile-origin-current',
+  assert.match(panel, /<input type="checkbox" id="mobile-actions-enabled" class="switch" role="switch" aria-describedby="mobile-actions-note">/);
+  assert.match(panel, /Desligado por padrão\. Ligar pede confirmação no PC\./);
+  for (const id of ['mobile-state', 'mobile-reason', 'mobile-enabled', 'mobile-actions-enabled', 'mobile-origin', 'mobile-origin-apply', 'mobile-origin-current',
     'mobile-suggested', 'mobile-check', 'mobile-check-status', 'mobile-check-list', 'mobile-instructions-box', 'mobile-instructions',
     'mobile-serve-box', 'mobile-serve-command', 'mobile-error', 'mobile-note', 'mobile-pair-open', 'mobile-pair-region',
     'mobile-pair-title', 'mobile-pair-code', 'mobile-pair-fingerprint', 'mobile-pair-expiry', 'mobile-pair-actions',
@@ -113,7 +115,7 @@ test('status e pareamento são validados pelo contrato, sem aceitar código ou i
   assert.equal(viewApi.statusView({ pair: { id: 'AbCdEfGhIjKl', fingerprint: 'A1B2-C3D4-E5F6-0718', expiresIn: 61 } }).pair, null);
   assert.equal(viewApi.statusView({ port: 70000 }).port, null);
   assert.equal(viewApi.statusView({ origin: 42 }).origin, '');
-  assert.deepEqual(viewApi.statusView('lixo'), { available: false, enabled: false, origin: '', port: null, devices: [], pair: null });
+  assert.deepEqual(viewApi.statusView('lixo'), { available: false, enabled: false, origin: '', port: null, devices: [], pair: null, actions: false });
 });
 
 test('diagnóstico estruturado: null vira "Não confirmado", nunca "Não"; Funnel e 443 aparecem como problema', () => {
@@ -253,7 +255,7 @@ const estado = (extra = {}) => ({
   mobileAccess: { available: true, enabled: false }, passwordLock: { enabled: true }, ...extra
 });
 const statusBase = (extra = {}) => ({
-  available: true, enabled: false, origin: '', port: null, devices: [], pair: null, ...extra
+  available: true, enabled: false, origin: '', port: null, devices: [], pair: null, actions: false, ...extra
 });
 
 test('controlador: indisponível desliga tudo; disponível consulta mobile-status ao abrir e só então libera', async () => {
@@ -593,4 +595,27 @@ test('controlador: clearPasswords apaga código, aparelhos, diagnóstico e estad
   assert.equal(env.el('mobile-devices').children.length, 0);
   assert.equal(env.el('mobile-origin-current').textContent, '');
   assert.equal(env.el('mobile-check-status').textContent, '');
+});
+
+test('controlador: opt-in de ações fica desligado por padrão, pede o comando próprio e reflete o status', async () => {
+  const env = environment();
+  let actions = false;
+  env.handlers.set('mobile-status', () => statusBase({ enabled: true, actions }));
+  env.handlers.set('mobile-actions-opt-in', value => { actions = value === true; return statusBase({ enabled: true, actions }); });
+  env.view.render(estado({ mobileAccess: { available: true, enabled: true } }));
+  env.setVisible(true);
+  await env.flush();
+  assert.equal(env.el('mobile-actions-enabled').checked, false, 'desligado por padrão');
+  assert.equal(env.el('mobile-actions-enabled').disabled, false);
+  env.el('mobile-actions-enabled').checked = true;
+  env.el('mobile-actions-enabled').onchange();
+  await env.flush();
+  assert.deepEqual(env.calls.at(-1), { name: 'mobile-actions-opt-in', value: true });
+  assert.equal(env.el('mobile-actions-enabled').checked, true);
+  assert.match(env.el('mobile-note').textContent, /Cada pedido do celular ainda pede sua confirmação aqui no PC/);
+  env.el('mobile-actions-enabled').checked = false;
+  env.el('mobile-actions-enabled').onchange();
+  await env.flush();
+  assert.deepEqual(env.calls.at(-1), { name: 'mobile-actions-opt-in', value: false });
+  assert.equal(env.el('mobile-actions-enabled').checked, false);
 });
