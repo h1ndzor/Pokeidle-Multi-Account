@@ -71,8 +71,10 @@ function shape(value) {
 }
 
 // Vocabulário fechado, não uma regra de "identificador válido": até uma chave
-// booleana pode ser um nick. Não usar esses nomes para decidir o estoque.
-const automationKey = /^(?:auto_?)?(?:use|usar|lancar|lançar|throw|enable)?_?(?:balls?|pokeballs?|bolas?|potions?|pocoes|pocao|poções|poção|revives?|reviver|capture|catch|captura|capturar|heal|cura|curar|lancar|lançar)(?:_?(?:enabled|active|ativo|ativa|auto|on|ids))?$/i;
+// booleana pode ser um nick. Não usar esses nomes para decidir o estoque. Os
+// sinônimos de lançar bolas entram só para o diagnóstico revelar o nome do
+// interruptor (nome e tipo, nunca o valor).
+const automationKey = /^(?:auto_?)?(?:use|usar|lancar|lançar|throw|enable)?_?(?:balls?|pokeballs?|bolas?|potions?|pocoes|pocao|poções|poção|revives?|reviver|capture|catch|captura|capturar|heal|cura|curar|lancar|lançar|throws?|launch|arremessar|arremesso|jogar|jogada|tirar|disparar)(?:_?(?:enabled|active|ativo|ativa|auto|on|ids|always|sempre|all|tudo|loop|continuo|contínuo|automatico|automático))?$/i;
 function stockShape(stock) {
   if (!stock) return 'indisponível (sem estado recente)';
   const a = stock.automation, keys = [];
