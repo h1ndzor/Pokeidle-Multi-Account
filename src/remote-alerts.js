@@ -64,7 +64,9 @@ function createRemoteAlerts({ settings, fetch = globalThis.fetch, now = Date.now
     try {
       while (queue.length) {
         const item = queue.shift();
-        record(await deliver(item.title, item.body));
+        const result = await deliver(item.title, item.body);
+        record(result);
+        if (typeof item.confirmar === 'function') item.confirmar(result.ok === true);
         if (queue.length) await wait(GAP_MS);
       }
     } finally { sending = false; }
@@ -73,13 +75,23 @@ function createRemoteAlerts({ settings, fetch = globalThis.fetch, now = Date.now
   return {
     configured: () => ready(settings()),
     async summary(body) { const result=await deliver('Resumo no celular',body);record(result);return result; },
-    pause() { queue.length = 0; for (const controller of pending) controller.abort(); },
-    // Um aviso de "Últimos avisos". Devolve se entrou na fila.
-    forward({ type, title, text }) {
+    pause() {
+      for (const item of queue) if (typeof item.confirmar === 'function') item.confirmar(false);
+      queue.length = 0;
+      for (const controller of pending) controller.abort();
+    },
+    // Um aviso de "Últimos avisos". Devolve se entrou na fila. Com `confirmar`, o destino
+    // fica sabendo o resultado: false na recusa na hora, no descarte da fila cheia ou no
+    // erro de envio; true quando o serviço confirma a entrega.
+    forward({ type, title, text, confirmar }) {
+      const avisa = ok => { if (typeof confirmar === 'function') confirmar(ok === true); };
       const s = settings();
-      if (!ready(s) || s.types?.[type] !== true || typeof text !== 'string' || !text) return false;
-      if (queue.length >= MAX_QUEUE) queue.shift();
-      queue.push({ title: String(title || 'PokeIdle Multi'), body: text });
+      if (!ready(s) || s.types?.[type] !== true || typeof text !== 'string' || !text) { avisa(false); return false; }
+      if (queue.length >= MAX_QUEUE) {
+        const velho = queue.shift();
+        if (typeof velho?.confirmar === 'function') velho.confirmar(false);
+      }
+      queue.push({ title: String(title || 'PokeIdle Multi'), body: text, confirmar: typeof confirmar === 'function' ? confirmar : null });
       void pump();
       return true;
     },
