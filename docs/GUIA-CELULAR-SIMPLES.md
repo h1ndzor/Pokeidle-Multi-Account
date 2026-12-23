@@ -3,8 +3,11 @@
 Este guia é para quem nunca configurou nada parecido. Ele mostra, passo a passo,
 como **ver** o painel do PokeIdle no celular, com o PC perto de você.
 
-> **Importante:** o celular só **olha**. Ele não controla o jogo nem muda nada
-> no PC (na versão 1.3 o acesso é **somente leitura**). O PC precisa ficar
+> **Importante:** por padrão, o celular só **olha** (o acesso é **somente
+> leitura**). A beta 1.4 tem uma chave opcional, **Permitir ações pelo
+> celular**, em **Ajustes → Celular**; ela vem **desligada** e, mesmo ligada,
+> a página do celular ainda **não tem botões de ação**: a interface não
+> oferece ações sobre o jogo nem sobre os avisos do PC. O PC precisa ficar
 > **ligado** e com o aplicativo **desbloqueado** (com a senha colocada).
 > O acesso funciona pela sua rede privada do **Tailscale** — não abra portas no
 > roteador e **não use o Funnel** (isso publicaria o painel na internet).
@@ -16,7 +19,7 @@ Use sempre os nomes **reais** que o seu Tailscale mostrar.
 
 ## O que você vai precisar
 
-- O PC com a beta 1.3 do PokeIdle instalada.
+- O PC com a beta 1.4 do PokeIdle instalada (1.4.0-beta.1).
 - Um celular (Android ou iPhone) e o mesmo computador por perto.
 - Uns 15 minutos.
 
@@ -79,8 +82,8 @@ conectado, MagicDNS, HTTPS, sem Funnel, porta 443 livre).
    `https://meu-pc.tailnet-exemplo.ts.net`, **sem barra no final**) contra o
    **nome completo do PC** na lista **Machines** do console do Tailscale. Os
    dois têm de ser **iguais**. Se aparecer um nome **desconhecido**, **não
-   prossiga**. Estava igual? Confirme e salve.
-4. Toque em **ligar o acesso** e confirme na janela que abrir no PC.
+   prossiga**. Estava igual? Toque em **Usar este endereço**.
+4. Toque em **Ligar acesso pelo celular** e confirme no PC.
 5. **Verifique de novo** (botão **Verificar Tailscale**) **antes de copiar** o
    comando do passo 4.
 
@@ -145,7 +148,8 @@ navegador podem guardar dados em lugares diferentes.
 
 Depois de instalar, **abra o painel pelo ícone** da tela inicial (e não pela
 aba do navegador) e deixe a página de pareamento aberta nele. *(A instalação
-da PWA ainda não foi confirmada em teste no Windows — ver pendências no
+da PWA ainda não foi confirmada em teste no Windows — veja os roteiros no
+[CHECKLIST-WINDOWS-1-4.md](CHECKLIST-WINDOWS-1-4.md) e no
 [CHECKLIST-WINDOWS-1-3.md](CHECKLIST-WINDOWS-1-3.md).)*
 
 > Se você já tinha pareado **na aba do navegador** e não vai usar a aba, peça
@@ -156,17 +160,17 @@ da PWA ainda não foi confirmada em teste no Windows — ver pendências no
 
 ## Passo 7 — Parear com o código (aprovando no PC)
 
-1. No PC, gere o código em **Ajustes → Celular** (botão de parear; o PC pede
-   uma confirmação).
+1. No PC, gere o código em **Ajustes → Celular** (botão **Gerar código**; o
+   PC pede uma confirmação).
 2. No celular, digite o código de **8 dígitos**. Você tem **90 segundos** — se
    expirar, gere outro e tente de novo.
 3. Os **dois aparelhos** vão mostrar uma "impressão" com **4 grupos de letras
    e números** (exemplo fictício: `ABCD-1234-5678-9ABC`).
-4. **Compare nos dois aparelhos.** Só toque em **Aprovar no PC** se:
+4. **Compare nos dois aparelhos.** Só aperte **Aprovar** no PC se:
    - os quatro grupos forem **idênticos**, e
    - **você mesmo** acabou de pedir o pareamento.
 
-   Caso contrário, toque em **Negar**.
+   Caso contrário, aperte **Negar**.
 
 **O que você deve ver:** o painel abre no celular mostrando o **Resumo**.
 
@@ -176,13 +180,29 @@ da PWA ainda não foi confirmada em teste no Windows — ver pendências no
 
 ## O que dá para ver no celular
 
-Na versão 1.3, o painel é **somente leitura**:
+Na beta 1.4, o painel no celular é **somente leitura**:
 
 - **Resumo** geral e uma aba por conta.
 - Equipe, local, XP/h, drops e avisos — igualzinho ao que o PC mostra.
 - Trocar de conta para ver os dados de cada uma.
 
-**Não dá para:** controlar o jogo, mudar ajustes ou enviar comandos.
+**Pela página, não dá para:** controlar o jogo, mudar ajustes ou silenciar
+avisos do PC. A interface não oferece ações sobre o jogo nem sobre os avisos
+do PC; o único botão que age é o **Desparear este aparelho**, que muda só o
+estado do telefone (veja **Como revogar**).
+
+> A beta 1.4 tem em **Ajustes → Celular** a chave opcional **Permitir ações
+> pelo celular**. Ela vem **desligada** e pede confirmação no PC para ligar.
+> Mesmo ligada, a página do celular **ainda não tem botões de ação**: as
+> ações só existem na **API** opcional, e só enquanto a chave estiver ligada
+> — pausar ou retomar o Auto-hunt e silenciar ou reativar avisos de uma
+> conta, sempre com confirmação no PC. Detalhes no
+> [MOBILE-ACTIONS-V1.md](MOBILE-ACTIONS-V1.md).
+>
+> ⚠️ O **diálogo** de ação no PC, o **efeito** e a **auditoria** dessas ações
+> em **Windows, telefone e Tailscale reais** seguem **não confirmados** em
+> teste (roteiro no [CHECKLIST-WINDOWS-1-4.md](CHECKLIST-WINDOWS-1-4.md);
+> ele ainda não os cobre).
 
 ---
 
@@ -222,7 +242,8 @@ uma sessão nova, do começo:
    **Revogar** no que quiser (ou **Revogar todos**, na dúvida).
 2. O aparelho revogado perde o acesso na hora e só volta com um novo pareamento.
 
-> ⚠️ Apagar o ícone ou "desparear" só no celular **não** corta o acesso — a
+> ⚠️ Apagar o ícone ou tocar **Desparear este aparelho** na página do celular
+> **não** corta o acesso: esse botão muda **só o estado do telefone** — a
 > revogação precisa ser feita **no PC**. Revogar não desliga o proxy.
 
 ---
@@ -306,4 +327,10 @@ Ainda com problema? Veja os guias técnicos abaixo e o checklist de teste.
 - [MOBILE-PWA.md](MOBILE-PWA.md) — como o painel celular funciona por dentro.
 - [MOBILE-SECURITY.md](MOBILE-SECURITY.md) — segurança do acesso móvel.
 - [MOBILE-ADMIN-V1.md](MOBILE-ADMIN-V1.md) — comandos de administração no PC.
-- [CHECKLIST-WINDOWS-1-3.md](CHECKLIST-WINDOWS-1-3.md) — teste manual no Windows.
+- [MOBILE-ACTIONS-V1.md](MOBILE-ACTIONS-V1.md) — ações pelo celular (contrato
+  da API opcional, que só aceita pedidos com a chave ligada; a PWA ainda não
+  tem botões de ação).
+- [CHECKLIST-WINDOWS-1-4.md](CHECKLIST-WINDOWS-1-4.md) — teste manual no
+  Windows da 1.4 (1.4.0-beta.1).
+- [CHECKLIST-WINDOWS-1-3.md](CHECKLIST-WINDOWS-1-3.md) — teste manual no
+  Windows da 1.3, incluindo o painel celular.
