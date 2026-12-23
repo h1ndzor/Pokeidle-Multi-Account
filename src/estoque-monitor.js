@@ -17,12 +17,21 @@ function painelDe(relatorio) {
   return { grupos, alerta: GRUPOS.some(k => grupos[k].aviso !== null) };
 }
 
+// Resumo periódico (a cada 6 h): `resumo` é { ligado, ultimo, salvar }. `ultimo` é o horário
+// (em ms) do último envio, guardado fora daqui para sobreviver ao reinício do app; sem envio
+// anterior (ou horário inválido), o primeiro resumo sai na primeira leitura com dado fresco.
+const RESUMO_MAX = 300; // o texto do resumo nunca passa disto
+function textoResumo(painel) {
+  return ('Estoque — ' + GRUPOS.filter(k => painel.grupos[k].disponivel)
+    .map(k => nomes[k] + ': ' + painel.grupos[k].duracaoTexto).join('; ')).slice(0, RESUMO_MAX);
+}
 function criarEstoque(leitores = LEITORES_CONFIRMADOS) {
   let sessao, estado, proximo = null, painel = painelDe(null);
   return {
     painel: entrada => entrada && entrada.sessao === sessao ? painel : painelDe(null),
-    ler(entrada, agora, ligado) {
-      if (!ligado) proximo = null;
+    ler(entrada, agora, ligado, resumo = null) {
+      const resumoLigado = resumo !== null && resumo.ligado === true;
+      if (!ligado && !resumoLigado) proximo = null;
       if (!entrada || entrada.sessao !== sessao) {
         estado = null;
         sessao = entrada?.sessao;
@@ -33,19 +42,28 @@ function criarEstoque(leitores = LEITORES_CONFIRMADOS) {
       const relatorio = calcular(estado, agora);
       const anterior = painel;
       painel = painelDe(relatorio);
-      if (!ligado || !GRUPOS.some(k => painel.grupos[k].disponivel)) return [];
+      if ((!ligado && !resumoLigado) || !GRUPOS.some(k => painel.grupos[k].disponivel)) return [];
 
-      const mensagens = relatorio.avisos
+      const mensagens = (ligado ? relatorio.avisos : [])
         .filter(a => anterior.grupos[a.grupo].aviso !== a.tipo)
         .map(a => a.texto);
-      if (proximo === null) proximo = agora + JANELA_LONGA_MS;
-      if (agora >= proximo) {
-        proximo = agora + JANELA_LONGA_MS;
-        mensagens.push('Estoque — ' + GRUPOS.map(k => nomes[k] + ': ' + painel.grupos[k].duracaoTexto).join('; '));
+      // Resumo de 6 h. Sem `resumo`, vale o ritmo interno de antes (reinício recomeça a contagem).
+      if (resumo === null) {
+        if (proximo === null) proximo = agora + JANELA_LONGA_MS;
+        if (agora >= proximo) {
+          proximo = agora + JANELA_LONGA_MS;
+          mensagens.push('Estoque — ' + GRUPOS.map(k => nomes[k] + ': ' + painel.grupos[k].duracaoTexto).join('; '));
+        }
+      } else if (resumoLigado) {
+        const ultimo = typeof resumo.ultimo === 'number' && Number.isFinite(resumo.ultimo) && resumo.ultimo > 0 ? resumo.ultimo : null;
+        if (ultimo === null || agora - ultimo >= JANELA_LONGA_MS) {
+          mensagens.push(textoResumo(painel));
+          try { if (typeof resumo.salvar === 'function') resumo.salvar(agora); } catch { /* o resumo já saiu; a próxima conta salva. */ }
+        }
       }
       return mensagens;
     }
   };
 }
 
-module.exports = { criarEstoque, painelDe };
+module.exports = { criarEstoque, painelDe, textoResumo, RESUMO_MAX };
