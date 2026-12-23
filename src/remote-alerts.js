@@ -19,11 +19,20 @@ function validSecret(channel, secret) {
   if (typeof secret !== 'string') return false;
   if (channel === 'discord') return /^https:\/\/(?:ptb\.|canary\.)?(?:discord|discordapp)\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(secret);
   if (channel === 'telegram') return /^\d{5,}:[\w-]{20,}$/.test(secret);
-  if (channel === 'ntfy') return /^https:\/\/[a-z0-9.-]+(?::\d+)?\/[\w-]{1,64}$/i.test(secret);
+  if (channel === 'ntfy') {
+    if (!/^https:\/\/[a-z0-9.-]+(?::\d+)?\/[\w-]{1,64}$/i.test(secret)) return false;
+    // O padrão aceita qualquer número de porta; parsing confirma host e porta antes de montar o pedido.
+    try {
+      const url = new URL(secret);
+      return url.protocol === 'https:' && Boolean(url.hostname) && (!url.port || (Number(url.port) >= 1 && Number(url.port) <= 65535));
+    } catch { return false; }
+  }
   return false;
 }
 const validChat = chat => typeof chat === 'string' && /^(?:-?\d{3,}|@\w{4,})$/.test(chat);
-const ready = s => Boolean(s && s.channel !== 'off' && validSecret(s.channel, s.secret) && (s.channel !== 'telegram' || validChat(s.chat)));
+const ready = s => { try { return Boolean(s && s.channel !== 'off' && validSecret(s.channel, s.secret) && (s.channel !== 'telegram' || validChat(s.chat))); } catch { return false; } };
+// Quem recebe o resultado não pode travar a fila.
+const confirmarSeguro = (confirmar, ok) => { try { if (typeof confirmar === 'function') confirmar(ok === true); } catch { /* segue a fila */ } };
 
 function buildRequest({ channel, secret, chat }, title, body) {
   const headers = { 'Content-Type': 'application/json' };
@@ -59,9 +68,11 @@ function createRemoteAlerts({ settings, fetch = globalThis.fetch, now = Date.now
   }
 
   async function deliver(title, body) {
-    const s = settings();
+    let s = null, request = null;
+    try { s = settings(); } catch { return { ok: false, text: 'canal não configurado' }; }
     if (!ready(s)) return { ok: false, text: 'canal não configurado' };
-    const { url, init } = buildRequest(s, title, body);
+    try { request = buildRequest(s, title, body); } catch { return { ok: false, text: 'endereço dos avisos inválido' }; }
+    const { url, init } = request;
     const controller = new AbortController(); pending.add(controller);
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
@@ -71,18 +82,29 @@ function createRemoteAlerts({ settings, fetch = globalThis.fetch, now = Date.now
       return { ok: false, text: error?.name === 'AbortError' ? 'sem resposta em 10 s' : 'sem conexão' };
     } finally { clearTimeout(timer); pending.delete(controller); }
   }
-  function record(result) { status = { at: now(), ok: result.ok, text: result.text }; changed(); }
+  function record(result) {
+    let at = 0;
+    try { at = now(); } catch { at = 0; }
+    status = { at, ok: result.ok, text: result.text };
+    // Falha ao atualizar a tela não vira falha de envio nem interrompe a fila.
+    try { changed(); } catch { /* o resultado do envio já está guardado */ }
+  }
   async function pump() {
     if (sending) return;
     sending = true;
     try {
       while (queue.length) {
         const item = queue.shift();
-        if (!podeEnviar(item)) { if (item.confirmar) item.confirmar(false); continue; }
-        const result = await deliver(item.title, item.body);
+        const confirmar = typeof item.confirmar === 'function' ? item.confirmar : null;
+        let pode = false;
+        try { pode = podeEnviar(item); } catch { pode = false; }
+        if (!pode) { if (confirmar) confirmarSeguro(confirmar, false); continue; }
+        let result;
+        try { result = await deliver(item.title, item.body); }
+        catch { result = { ok: false, text: 'falha ao preparar o aviso' }; }
         record(result);
-        if (typeof item.confirmar === 'function') item.confirmar(result.ok === true);
-        if (queue.length) await wait(GAP_MS);
+        if (confirmar) confirmarSeguro(confirmar, result.ok === true);
+        if (queue.length) { try { await wait(GAP_MS); } catch { /* sem espera, segue a fila */ } }
       }
     } finally { sending = false; }
   }
@@ -91,25 +113,26 @@ function createRemoteAlerts({ settings, fetch = globalThis.fetch, now = Date.now
     configured: () => ready(settings()),
     async summary(body) { const result=await deliver('Resumo no celular',body);record(result);return result; },
     pause() {
-      for (const item of queue) if (typeof item.confirmar === 'function') item.confirmar(false);
-      queue.length = 0;
-      for (const controller of pending) controller.abort();
+      const items = queue.splice(0, queue.length);
+      for (const controller of pending) { try { controller.abort(); } catch { /* segue */ } }
+      for (const item of items) if (typeof item.confirmar === 'function') confirmarSeguro(item.confirmar, false);
     },
     // Um aviso de "Últimos avisos". Devolve se entrou na fila. Com `confirmar`, o destino
     // fica sabendo o resultado: false na recusa na hora, no descarte da fila cheia ou no
     // erro de envio; true quando o serviço confirma a entrega.
     forward({ type, title, text, confirmar, account }) {
       const avisa = umaVez(confirmar);
-      const s = settings();
+      let s = null, destino = '';
+      try { s = settings(); destino = destinoDe(s); } catch { s = null; }
       let consentido = true;
       try { consentido = permitido({ type, account }) !== false; } catch { consentido = false; }
-      if (!ready(s) || s.types?.[type] !== true || !consentido || typeof text !== 'string' || !text) { avisa(false); return false; }
+      if (!ready(s) || s.types?.[type] !== true || !consentido || typeof text !== 'string' || !text) { confirmarSeguro(avisa, false); return false; }
       if (queue.length >= MAX_QUEUE) {
         const velho = queue.shift();
-        if (typeof velho?.confirmar === 'function') velho.confirmar(false);
+        if (typeof velho?.confirmar === 'function') confirmarSeguro(velho.confirmar, false);
       }
       // A fila não guarda segredo: só tipo, conta, texto já filtrado e o identificador do destino.
-      queue.push({ title: String(title || 'PokeIdle Multi'), body: text, type, account, destino: destinoDe(s),
+      queue.push({ title: String(title || 'PokeIdle Multi'), body: text, type, account, destino,
         confirmar: typeof confirmar === 'function' ? avisa : null });
       void pump();
       return true;

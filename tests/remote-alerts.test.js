@@ -212,3 +212,68 @@ test('fila não guarda segredo nos itens e confirma uma vez só', async () => {
   remote.pause();
   assert.equal(vezes, 1, 'pausa não confirma de novo o que já terminou');
 });
+
+const flush = async () => { for (let i = 0; i < 30; i++) await new Promise(resolve => setImmediate(resolve)); };
+
+test('ntfy com porta inválida não fica pronto, confirma false uma vez e não bloqueia a tentativa seguinte', async () => {
+  assert.equal(validSecret('ntfy', 'https://teste.invalid:99999/teste'), false, 'porta fora da faixa');
+  assert.equal(validSecret('ntfy', 'https://ntfy.sh:8443/topico'), true, 'porta válida continua aceita');
+  const invalido = { channel: 'ntfy', secret: 'https://teste.invalid:99999/teste', chat: '', types: { ...DEFAULT_TYPES } };
+  const valido = { channel: 'ntfy', secret: 'https://ntfy.sh/topico-ok', chat: '', types: { ...DEFAULT_TYPES } };
+  let atual = invalido;
+  const enviados = [], resultados = [];
+  const remote = createRemoteAlerts({ settings: () => atual,
+    fetch: async (url, init) => { enviados.push({ url, body: JSON.parse(init.body) }); return { ok: true, status: 200 }; },
+    wait: async () => {}, now: () => 1 });
+  assert.equal(remote.configured(), false);
+  assert.equal(remote.forward({ type: 'shiny', title: 'a', text: 'inválida', confirmar: ok => resultados.push(['1', ok]) }), false);
+  assert.deepEqual(resultados, [['1', false]], 'recusa na hora com resultado');
+  assert.equal(enviados.length, 0);
+  atual = valido;
+  assert.equal(remote.forward({ type: 'shiny', title: 'a', text: 'válida', confirmar: ok => resultados.push(['2', ok]) }), true);
+  await flush();
+  assert.deepEqual(enviados.map(e => e.body.message), ['válida'], 'endereço corrigido volta a enviar');
+  assert.deepEqual(resultados, [['1', false], ['2', true]]);
+});
+
+test('exceção ao preparar um item não deixa sem resultado nem trava a fila', async () => {
+  let liberar; const presa = new Promise(resolve => { liberar = resolve; });
+  let falhas = 0;
+  const settings = { channel: 'discord', secret: DISCORD, chat: '', types: { ...DEFAULT_TYPES }, destination: 'x' };
+  const enviados = [], resultados = [];
+  const remote = createRemoteAlerts({
+    settings: () => { if (falhas > 0) { falhas--; throw new Error('configuração indisponível'); } return settings; },
+    fetch: async (url, init) => { enviados.push(JSON.parse(init.body).content); if (enviados.length === 1) await presa; return { ok: true, status: 200 }; },
+    wait: async () => {}, now: () => 1
+  });
+  assert.equal(remote.forward({ type: 'shiny', title: 'a', text: 'primeira', confirmar: ok => resultados.push(['1', ok]) }), true);
+  assert.equal(remote.forward({ type: 'shiny', title: 'a', text: 'preparo falha', confirmar: ok => resultados.push(['2', ok]) }), true);
+  assert.equal(remote.forward({ type: 'shiny', title: 'a', text: 'depois', confirmar: ok => resultados.push(['3', ok]) }), true);
+  falhas = 1;
+  liberar();
+  await flush();
+  assert.deepEqual(enviados, ['**a**\nprimeira', '**a**\ndepois'], 'a válida depois sai');
+  assert.deepEqual(resultados, [['1', true], ['2', false], ['3', true]], 'cada item com um resultado só');
+  falhas = 1;
+  assert.equal((await remote.test()).ok, false, 'teste isolado também não propaga exceção');
+  await flush();
+});
+
+test('falha ao atualizar a tela não vira falha de envio nem trava a fila', async () => {
+  const settings = { channel: 'discord', secret: DISCORD, chat: '', types: { ...DEFAULT_TYPES }, destination: 'x' };
+  const enviados = [], resultados = [];
+  let changes = 0;
+  const remote = createRemoteAlerts({
+    settings: () => settings,
+    fetch: async (url, init) => { enviados.push(JSON.parse(init.body).content); return { ok: true, status: 200 }; },
+    wait: async () => {}, now: () => 1,
+    changed: () => { changes++; throw new Error('tela indisponível'); }
+  });
+  remote.forward({ type: 'shiny', title: 'a', text: 'uma', confirmar: ok => resultados.push(['1', ok]) });
+  remote.forward({ type: 'shiny', title: 'a', text: 'duas', confirmar: ok => resultados.push(['2', ok]) });
+  await flush();
+  assert.deepEqual(enviados, ['**a**\numa', '**a**\nduas']);
+  assert.deepEqual(resultados, [['1', true], ['2', true]], 'o HTTP ok continua sucesso');
+  assert.deepEqual(remote.status(), { at: 1, ok: true, text: 'enviado' });
+  assert.equal(changes, 2, 'a tela tentou atualizar nos dois envios');
+});
