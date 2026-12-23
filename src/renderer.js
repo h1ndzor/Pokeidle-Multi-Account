@@ -264,7 +264,7 @@ for (const [key, text] of Object.entries(NOTIFY_LABELS)) {
   document.querySelector('#notify-options').append(label);
 }
 // Avisos no celular.
-const REMOTE_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', reminders: 'Lembretes', 'torre-dia': 'Torre diária', sniper: 'Rotom Sniper', lives: 'Live oficial', liveEnded: 'Live oficial terminou', estoque: 'Estoque de bolas, poções e revives', kick: 'Vigia da Kick', objetivos: 'Objetivos vencendo' };
+const REMOTE_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', reminders: 'Lembretes', 'torre-dia': 'Torre diária', sniper: 'Rotom Sniper', lives: 'Live oficial', liveEnded: 'Live oficial terminou', estoque: 'Estoque de bolas, poções e revives', kick: 'Vigia da Kick', objetivos: 'Objetivos vencendo', estoqueResumo: 'Resumo do estoque (a cada 6 h)' };
 const REMOTE_HELP = {
   off: '',
   discord: 'No Discord: Editar canal → Integrações → Webhooks → Novo webhook → Copiar URL do webhook. Cole aqui e clique em Salvar.',
@@ -277,6 +277,13 @@ for (const [key, text] of Object.entries(REMOTE_LABELS)) {
   const input = document.createElement('input'); input.type = 'checkbox'; input.dataset.key = key;
   input.onchange = () => command('remote-options', { types: { [key]: input.checked } });
   label.append(input, document.createTextNode(' ' + text));
+  // O resumo de 6 h segue como infraestrutura: ainda não há leitura confirmada do estoque
+  // no jogo, então a opção pode ficar ligada sem nenhum envio sair. A pessoa precisa saber.
+  if (key === 'estoqueResumo') {
+    const nota = document.createElement('small');
+    nota.textContent = 'Ainda sem leitura confirmada do estoque no jogo: o resumo pode não sair ainda.';
+    label.append(nota);
+  }
   document.querySelector('#remote-types').append(label);
 }
 document.querySelector('#remote-channel').onchange = event => command('remote-options', { channel: event.target.value });

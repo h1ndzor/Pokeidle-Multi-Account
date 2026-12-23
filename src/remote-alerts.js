@@ -6,9 +6,10 @@ const CHANNEL_NAMES = { discord: 'Discord', telegram: 'Telegram', ntfy: 'ntfy' }
 const REMOTE_TYPES = {
   quedas: 'Conta caída ou parada', lenta: 'Ritmo de abates caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros',
   reminders: 'Lembretes (voto, Passe, Torre)', 'torre-dia': 'Torre diária (entrou e terminou)', sniper: 'Compras do Rotom Sniper', lives: 'Live oficial começou', liveEnded: 'Live oficial terminou', estoque: 'Estoque de bolas, poções e revives',
-  objetivos: 'Objetivos vencendo', kick: 'Vigia da Kick (live parada, pontos parados)'
+  objetivos: 'Objetivos vencendo', kick: 'Vigia da Kick (live parada, pontos parados)',
+  estoqueResumo: 'Resumo do estoque (a cada 6 h)'
 };
-const DEFAULT_TYPES = { quedas: true, lenta: true, shiny: true, p5: true, drop: true, reminders: true, 'torre-dia': true, sniper: false, lives: false, liveEnded: false, estoque: false, kick: true, objetivos: true };
+const DEFAULT_TYPES = { quedas: true, lenta: true, shiny: true, p5: true, drop: true, reminders: true, 'torre-dia': true, sniper: false, lives: false, liveEnded: false, estoque: false, kick: true, objetivos: true, estoqueResumo: false };
 const MAX_QUEUE = 20;
 const GAP_MS = 1500;
 const TIMEOUT_MS = 10000;
@@ -63,7 +64,9 @@ function createRemoteAlerts({ settings, fetch = globalThis.fetch, now = Date.now
     try {
       while (queue.length) {
         const item = queue.shift();
-        record(await deliver(item.title, item.body));
+        const result = await deliver(item.title, item.body);
+        record(result);
+        if (typeof item.confirmar === 'function') item.confirmar(result.ok === true);
         if (queue.length) await wait(GAP_MS);
       }
     } finally { sending = false; }
@@ -72,13 +75,23 @@ function createRemoteAlerts({ settings, fetch = globalThis.fetch, now = Date.now
   return {
     configured: () => ready(settings()),
     async summary(body) { const result=await deliver('Resumo no celular',body);record(result);return result; },
-    pause() { queue.length = 0; for (const controller of pending) controller.abort(); },
-    // Um aviso de "Últimos avisos". Devolve se entrou na fila.
-    forward({ type, title, text }) {
+    pause() {
+      for (const item of queue) if (typeof item.confirmar === 'function') item.confirmar(false);
+      queue.length = 0;
+      for (const controller of pending) controller.abort();
+    },
+    // Um aviso de "Últimos avisos". Devolve se entrou na fila. Com `confirmar`, o destino
+    // fica sabendo o resultado: false na recusa na hora, no descarte da fila cheia ou no
+    // erro de envio; true quando o serviço confirma a entrega.
+    forward({ type, title, text, confirmar }) {
+      const avisa = ok => { if (typeof confirmar === 'function') confirmar(ok === true); };
       const s = settings();
-      if (!ready(s) || s.types?.[type] !== true || typeof text !== 'string' || !text) return false;
-      if (queue.length >= MAX_QUEUE) queue.shift();
-      queue.push({ title: String(title || 'PokeIdle Multi'), body: text });
+      if (!ready(s) || s.types?.[type] !== true || typeof text !== 'string' || !text) { avisa(false); return false; }
+      if (queue.length >= MAX_QUEUE) {
+        const velho = queue.shift();
+        if (typeof velho?.confirmar === 'function') velho.confirmar(false);
+      }
+      queue.push({ title: String(title || 'PokeIdle Multi'), body: text, confirmar: typeof confirmar === 'function' ? confirmar : null });
       void pump();
       return true;
     },

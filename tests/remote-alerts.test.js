@@ -131,3 +131,33 @@ test('estoque no celular exige opt-in próprio', () => {
   assert.equal(remote.forward(event), true);
   assert.equal(sent.length, 1);
 });
+test('confirmar avisa o resultado: recusa na hora, fila cheia, erro e entrega', async () => {
+  const settings = { channel: 'discord', secret: DISCORD, chat: '', types: { ...DEFAULT_TYPES } };
+  const resultados = [];
+  const ok = () => resultados.push(true);
+  const falha = () => resultados.push(false);
+  // Recusa na hora (tipo desligado) e canal off: confirmar(false) sincrono.
+  const { remote } = setup(settings);
+  assert.equal(remote.forward({ type: 'sniper', text: 'x', confirmar: falha }), false);
+  assert.deepEqual(resultados, [false], 'recusa confirma false na hora');
+  // Entrega confirmada e erro de envio chegam pelo mesmo confirmar.
+  let falhar = false;
+  const variavel = setup(settings, async () => (falhar ? { ok: false, status: 500 } : { ok: true, status: 200 }));
+  assert.equal(variavel.remote.forward({ type: 'shiny', text: 'a', confirmar: ok }), true);
+  assert.equal(variavel.remote.forward({ type: 'quedas', text: 'b', confirmar: falha }), true);
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(resultados, [false, true, false], 'entrega true; erro false');
+  // Fila cheia (envio preso): o item mais antigo é descartado e o confirmar dele é avisado na hora.
+  const trava = new Promise(() => {});
+  const cheia = setup(settings, async () => trava);
+  const resultados2 = [];
+  const registra = id => okFlag => resultados2.push(id + (okFlag === true ? ':ok' : ':falha'));
+  for (let i = 1; i <= 22; i++) cheia.remote.forward({ type: 'shiny', text: 'm' + i, confirmar: registra(i) });
+  assert.deepEqual(resultados2, ['2:falha'], 'o descartado da fila cheia confirma false; os demais seguem sem resultado');
+  // Pausa: tudo que estava pendente confirma false.
+  cheia.remote.pause();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(resultados2.length, 21, 'descartado + 20 que estavam na fila');
+  assert.ok(resultados2.slice(1).every(r => r.endsWith(':falha')), 'a pausa confirma false os pendentes');
+});

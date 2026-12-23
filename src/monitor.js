@@ -43,7 +43,9 @@ const memoryLimit = (limitMb, baseline) => Math.max(limitMb, baseline ? Math.rou
 const PLACE_NAMES = { hunt: 'Caçando', centro: 'Centro Pokémon', casa: 'Casa', arena: 'Arena do Boss', torre: 'Torre Eterna',
   mistico: 'Místico', safari: 'Safari', login: 'Tela de login', outro: 'No jogo' };
 
-function createMonitor({ discarded = () => {}, leitoresEstoque, ruleSample = () => [], ruleForget = () => {}, periodSample = () => {}, recordRare = () => {}, accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, diagnose = () => {}, observe = () => {}, disconnect = () => {}, forward = () => {}, muted = () => false, now = Date.now,
+// Resumo do estoque a cada 6 h: estoqueResumo(id) entrega o contrato do estoque-monitor.js
+// (opt-in, último envio confirmado, tentativa pendente e destino); null = sem resumo nenhum.
+function createMonitor({ discarded = () => {}, leitoresEstoque, estoqueResumo = () => null, ruleSample = () => [], ruleForget = () => {}, periodSample = () => {}, recordRare = () => {}, accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, diagnose = () => {}, observe = () => {}, disconnect = () => {}, forward = () => {}, muted = () => false, now = Date.now,
   every = (fn, ms) => { const t = setInterval(fn, ms); t.unref?.(); return t; }, stop = clearInterval,
   at = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, cancel = clearTimeout }) {
   const estoques = new Map();
@@ -78,23 +80,42 @@ function createMonitor({ discarded = () => {}, leitoresEstoque, ruleSample = () 
     if (list.length > RECENT_MAX) list.length = RECENT_MAX;
     return item;
   }
-  function remember(account, type, text, localOnly = false, fixedTitle = false) {
+  function remember(account, type, text, localOnly = false, fixedTitle = false, confirmar) {
     let silenced = false;
     if (!localOnly) { try { silenced = muted(account, type) === true; } catch { /* Uma falha na decisão nunca segura o aviso. */ } }
     const item = record(account, type, text, silenced);
-    // Avisos no celular (cada tipo ligado ou não lá): os mesmos de "Últimos avisos".
-    if (localOnly || silenced) return item;
-    try { forward({ account, type, text, ...(fixedTitle ? {fixedTitle:true} : {}) }, item.at); } catch { /* O envio nunca atrapalha o monitor. */ }
+    // Avisos no celular (cada tipo ligado ou não lá): os mesmos de "Últimos avisos". Com
+    // `confirmar`, o resultado do envio volta para quem espera (hoje, só o resumo do estoque):
+    // silenciado, recusado ou falha confirmam false; entrega confirmada, true.
+    if (localOnly || silenced) { if (typeof confirmar === 'function') confirmar(false); return item; }
+    try { forward({ account, type, text, ...(fixedTitle ? {fixedTitle:true} : {}), ...(typeof confirmar === 'function' ? { confirmar } : {}) }, item.at); }
+    catch { if (typeof confirmar === 'function') confirmar(false); /* O envio nunca atrapalha o monitor. */ }
     return item;
   }
   function lerEstoque(id, state) {
     if (!estoques.has(id)) estoques.set(id, criarEstoque(leitoresEstoque));
     const ligado = allowed('estoque') || opt().remote?.types?.estoque === true;
-    const mensagens = estoques.get(id).ler(state.entradaEstoque(), now(), ligado);
+    // Contrato do resumo de 6 h (estoque-monitor.js): o destino e o Não incomodar valem no
+    // instante da leitura, então a conta sem celular pronto nem tenta (e não consome as 6 h).
+    const base = estoqueResumo(id);
+    let resumo = null;
+    if (base) {
+      let silenciado = false;
+      try { silenciado = muted(id, 'estoqueResumo') === true; } catch { /* Falha na decisão não vira envio. */ }
+      let destinoOk = true;
+      try { destinoOk = base.destinoOk ? base.destinoOk() !== false : true; } catch { destinoOk = false; }
+      resumo = { ...base, silenciado, destinoOk };
+    }
+    const mensagens = estoques.get(id).ler(state.entradaEstoque(), now(), ligado, resumo);
     for (const mensagem of mensagens) {
+      // O resumo periódico ("Estoque — …") é um tipo próprio: só no celular e na Atividade, sem notificação no Windows.
+      const doResumo = mensagem.startsWith('Estoque — ');
       const text = 'Conta ' + (id + 1) + ': ' + mensagem;
-      const item = remember(id, 'estoque', text, false, true);
-      if (!item.silenced && allowed('estoque')) notify({ title: 'PokeIdle Multi', body: text, account: id });
+      // A confirmação de entrega do resumo volta para a instância da conta: sucesso grava o
+      // último envio; falha vira retentativa (estoque-monitor.js).
+      const item = remember(id, doResumo ? 'estoqueResumo' : 'estoque', text, false, true,
+        doResumo ? ok => { const instancia = estoques.get(id); if (instancia) instancia.resultadoResumo(ok, now()); } : undefined);
+      if (!doResumo && !item.silenced && allowed('estoque')) notify({ title: 'PokeIdle Multi', body: text, account: id });
     }
   }
 
