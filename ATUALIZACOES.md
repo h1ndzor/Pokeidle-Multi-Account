@@ -2,6 +2,12 @@
 
 **Esta é uma beta e pode ter bugs.** As opções novas começam desligadas; o relatório flutuante começa fechado.
 
+## 1.4.0-beta.1 — pré-lançamento
+
+- **Preferências mais protegidas:** as preferências e a cópia de segurança são gravadas num arquivo temporário novo, restrito desde a criação, e trocadas de uma vez; um temporário antigo não é reaproveitado. O rascunho do link ou token dos avisos só é apagado ao bloquear o app — salvar ou remover a senha local não apaga mais esse campo. No Windows, as permissões efetivas do arquivo ainda precisam ser conferidas.
+- **Fila de avisos revalidada:** antes de enviar, a fila confere de novo o tipo, a conta e o destino. Trocar canal, chat, link/token ou o modo privado descarta o que estava esperando para o destino antigo; desligar um tipo de aviso ou os avisos de uma conta tira os avisos correspondentes da fila. Falha da tela ao mostrar um aviso não interrompe os envios.
+- **Resumo do estoque (a cada 6 h):** nova opção em Ajustes → Avisos no celular, desligada por padrão. O último envio só é anotado quando o serviço aceita o pedido (não é confirmação de recebimento no aparelho) e a tentativa fica guardada para não repetir o resumo depois de reiniciar. **Ainda não há leitura confirmada do estoque no jogo**, então a opção pode ficar ligada sem nenhum resumo sair; a tela avisa isso.
+
 ## 1.3.0-beta.1 — pré-lançamento
 
 - **Acesso pelo celular (beta, só leitura):** instale o painel no celular para ver suas contas e trocar entre elas. Consulte equipe, local, XP/h, drops e avisos. O pareamento é por código, com aprovação no PC, e o acesso é privado pelo Tailscale. Começa desligado e exige senha no aplicativo. O estoque ainda não está disponível. O painel não controla o jogo.
