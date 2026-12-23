@@ -15,7 +15,9 @@ function setup(safeStorage, secret = '') {
     configPath: 'preferences.json', profiles: { active: () => null }, backup: { pin: value => value },
     // A guarda das preferências permite gravar neste teste (leitura boa na abertura); a recusa é da abertura real.
     prefsGuard: { canSave: () => true }, prefsRefusalLogged: false, appLog: { error() {} }, describe: () => 'x',
-    fs: { mkdirSync() {}, writeFileSync(file, data) { writes.push(data); }, renameSync() {} } };
+    // Temporário exclusivo: o save abre o candidato com 'wx' antes de gravar (crypto do Node para o nome).
+    crypto: require('node:crypto'),
+    fs: { mkdirSync() {}, openSync() { return 7; }, closeSync() {}, writeFileSync(file, data) { writes.push(data); }, renameSync() {} } };
   const block = (start, end) => main.slice(main.indexOf(start), main.indexOf(end, main.indexOf(start)));
   vm.runInNewContext(block('function sealSecret(', '// "Não incomodar"') +
     block('function save()', 'function downloadsFolder(') +

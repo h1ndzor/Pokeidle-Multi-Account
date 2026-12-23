@@ -43,7 +43,10 @@ function fakeDisk(files = {}) {
     mkdirSync: () => {},
     existsSync: target => { check('exists', target); return store.has(target); },
     statSync: target => { check('stat', target); if (!store.has(target)) throw Object.assign(new Error('ENOENT ' + target), { code: 'ENOENT' }); return { size: Buffer.byteLength(store.get(target)) }; },
-    readFileSync: target => { check('read', target); return store.get(target); },
+    // Fiel ao fs real: arquivo ausente lança ENOENT (a leitura direta da abertura decide por esse código).
+    readFileSync: target => { check('read', target); if (!store.has(target)) throw Object.assign(new Error('ENOENT ' + target), { code: 'ENOENT' }); return store.get(target); },
+    openSync: target => { if (store.has(target)) throw Object.assign(new Error('EEXIST ' + target), { code: 'EEXIST' }); check('open', target); store.set(target, ''); return 7; },
+    closeSync: () => {},
     writeFileSync: (target, data) => { check('write', target); store.set(target, String(data)); },
     copyFileSync: (from, to) => { check('copy', to); store.set(to, store.get(from)); },
     renameSync: (from, to) => { check('rename', to); store.set(to, store.get(from)); store.delete(from); },
@@ -260,7 +263,7 @@ test('no processo principal, salvar passa pelo que a sessão do backup decidir: 
   assert.ok(start > 0);
   const file = '/dados/pokeidle/preferences.json', disk = fakeDisk();
   const config = { names: ['Na memória', 'B', 'C', 'D'], economy: false, remote: { secret: CIPHER }, window: null };
-  const context = { profiles: require('../src/performance-profiles'), fs: disk, path, configPath: file, config, appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory },
+  const context = { profiles: require('../src/performance-profiles'), fs: disk, path, configPath: file, config, crypto: require('node:crypto'), appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory },
     // Guarda liberada: neste teste a leitura da abertura foi boa; a recusa é da abertura com arquivo ruim.
     prefsGuard: { canSave: () => true }, prefsRefusalLogged: false, describe: () => 'x' };
   vm.runInNewContext(main.slice(start, main.indexOf('\n}\n', start) + 3), context);
@@ -273,7 +276,9 @@ test('no processo principal, salvar passa pelo que a sessão do backup decidir: 
   context.save();
   assert.deepEqual(saved(), { ...config, ...imported });
   assert.deepEqual([config.names, config.economy], [['Na memória', 'B', 'C', 'D'], false], 'a memória do app não muda');
-  assert.deepEqual(disk.calls, ['write preferences.json.tmp', 'rename preferences.json', 'write preferences.json.tmp', 'rename preferences.json'], 'escrita atômica');
+  const semHex = call => call.replace(/\.tmp-[0-9a-f]+/, '.tmp-<exclusivo>');
+  assert.deepEqual(disk.calls.map(semHex), ['open preferences.json.tmp-<exclusivo>', 'write preferences.json.tmp-<exclusivo>', 'rename preferences.json', 'open preferences.json.tmp-<exclusivo>', 'write preferences.json.tmp-<exclusivo>', 'rename preferences.json'], 'temporário novo e exclusivo a cada gravação, troca no fim');
+  assert.notEqual(disk.calls[0], disk.calls[3], 'o nome do temporário não se repete (wx recusa caminho ocupado)');
 });
 
 test('no processo principal, os comandos do backup chegam só pela interface principal, sem valor e depois da conferência de origem', () => {
@@ -369,9 +374,9 @@ function loadMain(disk) {
   assert.ok(start > 0 && end > start, 'o carregamento das preferências está onde se espera');
   const layout = require('../src/ui-layout'), torre = require('../src/torre-auto');
   // O JSON e o validador usam o mesmo Object.prototype, como no processo principal.
-  const context = { JSON, mobilePolicy: require('../src/mobile-policy'), huntV2:require('../src/hunt-v2'), autoHunt: require('../src/auto-hunt'), setup: require('../src/setup'), shortcuts: require('../src/shortcuts'), channels: require('../src/update-channel'), alertRules: require('../src/alert-rules'), periods: require('../src/period-summary'), validPriority: require('../src/kick-priority').validPriority, schedule: require('../src/schedule'), profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
+  const context = { JSON, structuredClone, mobilePolicy: require('../src/mobile-policy'), huntV2:require('../src/hunt-v2'), autoHunt: require('../src/auto-hunt'), setup: require('../src/setup'), shortcuts: require('../src/shortcuts'), channels: require('../src/update-channel'), alertRules: require('../src/alert-rules'), periods: require('../src/period-summary'), validPriority: require('../src/kick-priority').validPriority, schedule: require('../src/schedule'), profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
     // Guarda das preferências de verdade (preferences-guard.js) e o registro substituto: o carregamento roda como está.
-    createPreferencesGuard: require('../src/preferences-guard').createPreferencesGuard, classifyStart: require('../src/preferences-guard').classifyStart,
+    createPreferencesGuard: require('../src/preferences-guard').createPreferencesGuard, startRead: require('../src/preferences-guard').startRead,
     localStamp: require('../src/app-log').localStamp, describe: require('../src/app-log').describe, appLog: { error() {}, info() {}, warn() {} }, path,
     hiddenEconomy: require('../src/hidden-economy'),
     choicePrefs: require("../src/torre-escolha-pref").choicePrefs,
