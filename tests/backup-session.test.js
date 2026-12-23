@@ -312,6 +312,34 @@ test('duas importações seguidas com salvar comum entre elas e mudança explíc
   assert.deepEqual(loadMain(disk).names, ['Renomeada 1', 'X', 'Y', 'Renomeada 4']);
 });
 
+test('nome escolhido entre duas importações: o segundo backup sem nomes não o desfaz no salvar seguinte nem no reinício', () => {
+  const second = path.join(DIR, 'b.json');
+  const memory = { ...onDisk(), objectives: { tasks: [TAREFA_LOCAL] } };
+  const { session, disk } = setup({ [FILE]: current(), [TARGET]: backupText({ names: [null, 'B', 'C', 'D'], objectives: { tasks: [null, TAREFA_BACKUP] } }),
+    [second]: backupText({ alerts: false }) });
+  session.previewFrom(TARGET);
+  session.apply(memory);
+  memory.votedAt = [9, 0, 0, 0];
+  saveWithMain(disk, memory, session);
+  assert.deepEqual(JSON.parse(disk.store.get(FILE)).names, ['Principal', 'B', 'C', 'D'], 'a primeira importação sobrevive ao salvar comum');
+  // A pessoa renomeia uma conta — o próprio app grava na hora (src/main.js, comando identity) — e depois importa um
+  // segundo backup que não traz names (como pode vir de versões antigas):
+  memory.names[0] = 'Renomeada';
+  saveWithMain(disk, memory, session);
+  assert.deepEqual(loadMain(disk).names, ['Renomeada', 'Farm', 'Conta 3', 'Conta 4'], 'a escolha da pessoa chegou ao disco');
+  // Sem reiniciar: segunda importação sem nomes; o estado do pin tem de ser o que a escrita resolveu, não os nomes do
+  // primeiro backup. Um salvar comum por mudança alheia (o voto) não pode repor os nomes antigos por cima da escolha:
+  memory.votedAt = [11, 0, 0, 0];
+  session.previewFrom(second);
+  session.apply(memory);
+  assert.deepEqual(session.applied.names, ['Renomeada', 'Farm', 'Conta 3', 'Conta 4'], 'o pin defende o que ficou no disco');
+  saveWithMain(disk, memory, session);
+  const saved = JSON.parse(disk.store.get(FILE));
+  assert.deepEqual(saved.names, ['Renomeada', 'Farm', 'Conta 3', 'Conta 4'], 'o backup sem nomes não devolve os nomes do primeiro');
+  assert.equal(saved.alerts, false, 'o que o segundo backup trouxe está no arquivo');
+  assert.deepEqual(loadMain(disk).names, ['Renomeada', 'Farm', 'Conta 3', 'Conta 4'], 'a escolha sobrevive ao reinício');
+});
+
 // Amostra do fluxo normal de salvar (achado baixo da revisão): as fixtures legadas são saídas possíveis dos exportadores
 // antigos (com null e autoHunt); esta amostra é o que o próprio app produz hoje ao exportar depois de um salvar comum —
 // sem autoHunt (o salvar grava undefined) e com o notify completo do carregamento (liveEnded e estoque em false).

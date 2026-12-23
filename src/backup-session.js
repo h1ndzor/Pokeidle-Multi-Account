@@ -130,10 +130,12 @@ function createBackupSession({ file, fs, log = {}, now = Date.now, version = '',
     } catch (problem) { return refused('aplicar o backup, ao ' + stage, problem, code => 'O backup não pôde ser aplicado' + code + '. As preferências ficaram como estavam.'); }
     pending = null; // Uso único: cada prévia serve para uma aplicação.
     const preferencias = mergeInto(applied?.preferencias, preview.preferencias);
-    // O estado do pin é o que a escrita de fato resolveu: se o backup trouxe nomes, cada null ficou com o nome local do
-    // disco (ou seguiu null quando não havia nome local). Sem isto, um salvar comum voltava a gravar null e o nome local,
-    // preservado na importação, virava o nome padrão quando o app reiniciasse.
-    if (Object.hasOwn(preview.preferencias, 'names')) preferencias.names = gravado.names;
+    // O estado do pin é o que a escrita de fato resolveu, vindo o backup com nomes ou sem eles (backup antigo pode
+    // omitir a chave). Se o pin guardasse os nomes do backup anterior, um salvar comum depois de uma segunda importação
+    // sem nomes reporia por cima o nome que a pessoa escolheu no disco entre as importações; e um null da importação
+    // voltava a virar o nome padrão quando o app reiniciasse.
+    if (Object.hasOwn(gravado, 'names')) preferencias.names = gravado.names;
+    else delete preferencias.names;
     applied = { preferencias, before: Object.fromEntries(Object.keys(preferencias).map(key => [key, key === 'kick' ? Object.fromEntries(Object.keys(preferencias.kick).map(k => [k, serial(memory?.kick?.[k])])) : serial(memory?.[key])])) };
     info('Backup aplicado: ' + many(Object.keys(preview.preferencias).length, 'preferência') + ' por cima das atuais; cópia de segurança em ' + path.basename(before) + '. Vale quando o app reiniciar.');
     return { ok: true, reiniciar: true };
