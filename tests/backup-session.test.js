@@ -33,24 +33,34 @@ const backupText = (preferencias, extra = {}) => JSON.stringify({ app: 'pokeidle
 
 // Disco em memória: arquivos por caminho, a ordem das chamadas (operação e nome do arquivo) e falhas programadas.
 function fakeDisk(files = {}) {
-  const store = new Map(Object.entries(files)), calls = [], deny = new Set(), modes = new Map();
+  const store = new Map(Object.entries(files)), calls = [], deny = new Set(), modes = new Map(), writes = [];
   const check = (op, target) => {
-    calls.push(op + ' ' + path.basename(String(target)));
-    if (deny.has(op)) throw Object.assign(new Error(op + ': Permission denied ' + target), { code: 'EACCES' });
+    const base = path.basename(String(target));
+    const alvo = base.replace(/\.\d+\.[0-9a-f]{12}\.tmp$/, '');
+    calls.push(op + ' ' + base);
+    if (deny.has(op) || deny.has(op + ' ' + base) || deny.has(op + ' ' + alvo)) throw Object.assign(new Error(op + ': Permission denied ' + target), { code: 'EACCES' });
   };
   return {
-    store, calls, deny, modes,
+    store, calls, deny, modes, writes,
     mkdirSync: () => {},
     existsSync: target => { check('exists', target); return store.has(target); },
     statSync: target => { check('stat', target); if (!store.has(target)) throw Object.assign(new Error('ENOENT ' + target), { code: 'ENOENT' }); return { size: Buffer.byteLength(store.get(target)) }; },
     readFileSync: target => { check('read', target); return store.get(target); },
-    writeFileSync: (target, data) => { check('write', target); store.set(target, String(data)); },
+    writeFileSync: (target, data, options = {}) => {
+      check('write', target);
+      if (options.flag === 'wx' && store.has(target)) throw Object.assign(new Error('EEXIST ' + target), { code: 'EEXIST' });
+      store.set(target, String(data)); modes.set(target, options.mode ?? null);
+      writes.push({ target, flag: options.flag, mode: options.mode });
+    },
     copyFileSync: (from, to) => { check('copy', to); store.set(to, store.get(from)); },
     chmodSync: (target, mode) => { modes.set(target, mode); },
     renameSync: (from, to) => { check('rename', to); store.set(to, store.get(from)); store.delete(from); },
     rmSync: target => { check('rm', target); store.delete(target); }
   };
 }
+
+// Nome do temporário novo é único (pid + sufixo aleatório); para comparar chamadas, mostra o nome antigo.
+const semSufixo = calls => calls.map(call => call.replace(/\.\d+\.[0-9a-f]{12}\.tmp$/, '.tmp'));
 
 // Sessão sobre o disco falso, com relógio e token controlados e o registro capturado em linhas.
 function setup(files = { [FILE]: current() }) {
@@ -78,7 +88,7 @@ test('exportTo grava as preferências do DISCO num arquivo à parte, com escrita
     [true, 'pokeidle-multi', 1, '1.0.0-beta.4', '2026-12-11T12:00:00.000Z', 0,
     { names: ['Principal', 'Farm', 'Conta 3', 'Conta 4'], url: 'https://pokeidle.io', alerts: true, economy: false }]);
   assert.ok(!disk.store.get(TARGET).includes(CIPHER) && !disk.store.get(TARGET).includes('votedAt'), 'segredo e data de voto não saem');
-  assert.deepEqual(disk.calls, ['exists preferences.json', 'read preferences.json', 'write ' + NAME + '.tmp', 'rename ' + NAME], 'temporário ao lado e troca no fim');
+  assert.deepEqual(semSufixo(disk.calls), ['exists preferences.json', 'read preferences.json', 'write ' + NAME + '.tmp', 'rename ' + NAME], 'temporário ao lado e troca no fim');
   assert.deepEqual([...disk.store.keys()].sort(), [FILE, TARGET].sort(), 'não sobra temporário nem outro arquivo');
   assert.equal(disk.store.get(FILE), current(), 'as preferências do app ficam como estavam');
   assert.deepEqual(lines, ['info: Backup exportado para ' + NAME + ': 4 preferências.']);
@@ -115,7 +125,7 @@ test('exportTo que falha ao gravar deixa o destino como estava, limpa o temporá
     disk.deny.add(denied);
     says(() => session.exportTo(TARGET), UNWRITABLE);
     assert.equal(disk.store.get(TARGET), 'backup antigo', denied);
-    assert.ok(!disk.store.has(TARGET + '.tmp'), 'o temporário some');
+    assert.deepEqual([...disk.store.keys()].sort(), [FILE, TARGET].sort(), 'o temporário novo some');
     assert.deepEqual(lines, ['erro: Falha ao exportar o backup (' + NAME + '): ' + UNWRITABLE]);
     assert.ok(!lines[0].includes(DIR) && !lines[0].includes('Permission denied'), 'o registro leva só o código do erro');
   }
@@ -185,8 +195,9 @@ test('apply guarda a cópia de segurança por cima da anterior e só então grav
   assert.deepEqual(session.apply(memory), { ok: true, reiniciar: true });
   assert.equal(disk.store.get(BEFORE), current(), 'a cópia de segurança é o preferences.json de antes, por cima da antiga');
   assert.deepEqual(JSON.parse(disk.store.get(FILE)), { ...onDisk(), names: IMPORTED.names, economy: true }, 'chaves do backup por cima; segredo e votos como estavam');
-  assert.deepEqual(disk.calls, ['exists preferences.json', 'read preferences.json', 'exists preferences.json', 'copy preferences.antes-do-backup.json.tmp',
-    'rename preferences.antes-do-backup.json', 'write preferences.json.tmp', 'rename preferences.json'], 'cópia primeiro, preferências depois, cada uma pelo temporário');
+  assert.deepEqual(semSufixo(disk.calls), ['exists preferences.json', 'read preferences.json', 'exists preferences.json', 'read preferences.json',
+    'write preferences.antes-do-backup.json.tmp', 'rename preferences.antes-do-backup.json', 'write preferences.json.tmp', 'rename preferences.json'],
+  'cópia primeiro, preferências depois, cada uma pelo temporário novo');
   assert.deepEqual([...disk.store.keys()].sort(), [FILE, BEFORE, TARGET].sort(), 'nenhum temporário fica');
   assert.deepEqual([session.applied, memory.names, memory.economy], [{ names: IMPORTED.names, economy: true }, ['Principal', 'Farm', 'Conta 3', 'Conta 4'], false], 'a memória do app não muda');
   assert.deepEqual(lines, ['info: Backup aplicado: 2 preferências por cima das atuais; cópia de segurança em preferences.antes-do-backup.json. Vale quando o app reiniciar.']);
@@ -198,6 +209,7 @@ test('apply sem preferences.json no disco grava só o que veio do backup e não 
   assert.deepEqual(session.apply(), { ok: true, reiniciar: true });
   assert.deepEqual(JSON.parse(disk.store.get(FILE)), { names: IMPORTED.names, economy: true });
   assert.equal(disk.calls.includes('copy'), false);
+  assert.deepEqual(semSufixo(disk.calls), ['exists preferences.json', 'exists preferences.json', 'write preferences.json.tmp', 'rename preferences.json']);
   assert.equal(disk.store.has(BEFORE), false);
 });
 
@@ -205,9 +217,9 @@ test('apply que falha deixa as preferências como estavam, limpa os temporários
   const read = ['exists preferences.json', 'read preferences.json', 'exists preferences.json'];
   const cases = [
     // Falta na cópia de segurança: nada mais acontece e a cópia antiga fica.
-    ['rename', 'guardar a cópia de segurança', 'cópia antiga', [...read, 'copy preferences.antes-do-backup.json.tmp', 'rename preferences.antes-do-backup.json', 'rm preferences.antes-do-backup.json.tmp']],
+    ['rename', 'guardar a cópia de segurança', 'cópia antiga', [...read, 'read preferences.json', 'write preferences.antes-do-backup.json.tmp', 'rename preferences.antes-do-backup.json', 'rm preferences.antes-do-backup.json.tmp']],
     // Falha ao gravar as preferências: a cópia de segurança já foi feita e fica; as preferências não mudam.
-    ['write', 'gravar as preferências', current(), [...read, 'copy preferences.antes-do-backup.json.tmp', 'rename preferences.antes-do-backup.json', 'write preferences.json.tmp', 'rm preferences.json.tmp']]
+    ['write preferences.json', 'gravar as preferências', current(), [...read, 'read preferences.json', 'write preferences.antes-do-backup.json.tmp', 'rename preferences.antes-do-backup.json', 'write preferences.json.tmp', 'rm preferences.json.tmp']]
   ];
   for (const [denied, stage, copy, calls] of cases) {
     const { session, disk, lines } = setup({ [FILE]: current(), [TARGET]: backupText(IMPORTED), [BEFORE]: 'cópia antiga' });
@@ -216,7 +228,7 @@ test('apply que falha deixa as preferências como estavam, limpa os temporários
     says(() => session.apply(), NOT_APPLIED);
     assert.equal(disk.store.get(FILE), current(), denied);
     assert.equal(disk.store.get(BEFORE), copy);
-    assert.deepEqual(disk.calls, calls);
+    assert.deepEqual(semSufixo(disk.calls), calls);
     assert.deepEqual(lines, ['erro: Falha ao aplicar o backup, ao ' + stage + ': ' + NOT_APPLIED]);
     assert.ok(!lines[0].includes(DIR) && !lines[0].includes('Permission denied'));
     assert.equal(session.applied, null, 'sem backup aplicado');
@@ -261,7 +273,7 @@ test('no processo principal, salvar passa pelo que a sessão do backup decidir: 
   assert.ok(start > 0);
   const file = '/dados/pokeidle/preferences.json', disk = fakeDisk();
   const config = { names: ['Na memória', 'B', 'C', 'D'], economy: false, remote: { secret: CIPHER }, window: null };
-  const context = { profiles: require('../src/performance-profiles'), fs: disk, path, configPath: file, config, appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory } };
+  const context = { profiles: require('../src/performance-profiles'), fs: disk, path, configPath: file, config, appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory }, writeRestricted: require('../src/restricted-write').writeRestricted };
   vm.runInNewContext(main.slice(start, main.indexOf('\n}\n', start) + 3), context);
   const saved = () => JSON.parse(disk.store.get(file));
   context.save();
@@ -272,7 +284,7 @@ test('no processo principal, salvar passa pelo que a sessão do backup decidir: 
   context.save();
   assert.deepEqual(saved(), { ...config, ...imported });
   assert.deepEqual([config.names, config.economy], [['Na memória', 'B', 'C', 'D'], false], 'a memória do app não muda');
-  assert.deepEqual(disk.calls, ['write preferences.json.tmp', 'rename preferences.json', 'write preferences.json.tmp', 'rename preferences.json'], 'escrita atômica');
+  assert.deepEqual(semSufixo(disk.calls), ['write preferences.json.tmp', 'rename preferences.json', 'write preferences.json.tmp', 'rename preferences.json'], 'escrita atômica');
 });
 
 test('no processo principal, os comandos do backup chegam só pela interface principal, sem valor e depois da conferência de origem', () => {
@@ -608,8 +620,51 @@ test('no processo principal, save() grava preferences.json com modo restrito (qu
   const start = main.indexOf('function save() {');
   const file = path.join(dir, 'preferences.json');
   const config = { names: ['A', 'B', 'C', 'D'], remote: { secret: CIPHER }, window: null };
-  const context = { profiles: require('../src/performance-profiles'), fs, path, configPath: file, config, appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory } };
+  const context = { profiles: require('../src/performance-profiles'), fs, path, configPath: file, config, appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory }, writeRestricted: require('../src/restricted-write').writeRestricted };
   vm.runInNewContext(main.slice(start, main.indexOf('\n}\n', start) + 3), context);
   context.save();
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+});
+
+test('temporário antigo 0644 não é reaproveitado: exportar e aplicar usam temporário novo e restrito, com e sem mobileAccess', { skip: process.platform === 'win32' }, t => {
+  for (const comMobile of [false, true]) {
+    const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'pokeidle-tmps-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const prefs = path.join(dir, 'preferences.json'), before = path.join(dir, 'preferences.antes-do-backup.json'), target = path.join(dir, 'backup.json');
+    const saved = comMobile ? { ...onDisk(), mobileAccess: { origin: 'https://pc.exemplo.ts.net', enabled: true } } : onDisk();
+    fs.writeFileSync(prefs, JSON.stringify(saved, null, 2)); fs.chmodSync(prefs, 0o644);
+    fs.writeFileSync(prefs + '.tmp', 'temporário antigo', { mode: 0o644 }); fs.chmodSync(prefs + '.tmp', 0o644);
+    fs.writeFileSync(before + '.tmp', 'cópia antiga', { mode: 0o644 }); fs.chmodSync(before + '.tmp', 0o644);
+    fs.writeFileSync(target + '.tmp', 'exportação antiga', { mode: 0o644 }); fs.chmodSync(target + '.tmp', 0o644);
+    const session = createBackupSession({ file: prefs, fs, version: '1.0.0-beta.4' });
+    session.exportTo(target);
+    assert.equal(fs.statSync(target).mode & 0o777, 0o600, 'exportação restrita (mobileAccess=' + comMobile + ')');
+    fs.writeFileSync(target, backupText(IMPORTED));
+    session.previewFrom(target);
+    session.apply({});
+    assert.equal(fs.statSync(prefs).mode & 0o777, 0o600, 'preferências restritas (mobileAccess=' + comMobile + ')');
+    assert.equal(fs.statSync(before).mode & 0o777, 0o600, 'cópia restrita (mobileAccess=' + comMobile + ')');
+    for (const old of [prefs + '.tmp', before + '.tmp', target + '.tmp']) {
+      assert.equal(fs.readFileSync(old, 'utf8').includes('antig'), true, 'o temporário antigo não é tocado: ' + path.basename(old));
+    }
+  }
+});
+
+test('save() normal não reaproveita .tmp antigo 0644 e grava preferences.json restaurável com 0600', { skip: process.platform === 'win32' }, t => {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'pokeidle-save-antigo-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+  const start = main.indexOf('function save() {');
+  const file = path.join(dir, 'preferences.json');
+  fs.writeFileSync(file, JSON.stringify({ names: ['Antiga', 'B', 'C', 'D'] }), { mode: 0o644 }); fs.chmodSync(file, 0o644);
+  fs.writeFileSync(file + '.tmp', 'antigo', { mode: 0o644 }); fs.chmodSync(file + '.tmp', 0o644);
+  const config = { names: ['A', 'B', 'C', 'D'], remote: { secret: CIPHER }, window: null };
+  const context = { profiles: require('../src/performance-profiles'), fs, path, configPath: file, config,
+    appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory },
+    writeRestricted: require('../src/restricted-write').writeRestricted };
+  vm.runInNewContext(main.slice(start, main.indexOf('\n}\n', start) + 3), context);
+  context.save();
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).names, ['A', 'B', 'C', 'D']);
+  assert.equal(fs.readFileSync(file + '.tmp', 'utf8'), 'antigo', 'o .tmp antigo continua onde estava');
 });

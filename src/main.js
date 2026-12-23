@@ -14,6 +14,7 @@ const { pathToFileURL } = require('node:url');
 const { browserIds, detectBrowsers, webURL, openBrowserLink } = require('./browser-links');
 const { installAccountPermissions, blockAccountDownloads } = require('./permissions');
 const { gameURL } = require('./backup');
+const { writeRestricted } = require('./restricted-write');
 const { accountURL, gameStart, guardAccount } = require('./site-policy');
 const { isVoteURL, createVotePopups } = require('./vote-popups');
 const { recoveryOf } = require('./recovery-card');
@@ -907,9 +908,7 @@ async function twitchCommand(command, value) {
 function save() {
   try {
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
-    const temporary = `${configPath}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(backup.pin({ ...config, mobileAccess: config.mobileAccess?.origin ? mobilePolicy.preferences(config.mobileAccess) : undefined, autoHunt: undefined, performanceProfile: profiles.active(config) }), null, 2), { mode: 0o600 });
-    fs.renameSync(temporary, configPath);
+    writeRestricted(fs, configPath, JSON.stringify(backup.pin({ ...config, mobileAccess: config.mobileAccess?.origin ? mobilePolicy.preferences(config.mobileAccess) : undefined, autoHunt: undefined, performanceProfile: profiles.active(config) }), null, 2));
     config.performanceProfile = profiles.active(config);
   } catch (error) { appLog.error('preferencias', 'Não foi possível salvar as preferências: ' + describe(error)); throw error; }
 }
