@@ -1,10 +1,10 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { createUpdates, CHECK_EVERY_MS } = require('../src/app-updates');
+const { createUpdates, CHECK_EVERY_MS, INSTALL_GRACE_MS } = require('../src/app-updates');
 
 // Atualizador falso: verifica e baixa em operações separadas.
-function fixture(enabled = true, onError = () => {}, { preference, version = '0.4.0' } = {}) {
+function fixture(enabled = true, onError = () => {}, { preference, version = '0.4.0', delay } = {}) {
   const updater = new EventEmitter(), calls = [], announced = [], timers = [];
   updater.checkForUpdates = async () => {
     calls.push('check');
@@ -17,7 +17,7 @@ function fixture(enabled = true, onError = () => {}, { preference, version = '0.
   };
   updater.quitAndInstall = (silent, runAfter) => calls.push(`install silent=${silent} runAfter=${runAfter}`);
   const control = createUpdates({ updater, enabled, version, preference, disabledReason: 'disabled', notify() {},
-    prepareInstall: async () => calls.push('flush'), announce: version => announced.push(version), onError, every: (fn, ms) => timers.push({ fn, ms }) });
+    prepareInstall: async () => calls.push('flush'), announce: version => announced.push(version), onError, every: (fn, ms) => timers.push({ fn, ms }), delay });
   return { updater, calls, control, announced, timers };
 }
 
@@ -145,6 +145,66 @@ test('escolher Estável antes de sair da beta guarda a escolha e não rebaixa a 
   assert.equal(updater.allowPrerelease, false);
   assert.equal(updater.allowDowngrade, false);
   assert.equal(control.getState().phase, 'current');
+});
+
+test('erro ao instalar sem o app sair libera Verificar e não repete a instalação', async () => {
+  const { updater, control, calls } = fixture();
+  await control.action('check'); await control.action('download');
+  updater.quitAndInstall = () => {}; // O instalador não sai e não pede o fechamento.
+  await control.action('install');
+  assert.equal(control.getState().phase, 'installing');
+  updater.emit('error', new Error('não saiu'));
+  const state = control.getState();
+  assert.equal(state.phase, 'error');
+  assert.match(state.message, /Verificar/);
+  assert.equal(state.nextVersion, '', 'a oferta antiga sai da tela');
+  assert.equal(updater.autoInstallOnAppQuit, false, 'sair não instala a versão velha escondida');
+  // "Verificar" funciona de novo a partir do erro: baixa de novo, mas instala só quando a pessoa pedir.
+  await control.action('check');
+  assert.deepEqual(calls, ['check', 'download', 'flush', 'check', 'download']);
+  assert.equal(control.getState().phase, 'ready');
+  // Com o fechamento para instalar funcionando de novo, a instalação volta ao normal.
+  updater.quitAndInstall = (silent, runAfter) => calls.push(`install silent=${silent} runAfter=${runAfter}`);
+  await control.action('install');
+  assert.deepEqual(calls, ['check', 'download', 'flush', 'check', 'download', 'flush', 'install silent=true runAfter=true']);
+});
+
+test('prazo de segurança libera a tela também sem evento de erro', async () => {
+  const delays = [];
+  const { updater, control } = fixture(true, () => {}, { delay: (fn, ms) => { delays.push({ fn, ms }); return {}; } });
+  await control.action('check'); await control.action('download');
+  updater.quitAndInstall = () => {};
+  await control.action('install');
+  assert.equal(delays.length, 1);
+  assert.equal(delays[0].ms, INSTALL_GRACE_MS);
+  assert.equal(control.getState().phase, 'installing');
+  await delays[0].fn();
+  assert.equal(control.getState().phase, 'error');
+  assert.match(control.getState().message, /Verificar/);
+});
+
+test('fechamento confirmado para instalar silencia erro novo e não muda a tela', async () => {
+  const delays = [];
+  const { updater, control } = fixture(true, () => {}, { delay: (fn, ms) => { delays.push({ fn, ms }); return {}; } });
+  await control.action('check'); await control.action('download');
+  await control.action('install');
+  control.markQuitting();
+  updater.emit('error', new Error('tarde demais'));
+  assert.equal(control.getState().phase, 'installing', 'o app está saindo; a tela não precisa de estado novo');
+  await delays[0].fn();
+  assert.equal(control.getState().phase, 'installing', 'o prazo não age depois da confirmação de saída');
+});
+
+test('sessões sem gravar ao fechar desarmam a instalação desta saída, sem perder a versão pronta', async () => {
+  const { updater, control } = fixture();
+  await control.action('check'); await control.action('download');
+  assert.equal(updater.autoInstallOnAppQuit, true);
+  control.disarmInstall('Versão pronta, mas não instala ao fechar nesta saída.');
+  assert.equal(updater.autoInstallOnAppQuit, false);
+  assert.equal(control.getState().phase, 'ready', 'a versão continua pronta na tela');
+  assert.match(control.getState().message, /não instala ao fechar/);
+  control.setLocked(true); control.setLocked(false);
+  assert.equal(updater.autoInstallOnAppQuit, false, 'bloquear e desbloquear não rearma o que foi desarmado');
 });
 
 test('bloquear cancela o download, descarta conclusão tardia e retoma após desbloquear', async () => {
