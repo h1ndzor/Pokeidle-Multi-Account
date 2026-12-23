@@ -312,6 +312,50 @@ test('duas importações seguidas com salvar comum entre elas e mudança explíc
   assert.deepEqual(loadMain(disk).names, ['Renomeada 1', 'X', 'Y', 'Renomeada 4']);
 });
 
+// Amostra do fluxo normal de salvar (achado baixo da revisão): as fixtures legadas são saídas possíveis dos exportadores
+// antigos (com null e autoHunt); esta amostra é o que o próprio app produz hoje ao exportar depois de um salvar comum —
+// sem autoHunt (o salvar grava undefined) e com o notify completo do carregamento (liveEnded e estoque em false).
+const NORMAL_LOCAL = { names: ['Principal', 'Farm', 'Conta 3', 'Conta 4'], votedAt: [1, 0, 0, 0],
+  remote: { channel: 'telegram', secret: CIPHER, chat: '-1001234567890' },
+  window: { bounds: { x: 10, y: 20, width: 1280, height: 800 } },
+  seenVersion: '1.3.0-beta.1', setupDone: true,
+  objectives: { tasks: [TAREFA_LOCAL] } };
+
+function normalFlowBackup(disk) {
+  const config = loadMain(disk);
+  const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+  const start = main.indexOf('function save() {');
+  const context = { profiles: require('../src/performance-profiles'), fs: disk, path, configPath: FILE, config,
+    backup: { pin: memory => memory }, appLog: { error: (origin, text) => assert.fail('o salvar comum falhou: ' + text) } };
+  vm.runInNewContext(main.slice(start, main.indexOf('\n}\n', start) + 3), context);
+  context.save();
+  const { exportOf } = require('../src/backup');
+  return JSON.stringify(exportOf(JSON.parse(disk.store.get(FILE)), { version: '1.3.0-beta.1', now: NOW }), null, 2) + '\n';
+}
+
+test('amostra do fluxo normal de salvar: a fixture congelada é exatamente o backup que o próprio app produz hoje e passa na prévia', () => {
+  const text = fs.readFileSync(path.join(__dirname, 'fixtures', 'backup', 'normal-v1.3.0-beta.1.json'), 'utf8');
+  assert.equal(normalFlowBackup(fakeDisk({ [FILE]: JSON.stringify(NORMAL_LOCAL, null, 2) })), text, 'a amostra congelada é a saída atual do fluxo normal');
+  const back = parseBackup(text, { strict: true });
+  assert.equal(back.ok, true, back.erro);
+  const prefs = JSON.parse(text).preferencias;
+  assert.equal(Object.hasOwn(prefs, 'autoHunt'), false, 'o salvar comum grava autoHunt como undefined: a chave não vai para o backup');
+  assert.deepEqual([prefs.notify.liveEnded, prefs.notify.estoque], [false, false], 'notify completo do carregamento, diferente da fixture legada');
+  assert.deepEqual(prefs.names, ['Principal', 'Farm', 'Conta 3', 'Conta 4'], 'fluxo normal não gera null de nome');
+  assert.deepEqual(prefs.objectives.tasks, [TAREFA_LOCAL], 'as tarefas locais normais vão inteiras');
+  // E o ciclo completo com a amostra: importar, salvar comum por mudança alheia e recarregar mantém o que veio.
+  const memory = { ...onDisk() };
+  const { session, disk } = setup({ [FILE]: current(), [TARGET]: text });
+  session.previewFrom(TARGET);
+  session.apply(memory);
+  memory.votedAt = [3, 0, 0, 0];
+  saveWithMain(disk, memory, session);
+  const saved = JSON.parse(disk.store.get(FILE));
+  assert.deepEqual([saved.names, saved.notify], [prefs.names, prefs.notify], 'o salvar comum mantém o que a importação trouxe');
+  const loaded = loadMain(disk);
+  assert.deepEqual([loaded.names, loaded.notify], [prefs.names, prefs.notify], 'nada vira padrão ao recarregar');
+});
+
 test('no processo principal, salvar passa pelo que a sessão do backup decidir: depois de aplicar, o backup fica por cima da memória', () => {
   const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
   const start = main.indexOf('function save() {');
