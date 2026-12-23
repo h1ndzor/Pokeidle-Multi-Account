@@ -544,7 +544,7 @@ const resumoEstoque = createResumoEstoque({
 const monitor = createMonitor({
   discarded: diagnostics.frames,
   // Resumo do estoque a cada 6 h (opt-in em Avisos no celular). O "último envio" só é gravado
-  // quando o celular confirma a entrega; a tentativa entra em estoqueResumoTentativaEm antes da
+  // quando o serviço de avisos aceita o pedido (HTTP 2xx), não quando o aparelho recebe; a tentativa entra em estoqueResumoTentativaEm antes da
   // mensagem sair, então reiniciar antes da confirmação não manda o mesmo resumo de novo na hora.
   // O acompanhamento fica em estoque-resumo.js; falha de gravação segue em memória e vira aviso
   // no log, sem dados sensíveis.

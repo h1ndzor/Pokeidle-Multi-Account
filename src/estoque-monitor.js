@@ -61,7 +61,7 @@ function criarEstoque(leitores = LEITORES_CONFIRMADOS) {
     // Token da tentativa criada nesta leitura (ou null). O app principal usa o token para confirmar
     // mesmo depois de a instância desta conta ser esquecida (hibernação/desligamento).
     tentativaResumo: () => tokenAtual,
-    // Resultado da tentativa mais recente nesta instância: ok = entregue, grava o último envio;
+    // Resultado da tentativa mais recente nesta instância: ok = serviço aceitou o pedido (HTTP 2xx), grava o último envio;
     // falha = fica pendente e a retentativa espera RESUMO_RETRY_MS (sem novo envio já).
     resultadoResumo(ok, agora) {
       if (tokenPendente === null) return;
@@ -91,7 +91,7 @@ function criarEstoque(leitores = LEITORES_CONFIRMADOS) {
         .map(a => a.texto);
       // Resumo de 6 h, só com destino pronto e fora do Não incomodar: sem isso nada sai e as
       // 6 h não são consumidas. A tentativa entra na fila marcada antes da mensagem; o "último
-      // envio" só vira quando a confirmação de entrega volta por resultadoResumo.
+      // envio" só vira quando o serviço aceita o pedido e o resultado volta por resultadoResumo.
       if (resumoLigado) {
         const ultimo = horarioResumo(resumo.ultimo, agora);
         const pendente = horarioResumo(resumo.pendenteEm, agora);

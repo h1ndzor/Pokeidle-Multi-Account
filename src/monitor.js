@@ -89,7 +89,7 @@ function createMonitor({ discarded = () => {}, leitoresEstoque, estoqueResumo = 
     const item = record(account, type, text, silenced);
     // Avisos no celular (cada tipo ligado ou não lá): os mesmos de "Últimos avisos". Com
     // `confirmar`, o resultado do envio volta para quem espera (hoje, só o resumo do estoque):
-    // silenciado, recusado ou falha confirmam false; entrega confirmada, true.
+    // silenciado, recusado ou falha confirmam false; serviço aceitou o pedido (HTTP 2xx), true.
     if (localOnly || silenced) { if (typeof confirmar === 'function') confirmar(false); return item; }
     try { forward({ account, type, text, ...(fixedTitle ? {fixedTitle:true} : {}), ...(typeof confirmar === 'function' ? { confirmar } : {}) }, item.at); }
     catch { if (typeof confirmar === 'function') confirmar(false); /* O envio nunca atrapalha o monitor. */ }
@@ -115,8 +115,8 @@ function createMonitor({ discarded = () => {}, leitoresEstoque, estoqueResumo = 
       // O resumo periódico ("Estoque — …") é um tipo próprio: só no celular e na Atividade, sem notificação no Windows.
       const doResumo = mensagem.startsWith('Estoque — ');
       const text = 'Conta ' + (id + 1) + ': ' + mensagem;
-      // A confirmação de entrega do resumo usa o contrato por conta (estoque-resumo.js), fora da
-      // instância descartável do jogo: sucesso grava o último envio; falha vira retentativa.
+      // A confirmação do resumo usa o contrato por conta (estoque-resumo.js), fora da
+      // instância descartável do jogo: aceito pelo serviço grava o último envio; falha vira retentativa.
       const item = remember(id, doResumo ? 'estoqueResumo' : 'estoque', text, false, true,
         doResumo && token !== null && typeof base?.confirmar === 'function' ? ok => {
           try { base.confirmar(token, ok === true, now()); } catch { /* A gravação registra o próprio erro. */ }
