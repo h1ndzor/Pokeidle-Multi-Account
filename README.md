@@ -353,6 +353,9 @@ A vigia fica escondida e muda: por padrão, só lê se o vídeo está tocando, o
 
 **Ctrl+K** abre ou fecha a busca de comandos. Use ↑/↓ e Enter ou Esc. Nos campos editáveis da interface, o atalho é preservado; use o botão Buscar comandos.
 
+### Acesso pelo celular (beta)
+Em **Ajustes → Celular**, o acesso é só leitura por padrão e precisa de senha no app, Tailscale e versão beta instalada. A chave **Permitir ações pelo celular** começa desligada e, quando ligada com confirmação no PC, deixa o celular pedir uma ação da lista fechada: pausar ou retomar a hunt automática e silenciar ou reativar os avisos de uma conta. Cada pedido ainda pede uma confirmação nativa no PC, vale uma vez por 30 segundos e fica no Registro de erros. As pausas e os silêncios são temporários (não mudam as configurações), o shiny continua avisando e nada se desfaz sozinho ao desligar o acesso. A PWA desta versão ainda não tem botões de ação. Detalhes em [docs/MOBILE-ACTIONS-V1.md](docs/MOBILE-ACTIONS-V1.md).
+
 ### Bloqueio por senha
 Em **Ajustes → Bloqueio**, defina uma senha local. O app passará a abrir bloqueado. Use **Bloquear agora** ou escolha 5, 15, 30 ou 60 minutos de inatividade do computador (padrão: desligado). O bloqueio oculta e silencia as contas sem encerrar suas sessões. A ponte da Kick e os avisos para o celular pausam; notificações do Windows não identificam contas. O Firefox continua aberto: suas abas e notificações anteriores não ficam protegidas.
 
