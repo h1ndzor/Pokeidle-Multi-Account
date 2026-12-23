@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { createMonitor, nextDaily, memoryLimit } = require('../src/monitor');
+const { createResumoEstoque } = require('../src/estoque-resumo');
 
 // Relógio e temporizadores falsos: `tick(ms)` avança o tempo e dispara o que venceu.
 function fakeTime(start = Date.UTC(2026, 11, 3, 15, 0, 0)) {
@@ -41,12 +42,12 @@ function fakePage(probe) {
 }
 const inGame = (extra = {}) => ({ inGame: true, taken: false, alert: null, vote: false, nick: 'Ash', session: null, purchases: [], ...extra });
 
-function setup({ pages, discarded, leitoresEstoque, config = {}, memory = new Map(), focused, forward, muted } = {}) {
+function setup({ pages, discarded, leitoresEstoque, config = {}, memory = new Map(), focused, forward, muted, estoqueResumo } = {}) {
   const time = fakeTime();
   const notes = [], reloads = [];
   const options = { alerts: true, notify: { quedas: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false },
     memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], ...config };
-  const monitor = createMonitor({ discarded, leitoresEstoque, accounts: () => pages.map((wc, id) => ({ id, wc })), label: i => `Conta ${i + 1}`, options: () => options,
+  const monitor = createMonitor({ discarded, leitoresEstoque, estoqueResumo, accounts: () => pages.map((wc, id) => ({ id, wc })), label: i => `Conta ${i + 1}`, options: () => options,
     notify: n => notes.push(n), reload: (id, reason) => reloads.push({ id, reason }), memory: () => memory, changed: () => {},
     forward, muted, focused, now: time.now, every: time.every, at: time.at, stop: time.stop, cancel: time.cancel });
   return { time, notes, reloads, options, monitor };
@@ -520,10 +521,10 @@ test('fim de live: ausência, valores inválidos, inatividade e nova conexão n�
 });
 
 // Leitores sintéticos injetados apenas nos testes; não documentam o protocolo.
-function estoqueSetup(config, { real = false, muted } = {}) {
+function estoqueSetup(config, { real = false, muted, estoqueResumo } = {}) {
   const page = fakePage(inGame()), enviados = [];
   const leitor = k => (lista, automacao) => ({ ativo: automacao[k], itens: lista[k] });
-  const ctx = setup({ pages: [page], config, muted, forward: e => enviados.push(e),
+  const ctx = setup({ pages: [page], config, muted, forward: e => enviados.push(e), estoqueResumo,
     leitoresEstoque: real ? undefined : { bolas: leitor(0), pocoes: leitor(1), revives: leitor(2) } });
   ctx.monitor.attach(0, page);
   page.open();
@@ -536,7 +537,8 @@ function estoqueSetup(config, { real = false, muted } = {}) {
   }
   return { ...ctx, ler, page, estado, enviados, bolas: qtd => ({ balls: [itens(qtd)] }),
     painel: () => ctx.monitor.accountState(0)?.estoque,
-    recentes: () => ctx.monitor.state().recent.filter(e => e.type === 'estoque') };
+    // O resumo periódico virou tipo próprio ('estoqueResumo'); os avisos continuam 'estoque'.
+    recentes: () => ctx.monitor.state().recent.filter(e => e.type === 'estoque' || e.type === 'estoqueResumo') };
 }
 
 test('estoque real: aliases tentativos e IDs não provam interruptores nem contagens', async () => {
@@ -552,14 +554,14 @@ test('estoque real: aliases tentativos e IDs não provam interruptores nem conta
 });
 
 test('estoque: painel mesmo sem opt-in; nunca notifica ou resume por padrão', async () => {
-  const { ler, painel, bolas, recentes, enviados, notes } = estoqueSetup({});
+  const { ler, painel, bolas, recentes, enviados, notes, estado: jogo } = estoqueSetup({});
   await ler(undefined, 'welcome');
   await ler(bolas(9));
   assert.equal(painel().grupos.bolas.duracaoMs, 180000);
   assert.equal(painel().grupos.bolas.aviso, 'baixo');
   assert.equal(painel().alerta, true);
   assert.equal(painel().grupos.pocoes.duracaoMs, null);
-  await ler(bolas(0), 'estado', 21600000);
+  await ler({ ...jogo, balls: bolas(0).balls }, 'estado', 21600000);
   assert.equal(painel().grupos.bolas.duracaoMs, 0);
   assert.deepEqual([...recentes(), ...notes, ...enviados], []);
 });
@@ -583,33 +585,157 @@ test('estoque: baixo, zerado e desligou só uma vez por transição; reposição
   assert.equal(notes.length, 4);
 });
 
-test('estoque: celular independente, resumo sem nomes a cada 6 h e cancelamento', async () => {
-  const { ler, enviados, notes, options, recentes, painel } = estoqueSetup({ remote: { types: { estoque: true } } });
+// Contrato do resumo como o main monta: opt-in próprio, pendência, confirmação e destino por conta.
+const novoEstadoResumo = () => ({ estoqueResumoAt: [0, 0, 0, 0], estoqueResumoTentativaEm: [0, 0, 0, 0] });
+const contratoResumo = (tipos, estado, extra = () => ({})) => {
+  const resumo = createResumoEstoque({ prefs: estado });
+  return id => ({ ligado: tipos?.estoqueResumo === true, destinoOk: () => true, ...resumo.contrato(id), ...extra(id) });
+};
+
+test('estoque: resumo de 6 h é tipo próprio, só com opt-in, e grava na confirmação', async () => {
+  const estado = novoEstadoResumo();
+  const config = { remote: { types: { estoque: true } } };
+  const { ler, enviados, notes, options, recentes, painel, estado: jogo } = estoqueSetup(config,
+    { estoqueResumo: contratoResumo(config.remote.types, estado) });
   await ler(undefined, 'welcome');
   await ler({ items: [null, [{ id: 'sigilo', qtd: 0 }], [{ id: 'sigilo', qtd: 59 }]] });
   assert.equal(painel().grupos.pocoes.aviso, 'zerado');
   assert.equal(painel().grupos.revives.aviso, 'baixo');
   await ler({}, 'estado', 21600000 - 20001);
-  assert.equal(enviados.length, 2);
-  await ler({}, 'estado', 1);
+  assert.equal(enviados.length, 2, 'avisos de transição saem; o resumo continua desligado');
+  options.remote.types.estoqueResumo = true;
+  await ler(jogo, 'estado', 1);
+  assert.equal(enviados.length, 3, 'opt-in ligado: o período vencido sai na leitura seguinte');
   assert.match(enviados[2].text, /Conta 1: Estoque .*Bolas: .*Poções: .*Revives:/);
-  await ler({}, 'estado', 21600000);
-  assert.equal(enviados.length, 4);
-  options.remote.types.estoque = false;
-  await ler({}, 'estado', 21600000);
-  assert.equal(recentes().length, 4);
-  assert.ok(enviados.every(e => e.fixedTitle && !/Ash|sigilo/.test(e.text)));
-  assert.deepEqual(notes, []);
+  assert.ok(enviados.every(e => e.fixedTitle && !/Ash|sigilo/.test(e.text)), 'título fixo, sem nick nem IDs');
+  assert.deepEqual(notes, [], 'o resumo não vira notificação no Windows');
+  assert.equal(estado.estoqueResumoAt[0], 0, 'antes da confirmação nada é gravado');
+  assert.equal(typeof enviados[2].confirmar, 'function', 'a mensagem carrega a confirmação');
+  enviados[2].confirmar(true);
+  assert.ok(estado.estoqueResumoAt[0] > 0, 'entrega confirmada grava o último envio');
+  assert.equal(estado.estoqueResumoTentativaEm[0], 0, 'pendência limpa na confirmação');
+  await ler(jogo, 'estado', 20000);
+  assert.equal(enviados.length, 3, 'não repete antes de 6 h');
+  await ler(jogo, 'estado', 21600000 - 20000);
+  assert.equal(enviados.length, 4, 'vencidas as 6 h do confirmado, sai de novo');
+  const gravado = estado.estoqueResumoAt[0];
+  enviados[3].confirmar(false);
+  assert.equal(estado.estoqueResumoAt[0], gravado, 'falha na entrega não grava');
+  assert.ok(estado.estoqueResumoTentativaEm[0] > 0, 'falha deixa a tentativa pendente');
+  const pendente = estado.estoqueResumoTentativaEm[0];
+  options.remote.types.estoqueResumo = false;
+  await ler(jogo, 'estado', 21600000);
+  assert.equal(enviados.length, 4, 'opt-in desligado não envia mais');
+  assert.equal(recentes().length, 4, 'dois avisos de transição e dois resumos na Atividade');
+  enviados[3].confirmar(true);
+  assert.equal(estado.estoqueResumoAt[0], gravado, 'confirmação tardia do mesmo aviso não grava de novo');
+  assert.equal(estado.estoqueResumoTentativaEm[0], pendente, 'a pendência continua para a retentativa');
 });
 
-test('estoque: Não incomodar conserva apenas histórico marcado, inclusive resumo', async () => {
-  const { ler, bolas, notes, enviados, recentes } = estoqueSetup({ notify: { estoque: true }, remote: { types: { estoque: true } } },
-    { muted: (id, type) => id === 0 && type === 'estoque' });
+test('estoque: fila recusada não consome e vira retentativa no intervalo', async () => {
+  const estado = novoEstadoResumo();
+  const config = { remote: { types: { estoqueResumo: true } } };
+  const { ler, enviados, options, estado: jogo } = estoqueSetup(config,
+    { estoqueResumo: contratoResumo(config.remote.types, estado) });
   await ler(undefined, 'welcome');
-  await ler(bolas(0), 'estado', 21600000);
-  assert.equal(recentes().length, 2);
-  assert.ok(recentes().every(e => e.silenced));
+  assert.equal(enviados.length, 1, 'a primeira tentativa entra na fila');
+  enviados[0].confirmar(true);
+  await ler(jogo, 'estado', 21600000);
+  assert.equal(enviados.length, 2, 'vencidas 6 h do confirmado, sai de novo');
+  enviados[1].confirmar(false);
+  assert.ok(estado.estoqueResumoTentativaEm[0] > 0, 'falha deixa a tentativa pendente');
+  const gravado = estado.estoqueResumoAt[0];
+  await ler(jogo, 'estado', 20000);
+  assert.equal(enviados.length, 2, 'recém-falhada não reenvia');
+  assert.equal(estado.estoqueResumoAt[0], gravado, 'falha não grava');
+  await ler(jogo, 'estado', 9 * 60000);
+  assert.equal(enviados.length, 2, 'ainda dentro da espera da retentativa');
+  await ler(jogo, 'estado', 2 * 60000);
+  assert.equal(enviados.length, 3, 'vencida a espera, retenta uma vez');
+  enviados[2].confirmar(true);
+  assert.ok(estado.estoqueResumoAt[0] > gravado, 'a retentativa confirmada grava o último envio');
+});
+
+test('estoque: destino bloqueado e Não incomodar não geram nem consomem', async () => {
+  const estado = novoEstadoResumo();
+  const config = { remote: { types: { estoqueResumo: true } } };
+  let destinoOk = false, silencio = true;
+  const { ler, enviados, options, estado: jogo } = estoqueSetup(config,
+    { muted: (id, type) => type === 'estoqueResumo' && silencio,
+      estoqueResumo: contratoResumo(config.remote.types, estado, () => ({ destinoOk: () => destinoOk })) });
+  await ler(undefined, 'welcome');
+  await ler(jogo, 'estado', 21600000);
+  assert.deepEqual(enviados, [], 'bloqueada e em silêncio: nada sai');
+  assert.equal(estado.estoqueResumoTentativaEm[0], 0, 'nenhuma pendência criada');
+  silencio = false;
+  await ler(jogo, 'estado', 60000);
+  assert.deepEqual(enviados, [], 'fora do silêncio, mas sem destino: ainda nada');
+  destinoOk = true;
+  await ler(jogo, 'estado', 60000);
+  assert.equal(enviados.length, 1, 'destino pronto: o período vencido sai uma vez');
+  enviados[0].confirmar(true);
+  assert.ok(estado.estoqueResumoAt[0] > 0, 'as 6 h só contam da confirmação em diante');
+});
+
+test('estoque: erro de gravação não derruba o resumo nem repete no mesmo uso', async () => {
+  const estado = novoEstadoResumo();
+  const logs = [];
+  const resumo = createResumoEstoque({ prefs: estado, gravar: () => { throw new Error('disco cheio'); },
+    log: aviso => logs.push(/tentativa/.test(aviso) ? 'tentativa' : 'ultimo') });
+  const { ler, enviados, options, estado: jogo } = estoqueSetup({ remote: { types: { estoqueResumo: true } } },
+    { estoqueResumo: id => ({ ligado: true, destinoOk: () => true, ...resumo.contrato(id) }) });
+  await ler(undefined, 'welcome');
+  assert.equal(enviados.length, 1, 'a tentativa sai mesmo sem conseguir gravar');
+  assert.deepEqual(logs, ['tentativa']);
+  enviados[0].confirmar(true);
+  assert.deepEqual(logs, ['tentativa', 'ultimo'], 'a confirmação tentou gravar e registrou a falha');
+  assert.ok(estado.estoqueResumoAt[0] > 0, 'memória fica com o último envio mesmo com disco falhando');
+  await ler(jogo, 'estado', 20000);
+  assert.equal(enviados.length, 1, 'memória certa: não repete no mesmo uso');
+});
+
+test('estoque: seleção por conta — só a conta com destino pronto recebe o resumo', async () => {
+  const pages = [fakePage(inGame()), fakePage(inGame())], enviados = [];
+  const estado = novoEstadoResumo();
+  const leitor = k => (lista, automacao) => ({ ativo: automacao[k], itens: lista[k] });
+  const options = { alerts: true, notify: {}, memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0],
+    remote: { types: { estoqueResumo: true } } };
+  const time = fakeTime();
+  const monitor = createMonitor({ leitoresEstoque: { bolas: leitor(0), pocoes: leitor(1), revives: leitor(2) },
+    accounts: () => pages.map((wc, id) => ({ id, wc })), label: i => `Conta ${i + 1}`, options: () => options,
+    notify: () => {}, memory: () => new Map(), changed: () => {}, forward: e => enviados.push(e),
+    now: time.now, every: time.every, at: time.at, stop: time.stop, cancel: time.cancel,
+    estoqueResumo: contratoResumo(options.remote.types, estado, id => ({ destinoOk: () => id === 0 })) });
+  pages.forEach((page, i) => { monitor.attach(i, page); page.open(); });
+  const est = { balls: [{ id: 'sigilo', qtd: 10 }], items: [null, [{ id: 'sigilo', qtd: 30 }], [{ id: 'sigilo', qtd: 60 }]], automation: [true, true, true] };
+  await time.tick(20000);
+  for (const page of pages) page.frame({ t: 'welcome', estado: est });
+  await monitor.probeAll();
+  assert.equal(enviados.length, 1, 'só a conta com destino pronto entra na fila');
+  assert.match(enviados[0].text, /^Conta 1: Estoque /);
+  assert.ok(estado.estoqueResumoTentativaEm[0] > 0, 'a conta atendida marca a tentativa');
+  assert.equal(estado.estoqueResumoTentativaEm[1], 0, 'a outra conta nem tentou');
+  enviados[0].confirmar(true);
+  assert.ok(estado.estoqueResumoAt[0] > 0, 'a confirmação grava o último envio da conta atendida');
+  await time.tick(21600000 - 20000);
+  for (const page of pages) page.frame({ t: 'estado', estado: est });
+  await monitor.probeAll();
+  assert.equal(enviados.length, 1, 'o período confirmado não repete antes de 6 h');
+});
+
+test('estoque: Não incomodar guarda o aviso marcado e o resumo nem tenta', async () => {
+  const estado = novoEstadoResumo();
+  const config = { notify: { estoque: true }, remote: { types: { estoque: true, estoqueResumo: true } } };
+  const { ler, notes, enviados, recentes, options, estado: jogo } = estoqueSetup(config,
+    { muted: (id, type) => id === 0 && (type === 'estoque' || type === 'estoqueResumo'),
+      estoqueResumo: contratoResumo(config.remote.types, estado) });
+  await ler(undefined, 'welcome');
+  await ler({ ...jogo, balls: [[{ id: 'sigilo', qtd: 0 }]] }, 'estado', 21600000);
+  assert.equal(recentes().length, 1, 'o aviso de estoque silenciado fica na Atividade');
+  assert.ok(recentes()[0].silenced);
+  assert.equal(recentes()[0].type, 'estoque');
   assert.deepEqual([...notes, ...enviados], []);
+  assert.equal(estado.estoqueResumoTentativaEm[0], 0, 'o resumo em silêncio não cria pendência');
 });
 
 test('estoque: seleção, falha parcial, leitura velha e novo welcome não inventam transições', async () => {
@@ -628,6 +754,98 @@ test('estoque: seleção, falha parcial, leitura velha e novo welcome não inven
   assert.deepEqual(recentes(), []);
   monitor.forget(0);
   assert.equal(painel(), undefined);
+});
+
+test('estoque: resumo não consulta canal nem silêncio com a opção desligada ou antes de vencer', async () => {
+  const prefs = novoEstadoResumo();
+  const resumo = createResumoEstoque({ prefs: prefs });
+  let consultas = 0, silencios = 0;
+  const contrato = id => ({ ligado: options.remote.types.estoqueResumo, destinoOk: () => { consultas++; return true; }, ...resumo.contrato(id) });
+  const options = { alerts: true, notify: {}, memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0],
+    remote: { types: { estoqueResumo: false } } };
+  const page = fakePage(inGame()), enviados = [];
+  const leitor = k => (lista, automacao) => ({ ativo: automacao[k], itens: lista[k] });
+  const time = fakeTime();
+  const monitor = createMonitor({ leitoresEstoque: { bolas: leitor(0), pocoes: leitor(1), revives: leitor(2) },
+    accounts: () => [{ id: 0, wc: page }], label: i => `Conta ${i + 1}`, options: () => options,
+    notify: () => {}, memory: () => new Map(), changed: () => {}, forward: e => enviados.push(e),
+    muted: (id, type) => { if (type === 'estoqueResumo') silencios++; return false; },
+    now: time.now, every: time.every, at: time.at, stop: time.stop, cancel: time.cancel,
+    estoqueResumo: contrato });
+  monitor.attach(0, page); page.open();
+  const est = { balls: [{ id: 'sigilo', qtd: 10 }], items: [null, [{ id: 'sigilo', qtd: 30 }], [{ id: 'sigilo', qtd: 60 }]], automation: [true, true, true] };
+  const ler = async (delta = est, t = 'estado', ms = 20000) => { await time.tick(ms); page.frame({ t, estado: delta }); await monitor.probeAll(); };
+  const resumos = () => enviados.filter(e => /Estoque — /.test(e.text));
+  await ler(undefined, 'welcome');
+  await ler({}, 'estado', 21600000);
+  assert.deepEqual([consultas, silencios, resumos().length], [0, 0, 0], 'opção desligada: nem canal nem silêncio');
+  options.remote.types.estoqueResumo = true;
+  await ler({ balls: [], items: [], automation: null }, 'welcome', 1000);
+  await ler({}, 'estado', 1000);
+  assert.deepEqual([consultas, silencios, resumos().length], [0, 0, 0], 'sem dado fresco: não consulta nada');
+  await ler(est, 'welcome', 1000);
+  await ler(est, 'estado', 1);
+  assert.deepEqual([consultas, silencios, resumos().length], [1, 1, 1], 'só quando pode sair consulta os dois');
+  resumos()[0].confirmar(true);
+  await ler(est, 'estado', 20000);
+  assert.deepEqual([consultas, resumos().length], [1, 1], 'ainda dentro das 6 h: não consulta de novo');
+  await ler(est, 'estado', 21600000);
+  assert.deepEqual([consultas, resumos().length], [2, 2], 'vencidas as 6 h, consulta e sai de novo');
+});
+
+test('estoque: erro ao consultar o Não incomodar adia o resumo sem marcar pendência', async () => {
+  const prefs = novoEstadoResumo();
+  const resumo = createResumoEstoque({ prefs: prefs });
+  let erro = true;
+  const { ler, enviados, estado: jogo } = estoqueSetup({ remote: { types: { estoqueResumo: true } } },
+    { estoqueResumo: id => ({ ligado: true, destinoOk: () => true, ...resumo.contrato(id) }),
+      muted: (id, type) => { if (type === 'estoqueResumo' && erro) throw new Error('consulta quebrada'); return false; } });
+  const resumos = () => enviados.filter(e => /Estoque — /.test(e.text));
+  await ler(undefined, 'welcome');
+  await ler(jogo, 'estado', 21600000);
+  assert.equal(resumos().length, 0, 'sem saber se está em silêncio, nada sai');
+  assert.equal(prefs.estoqueResumoTentativaEm[0], 0, 'sem pendência marcada');
+  assert.equal(resumo.contrato(0).emVoo, false);
+  erro = false;
+  await ler(jogo, 'estado', 20000);
+  assert.equal(resumos().length, 1, 'consulta normal de volta: o período vencido sai');
+});
+
+test('estoque: desligar a opção de verdade não perde a tentativa viva e a confirmação grava o último envio', async () => {
+  const prefs = novoEstadoResumo();
+  const resumo = createResumoEstoque({ prefs: prefs });
+  const { ler, enviados, options, estado: jogo } = estoqueSetup({ remote: { types: { estoqueResumo: true } } },
+    { estoqueResumo: id => ({ ligado: options.remote.types.estoqueResumo, destinoOk: () => true, ...resumo.contrato(id) }) });
+  const resumos = () => enviados.filter(e => /Estoque — /.test(e.text));
+  await ler(undefined, 'welcome');
+  await ler(jogo, 'estado', 21600000);
+  assert.equal(resumos().length, 1);
+  // Desligar o tipo de verdade (o contrato lê a opção) e ler não derruba a tentativa viva.
+  options.remote.types.estoqueResumo = false;
+  await ler(jogo, 'estado', 20000);
+  resumos()[0].confirmar(true);
+  assert.ok(prefs.estoqueResumoAt[0] > 0, 'confirmação grava o último envio ainda com a opção desligada');
+  assert.equal(prefs.estoqueResumoTentativaEm[0], 0, 'pendência limpa');
+  // Religar e avançar além da espera de retentativa (10 min) não manda outra: o período já foi confirmado.
+  options.remote.types.estoqueResumo = true;
+  await ler(jogo, 'estado', 600001);
+  assert.equal(resumos().length, 1, 'reativada, não duplica o período confirmado');
+});
+
+test('estoque: hibernar a conta (forget) não perde a confirmação em trânsito', async () => {
+  const prefs = novoEstadoResumo();
+  const resumo = createResumoEstoque({ prefs: prefs });
+  const { ler, enviados, estado: jogo, monitor } = estoqueSetup({ remote: { types: { estoqueResumo: true } } },
+    { estoqueResumo: id => ({ ligado: true, destinoOk: () => true, ...resumo.contrato(id) }) });
+  const resumos = () => enviados.filter(e => /Estoque — /.test(e.text));
+  await ler(undefined, 'welcome');
+  await ler(jogo, 'estado', 21600000);
+  assert.equal(resumos().length, 1);
+  // A conta hiberna (forget): a confirmação que chega depois ainda grava o último envio.
+  monitor.forget(0);
+  resumos()[0].confirmar(true);
+  assert.ok(prefs.estoqueResumoAt[0] > 0, 'confirmação gravada mesmo depois de forget');
+  assert.equal(prefs.estoqueResumoTentativaEm[0], 0, 'pendência limpa');
 });
 
 test('quadros ignorados: totais por conta, filtros normais separados e avisos limitados sem payload', async () => {

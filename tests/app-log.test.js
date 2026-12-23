@@ -72,6 +72,12 @@ test('sanitize encurta endereços: tira consulta e fragmento e guarda só o serv
   assert.equal(sanitize('https://pokeidle.io e HTTPS://X.IO/A?b=c#d'), 'https://pokeidle.io e HTTPS://X.IO');
 });
 
+test('sanitize oculta o caminho inteiro, inclusive tópico curto do ntfy no primeiro segmento', () => {
+  assert.equal(sanitize('aviso falhou em https://ntfy.sh/abc123'), 'aviso falhou em https://ntfy.sh');
+  assert.equal(sanitize('https://ntfy.sh/x/y?z=1#fim'), 'https://ntfy.sh');
+  assert.equal(sanitize('https://ntfy.sh/'), 'https://ntfy.sh');
+});
+
 test('sanitize troca o nome da pasta do usuário do Windows e mantém o resto do caminho', () => {
   assert.equal(sanitize('em ' + win('C:', 'Users', 'Yuri Silva', 'AppData', 'Roaming', 'x.js') + ':10:5'), 'em <usuario>' + win('', 'AppData', 'Roaming', 'x.js') + ':10:5');
   assert.equal(sanitize(win('C:', 'Users', 'Yuri')), '<usuario>');

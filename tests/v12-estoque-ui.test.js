@@ -121,6 +121,15 @@ test('Ajustes → Avisos oferece o aviso de estoque no Windows e no celular', ()
   assert.match(renderer, /input\.checked = r\.types\[input\.dataset\.key\] === true;/);
 });
 
+test('O resumo de 6 h mostra que ainda não tem fonte de dados confirmada', () => {
+  // Aviso junto da opção, em texto simples; só DOM (createElement/textContent), sem innerHTML novo.
+  assert.match(renderer, /key === 'estoqueResumo'/);
+  assert.match(renderer, /Ainda sem leitura confirmada do estoque no jogo/);
+  assert.match(renderer, /document\.createElement\('small'\)/);
+  assert.match(renderer, /nota\.textContent = /);
+  assert.equal((renderer.match(/innerHTML/g) ?? []).length, 1, 'o único innerHTML continua sendo o de antes');
+});
+
 test('CSP intacta, sem estilo inline, sem innerHTML novo e sem lógica de estoque no renderer', () => {
   assert.equal(html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1],
     "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'");

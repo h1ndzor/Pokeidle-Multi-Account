@@ -330,7 +330,7 @@ test('no processo principal, a notificação do Windows de um aviso de conta sai
 test('ponta a ponta no processo principal: na janela, o aviso fica na Atividade marcado e não sai para o Windows nem para o celular; shiny passa; sem canal ligado, não há marca', async () => {
   const main = mainOf(), monitorCall = until(main, 'const monitor = createMonitor({', '\nconst objectiveAlerts = createObjectiveAlerts(');
   const notify = 'notify: ({ title, body, account }) => showNotification(title, body, account, true),';
-  const forward = until(monitorCall, '  forward: ({ account, type, text, fixedTitle }, at) => {', '\n  muted:').trim().replace(/,$/, '');
+  const forward = until(monitorCall, '  forward: ({ account, type, text, fixedTitle, confirmar }, at) => {', '\n  muted:').trim().replace(/,$/, '');
   const muted = until(monitorCall, '  muted: (account, type) =>', '\n});').trim().replace(/,$/, '');
   assert.ok(monitorCall.includes(notify), 'o aviso do vigia é um aviso de conta na notificação do Windows');
   // A notificação do Windows é a de verdade (showNotification do main.js), com a notificação do Electron substituída.
@@ -370,13 +370,13 @@ test('ponta a ponta no processo principal: na janela, o aviso fica na Atividade 
   config.privateAlerts = true; clock.now += 60000;
   frame([capture('Mew', { shiny: true }), drop]);
   await fire();
-  assert.deepEqual([lines().at(-1), json(phone.at(-1))], [GENERIC_LIST, { type: 'shiny', title: 'PokeIdle Multi', text: 'Aviso de uma conta' }]);
+  assert.deepEqual([lines().at(-1), json(phone.at(-1))], [GENERIC_LIST, { type: 'shiny', account: 0, title: 'PokeIdle Multi', text: 'Aviso de uma conta' }]);
   assert.deepEqual(marks(), [true, false, true, true, false]);
   // Meio-dia: tudo volta a sair, com os detalhes de sempre.
   config.privateAlerts = false; clock.now = at(12, 0).getTime();
   frame([drop]);
   await fire();
-  assert.deepEqual([lines().at(-1), json(phone.at(-1))], [['Principal', DROP_TEXT], { type: 'drop', title: 'PokeIdle · Principal', text: DROP_TEXT }]);
+  assert.deepEqual([lines().at(-1), json(phone.at(-1))], [['Principal', DROP_TEXT], { type: 'drop', account: 0, title: 'PokeIdle · Principal', text: DROP_TEXT }]);
   assert.equal(marks()[0], false);
   // De novo à noite, sem canal que avisaria (Windows e celular desligados): não há o que segurar, e a Atividade não ganha a marca.
   clock.now = at(23, 30).getTime(); config.alerts = false;
@@ -449,8 +449,8 @@ test('no processo principal, o comando do "Não incomodar" e do modo privacidade
   assert.ok(main.indexOf("throw new Error('Origem inválida')") < start, 'a origem é conferida antes');
   const block = until(main, "else if (command === 'quiet-options') {", "      else if (command === 'memory-options') {");
   const config = { names: ['A', 'B', 'C', 'D'], quietHours: { ...OFF }, privateAlerts: false };
-  const saves = []; let fails = false;
-  const context = { allowed, QUIET_COMMANDS, withOptions, config, save: () => { saves.push(1); if (fails) throw new Error('disco cheio'); } };
+  const saves = [], pauses = []; let fails = false;
+  const context = { allowed, QUIET_COMMANDS, withOptions, config, remote: { pause: () => pauses.push(1) }, save: () => { saves.push(1); if (fails) throw new Error('disco cheio'); } };
   vm.runInNewContext('function run(command, value) {\n  if (command === "state") return "estado";\n' + block + '\n}', context);
   assert.equal(context.run('state', undefined), 'estado', 'outro comando segue o caminho de sempre');
   for (const value of [undefined, null, {}, 'enabled', { enabled: 1 }, { start: '7:00' }, { outra: true }]) assert.throws(() => context.run('quiet-options', value), /Opções inválidas\.$/, JSON.stringify(value) ?? String(value));
@@ -459,12 +459,14 @@ test('no processo principal, o comando do "Não incomodar" e do modo privacidade
   assert.deepEqual([config.quietHours, config.privateAlerts, saves.length], [{ ...NIGHT }, false, 1]);
   context.run('quiet-options', { start: '22:30', end: '06:15', privacy: true });
   assert.deepEqual([config.quietHours, config.privateAlerts], [{ enabled: true, start: '22:30', end: '06:15' }, true], 'só o que veio muda');
+  assert.deepEqual(pauses, [1], 'mudar a privacidade invalida as pendências da fila de avisos');
   assert.throws(() => context.run('quiet-options', { start: '06:15' }), /O início e o fim não podem ser iguais: a janela ficaria vazia\.$/, 'janela vazia é recusada');
   assert.equal(config.quietHours.start, '22:30');
   fails = true;
   const before = structuredClone({ quietHours: config.quietHours, privateAlerts: config.privateAlerts });
   assert.throws(() => context.run('quiet-options', { enabled: false, privacy: false }), /disco cheio$/, 'o erro da gravação chega à tela');
   assert.deepEqual({ quietHours: config.quietHours, privateAlerts: config.privateAlerts }, before, 'e as duas preferências voltam ao que eram');
+  assert.equal(pauses.length, 1, 'gravação que falhou não invalida nada');
 });
 
 test('no processo principal, o estado da interface leva a janela (e se vale agora) e a marca de privacidade; o aviso de atualização respeita o "Não incomodar"; os testes não', () => {

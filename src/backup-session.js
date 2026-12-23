@@ -15,6 +15,7 @@
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { exportOf, parseBackup, mergeInto, MAX_BYTES } = require('./backup');
+const { writeRestricted } = require('./restricted-write');
 
 const TTL_MS = 2 * 60 * 1000; // Prazo da prévia, contado do momento em que ela foi feita.
 const BIG = 'O arquivo é grande demais para ser um backup (o máximo é 256 KB).';
@@ -46,16 +47,9 @@ function createBackupSession({ file, fs, log = {}, now = Date.now, version = '',
   let pending = null; // Prévia feita e ainda não usada: { token, expires, preferencias }.
   let applied = null; // Backups aplicados nesta execução: { preferencias, before }.
 
-  // Escreve `target` de uma vez só: grava no temporário ao lado e troca pelo definitivo no fim. Se algum passo falha, o
-  // temporário some e o destino continua como estava.
-  function replace(target, put) {
-    const temporary = target + '.tmp';
-    try { put(temporary); fs.renameSync(temporary, target); }
-    catch (problem) {
-      try { fs.rmSync(temporary, { force: true }); } catch { /* O temporário fica; a próxima gravação passa por cima. */ }
-      throw problem;
-    }
-  }
+  // Escreve `target` de uma vez só: temporário novo, exclusivo e restrito (0600) desde a criação, trocado pelo rename.
+  // Se algum passo falha, o temporário novo some e o destino continua como estava.
+  const replace = (target, data) => writeRestricted(fs, target, data);
 
   // Preferências atuais como estão no disco; sem arquivo, vazias. Arquivo ilegível é erro: o backup não sai nem entra pela metade.
   function current() {
@@ -83,7 +77,7 @@ function createBackupSession({ file, fs, log = {}, now = Date.now, version = '',
     let out;
     try { out = exportOf(current(), { version, now }); }
     catch (problem) { return refused('exportar o backup (' + label + ')', problem, () => 'As preferências atuais do app não puderam ser lidas do disco.'); }
-    try { replace(target, temporary => fs.writeFileSync(temporary, JSON.stringify(out, null, 2))); }
+    try { replace(target, JSON.stringify(out, null, 2)); }
     catch (problem) { return refused('exportar o backup (' + label + ')', problem, code => 'Não foi possível gravar o arquivo do backup' + code + '. Escolha outra pasta.'); }
     const count = Object.keys(out.preferencias).length;
     info('Backup exportado para ' + label + ': ' + many(count, 'preferência') + '.' + (out.descartadas ? ' Descartados por parecerem senha ou token: ' + out.descartadas + '.' : ''));
@@ -115,15 +109,16 @@ function createBackupSession({ file, fs, log = {}, now = Date.now, version = '',
     try {
       const saved = current();
       stage = 'guardar a cópia de segurança';
-      if (fs.existsSync(file)) replace(before, temporary => {
+      if (fs.existsSync(file)) replace(before, (() => {
         // A origem privada também fica de fora da cópia local pré-restauração.
         if (saved && Object.hasOwn(saved, 'mobileAccess')) {
           const { mobileAccess, ...local } = saved;
-          fs.writeFileSync(temporary, JSON.stringify(local, null, 2));
-        } else fs.copyFileSync(file, temporary);
-      });
+          return JSON.stringify(local, null, 2);
+        }
+        return fs.readFileSync(file); // Bytes copiados para o temporário novo já restrito.
+      })());
       stage = 'gravar as preferências';
-      replace(file, temporary => fs.writeFileSync(temporary, JSON.stringify(mergeInto(saved, preview.preferencias), null, 2)));
+      replace(file, JSON.stringify(mergeInto(saved, preview.preferencias), null, 2));
     } catch (problem) { return refused('aplicar o backup, ao ' + stage, problem, code => 'O backup não pôde ser aplicado' + code + '. As preferências ficaram como estavam.'); }
     pending = null; // Uso único: cada prévia serve para uma aplicação.
     const preferencias = mergeInto(applied?.preferencias, preview.preferencias);

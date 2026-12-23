@@ -14,6 +14,7 @@ const { pathToFileURL } = require('node:url');
 const { browserIds, detectBrowsers, webURL, openBrowserLink } = require('./browser-links');
 const { installAccountPermissions, blockAccountDownloads } = require('./permissions');
 const { gameURL } = require('./backup');
+const { writeRestricted } = require('./restricted-write');
 const { accountURL, gameStart, guardAccount } = require('./site-policy');
 const { isVoteURL, createVotePopups } = require('./vote-popups');
 const { recoveryOf } = require('./recovery-card');
@@ -22,6 +23,7 @@ const { createRotomSniper, isHunt } = require('./rotom-sniper');
 const alertRules = require('./alert-rules');
 const ruleEngine = alertRules.create();
 const { createMonitor } = require('./monitor');
+const { createResumoEstoque } = require('./estoque-resumo');
 const { choicePrefs, saveChoice } = require('./torre-escolha-pref');
 const { createChoiceRunner } = require('./torre-escolha-run');
 const { probePanels } = require('./torre-escolha-sonda');
@@ -108,6 +110,11 @@ let config = { estritoSites: false, setupDone: setup.completed(fs.existsSync(con
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, liveEnded: false, estoque: false, kick: true, objetivos: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null, reportBounds: null, miniReport: false,
+  // Resumo do estoque a cada 6 h: horário (ms, inteiro) do último envio CONFIRMADO e da tentativa
+  // que entrou na fila e ainda não teve resultado, por conta. A tentativa evita mandar de novo,
+  // depois de um reinício, o resumo que pode já ter chegado. Nada disso vai para o backup.
+  estoqueResumoAt: [0, 0, 0, 0],
+  estoqueResumoTentativaEm: [0, 0, 0, 0],
   torreEscolha: [false, false, false, false],
   torreSwap: { enabled: [false, false, false, false] }, passeAuto: [false, false, false, false],
   torreAuto: { enabled: [false, false, false, false], alvo: [10, 10, 10, 10], done: ['', '', '', ''], hour: Array(4).fill(ENTRY_HOUR), remind: [true, true, true, true], remindHour: Array(4).fill(TORRE_REMIND_HOUR) },
@@ -213,6 +220,9 @@ try {
     if (typeof saved.kick.token === 'string' && /^[a-f0-9]{32}$/.test(saved.kick.token)) config.kick.token = saved.kick.token;
   }
   if (Array.isArray(saved.votedAt) && saved.votedAt.length === 4) config.votedAt = saved.votedAt.map(v => Number.isFinite(v) && v > 0 ? v : 0);
+  // Horários do resumo do estoque: só inteiros positivos em ms; lixo no arquivo vira zero (recomeça).
+  if (Array.isArray(saved.estoqueResumoAt) && saved.estoqueResumoAt.length === 4) config.estoqueResumoAt = saved.estoqueResumoAt.map(v => Number.isSafeInteger(v) && v > 0 ? v : 0);
+  if (Array.isArray(saved.estoqueResumoTentativaEm) && saved.estoqueResumoTentativaEm.length === 4) config.estoqueResumoTentativaEm = saved.estoqueResumoTentativaEm.map(v => Number.isSafeInteger(v) && v > 0 ? v : 0);
   if (Array.isArray(saved.enabled) && saved.enabled.length === 4) config.enabled = saved.enabled.map(v => v !== false);
   if (Array.isArray(saved.muted) && saved.muted.length === 4) config.muted = saved.muted.map(value => value === true);
   if (Array.isArray(saved.browsers) && saved.browsers.length === 4) {
@@ -499,8 +509,12 @@ function alertChannels(account, type) {
     !gate.locked && on('remote') && config.remote.channel !== 'off' && Boolean(config.remote.secret) && config.remote.types[type] === true];
 }
 function quietHolds(account, type, windows, remote) { return silences(config.quietHours, [type], new Date()) && (windows || remote); }
+// Identificador sem segredo do destino atual dos avisos: muda de valor quando canal, link/token ou chat mudam.
+// A fila de avisos guarda esse número, nunca o segredo, e revalida no despacho.
+const remoteDestino = { valor: 0 };
 const remote = createRemoteAlerts({
-  settings: () => ({ channel: gate.locked ? 'off' : config.remote.channel, secret: openSecret(config.remote.secret), chat: config.remote.chat, types: config.remote.types }),
+  settings: () => ({ channel: gate.locked ? 'off' : config.remote.channel, secret: openSecret(config.remote.secret), chat: config.remote.chat, types: config.remote.types, destination: String(remoteDestino.valor) }),
+  permitido: ({ account }) => !gate.locked && (account === null || account === undefined || config.accountAlerts.remote[account] !== false),
   fetch: (url, init) => net.fetch(url, init),
   changed: () => publish()
 });
@@ -520,8 +534,25 @@ function flushRare() {
 setInterval(flushRare, 5000).unref();
 app.on('before-quit', flushRare);
 const diagnostics = createDiagnostics(appLog);
+// Resumo do estoque a cada 6 h: o controle da tentativa fica fora do estado descartável do jogo
+// (hibernação, desligamento e reabertura não perdem a confirmação em trânsito).
+const resumoEstoque = createResumoEstoque({
+  prefs: config,
+  gravar: () => save(),
+  log: aviso => appLog.warn('estoque', 'Resumo do estoque: não foi possível gravar ' + aviso + '.')
+});
 const monitor = createMonitor({
   discarded: diagnostics.frames,
+  // Resumo do estoque a cada 6 h (opt-in em Avisos no celular). O "último envio" só é gravado
+  // quando o serviço de avisos aceita o pedido (HTTP 2xx), não quando o aparelho recebe; a tentativa entra em estoqueResumoTentativaEm antes da
+  // mensagem sair, então reiniciar antes da confirmação não manda o mesmo resumo de novo na hora.
+  // O acompanhamento fica em estoque-resumo.js; falha de gravação segue em memória e vira aviso
+  // no log, sem dados sensíveis.
+  estoqueResumo: id => ({
+    ligado: config.remote?.types?.estoqueResumo === true,
+    destinoOk: () => !gate.locked && !closing && config.accountAlerts.remote[id] !== false && remote.configured(),
+    ...resumoEstoque.contrato(id)
+  }),
   ruleSample: (id,wc,data) => !closing && !gate.locked && accounts[id]?.view?.webContents === wc ? ruleEngine.sample(config.alertRules,id,data,performance.now()) : [],
   ruleForget: id => ruleEngine.interrupt(id),
   recordRare: (id,key)=>{ rare.record(id,key); periodStats.record(id,key,Date.now()); },
@@ -548,11 +579,14 @@ const monitor = createMonitor({
   changed: () => publish(),
   observe: (i, game) => { gameStates.set(i, game); choiceRunner.observe(i, game); torreSwap.observe(i, game); torreAuto.observe(i, game); observeAutoHunt(i); },
   disconnect: i => choiceRunner.forget(i),
-  forward: ({ account, type, text, fixedTitle }, at) => {
-    if (gate.locked || (Number.isInteger(account) && config.accountAlerts.remote[account] === false)) return;
+  forward: ({ account, type, text, fixedTitle, confirmar }, at) => {
+    if (gate.locked || (Number.isInteger(account) && config.accountAlerts.remote[account] === false)) {
+      if (typeof confirmar === 'function') confirmar(false);
+      return;
+    }
     const out = outing(config.privateAlerts, fixedTitle ? "PokeIdle Multi" : account === null || account === undefined ? 'PokeIdle Multi' : `PokeIdle · ${config.names[account]}`, text);
     mobile.forward({ account, type, at });
-    remote.forward({ type, text: out.text, title: out.title });
+    remote.forward({ type, account, text: out.text, title: out.title, confirmar });
   },
   muted: (account, type) => quietHolds(account, type, ...alertChannels(account, type))
 });
@@ -873,9 +907,7 @@ async function twitchCommand(command, value) {
 function save() {
   try {
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
-    const temporary = `${configPath}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(backup.pin({ ...config, mobileAccess: config.mobileAccess?.origin ? mobilePolicy.preferences(config.mobileAccess) : undefined, autoHunt: undefined, performanceProfile: profiles.active(config) }), null, 2));
-    fs.renameSync(temporary, configPath);
+    writeRestricted(fs, configPath, JSON.stringify(backup.pin({ ...config, mobileAccess: config.mobileAccess?.origin ? mobilePolicy.preferences(config.mobileAccess) : undefined, autoHunt: undefined, performanceProfile: profiles.active(config) }), null, 2));
     config.performanceProfile = profiles.active(config);
   } catch (error) { appLog.error('preferencias', 'Não foi possível salvar as preferências: ' + describe(error)); throw error; }
 }
@@ -2050,6 +2082,7 @@ else {
         const previous = { quietHours: config.quietHours, privateAlerts: config.privateAlerts };
         config.quietHours = next.quietHours; config.privateAlerts = next.privateAlerts;
         try { save(); } catch (error) { config.quietHours = previous.quietHours; config.privateAlerts = previous.privateAlerts; throw error; }
+        if (next.privateAlerts !== previous.privateAlerts) remote.pause(); // o texto na fila foi montado com a privacidade antiga
       }
       else if (command === 'memory-options') {
         if (typeof value?.enabled !== 'boolean' || !MEMORY_LIMITS.includes(value.limitMb) || !MEMORY_HOURS.includes(value.hours)) throw new Error('Opções inválidas');
@@ -2172,6 +2205,12 @@ else {
         }
         const previous = config.remote; config.remote = next;
         try { save(); } catch (error) { config.remote = previous; throw error; }
+        if (previous.channel !== config.remote.channel || previous.secret !== config.remote.secret || previous.chat !== config.remote.chat) {
+          remoteDestino.valor++;
+          remote.pause(); // pendências do destino antigo não saem no novo
+        } else if (Object.keys(config.remote.types).some(key => previous.types?.[key] !== config.remote.types[key])) {
+          remote.discardRevoked(); // tipo desligado não ressuscita na fila mesmo se religado depois
+        }
       }
       // Teste pedido pela pessoa: funciona mesmo com os alertas desligados.
       else if (command === 'notify-test' && value === undefined) showNotification('PokeIdle Multi', 'Teste: as notificações do Windows estão funcionando.');
@@ -2236,6 +2275,7 @@ else {
         const previous = Object.fromEntries(keys.map(key => [key, config.accountAlerts[key][value.id]]));
         for (const key of keys) config.accountAlerts[key][value.id] = value[key];
         try { save(); } catch (error) { for (const key of keys) config.accountAlerts[key][value.id] = previous[key]; throw error; }
+        if (keys.includes('remote')) remote.discardRevoked(); // conta sem avisos remotos sai da fila
       }
       else if (command === 'order') {
         // Coloca a conta na posição escolhida; quem estava lá vai para a posição antiga dela.
@@ -2254,6 +2294,7 @@ else {
         if (!validChat(found.id)) throw new Error('O Telegram mandou um chat que o app não reconhece.');
         const previous = config.remote; config.remote = { ...config.remote, types: { ...config.remote.types }, chat: found.id };
         try { save(); } catch (error) { config.remote = previous; throw error; }
+        if (previous.chat !== config.remote.chat) { remoteDestino.valor++; remote.pause(); }
         await remote.test();
       }
       else if (/^(sniper|hunt)-(import|folder|auto-update|remove|enabled)$/.test(command)) {

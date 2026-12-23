@@ -9,17 +9,24 @@ const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
 const token = '12345:token-falso-so-para-teste';
 
 function setup(safeStorage, secret = '') {
-  const writes = [], config = { remote: { channel: 'telegram', secret, chat: '', types: {} } };
+  const writes = [], paused = [], discarded = [];
+  const config = { remote: { channel: 'telegram', secret, chat: '', types: { ...DEFAULT_TYPES } },
+    accountAlerts: { windows: [true, true, true, true], remote: [true, true, true, true] } };
   const ctx = { config, safeStorage, Buffer, path, validSecret, validChat,
     REMOTE_CHANNELS: CHANNELS, REMOTE_DEFAULT_TYPES: DEFAULT_TYPES,
     configPath: 'preferences.json', profiles: { active: () => null }, backup: { pin: value => value },
-    fs: { mkdirSync() {}, writeFileSync(file, data) { writes.push(data); }, renameSync() {} } };
+    appLog: { error: () => {} }, describe: error => String(error?.message || error),
+    writeRestricted: require('../src/restricted-write').writeRestricted,
+    remoteDestino: { valor: 0 }, remote: { pause: () => paused.push(1), discardRevoked: () => discarded.push(1) },
+    fs: { mkdirSync() {}, openSync() { return 1; }, writeFileSync(file, data) { writes.push(data); }, closeSync() {}, renameSync() {}, rmSync() {} } };
   const block = (start, end) => main.slice(main.indexOf(start), main.indexOf(end, main.indexOf(start)));
   vm.runInNewContext(block('function sealSecret(', '// "Não incomodar"') +
     block('function save()', 'function downloadsFolder(') +
     "function submit(value) { const command = 'remote-options'; " +
-    block("if (command === 'remote-options')", '// Teste pedido pela pessoa') + '}', ctx);
-  return { ...ctx, writes };
+    block("if (command === 'remote-options')", '// Teste pedido pela pessoa') + '}' +
+    "function submitAccount(value) { const command = 'account-alerts'; " +
+    block("if (command === 'account-alerts')", "else if (command === 'order')") + '}', ctx);
+  return { ...ctx, writes, paused, discarded };
 }
 
 for (const [name, storage] of Object.entries({
@@ -56,6 +63,37 @@ test('Avisos: leitura legada e alteração de tipos continuam disponíveis sem c
   assert.equal(saved.types.shiny, false);
 });
 
+test('Avisos: mudar canal, link ou chat invalida as pendências do destino antigo', () => {
+  const { submit, paused, remoteDestino, discarded } = setup({ isEncryptionAvailable: () => true, encryptString: value => Buffer.from('abc') }, 'enc:YWJj');
+  submit({ types: { shiny: false } });
+  assert.deepEqual([paused.length, remoteDestino.valor, discarded.length], [0, 0, 1], 'só tipo tira os revogados, sem trocar destino');
+  submit({ chat: '123456' });
+  assert.deepEqual([paused.length, remoteDestino.valor], [1, 1], 'novo destino invalida e troca o identificador');
+  submit({ channel: 'off' });
+  assert.deepEqual([paused.length, remoteDestino.valor], [2, 2], 'trocar o canal também');
+});
+
+test('Avisos: desligar o tipo depois de salvar tira da fila e rollback não tira', () => {
+  const { submit, discarded, config, fs } = setup({ isEncryptionAvailable: () => false }, 'enc:YWJj');
+  submit({ types: { shiny: false } });
+  assert.equal(discarded.length, 1, 'tipo desligado tira a pendência da fila');
+  fs.renameSync = () => { throw new Error('disco cheio'); };
+  assert.throws(() => submit({ types: { quedas: false } }), /disco cheio/);
+  assert.equal(config.remote.types.quedas, true, 'preferência restaurada no rollback');
+  assert.equal(discarded.length, 1, 'save falho não mexe na fila');
+});
+
+test('Avisos: desligar os avisos da conta tira a fila dela e rollback não tira', () => {
+  const { submitAccount, discarded, config, fs } = setup({ isEncryptionAvailable: () => false }, 'enc:YWJj');
+  submitAccount({ id: 0, remote: false });
+  assert.equal(discarded.length, 1, 'conta sem avisos remotos sai da fila');
+  assert.equal(config.accountAlerts.remote[0], false, 'preferência gravada');
+  fs.renameSync = () => { throw new Error('disco cheio'); };
+  assert.throws(() => submitAccount({ id: 1, remote: false }), /disco cheio/);
+  assert.equal(config.accountAlerts.remote[1], true, 'preferência restaurada no rollback');
+  assert.equal(discarded.length, 1, 'save falho não mexe na fila');
+});
+
 test('Ajustes: Salvar e Descobrir meu chat mostram a recusa e não prosseguem', async () => {
   const renderer = fs.readFileSync(path.join(__dirname, '../src/renderer.js'), 'utf8');
   const { submit, writes } = setup({ isEncryptionAvailable: () => false });
@@ -77,4 +115,44 @@ test('Ajustes: Salvar e Descobrir meu chat mostram a recusa e não prosseguem', 
     assert.deepEqual(calls, ['remote-options', 'state']);
     assert.equal(writes.length, 0);
   }
+});
+
+
+test('bloquear o app também limpa o link ou token dos avisos (remote-secret)', () => {
+  const renderer = fs.readFileSync(path.join(__dirname, '../src/renderer.js'), 'utf8');
+  const elements = Object.fromEntries(['pw-current', 'pw-new', 'pw-confirm', 'pw-result', 'remote-secret']
+    .map(id => [id, { value: 'valor-ficticio', textContent: 'resultado' }]));
+  const document = { activeElement: null, getElementById: id => elements[id], querySelector: () => ({}) };
+  let clear = null;
+  const window = { poke: { onClearPasswords: handler => { clear = handler; } } };
+  const start = renderer.indexOf("const passwordForm = document.querySelector('#password-settings');");
+  const end = renderer.indexOf('window.poke.onClearPasswords?.(clearOnLock);') + 'window.poke.onClearPasswords?.(clearOnLock);'.length;
+  vm.runInNewContext(renderer.slice(start, end), { document, window });
+  assert.equal(typeof clear, 'function');
+  clear();
+  for (const id of ['pw-current', 'pw-new', 'pw-confirm', 'remote-secret']) assert.equal(elements[id].value, '', id);
+  assert.equal(elements['pw-result'].textContent, '');
+});
+
+test('salvar ou remover a senha que falha não apaga o rascunho do aviso remoto', async () => {
+  const renderer = fs.readFileSync(path.join(__dirname, '../src/renderer.js'), 'utf8');
+  const elements = Object.fromEntries(['pw-current', 'pw-new', 'pw-confirm', 'pw-idle', 'pw-result', 'remote-secret', 'pw-remove', 'pw-lock']
+    .map(id => [id, { value: id === 'remote-secret' ? 'rascunho-ficticio' : id.startsWith('pw-') ? 'valor' : '', textContent: '', dataset: {} }]));
+  elements['pw-idle'].value = '5';
+  const document = { activeElement: null, getElementById: id => elements[id], querySelector: () => ({}) };
+  let clear = null;
+  const window = { poke: {
+    onClearPasswords: handler => { clear = handler; },
+    command: async () => { throw new Error('Senha atual incorreta'); }
+  } };
+  const mobileView = { clearPasswords() {} };
+  const start = renderer.indexOf("const passwordForm = document.querySelector('#password-settings');");
+  const end = renderer.indexOf("const sc = window.PokeShortcuts;");
+  vm.runInNewContext(renderer.slice(start, end), { document, window, mobileView, errorText: error => error.message });
+  await elements['pw-remove'].onclick();
+  assert.equal(elements['pw-result'].textContent, 'Senha atual incorreta');
+  for (const id of ['pw-current', 'pw-new', 'pw-confirm']) assert.equal(elements[id].value, '', id);
+  assert.equal(elements['remote-secret'].value, 'rascunho-ficticio', 'o erro ao mexer na senha não apaga o campo remoto');
+  clear();
+  assert.equal(elements['remote-secret'].value, '', 'o bloqueio continua limpando o campo remoto');
 });
