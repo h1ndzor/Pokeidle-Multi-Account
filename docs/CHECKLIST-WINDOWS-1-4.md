@@ -1,12 +1,15 @@
 # Teste no Windows — 1.4.0-beta.1
 
-Yuri, instale o build da beta por cima da 1.3 (sem apagar os dados) e confirme a versão no app. Esta versão junta a segurança das preferências, a fila de avisos revalidada e o resumo de estoque. Nada aqui controla o jogo.
+> **Só com um build 1.4 identificado:** este roteiro vale quando existe um build 1.4 para instalar. O `package.json` desta ponta ainda declara `1.3.0-beta.1`; se o app mostrar a 1.3 (ou outra versão anterior), não há build 1.4 aqui e este teste não se aplica — pare e relate. Downgrade e migração no Windows não foram ensaiados.
+
+Yuri, quando houver o build 1.4, instale-o por cima da 1.3 (sem apagar os dados) e confirme a versão no app. Esta versão junta a segurança das preferências, a fila de avisos revalidada e o resumo de estoque. Nada aqui controla o jogo.
 
 ## 1. Preferências continuam abrindo e salvando
 
 - [ ] Abra o app com os dados que já existiam: contas, senha, bloqueio e opções devem estar como antes.
 - [ ] Mude uma opção em **Ajustes** (por exemplo, um aviso do Windows), feche o app e abra de novo. A mudança deve continuar.
-- [ ] No PowerShell, rode `icacls "$env:APPDATA\PokeIdleMulti\preferences.json"` e anote a saída. **Não envie o conteúdo do arquivo.** O esperado é que só o seu usuário apareça com permissão; se aparecerem outros usuários ou grupos (ex.: `Users`, `Everyone`), relate.
+- [ ] No PowerShell, rode `icacls "$env:APPDATA\PokeIdleMulti\preferences.json"` e anote a saída. **Não envie o conteúdo do arquivo.** No Windows, o modo `0600` vale para POSIX (Linux/macOS); aqui o critério é o acesso efetivo de terceiros. Entradas de administradores (`Administradores`, `Administrator`) e de sistema (`SYSTEM`, `NT SERVICE\...`) são esperadas; relate se houver outros usuários ou grupos com permissão (ex.: `Users`, `Everyone`, `Authenticated Users`) ou qualquer permissão ampla fora de administrador/sistema.
+- [ ] Gere uma cópia de segurança em **Ajustes → Backup → Exportar configurações** e rode `icacls` no arquivo exportado. Se conseguir observar o temporário `preferences.json.<pid>.<...>.tmp` durante um salvamento (ele é trocado pelo arquivo final logo em seguida), rode `icacls` nele também. O mesmo critério vale para a cópia e para o temporário.
 
 ## 2. Rascunho do link/token dos avisos
 
@@ -17,14 +20,16 @@ Yuri, instale o build da beta por cima da 1.3 (sem apagar os dados) e confirme a
 ## 3. Fila de avisos revalidada
 
 - [ ] Com os avisos no celular configurados, use **Testar** e confirme que a mensagem chega ao canal escolhido.
-- [ ] Desligue um tipo de aviso (por exemplo, **Drops raros**) e confira que ele não chega mais; religue depois.
-- [ ] Troque o canal, o chat ou o link/token: avisos que estavam esperando para o destino antigo não devem sair no destino novo. Desligar **Avisos no celular** de uma conta deve impedir os avisos dessa conta.
+- [ ] Desligue um tipo de aviso (por exemplo, **Drops raros**) e confira que os avisos desse tipo que ainda estavam esperando não chegam mais; religue depois. Um pedido já despachado (em trânsito) não é recolhido e ainda pode chegar.
+- [ ] Troque o canal, o chat ou o link/token: avisos que estavam esperando para o destino antigo não devem sair no destino novo. Desligar **Avisos no celular** de uma conta deve impedir os avisos dessa conta que ainda estavam esperando; o que já foi despachado (em trânsito) não é recolhido.
 
 ## 4. Resumo do estoque (a cada 6 h)
 
 - [ ] Em **Ajustes → Avisos no celular**, confira a opção **Resumo do estoque (a cada 6 h)**: ela começa desligada e mostra o aviso de que ainda não há leitura confirmada do estoque no jogo.
 - [ ] Deixe desligada e confira que nenhum resumo é enviado.
 - [ ] Se ligar, espere o período; **não estranhe se nada chegar**, porque a leitura do estoque no jogo ainda não foi confirmada. Se chegar, anote o canal, o horário e o texto. Desligue a opção e reinicie o app para confirmar que ela continua desligada.
+
+**Sobre o período:** o intervalo de 6 h conta a partir do último aceite gravado; depois de uma tentativa que falhou, a nova tentativa espera 10 minutos. Se a gravação falhar, o controle fica só na memória e o resumo pode se repetir depois de reiniciar.
 
 **Se falhar:** mande a versão do app e do Windows, o passo que falhou, a hora aproximada e a mensagem exibida. Se puder, envie uma captura com nomes, endereço e dados de conta ocultos. Não envie senha, código, impressão de pareamento, chave ou o conteúdo de `preferences.json`.
 
