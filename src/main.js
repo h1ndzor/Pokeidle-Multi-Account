@@ -108,6 +108,8 @@ let config = { estritoSites: false, setupDone: setup.completed(fs.existsSync(con
   hunt: { enabled: [true, true, true, true], autoUpdate: true },
   notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, liveEnded: false, estoque: false, kick: true, objetivos: true },
   memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null, reportBounds: null, miniReport: false,
+  // Resumo do estoque a cada 6 h: horário (ms) do último envio por conta, para não repetir após reinício.
+  estoqueResumoAt: [0, 0, 0, 0],
   torreEscolha: [false, false, false, false],
   torreSwap: { enabled: [false, false, false, false] }, passeAuto: [false, false, false, false],
   torreAuto: { enabled: [false, false, false, false], alvo: [10, 10, 10, 10], done: ['', '', '', ''], hour: Array(4).fill(ENTRY_HOUR), remind: [true, true, true, true], remindHour: Array(4).fill(TORRE_REMIND_HOUR) },
@@ -213,6 +215,7 @@ try {
     if (typeof saved.kick.token === 'string' && /^[a-f0-9]{32}$/.test(saved.kick.token)) config.kick.token = saved.kick.token;
   }
   if (Array.isArray(saved.votedAt) && saved.votedAt.length === 4) config.votedAt = saved.votedAt.map(v => Number.isFinite(v) && v > 0 ? v : 0);
+  if (Array.isArray(saved.estoqueResumoAt) && saved.estoqueResumoAt.length === 4) config.estoqueResumoAt = saved.estoqueResumoAt.map(v => Number.isFinite(v) && v > 0 ? v : 0);
   if (Array.isArray(saved.enabled) && saved.enabled.length === 4) config.enabled = saved.enabled.map(v => v !== false);
   if (Array.isArray(saved.muted) && saved.muted.length === 4) config.muted = saved.muted.map(value => value === true);
   if (Array.isArray(saved.browsers) && saved.browsers.length === 4) {
@@ -522,6 +525,13 @@ app.on('before-quit', flushRare);
 const diagnostics = createDiagnostics(appLog);
 const monitor = createMonitor({
   discarded: diagnostics.frames,
+  // Resumo do estoque a cada 6 h (opt-in em Avisos no celular): o último envio fica no preferences.json,
+  // então reiniciar o app antes de 6 h não repete o resumo.
+  estoqueResumo: id => ({
+    ligado: config.remote?.types?.estoqueResumo === true,
+    ultimo: Number.isFinite(config.estoqueResumoAt?.[id]) && config.estoqueResumoAt[id] > 0 ? config.estoqueResumoAt[id] : null,
+    salvar: ts => { config.estoqueResumoAt[id] = ts; try { save(); } catch { /* segue em memória; a próxima conta salva. */ } }
+  }),
   ruleSample: (id,wc,data) => !closing && !gate.locked && accounts[id]?.view?.webContents === wc ? ruleEngine.sample(config.alertRules,id,data,performance.now()) : [],
   ruleForget: id => ruleEngine.interrupt(id),
   recordRare: (id,key)=>{ rare.record(id,key); periodStats.record(id,key,Date.now()); },

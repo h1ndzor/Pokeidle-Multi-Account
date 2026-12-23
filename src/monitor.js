@@ -43,7 +43,9 @@ const memoryLimit = (limitMb, baseline) => Math.max(limitMb, baseline ? Math.rou
 const PLACE_NAMES = { hunt: 'Caçando', centro: 'Centro Pokémon', casa: 'Casa', arena: 'Arena do Boss', torre: 'Torre Eterna',
   mistico: 'Místico', safari: 'Safari', login: 'Tela de login', outro: 'No jogo' };
 
-function createMonitor({ discarded = () => {}, leitoresEstoque, ruleSample = () => [], ruleForget = () => {}, periodSample = () => {}, recordRare = () => {}, accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, diagnose = () => {}, observe = () => {}, disconnect = () => {}, forward = () => {}, muted = () => false, now = Date.now,
+// Resumo do estoque a cada 6 h: estoqueResumo(id) entrega { ligado, ultimo, salvar } com o
+// último envio persistido fora do monitor; padrão desligado (null = comportamento de antes).
+function createMonitor({ discarded = () => {}, leitoresEstoque, estoqueResumo = () => null, ruleSample = () => [], ruleForget = () => {}, periodSample = () => {}, recordRare = () => {}, accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, diagnose = () => {}, observe = () => {}, disconnect = () => {}, forward = () => {}, muted = () => false, now = Date.now,
   every = (fn, ms) => { const t = setInterval(fn, ms); t.unref?.(); return t; }, stop = clearInterval,
   at = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, cancel = clearTimeout }) {
   const estoques = new Map();
@@ -90,11 +92,13 @@ function createMonitor({ discarded = () => {}, leitoresEstoque, ruleSample = () 
   function lerEstoque(id, state) {
     if (!estoques.has(id)) estoques.set(id, criarEstoque(leitoresEstoque));
     const ligado = allowed('estoque') || opt().remote?.types?.estoque === true;
-    const mensagens = estoques.get(id).ler(state.entradaEstoque(), now(), ligado);
+    const mensagens = estoques.get(id).ler(state.entradaEstoque(), now(), ligado, estoqueResumo(id));
     for (const mensagem of mensagens) {
+      // O resumo periódico ("Estoque — …") é um tipo próprio: só no celular e na Atividade, sem notificação no Windows.
+      const doResumo = mensagem.startsWith('Estoque — ');
       const text = 'Conta ' + (id + 1) + ': ' + mensagem;
-      const item = remember(id, 'estoque', text, false, true);
-      if (!item.silenced && allowed('estoque')) notify({ title: 'PokeIdle Multi', body: text, account: id });
+      const item = remember(id, doResumo ? 'estoqueResumo' : 'estoque', text, false, true);
+      if (!doResumo && !item.silenced && allowed('estoque')) notify({ title: 'PokeIdle Multi', body: text, account: id });
     }
   }
 
