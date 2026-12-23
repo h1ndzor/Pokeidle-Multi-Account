@@ -99,7 +99,7 @@
             <button type="button" role="tab" id="tab-log" data-panel="log-panel" title="Registro de erros" aria-label="Registro de erros" aria-controls="log-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="chave"></span><span class="tab-label">Registro de erros</span></button>
             <button type="button" role="tab" id="tab-password" data-panel="password-panel" title="Bloqueio" aria-label="Bloqueio" aria-controls="password-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="escudo"></span><span class="tab-label">Bloqueio</span></button>
             <button type="button" role="tab" id="tab-backup" data-panel="backup-panel" title="Backup" aria-label="Backup" aria-controls="backup-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="escudo"></span><span class="tab-label">Backup</span></button>
-            <button type="button" role="tab" id="tab-mobile" data-panel="mobile-panel" title="Acesso pelo celular (beta, somente leitura)" aria-label="Acesso pelo celular (beta, somente leitura)" aria-controls="mobile-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="tv"></span><span class="tab-label">Celular</span></button>
+            <button type="button" role="tab" id="tab-mobile" data-panel="mobile-panel" title="Acesso pelo celular (beta)" aria-label="Acesso pelo celular (beta)" aria-controls="mobile-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="tv"></span><span class="tab-label">Celular</span></button>
           </div>
           <div class="settings-hint" aria-hidden="true"><kbd>Esc</kbd> para voltar às contas</div>
         </div>
@@ -692,16 +692,18 @@
               </div>
             </section>
             <section id="mobile-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-mobile" tabindex="-1" hidden>
-              <div class="section-head"><h2>Acesso pelo celular (beta, somente leitura)</h2></div>
-              <p class="section-desc" id="mobile-warning">Só leitura. Precisa de senha no app, Tailscale e esta versão beta instalada. O PC precisa ficar ligado e desbloqueado.</p>
+              <div class="section-head"><h2>Acesso pelo celular (beta)</h2></div>
+              <p class="section-desc" id="mobile-warning">Por padrão, só leitura. Se você permitir ações, o celular pode pedir pausar ou retomar a hunt automática e silenciar avisos, sempre com confirmação aqui no PC. Precisa de senha no app, Tailscale e esta versão beta instalada. O PC precisa ficar ligado e desbloqueado.</p>
               <div id="mobile-error" class="status-box error" role="alert"></div>
               <div id="mobile-note" class="status-box" role="status" aria-live="polite"></div>
               <div class="card" id="mobile-status-card">
                 <h3>Configuração do acesso</h3>
                 <p id="mobile-state" class="mobile-state" role="status" aria-live="polite">Indisponível</p>
                 <p id="mobile-reason" class="card-desc"></p>
-                <label class="setting"><span class="setting-text"><strong>Ligar acesso pelo celular</strong><small>O celular só pode consultar as contas.</small></span><input type="checkbox" id="mobile-enabled" class="switch" role="switch" aria-describedby="mobile-enabled-note"></label>
+                <label class="setting"><span class="setting-text"><strong>Ligar acesso pelo celular</strong><small>O celular consulta as contas; ações só se você permitir abaixo, sempre com confirmação no PC.</small></span><input type="checkbox" id="mobile-enabled" class="switch" role="switch" aria-describedby="mobile-enabled-note"></label>
                 <small id="mobile-enabled-note">Confirme no PC para ligar. Se cancelar, o acesso continua desligado. Desligar interrompe o acesso na hora.</small>
+                <label class="setting"><span class="setting-text"><strong>Permitir ações pelo celular</strong><small>Pausar ou retomar a hunt automática e silenciar avisos, uma ação por vez e sempre com confirmação aqui no PC.</small></span><input type="checkbox" id="mobile-actions-enabled" class="switch" role="switch" aria-describedby="mobile-actions-note"></label>
+                <small id="mobile-actions-note">Desligado por padrão. Ligar pede confirmação no PC. Pausas e silêncios são temporários: valem até retomar, reativar ou fechar o app; pertencem ao app e não somem ao desligar o acesso do celular nem ao parar o servidor do celular.</small>
               </div>
               <div class="card" id="mobile-origin-card">
                 <h3>Endereço na rede Tailscale</h3>

@@ -23,6 +23,7 @@ function validCommand(name, value) {
     case 'mobile-revoke-all':
       return value === undefined;
     case 'mobile-set-origin': return validOrigin(value);
+    case 'mobile-actions-opt-in': return typeof value === 'boolean';
     case 'mobile-revoke': return validId(value);
     case 'mobile-pair-approve':
       return !!value && typeof value === 'object' && !Array.isArray(value) &&

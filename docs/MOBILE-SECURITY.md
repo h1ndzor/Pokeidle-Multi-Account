@@ -1,6 +1,6 @@
 # Acesso pelo celular — limites de segurança da beta 1.3
 
-Revisão sobre 53cb38e, apenas leitura. Não habilitar escrita com este protocolo.
+Revisão sobre 53cb38e, apenas leitura. As únicas escritas previstas são as ações nomeadas de [MOBILE-ACTIONS-V1](MOBILE-ACTIONS-V1.md), com opt-in próprio desligado, confirmação no PC e lista fechada; o restante continua somente leitura.
 Ver também [instalação](MOBILE-SETUP.md), [autenticação](MOBILE-AUTH-V1.md)
 e [campos do detalhe](MOBILE-API-V1-1.md).
 

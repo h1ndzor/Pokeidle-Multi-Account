@@ -1,5 +1,5 @@
 'use strict';
-// Tela "Acesso pelo celular (beta, somente leitura)" em Ajustes.
+// Tela "Acesso pelo celular (beta)" em Ajustes.
 // Só formata o estado e conversa com o contrato de administração local
 // (docs/MOBILE-ADMIN-V1.md): nenhum código de pareamento é guardado fora desta
 // tela, nada é registrado em log e todo o texto entra por textContent.
@@ -8,7 +8,7 @@
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.PokeMobileAccess = api;
 })(typeof window !== 'undefined' ? window : globalThis, function () {
-  const WARNING = 'Só leitura. Precisa de senha no app, Tailscale e esta versão beta instalada. O PC precisa ficar ligado e desbloqueado.';
+  const WARNING = 'Por padrão, só leitura. Se você permitir ações, o celular pode pedir pausar ou retomar a hunt automática e silenciar avisos, sempre com confirmação aqui no PC. Precisa de senha no app, Tailscale e esta versão beta instalada. O PC precisa ficar ligado e desbloqueado.';
   const SERVE_WARNING = 'Antes de desligar, bloquear ou sair, encerre o Serve no terminal com Ctrl+C.';
   const ORIGIN_HINT = 'Use https://maquina.rede.ts.net sem barra no final.';
   const PAIR_SECONDS = 90;
@@ -101,7 +101,8 @@
       origin: typeof s.origin === 'string' && s.origin.length <= 267 ? s.origin : '',
       port,
       devices,
-      pair: pairOf(s.pair)
+      pair: pairOf(s.pair),
+      actions: s.actions === true
     };
   }
 
@@ -177,6 +178,7 @@
     const get = id => document.getElementById(id);
     const e = {
       state: get('mobile-state'), reason: get('mobile-reason'), enabled: get('mobile-enabled'),
+      actionsEnabled: get('mobile-actions-enabled'),
       origin: get('mobile-origin'), originApply: get('mobile-origin-apply'),
       originCurrent: get('mobile-origin-current'), suggested: get('mobile-suggested'),
       check: get('mobile-check'), checkStatus: get('mobile-check-status'),
@@ -452,6 +454,10 @@
         e.enabled.disabled = !admin || busy.has('toggle');
         if (!busy.has('toggle')) e.enabled.checked = status ? status.enabled === true : summaryEnabled;
       }
+      if (e.actionsEnabled) {
+        e.actionsEnabled.disabled = !admin || busy.has('actions');
+        if (!busy.has('actions')) e.actionsEnabled.checked = status ? status.actions === true : false;
+      }
       if (e.origin) e.origin.disabled = !admin;
       if (e.originApply) e.originApply.disabled = !admin || busy.has('origin');
       if (e.check) e.check.disabled = !admin || status === null || checkInFlight;
@@ -543,6 +549,13 @@
         wanted ? 'Acesso ligado. O servidor local está em 127.0.0.1; o celular ainda precisa do endereço HTTPS e do Serve.'
           : 'Acesso desligado. O pareamento e os aparelhos foram apagados.');
     }
+    function toggleActions() {
+      if (!isAdmin() || busy.has('actions') || !e.actionsEnabled) return;
+      const wanted = e.actionsEnabled.checked;
+      void actionStatus('actions', 'mobile-actions-opt-in', wanted,
+        wanted ? 'Ações permitidas. Cada pedido do celular ainda pede sua confirmação aqui no PC.'
+          : 'Ações pelo celular desligadas. Nenhum pedido novo será aceito.');
+    }
 
     async function runCheck() {
       if (!isAdmin() || !status || checkInFlight) return;
@@ -575,6 +588,7 @@
     }
 
     if (e.enabled) e.enabled.onchange = toggle;
+    if (e.actionsEnabled) e.actionsEnabled.onchange = toggleActions;
     if (e.originApply) e.originApply.onclick = applyOrigin;
     if (e.origin) e.origin.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); applyOrigin(); } };
     if (e.check) e.check.onclick = () => { void runCheck(); };

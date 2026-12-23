@@ -6,6 +6,7 @@ const { resolve } = require('./update-channel');
 const { createMobileServer } = require('./mobile-server');
 const { createMobileAuth } = require('./mobile-auth');
 const { createMobileAudit } = require('./mobile-audit');
+const { createMobileActions } = require('./mobile-actions');
 const { buildMobileSnapshot, createMobileEvents } = require('./mobile-snapshot');
 
 const cancelled = 'Operação cancelada.';
@@ -14,10 +15,13 @@ const short = id => id.slice(0, 12);
 
 // Fachada local inerte. Só start, após consentimento nativo, cria a sessão.
 function createMobileController({ version, packaged, gate, epoch, closing, config, save,
-  confirm, appLog, sources, makeServer = createMobileServer, inspectServe = checkServe }) {
+  confirm, appLog, sources, actionCheck = () => false, actionApply = () => false,
+  makeServer = createMobileServer, inspectServe = checkServe }) {
   const available = packaged === true && resolve(undefined, version) === 'beta';
   const pref = config.mobileAccess;
   pref.enabled = false;
+  // Um único diálogo nativo de ação em voo, inclusive entre sessões/paradas.
+  const dialogSlot = { busy: false };
   let session = null, revision = 0, checking = false;
 
   function stop() {
@@ -25,6 +29,7 @@ function createMobileController({ version, packaged, gate, epoch, closing, confi
     pref.enabled = false;
     const old = session;
     session = null;
+    old?.actions.cancel();
     old?.events.stop();
     // close desabilita a autorização e destrói os sockets antes de retornar.
     if (old) void old.server.close();
@@ -47,20 +52,30 @@ function createMobileController({ version, packaged, gate, epoch, closing, confi
     return { ...state, origin: pref.origin, port: session?.port ?? null,
       devices: auth ? auth.list().map(({ deviceId, issuedAt, lastUsedAt, expiresAt }) =>
         ({ id: short(deviceId), issuedAt, lastUsedAt, expiresAt })) : [],
-      pair: auth?.localPair() ?? null };
+      pair: auth?.localPair() ?? null, actions: config.mobileActionsEnabled === true };
   }
 
   async function start(current) {
     if (session || !validOrigin(pref.origin)) throw Error('Confira a origem HTTPS e se o acesso já está ligado.');
     const origin = pref.origin;
-    await ask('Ligar o acesso de leitura pelo celular?', origin, current);
+    await ask('Ligar o acesso pelo celular?', origin + (config.mobileActionsEnabled === true
+      ? '\n\nO celular poderá consultar as contas e pedir ações permitidas (pausar ou retomar a hunt automática e silenciar avisos). Cada ação ainda pede sua confirmação aqui no PC.'
+      : '\n\nO celular só poderá consultar as contas; ações pelo celular estão desligadas.'), current);
     if (!current() || session || origin !== pref.origin) throw Error(cancelled);
     const audit = createMobileAudit({ appLog });
-    const auth = createMobileAuth({ origin, audit });
+    let actions = null;
+    const auth = createMobileAuth({ origin, audit,
+      onDeviceLost: id => { actions?.cancelForDevice?.(id); } });
     const events = createMobileEvents({ config: () => config, now: Date.now });
     const s = { origin, auth, events, epoch: epoch(), port: null };
+    actions = s.actions = createMobileActions({
+      enabled: () => pref.enabled === true && config.mobileActionsEnabled === true,
+      active: () => live(s), audit, confirm,
+      check: (action, account) => actionCheck(action, account),
+      apply: (action, account) => actionApply(action, account), dialogSlot
+    });
     try {
-      s.server = makeServer({ origin, auth, audit,
+      s.server = makeServer({ origin, auth, audit, actions: s.actions,
         state: () => {
           if (!live(s)) throw Error(cancelled);
           return { locked: false, generation: s.epoch };
@@ -124,6 +139,23 @@ function createMobileController({ version, packaged, gate, epoch, closing, confi
       if (!current()) throw Error(cancelled);
       return status();
     }
+    if (name === 'mobile-actions-opt-in') {
+      if (value === (config.mobileActionsEnabled === true)) return status();
+      if (value === false) {
+        const previous = config.mobileActionsEnabled;
+        config.mobileActionsEnabled = false;
+        try { save(); } catch { config.mobileActionsEnabled = previous; throw Error('Não foi possível salvar a opção de ações.'); }
+        session?.actions?.cancel('action-off');
+        return status();
+      }
+      await ask('Permitir ações pelo celular?',
+        'O celular poderá pedir pausar ou retomar a hunt automática e silenciar avisos. Cada ação ainda pede sua confirmação aqui no PC. Nada é ligado sozinho.', current);
+      if (!current() || !available) throw Error(cancelled);
+      const previous = config.mobileActionsEnabled;
+      config.mobileActionsEnabled = true;
+      try { save(); } catch { config.mobileActionsEnabled = previous; throw Error('Não foi possível salvar a opção de ações.'); }
+      return status();
+    }
     if (!summary().enabled) throw Error('Ligue o acesso pelo celular primeiro.');
     const { auth } = session;
     if (name === 'mobile-pair-open') {
@@ -134,7 +166,10 @@ function createMobileController({ version, packaged, gate, epoch, closing, confi
       if (!pending || short(pending.deviceId) !== value.id || pending.fingerprint !== value.fingerprint)
         throw Error(expired);
       if (value.approve) {
-        await ask('Autorizar leitura neste celular?', 'Confira se o celular mostra a mesma impressão: ' + pending.fingerprint, current);
+        await ask('Autorizar este celular?', 'Confira se o celular mostra a mesma impressão: ' + pending.fingerprint +
+          (config.mobileActionsEnabled === true
+            ? '. O celular poderá consultar as contas e pedir ações permitidas (pausar ou retomar a hunt automática e silenciar avisos), sempre com confirmação aqui no PC.'
+            : '. O celular só poderá consultar as contas; ações pelo celular estão desligadas.'), current);
         if (!current() || !auth.decide(pending.deviceId, true)) throw Error(expired);
       } else auth.decide(pending.deviceId, false);
     } else if (name === 'mobile-revoke') {

@@ -131,6 +131,8 @@ let config = { estritoSites: false, setupDone: setup.completed(fs.existsSync(con
   // Última versão cujas novidades a pessoa já viu (Ajustes → Sobre). Vazia na primeira execução; fica de fora do backup.
   seenVersion: '',
   mobileAccess: mobilePolicy.preferences(),
+  // Ações pelo celular: opt-in próprio, desligado por padrão e fora do backup.
+  mobileActionsEnabled: false,
   // Vigia da live da Kick (script no Firefox): só para a conta que usa os bônus da Kick.
   kick: { priorityEnabled: false, priority: [], enabled: false, account: 3, autoSwitch: true, autoReload: true, dailyReward: true, token: '' },
   remote: { channel: 'off', secret: '', chat: '', types: { ...REMOTE_DEFAULT_TYPES } } };
@@ -145,6 +147,7 @@ try {
   if (shortcuts.valid(saved.shortcuts)) config.shortcuts = saved.shortcuts;
   if (channels.valid(saved.updateChannel)) config.updateChannel = saved.updateChannel;
   config.mobileAccess = mobilePolicy.preferences(saved.mobileAccess);
+  config.mobileActionsEnabled = saved.mobileActionsEnabled === true;
   config.appearance = appearanceOf(saved.appearance);
   config.rail = normalizeRail(saved.rail);
   config.focusColumn = normalizeRail(saved.focusColumn);
@@ -518,6 +521,8 @@ const remote = createRemoteAlerts({
   fetch: (url, init) => net.fetch(url, init),
   changed: () => publish()
 });
+// Travas temporárias das ações do celular: só memória, não mudam preferências.
+const mobileHolds = require('./mobile-actions').createMobileHolds();
 const periodStats = periods.open(path.join(app.getPath('userData'),'period-stats.json'),fs);
 const summaries = periods.dispatcher({
   store: periodStats, config: () => config,
@@ -588,7 +593,8 @@ const monitor = createMonitor({
     mobile.forward({ account, type, at });
     remote.forward({ type, account, text: out.text, title: out.title, confirmar });
   },
-  muted: (account, type) => quietHolds(account, type, ...alertChannels(account, type))
+  muted: (account, type) => quietHolds(account, type, ...alertChannels(account, type)) ||
+    (type !== 'shiny' && mobileHolds.muted(account))
 });
 const objectiveAlerts = createObjectiveAlerts({ tasks: () => config.objectives.tasks, now: Date.now, notify: text => monitor.alert(null, 'objetivos', text) });
 // Não persistir autorização nem incluir no backup. Consultar só as contas em uso.
@@ -652,9 +658,21 @@ const passe = createPasse({
     if (ids.length) monitor.remind(`🎟 Passe de hoje ainda não pego (o dia vira à meia-noite e a trilha volta ao Dia 1): ${ids.map(i => config.names[i]).join(', ')}`, ids);
   }
 });
+// Ações do celular: condição confiável e efeito síncrono. A pausa/silêncio vale só
+// até retomar/reativar ou fechar o app; não mexe em preferências nem no jogo.
+// A ponte isola falhas de atualização visual depois do ponto de efetivação.
+const mobileHost = require('./mobile-action-host').createMobileActionHost({
+  getConfig: () => config, getAccounts: () => accounts, getGate: () => gate,
+  isClosing: () => closing, isChanging: id => changingAccounts.has(id), holds: mobileHolds,
+  getExecutor: () => huntExecutor, getMotor: () => huntMotor,
+  observe: id => observeAutoHunt(id), publish: () => publish(),
+  report: () => appLog.warn('celular', 'Falha ao atualizar a tela depois de uma ação do celular.')
+});
 const mobile = require('./mobile-controller').createMobileController({
   version: app.getVersion(), packaged: app.isPackaged, gate, epoch: () => lockEpoch,
   closing: () => closing || restartingForBackup, config, save, appLog,
+  actionCheck: (action, account) => mobileHost.check(action, account),
+  actionApply: (action, account) => mobileHost.apply(action, account),
   confirm: async (message, detail) => (await dialog.showMessageBox(win, {
     type: 'question', title: 'Acesso pelo celular', message, detail,
     buttons: ['Cancelar', 'Confirmar'], defaultId: 0, cancelId: 0, noLink: true
@@ -1127,15 +1145,18 @@ const huntMotor = huntV2.criar({
   alert:(id,text)=>monitor.alert(id,'reminders',text)
 });
 function huntSample(i) {
-  const enabled = config.autoHunt[i], account = accounts[i], pref = config.schedules[i];
+  const held = mobileHolds.paused(i);
+  // `enabled` é a preferência local; a pausa do celular vai à parte em
+  // `suspended` para não ser confundida com o desligamento que reconhece falha.
+  const enabled = !!config.autoHunt[i], account = accounts[i], pref = config.schedules[i];
   const wc = account?.view?.webContents;
   const v2 = config.huntV2[i].pref;
-  const active = (enabled || v2.sugerirHunt) && !closing && config.enabled[i] && i < config.accountCount &&
+  const active = (enabled || v2.sugerirHunt) && !held && !closing && config.enabled[i] && i < config.accountCount &&
     !!wc && !wc.isDestroyed() && !changingAccounts.has(i);
   const sample = active ? gameStates.get(i)?.autoHuntSnapshot() : null;
   return {
-    ...sample, enabled, active, wc, base:config.url, attempts:config.huntAttempts[i],
-    switchEnabled:enabled && v2.sugerirHunt && v2.modo === 'trocar' && config.hunt.enabled[i] && hunt.loaded(i),
+    ...sample, enabled, suspended: held, active, wc, base:config.url, attempts:config.huntAttempts[i],
+    switchEnabled:enabled && !held && v2.sugerirHunt && v2.modo === 'trocar' && config.hunt.enabled[i] && hunt.loaded(i),
     document:account?.huntDocument, locked:gate.locked,
     expanded: selected === i, inSchedule: !pref.enabled || schedule.inside(pref, new Date()),
     towerPending: active && (torreSwap.busy(i) || torreAuto.busy(i) || choiceRunner.blocked(i) ||
@@ -1317,7 +1338,7 @@ function createAccount(i) {
       // "Não incomodar": em vez da notificação, o aviso fica na Atividade, marcado como silenciado (o alerta da saúde só sai no Windows).
       notify: message => {
         if (accounts[i] !== account) return;
-        if (quietHolds(i, 'quedas', config.alerts !== false && config.accountAlerts.windows[i] !== false, false)) monitor.held(i, 'quedas', '⚠️ ' + message);
+        if (quietHolds(i, 'quedas', config.alerts !== false && config.accountAlerts.windows[i] !== false, false) || mobileHolds.muted(i)) monitor.held(i, 'quedas', '⚠️ ' + message);
         else showNotification(config.names[i] + ' precisa de atenção', message, i, true);
       },
       log: (kind, text, detail) => appLog[kind === 'falha' ? 'error' : 'info']('conta', number + (kind === 'falha' ? ': ' + text + (detail ? ' (' + detail + ')' : '') : ' voltou: ' + text)),

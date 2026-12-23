@@ -3,6 +3,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { decide, validSlug } = require('../src/auto-hunt');
 const { createGameState } = require('../src/game-watch');
+const { createExecutor } = require('../src/hunt-executor');
+const flush = () => new Promise(resolve => setImmediate(resolve));
 const safe = { enabled:true, active:true, inSchedule:true, online:true, place:'centro',
   slug:'rota-1', xp:0, ready:true, supplies:true, access:true, clear:true };
 function clock() {
@@ -151,6 +153,7 @@ test('main e vigia: Centro sem XP exige origem autorizada, sem destino na interf
     torreSwap:{busy:idle},
     huntV2:require('../src/hunt-v2'),save:idle,autoHunt:require('../src/auto-hunt'), config, closing:false, changingAccounts:new Set(),
     gameStates:new Map([[0,game]]),gate:{locked:false},selected:null,schedule:{inside:idle},
+    mobileHolds:require('../src/mobile-actions').createMobileHolds(),
     torreAuto:{occupied:idle,busy:idle,dayState:()=> 'desconhecida'},choiceRunner:{blocked:idle},
     recovery:[],passe:{summary:idleView},ultra:{summary:idleView},sniper:{state:idleView,cockpitOpen:idle},hunt:{state:idleView}
   };
@@ -174,4 +177,71 @@ test('main e vigia: Centro sem XP exige origem autorizada, sem destino na interf
   ctx.gate.locked=false;
   config.schedules[0].enabled=config.torreAuto.enabled[0]=false;
   assert.match(read().reason,/Aguardando/);
+  // Pausa temporária do celular: fica suspenso sem parecer desligado; retomar volta ao normal.
+  ctx.mobileHolds.pause(0);
+  const paused = read();
+  assert.deepEqual([paused.enabled, /Pausado pelo celular/.test(paused.reason)], [true, true]);
+  assert.equal(config.autoHunt[0], true);
+  assert.equal(ctx.mobileHolds.resume(0), true);
+  assert.match(read().reason,/Aguardando/);
+});
+
+test('pausa temporária preserva falha, tentativas e bloqueio; só desligar local reconhece', () => {
+  let memory = { attempts: [100, 200], used: true, failed: true };
+  const run = (now, patch) => {
+    const s = { ...safe, frameAt: now, readAt: now, placeFor: 300000, memory, ...patch };
+    const before = structuredClone(s);
+    const d = decide(s, now);
+    assert.deepEqual(s, before);
+    memory = d.memory;
+    return d;
+  };
+  let d = run(2000, { suspended: true });
+  assert.deepEqual([d.action, d.memory.failed, d.memory.attempts], ['cancelar', true, [100, 200]]);
+  d = run(2001, { suspended: false });
+  assert.equal(d.action, 'pausar');
+  assert.match(d.reason, /Falha no retorno/);
+  assert.deepEqual([d.memory.failed, d.memory.attempts], [true, [100, 200]]);
+  // Desligar localmente continua sendo o reconhecimento explícito, mesmo suspenso.
+  d = run(2002, { suspended: true, enabled: false });
+  assert.match(d.reason, /Desligado/);
+  assert.equal(d.memory.failed, false);
+});
+
+test('executor real: pausa móvel não apaga falha; só o desligamento local libera', async () => {
+  let at = 1000000;
+  const wc = {
+    url: 'https://pokeidle.io/', mainFrame: {},
+    isDestroyed: () => false, getURL() { return this.url; }, isLoadingMainFrame: () => false,
+    loadURL() { return Promise.reject(new Error('falha')); },
+    reload() {}, reloadIgnoringCache() {},
+    executeJavaScriptInIsolatedWorld: () => Promise.resolve(true)
+  };
+  const sample = { enabled: true, suspended: false, active: true, inSchedule: true, online: true,
+    place: 'centro', placeFor: 300000, enteredAt: 0, connection: Symbol(), document: Symbol(),
+    slug: 'rota-1', base: 'https://pokeidle.io/', wc, attempts: [at - 1000, at - 2000], graceMs: 1,
+    xp: 10, readAt: at, frameAt: at, switchEnabled: false };
+  const e = createExecutor({ now: () => at, read: () => ({ ...sample }),
+    persist() {}, note() {} });
+  const tick = patch => {
+    at += 10; Object.assign(sample, { readAt: at, frameAt: at }, patch);
+    return e.observe(0);
+  };
+  tick(); // primeira amostra inicia a espera
+  tick(); // reserva o retorno; a navegação falha
+  await flush();
+  assert.equal(e.available(0), false, 'a falha bloqueia a conta');
+  // Pausa do celular: segue bloqueada, sem reconhecer a falha nem limpar tentativas.
+  for (let n = 0; n < 2; n++) {
+    tick({ suspended: true });
+    assert.equal(e.available(0), false);
+  }
+  // Retomar não libera a proteção.
+  const resumed = tick({ suspended: false });
+  assert.equal(resumed.paused, true);
+  assert.match(resumed.reason, /Confira e desligue\/ligue/);
+  assert.equal(e.available(0), false);
+  // Só o desligamento local reconhece.
+  tick({ enabled: false });
+  assert.equal(e.available(0), true);
 });
