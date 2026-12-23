@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { classifyStart, createPreferencesGuard, uniqueCopyName } = require('../src/preferences-guard');
+const { classifyStart, startRead, isAbsent, validRoot, createPreferencesGuard, uniqueCopyName } = require('../src/preferences-guard');
 
 test('arquivo ausente é primeira execução: gravações liberadas, nada para preservar', () => {
   assert.deepEqual(classifyStart({ exists: false, readable: false, valid: false }),
@@ -74,4 +74,69 @@ test('sem carimbo o nome continua utilizável e exclusivo', () => {
 
 test('base sem extensão ainda gera nome de arquivo completo', () => {
   assert.equal(uniqueCopyName('preferences', 'x', () => false), 'preferences.quebrado-x.json');
+});
+
+test('consulta de existência que falhou não é ausência: só ENOENT confirma', () => {
+  // existsSync devolve false sem dizer o motivo; a leitura direta diferencia. EIO, EACCES e EISDIR são
+  // arquivo presente que não pôde ser lido — sobrescrever nesses casos apagaria o original.
+  assert.equal(isAbsent({ code: 'ENOENT' }), true);
+  assert.equal(isAbsent({ code: 'EIO' }), false);
+  assert.equal(isAbsent({ code: 'EACCES' }), false);
+  assert.equal(isAbsent({ code: 'EISDIR' }), false);
+  assert.equal(isAbsent(undefined), false);
+});
+
+test('erro passageiro de leitura suspende e não vira primeira execução', () => {
+  const result = startRead({ error: Object.assign(Error('falhou'), { code: 'EIO' }) });
+  assert.deepEqual({ outcome: result.outcome, reason: result.reason, preserve: result.preserve, exists: result.exists },
+    { outcome: 'suspended', reason: 'unreadable', preserve: false, exists: true });
+});
+
+test('ENOENT da leitura direta é a única primeira execução', () => {
+  const result = startRead({ error: Object.assign(Error('não tem'), { code: 'ENOENT' }) });
+  assert.deepEqual({ outcome: result.outcome, reason: result.reason, preserve: result.preserve, exists: result.exists },
+    { outcome: 'first-run', reason: '', preserve: false, exists: false });
+});
+
+test('leitura normal devolve o objeto lido', () => {
+  const result = startRead({ raw: '{"names":["Ana","Bia","Cris","Duda"]}' });
+  assert.equal(result.outcome, 'normal');
+  assert.equal(result.preserve, false);
+  assert.deepEqual(result.saved, { names: ['Ana', 'Bia', 'Cris', 'Duda'] });
+});
+
+test('raiz que não é objeto (lista, literal, null) não é preferência válida', () => {
+  assert.equal(validRoot({}), true);
+  assert.equal(validRoot([]), false);
+  assert.equal(validRoot(null), false);
+  assert.equal(validRoot('texto'), false);
+  assert.equal(validRoot(42), false);
+  for (const raw of ['[]', 'null', '"texto"', '42']) {
+    const result = startRead({ raw });
+    assert.deepEqual({ outcome: result.outcome, reason: result.reason, preserve: result.preserve },
+      { outcome: 'suspended', reason: 'invalid', preserve: true }, 'raiz ' + raw + ' não pode ser aplicada como preferência');
+  }
+});
+
+test('raiz quebrada continua com motivo próprio e pede cópia', () => {
+  const result = startRead({ raw: '{' });
+  assert.deepEqual({ outcome: result.outcome, reason: result.reason, preserve: result.preserve },
+    { outcome: 'suspended', reason: 'invalid', preserve: true });
+});
+
+test('último nome livre (-99) ainda é devolvido', () => {
+  const taken = new Set(['preferences.quebrado-x.json']);
+  for (let n = 2; n < 99; n++) taken.add('preferences.quebrado-x-' + n + '.json');
+  assert.equal(uniqueCopyName('preferences.json', 'x', name => taken.has(name)), 'preferences.quebrado-x-99.json');
+});
+
+test('esgotados os nomes de cópia, devolve nada em vez do nome ocupado', () => {
+  const taken = new Set(['preferences.quebrado-x.json']);
+  for (let n = 2; n < 100; n++) taken.add('preferences.quebrado-x-' + n + '.json');
+  assert.equal(uniqueCopyName('preferences.json', 'x', name => taken.has(name)), null);
+});
+
+test('a guarda repassa a falta de nome da cópia', () => {
+  const guard = createPreferencesGuard({ stamp: 'x', exists: () => true });
+  assert.equal(guard.copyName(), null);
 });

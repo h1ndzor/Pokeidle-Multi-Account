@@ -58,7 +58,7 @@ const { autoUpdater: applicationUpdater } = require('electron-updater');
 const channels = require('./update-channel');
 const mobilePolicy = require('./mobile-policy');
 const { createUpdates } = require('./app-updates');
-const { classifyStart, createPreferencesGuard } = require('./preferences-guard');
+const { startRead, createPreferencesGuard } = require('./preferences-guard');
 const { flushWithLimit } = require('./session-flush');
 const { createUpdateMarker } = require('./update-marker');
 let updates;
@@ -133,21 +133,30 @@ let config = { estritoSites: false, setupDone: setup.completed(fs.existsSync(con
   // Vigia da live da Kick (script no Firefox): só para a conta que usa os bônus da Kick.
   kick: { priorityEnabled: false, priority: [], enabled: false, account: 3, autoSwitch: true, autoReload: true, dailyReward: true, token: '' },
   remote: { channel: 'off', secret: '', chat: '', types: { ...REMOTE_DEFAULT_TYPES } } };
+// Padrões de fábrica congelados antes de qualquer atribuição do arquivo: a redefinição explícita ("começar com
+// os padrões") volta para esta cópia de verdade, e não para a meia carga que a abertura pode ter aplicado antes
+// de falhar.
+const factoryConfig = structuredClone(config);
 const bools = (value, fallback) => (Array.isArray(value) && value.length === 4 ? value.map(v => (typeof v === 'boolean' ? v : fallback)) : null);
 const isOrder = value => Array.isArray(value) && value.length === 4 && [0, 1, 2, 3].every(id => value.includes(id));
 const NOTIFY_KEYS = Object.keys(config.notify);
 const MEMORY_LIMITS = [400, 500, 600, 800, 1000], MEMORY_HOURS = [0, 0.5, 1, 2, 4, 6, 8, 12, 24];
-// Guarda das preferências (robustez): só arquivo AUSENTE é primeira execução. Arquivo presente que não lê
-// (permissão, pasta) ou que não é um JSON válido não vira "valores padrão": as gravações automáticas ficam
-// suspensas, o original é preservado numa cópia local nova, exclusiva e restrita (0600) quando dá para lê-lo,
-// e a abertura pergunta se a pessoa quer começar com os padrões. Sem a guarda, um JSON truncado do disco seria
-// substituído em silêncio pela primeira gravação.
+// Guarda das preferências (robustez): só ausência CONFIRMADA (ENOENT na leitura direta) é primeira execução.
+// A consulta de existência não serve para decidir — devolve false tanto para ausência quanto para erro
+// passageiro de consulta, e esse false viraria "primeira execução", autorizando a primeira gravação a
+// substituir o original. Arquivo presente que não lê (permissão, pasta) ou que não é um JSON válido com raiz
+// objeto (uma lista não é preferência) não vira "valores padrão": as gravações automáticas ficam suspensas, o
+// original é preservado numa cópia local nova, exclusiva e restrita (0600) quando dá para lê-lo, e a abertura
+// pergunta se a pessoa quer começar com os padrões. Sem a guarda, um JSON truncado do disco seria substituído
+// em silêncio pela primeira gravação.
 const prefsFolder = path.dirname(configPath);
 const prefsGuard = createPreferencesGuard({ stamp: localStamp(Date.now()), exists: nome => fs.existsSync(path.join(prefsFolder, nome)) });
 let prefsRefusalLogged = false;
 let saved = {}, savedRaw = null, prefsErro = null;
-// Preserva o original e suspende as gravações automáticas. A cópia é nova e exclusiva e nasce restrita (0600;
-// no Windows vale a ACL equivalente do usuário). A cópia que falha não derruba a suspensão.
+// Preserva o original e suspende as gravações automáticas. A cópia é nova e exclusiva (criação com 'wx':
+// consultar e depois escrever não reserva o nome) e nasce restrita (0600; no Windows vale a ACL equivalente do
+// usuário). Sem nome livre ou com colisão, a cópia falha sozinha e nada é substituído; a suspensão não depende
+// da cópia.
 function suspendPreferences(reason, raw, warning) {
   prefsGuard.suspend(reason);
   saved = {};
@@ -155,17 +164,20 @@ function suspendPreferences(reason, raw, warning) {
   if (raw !== null) {
     try {
       const copy = path.join(prefsFolder, prefsGuard.copyName());
-      fs.writeFileSync(copy, raw, { mode: 0o600 });
+      if (!copy) throw Error('nenhum nome de cópia livre');
+      fs.writeFileSync(copy, raw, { mode: 0o600, flag: 'wx' });
       extra = ' O original foi preservado em ' + path.basename(copy) + '.';
     } catch (copyError) { extra = ' A cópia de preservação falhou (' + describe(copyError) + ').'; }
   }
   appLog.error('preferencias', warning + extra + ' Gravações automáticas suspensas.');
 }
-const prefsExists = fs.existsSync(configPath);
-if (prefsExists) { try { savedRaw = fs.readFileSync(configPath, 'utf8'); } catch (error) { prefsErro = error; } }
-let prefsValid = false;
-if (savedRaw !== null) { try { saved = JSON.parse(savedRaw); prefsValid = true; } catch { prefsValid = false; } }
-const prefsLoad = classifyStart({ exists: prefsExists, readable: savedRaw !== null, valid: prefsValid });
+// Leitura direta com motivo: o resultado inteiro vai para a decisão pura (startRead), que só trata como
+// primeira execução o ENOENT confirmado.
+const prefsRead = (() => { try { return { raw: fs.readFileSync(configPath, 'utf8') }; } catch (error) { return { error }; } })();
+const prefsLoad = startRead(prefsRead);
+if (prefsLoad.saved !== undefined) saved = prefsLoad.saved;
+if ('raw' in prefsRead) savedRaw = prefsRead.raw;
+else if (prefsLoad.exists) prefsErro = prefsRead.error; // presente e não leu: o motivo vai para o registro
 if (prefsLoad.outcome === 'suspended') suspendPreferences(prefsLoad.reason, prefsLoad.preserve ? savedRaw : null,
   prefsLoad.reason === 'unreadable' ? 'O preferences.json não pôde ser lido' + (prefsErro ? ' (' + describe(prefsErro) + ')' : '') + '.' : 'O preferences.json não é um JSON válido.');
 // Na primeira execução (arquivo ausente) as atribuições nem rodam: a memória já nasce com os padrões, como antes.
@@ -917,13 +929,52 @@ function save() {
     if (!prefsRefusalLogged) { prefsRefusalLogged = true; appLog.error('preferencias', 'Gravação recusada porque a leitura das preferências falhou na abertura. Nada foi gravado; a mudança fica só nesta sessão.'); }
     throw Error('As preferências não puderam ser lidas na abertura; as gravações automáticas estão suspensas e nada foi gravado.');
   }
+  // Temporário novo, exclusivo e restrito (0600) desde a criação: o .tmp fixo seria reaproveitado entre
+  // gravações e, sem modo explícito, herdaria a restrição anterior. A criação com wx recusa caminho ocupado:
+  // consultar e depois escrever não reserva o nome.
   try {
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
-    const temporary = `${configPath}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(backup.pin({ ...config, mobileAccess: config.mobileAccess?.origin ? mobilePolicy.preferences(config.mobileAccess) : undefined, autoHunt: undefined, performanceProfile: profiles.active(config) }), null, 2));
+    let temporary = '';
+    for (let attempt = 0; attempt < 100 && !temporary; attempt++) {
+      const candidate = `${configPath}.tmp-${crypto.randomBytes(8).toString('hex')}`;
+      try {
+        const descriptor = fs.openSync(candidate, 'wx', 0o600);
+        fs.closeSync(descriptor);
+        temporary = candidate;
+      } catch (error) { if (error?.code !== 'EEXIST') throw error; }
+    }
+    if (!temporary) throw Error('nenhum nome de temporário livre');
+    fs.writeFileSync(temporary, JSON.stringify(backup.pin({ ...config, mobileAccess: config.mobileAccess?.origin ? mobilePolicy.preferences(config.mobileAccess) : undefined, autoHunt: undefined, performanceProfile: profiles.active(config) }), null, 2), { mode: 0o600 });
     fs.renameSync(temporary, configPath);
     config.performanceProfile = profiles.active(config);
-  } catch (error) { appLog.error('preferencias', 'Não foi possível salvar as preferências: ' + describe(error)); throw error; }
+  } catch (error) {
+    appLog.error('preferencias', 'Não foi possível salvar as preferências: ' + describe(error));
+    throw error;
+  }
+}
+// Temporário novo, exclusivo e restrito (0600) desde a criação; a criação com wx recusa caminho ocupado.
+// Usado pela redefinição explícita das preferências (o save traz a mesma lógica inline, autossuficiente).
+function exclusiveTemp(target) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const candidate = `${target}.tmp-${crypto.randomBytes(8).toString('hex')}`;
+    try {
+      const descriptor = fs.openSync(candidate, 'wx', 0o600);
+      fs.closeSync(descriptor);
+      return candidate;
+    } catch (error) { if (error?.code !== 'EEXIST') throw error; }
+  }
+  throw Error('nenhum nome de temporário livre');
+}
+// O conteúdo exatamente como o app grava as preferências (a mesma serialização do save, com o pin do backup).
+function preferenceText(source) {
+  return JSON.stringify(backup.pin({ ...source, mobileAccess: source.mobileAccess?.origin ? mobilePolicy.preferences(source.mobileAccess) : undefined, autoHunt: undefined, performanceProfile: profiles.active(source) }), null, 2);
+}
+// Escreve `target` de uma vez: temporário exclusivo ao lado e troca por rename no fim. Falhando, o temporário
+// sai e o destino continua como estava.
+function writeAtomic(target, text) {
+  const temporary = exclusiveTemp(target);
+  try { fs.writeFileSync(temporary, text, { mode: 0o600 }); fs.renameSync(temporary, target); }
+  catch (error) { try { fs.rmSync(temporary, { force: true }); } catch { /* fica para a próxima limpeza */ } throw error; }
 }
 // Pasta de Downloads para o diálogo de salvar o backup; se o sistema não a informa, o diálogo recebe só o nome do arquivo.
 function downloadsFolder() { try { return app.getPath('downloads'); } catch { return ''; } }
@@ -1555,12 +1606,48 @@ async function offerPreferencesReset() {
       detail: 'Começar com os padrões guarda o arquivo atual numa cópia ao lado e recria as preferências do zero; os logins das contas não são tocados. Você também pode fechar o app e recuperar o arquivo por conta própria.',
       buttons: ['Começar com os padrões', 'Deixar como está'], defaultId: 1, cancelId: 1 });
     if (answer.response !== 0) { appLog.info('preferencias', 'Começar com os padrões não foi confirmado; as gravações continuam suspensas.'); return; }
-    try { fs.renameSync(configPath, path.join(prefsFolder, prefsGuard.copyName())); }
-    catch (error) { appLog.error('preferencias', 'Não foi possível guardar o arquivo atual ao redefinir (' + describe(error) + '). Nada mudou.'); return; }
+    try { if (!fs.statSync(configPath).isFile()) throw Error('o objeto no lugar das preferências não é um arquivo regular'); }
+    catch (error) { appLog.error('preferencias', 'Redefinição recusada: não dá para guardar o objeto do lugar como cópia (' + describe(error) + '). Nada mudou.'); return; }
+    const copy = path.join(prefsFolder, prefsGuard.copyName());
+    let substitute = '';
+    try {
+      if (!copy) throw Error('nenhum nome de cópia livre');
+      // Reserva o nome da cópia com criação exclusiva; o placeholder vazio vira a cópia no rename. Sem esta
+      // reserva, consultar e depois renomear não impede a substituição de um destino que se ocupou entretanto.
+      const reserved = fs.openSync(copy, 'wx', 0o600); fs.closeSync(reserved);
+      // Substituto pronto antes da troca: se gravar os padrões falhar aqui, o original nem saiu do lugar.
+      substitute = exclusiveTemp(configPath);
+      fs.writeFileSync(substitute, preferenceText(factoryConfig), { mode: 0o600 });
+    } catch (error) {
+      if (substitute) { try { fs.rmSync(substitute, { force: true }); } catch { /* fica para a próxima limpeza */ } }
+      appLog.error('preferencias', 'Não foi possível preparar a redefinição (' + describe(error) + '). Nada mudou.');
+      return;
+    }
+    try { fs.renameSync(configPath, copy); }
+    catch (error) {
+      try { fs.rmSync(copy, { force: true }); } catch { /* placeholder vazio fica; não é dado */ }
+      try { fs.rmSync(substitute, { force: true }); } catch { /* idem */ }
+      appLog.error('preferencias', 'Não foi possível guardar o arquivo atual ao redefinir (' + describe(error) + '). Nada mudou.');
+      return;
+    }
+    try { fs.renameSync(substitute, configPath); }
+    catch (error) {
+      try { fs.rmSync(substitute, { force: true }); } catch { /* idem */ }
+      prefsGuard.suspend(); // continua sem gravar; o original anterior está preservado na cópia
+      appLog.error('preferencias', 'O arquivo novo com os padrões não pôde assumir o lugar (' + describe(error) + '). O original está na cópia ' + path.basename(copy) + '; as gravações seguem suspensas.');
+      return;
+    }
+    resetConfigToFactory();
     prefsGuard.resume();
-    try { save(); appLog.info('preferencias', 'Preferências recriadas com os valores padrão; gravações liberadas.'); }
-    catch (error) { appLog.error('preferencias', 'O arquivo novo com os padrões não pôde ser gravado (' + describe(error) + '). As gravações seguem liberadas para tentar de novo.'); }
+    appLog.info('preferencias', 'Preferências recriadas com os valores padrão; gravações liberadas.');
   } catch { /* A janela fechou antes da resposta: segue suspenso. */ }
+}
+// Volta a memória para os padrões de fábrica, de verdade: a meia carga aplicada antes da suspensão sai
+// (mantendo a identidade do objeto, que a interface e o controlador do celular guardam por referência).
+function resetConfigToFactory() {
+  const fresh = structuredClone(factoryConfig);
+  for (const key of Object.keys(config)) delete config[key];
+  Object.assign(config, fresh);
 }
 function createWindow(startHidden) {
   closing = false;
