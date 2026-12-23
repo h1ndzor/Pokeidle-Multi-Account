@@ -21,8 +21,8 @@ const UNREADABLE = 'O arquivo do backup não pôde ser lido.';
 const UNREADABLE_PREFERENCES = 'As preferências atuais do app não puderam ser lidas do disco. Nada foi alterado.';
 const UNWRITABLE = 'Não foi possível gravar o arquivo do backup (código EACCES). Escolha outra pasta.';
 const NOT_APPLIED = 'O backup não pôde ser aplicado (código EACCES). As preferências ficaram como estavam.';
-// O que o arquivo de backup traz: duas chaves da lista e uma de fora (segredo da ponte da Kick), que deve ser descartada.
-const IMPORTED = { names: ['Novo 1', 'Novo 2', 'Novo 3', 'Novo 4'], economy: true, kick: { token: 'a1b2c3d4e5f60718293a4b5c6d7e8f90' } };
+// O que o arquivo de backup traz: duas chaves da lista, com os tipos e valores que o app aceita.
+const IMPORTED = { names: ['Novo 1', 'Novo 2', 'Novo 3', 'Novo 4'], economy: true };
 
 // Preferências atuais no disco, com um pouco de tudo: o que o backup pode mudar e o que ele nunca toca.
 const current = () => JSON.stringify({ names: ['Principal', 'Farm', 'Conta 3', 'Conta 4'], url: 'https://pokeidle.io', alerts: true, economy: false,
@@ -170,13 +170,13 @@ test('previewFrom devolve só contagens e mensagem; o que passou fica na memóri
   const { session, disk, lines } = setup({ [TARGET]: backupText(IMPORTED), [other]: JSON.stringify({ nome: 'segredo-que-nao-pode-aparecer' }) });
   const snapshot = [...disk.store.entries()];
   const out = session.previewFrom(TARGET);
-  assert.deepEqual(out, { ok: true, quantas: 2, descartadas: 1, erro: '' });
+  assert.deepEqual(out, { ok: true, quantas: 2, descartadas: 0, erro: '' });
   assert.ok(!JSON.stringify(out).includes('Novo 1') && !JSON.stringify(out).includes('a1b2c3d4'));
   assert.deepEqual([...disk.store.entries()], snapshot, 'nada é gravado');
   assert.deepEqual(disk.calls, ['stat ' + NAME, 'read ' + NAME]);
   assert.deepEqual(session.previewFrom(other), { ok: false, quantas: 0, descartadas: 0, erro: 'Este arquivo não é um backup do PokeIdle Multi.' });
   assert.deepEqual(session.previewFrom(path.join(DIR, 'nao-existe.json')), { ok: false, quantas: 0, descartadas: 0, erro: UNREADABLE });
-  assert.deepEqual(lines, ['info: Prévia do backup ' + NAME + ': 2 preferências. Descartados: 1.',
+  assert.deepEqual(lines, ['info: Prévia do backup ' + NAME + ': 2 preferências.',
     'erro: Backup recusado (outro.json): Este arquivo não é um backup do PokeIdle Multi.', 'erro: Backup recusado (nao-existe.json): ' + UNREADABLE]);
   // A prévia recusada deixa nenhuma: aplicar depois dela não usa o arquivo válido de antes.
   says(() => session.apply(), NO_PREVIEW);
@@ -282,6 +282,136 @@ test('pin: depois de aplicar, gravar mantém o backup por cima da memória, meno
   assert.deepEqual(session.pin(memory), { ...memory, names: IMPORTED.names, economy: true }, 'o que mudou depois de aplicar fica com o valor novo');
   assert.deepEqual([memory.names, memory.economy], [['Principal', 'Farm', 'Conta 3', 'Conta 4'], false], 'pin não altera a memória');
   for (const value of [null, undefined, 'lixo', 7]) assert.equal(session.pin(value), value);
+});
+
+// O salvar comum do src/main.js rodando de verdade sobre o disco falso, com a sessão de backup real: é o que acontece a
+// cada voto, posição da janela ou opção mudada depois de aplicar um backup, até o app reiniciar.
+function saveWithMain(disk, config, backup) {
+  const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+  const start = main.indexOf('function save() {');
+  assert.ok(start > 0);
+  const context = { profiles: require('../src/performance-profiles'), mobilePolicy: require('../src/mobile-policy'), writeRestricted: require('../src/restricted-write').writeRestricted, describe: require('../src/app-log').describe, fs: disk, path, configPath: FILE, config, backup,
+    appLog: { error: (origin, text) => assert.fail('o salvar comum falhou: ' + text) } };
+  vm.runInNewContext(main.slice(start, main.indexOf('\n}\n', start) + 3), context);
+  context.save();
+}
+
+const TAREFA_LOCAL = { id: 'tarefa-local', text: 'Diária do dia', period: 'diaria', doneAt: 0 };
+const TAREFA_BACKUP = { id: 'tarefa-2', text: 'Pegar o Passe', period: 'semanal', doneAt: 0 };
+
+test('depois de importar nome filtrado, salvar comum por mudança alheia e recarregar mantém o nome local: Principal,B,C,D e só a tarefa do backup', () => {
+  const memory = { ...onDisk(), objectives: { tasks: [TAREFA_LOCAL] } };
+  const { session, disk } = setup({ [FILE]: current(), [TARGET]: backupText({ names: [null, 'B', 'C', 'D'], objectives: { tasks: [null, TAREFA_BACKUP] } }) });
+  session.previewFrom(TARGET);
+  session.apply(memory);
+  // Um salvar comum sem relação com nomes (o voto registrado), pelo salvar real do src/main.js:
+  memory.votedAt = [9, 0, 0, 0];
+  saveWithMain(disk, memory, session);
+  const saved = JSON.parse(disk.store.get(FILE));
+  assert.deepEqual(saved.names, ['Principal', 'B', 'C', 'D'], 'o nome local que a importação preservou não pode voltar a ser null no arquivo');
+  assert.deepEqual(saved.objectives.tasks, [TAREFA_BACKUP], 'só a tarefa do backup está no arquivo');
+  assert.equal(saved.remote.secret, CIPHER, 'o que não é backup continua como estava');
+  // O app reinicia e carrega as preferências do disco com o carregamento real:
+  const loaded = loadMain(disk);
+  assert.deepEqual(loaded.names, ['Principal', 'B', 'C', 'D'], 'nenhum nome pode virar o padrão ao recarregar');
+  assert.deepEqual(loaded.objectives.tasks, [TAREFA_BACKUP]);
+});
+
+test('duas importações seguidas com salvar comum entre elas e mudança explícita de nomes: o disco guarda o que cada escrita resolveu e a pessoa vence o backup', () => {
+  const second = path.join(DIR, 'b.json');
+  const memory = { ...onDisk(), objectives: { tasks: [TAREFA_LOCAL] } };
+  const { session, disk } = setup({ [FILE]: current(), [TARGET]: backupText({ names: [null, 'B', 'C', 'D'], objectives: { tasks: [null, TAREFA_BACKUP] } }),
+    [second]: backupText({ names: [null, 'X', 'Y', null] }) });
+  session.previewFrom(TARGET);
+  session.apply(memory);
+  memory.votedAt = [9, 0, 0, 0];
+  saveWithMain(disk, memory, session);
+  assert.deepEqual(JSON.parse(disk.store.get(FILE)).names, ['Principal', 'B', 'C', 'D'], 'a primeira importação sobrevive ao salvar comum');
+  // Segunda importação sem reiniciar e, de novo, um salvar comum por mudança alheia (a opção de alertas):
+  memory.alerts = false;
+  session.previewFrom(second);
+  session.apply(memory);
+  saveWithMain(disk, memory, session);
+  const saved = JSON.parse(disk.store.get(FILE));
+  assert.deepEqual(saved.names, ['Principal', 'X', 'Y', 'D'], 'as posições null da segunda importação ficam com o nome que o disco já tinha');
+  assert.equal(loadMain(disk).names.join(','), 'Principal,X,Y,D');
+  // A pessoa renomeia de propósito depois de aplicar: o salvar comum grava os nomes novos, não os do backup.
+  memory.names = ['Renomeada 1', 'X', 'Y', 'Renomeada 4'];
+  saveWithMain(disk, memory, session);
+  assert.deepEqual(JSON.parse(disk.store.get(FILE)).names, ['Renomeada 1', 'X', 'Y', 'Renomeada 4'], 'a mudança explícita não é desfeita pelo backup');
+  assert.deepEqual(loadMain(disk).names, ['Renomeada 1', 'X', 'Y', 'Renomeada 4']);
+});
+
+test('nome escolhido entre duas importações: o segundo backup sem nomes não o desfaz no salvar seguinte nem no reinício', () => {
+  const second = path.join(DIR, 'b.json');
+  const memory = { ...onDisk(), objectives: { tasks: [TAREFA_LOCAL] } };
+  const { session, disk } = setup({ [FILE]: current(), [TARGET]: backupText({ names: [null, 'B', 'C', 'D'], objectives: { tasks: [null, TAREFA_BACKUP] } }),
+    [second]: backupText({ alerts: false }) });
+  session.previewFrom(TARGET);
+  session.apply(memory);
+  memory.votedAt = [9, 0, 0, 0];
+  saveWithMain(disk, memory, session);
+  assert.deepEqual(JSON.parse(disk.store.get(FILE)).names, ['Principal', 'B', 'C', 'D'], 'a primeira importação sobrevive ao salvar comum');
+  // A pessoa renomeia uma conta — o próprio app grava na hora (src/main.js, comando identity) — e depois importa um
+  // segundo backup que não traz names (como pode vir de versões antigas):
+  memory.names[0] = 'Renomeada';
+  saveWithMain(disk, memory, session);
+  assert.deepEqual(loadMain(disk).names, ['Renomeada', 'Farm', 'Conta 3', 'Conta 4'], 'a escolha da pessoa chegou ao disco');
+  // Sem reiniciar: segunda importação sem nomes; o estado do pin tem de ser o que a escrita resolveu, não os nomes do
+  // primeiro backup. Um salvar comum por mudança alheia (o voto) não pode repor os nomes antigos por cima da escolha:
+  memory.votedAt = [11, 0, 0, 0];
+  session.previewFrom(second);
+  session.apply(memory);
+  assert.deepEqual(session.applied.names, ['Renomeada', 'Farm', 'Conta 3', 'Conta 4'], 'o pin defende o que ficou no disco');
+  saveWithMain(disk, memory, session);
+  const saved = JSON.parse(disk.store.get(FILE));
+  assert.deepEqual(saved.names, ['Renomeada', 'Farm', 'Conta 3', 'Conta 4'], 'o backup sem nomes não devolve os nomes do primeiro');
+  assert.equal(saved.alerts, false, 'o que o segundo backup trouxe está no arquivo');
+  assert.deepEqual(loadMain(disk).names, ['Renomeada', 'Farm', 'Conta 3', 'Conta 4'], 'a escolha sobrevive ao reinício');
+});
+
+// Amostra do fluxo normal de salvar (achado baixo da revisão): as fixtures legadas são saídas possíveis dos exportadores
+// antigos (com null e autoHunt); esta amostra é o que o próprio app produz hoje ao exportar depois de um salvar comum —
+// sem autoHunt (o salvar grava undefined) e com o notify completo do carregamento (liveEnded e estoque em false).
+const NORMAL_LOCAL = { names: ['Principal', 'Farm', 'Conta 3', 'Conta 4'], votedAt: [1, 0, 0, 0],
+  remote: { channel: 'telegram', secret: CIPHER, chat: '-1001234567890' },
+  window: { bounds: { x: 10, y: 20, width: 1280, height: 800 } },
+  seenVersion: '1.3.0-beta.1', setupDone: true,
+  objectives: { tasks: [TAREFA_LOCAL] } };
+
+function normalFlowBackup(disk) {
+  const config = loadMain(disk);
+  const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
+  const start = main.indexOf('function save() {');
+  const context = { profiles: require('../src/performance-profiles'), mobilePolicy: require('../src/mobile-policy'), writeRestricted: require('../src/restricted-write').writeRestricted, describe: require('../src/app-log').describe, fs: disk, path, configPath: FILE, config,
+    backup: { pin: memory => memory }, appLog: { error: (origin, text) => assert.fail('o salvar comum falhou: ' + text) } };
+  vm.runInNewContext(main.slice(start, main.indexOf('\n}\n', start) + 3), context);
+  context.save();
+  const { exportOf } = require('../src/backup');
+  return JSON.stringify(exportOf(JSON.parse(disk.store.get(FILE)), { version: '1.3.0-beta.1', now: NOW }), null, 2) + '\n';
+}
+
+test('amostra do fluxo normal de salvar: a fixture congelada é exatamente o backup que o próprio app produz hoje e passa na prévia', () => {
+  const text = fs.readFileSync(path.join(__dirname, 'fixtures', 'backup', 'normal-v1.3.0-beta.1.json'), 'utf8');
+  assert.equal(normalFlowBackup(fakeDisk({ [FILE]: JSON.stringify(NORMAL_LOCAL, null, 2) })), text, 'a amostra congelada é a saída atual do fluxo normal');
+  const back = parseBackup(text, { strict: true });
+  assert.equal(back.ok, true, back.erro);
+  const prefs = JSON.parse(text).preferencias;
+  assert.equal(Object.hasOwn(prefs, 'autoHunt'), false, 'o salvar comum grava autoHunt como undefined: a chave não vai para o backup');
+  assert.deepEqual([prefs.notify.liveEnded, prefs.notify.estoque], [false, false], 'notify completo do carregamento, diferente da fixture legada');
+  assert.deepEqual(prefs.names, ['Principal', 'Farm', 'Conta 3', 'Conta 4'], 'fluxo normal não gera null de nome');
+  assert.deepEqual(prefs.objectives.tasks, [TAREFA_LOCAL], 'as tarefas locais normais vão inteiras');
+  // E o ciclo completo com a amostra: importar, salvar comum por mudança alheia e recarregar mantém o que veio.
+  const memory = { ...onDisk() };
+  const { session, disk } = setup({ [FILE]: current(), [TARGET]: text });
+  session.previewFrom(TARGET);
+  session.apply(memory);
+  memory.votedAt = [3, 0, 0, 0];
+  saveWithMain(disk, memory, session);
+  const saved = JSON.parse(disk.store.get(FILE));
+  assert.deepEqual([saved.names, saved.notify], [prefs.names, prefs.notify], 'o salvar comum mantém o que a importação trouxe');
+  const loaded = loadMain(disk);
+  assert.deepEqual([loaded.names, loaded.notify], [prefs.names, prefs.notify], 'nada vira padrão ao recarregar');
 });
 
 test('no processo principal, salvar passa pelo que a sessão do backup decidir: depois de aplicar, o backup fica por cima da memória', () => {
@@ -438,10 +568,13 @@ test('ponta a ponta: o que o backup exporta e aplica passa pelo carregamento rea
   assert.deepEqual([loaded.remote.channel, loaded.remote.secret, loaded.remote.chat, loaded.kick.token, loaded.kick.enabled, loaded.votedAt, loaded.window],
     ['telegram', B.remote.secret, 'chat-da-maquina-B', B.kick.token, false, B.votedAt, null], 'segredos e dados de B continuam sendo de B');
   assert.ok(!JSON.stringify(loaded).includes(CIPHER) && !JSON.stringify(loaded).includes('a'.repeat(32)));
-  // 2. Backup adulterado para apontar as contas para outro site: o endereço fica de fora e B segue no jogo.
+  // 2. Backup adulterado para apontar as contas para outro site: a prévia recusa o backup inteiro e B segue no jogo.
   const evil = setup({ [FILE]: JSON.stringify(B), [TARGET]: text.replace('https://beta.pokeidle.io/', 'https://pokeidle.io.evil.com/') });
-  assert.deepEqual(evil.session.previewFrom(TARGET), { ok: true, quantas: 13, descartadas: 1, erro: '' }, 'o endereço adulterado é descartado e contado');
-  evil.session.apply();
+  const refused = evil.session.previewFrom(TARGET);
+  assert.deepEqual(refused, { ok: false, quantas: 0, descartadas: 0, erro: 'Backup recusado: a configuração "Endereço do jogo" está com um valor fora do limite permitido.' });
+  assert.ok(!refused.erro.includes('evil.com'), 'a mensagem não repete o valor do arquivo');
+  says(() => evil.session.apply(), NO_PREVIEW);
+  assert.equal(evil.disk.store.get(FILE), JSON.stringify(B), 'as preferências de B ficam como estavam');
   assert.equal(loadMain(evil.disk).url, 'https://pokeidle.io');
 });
 
@@ -453,15 +586,18 @@ test('Carregamento não aplica presets ao migrar e rejeita identificadores invá
   }
 });
 
-test('o carregamento real das preferências (src/main.js) guarda a versão já vista só no formato de versão, e o backup não a troca', () => {
+test('o carregamento real das preferências (src/main.js) guarda a versão já vista só no formato de versão, e o backup com chave desconhecida é recusado', () => {
   const loaded = seenVersion => loadMain(fakeDisk({ [FILE]: JSON.stringify({ ...onDisk(), seenVersion }) })).seenVersion;
   assert.equal(loaded('1.0.0-beta.4'), '1.0.0-beta.4');
   for (const value of ['lixo', '1.0', 7, null, ['1.0.0-beta.4'], 'x'.repeat(49)]) assert.equal(loaded(value), '', String(value));
   assert.equal(loadMain(fakeDisk()).seenVersion, '', 'sem arquivo (primeira execução), fica sem versão vista');
-  // Um backup que trouxesse a chave não a traz para cá: a versão já vista deste computador continua no arquivo.
+  // Um backup que trouxesse a chave desconhecida é recusado inteiro: a versão já vista deste computador continua no arquivo.
   const { session, disk } = setup({ [FILE]: JSON.stringify({ ...onDisk(), seenVersion: '1.0.0-beta.4' }), [TARGET]: backupText({ names: IMPORTED.names, seenVersion: '9.9.9' }) });
-  assert.deepEqual(session.previewFrom(TARGET), { ok: true, quantas: 1, descartadas: 1, erro: '' }, 'a chave é descartada e contada');
-  session.apply(onDisk());
+  const refused = session.previewFrom(TARGET);
+  assert.deepEqual(refused, { ok: false, quantas: 0, descartadas: 0, erro: 'Backup recusado: o arquivo traz uma configuração que esta versão do app não conhece.' });
+  assert.ok(!refused.erro.includes('9.9.9'), 'a mensagem não repete o valor do arquivo');
+  says(() => session.apply(onDisk()), NO_PREVIEW);
+  assert.equal(disk.store.get(FILE), JSON.stringify({ ...onDisk(), seenVersion: '1.0.0-beta.4' }));
   assert.equal(loadMain(disk).seenVersion, '1.0.0-beta.4');
 });
 
@@ -519,8 +655,12 @@ test('a janela do "Não incomodar" e o modo privacidade vão no backup, voltam p
     'as duas opções vêm do backup; o canal e o segredo do celular continuam sendo os deste computador');
   for (const [bad, shown] of [['22:00', '99:00'], ['06:00', '06:00'], ['22:00', '2200']]) {
     const evil = setup({ [FILE]: current(), [TARGET]: text.replace('"start": "22:00"', '"start": "' + bad + '"').replace('"end": "06:00"', '"end": "' + shown + '"') });
-    assert.equal(evil.session.previewFrom(TARGET).ok, true, 'o arquivo adulterado passa pela prévia: a conferência dos horários é do carregamento');
-    evil.session.apply();
+    const refused = evil.session.previewFrom(TARGET);
+    assert.equal(refused.ok, false, 'o arquivo adulterado é recusado na prévia: ' + bad + '–' + shown);
+    assert.match(refused.erro, /Não incomodar/);
+    assert.ok(!refused.erro.includes(bad) && !refused.erro.includes(shown), 'a mensagem não repete o valor do arquivo');
+    says(() => evil.session.apply(), NO_PREVIEW);
+    assert.equal(evil.disk.store.get(FILE), current(), 'nada é gravado');
     assert.deepEqual(loadMain(evil.disk).quietHours, QUIET_OFF, bad + '–' + shown);
   }
 });
@@ -609,9 +749,12 @@ test('Celular: origem só nas preferências locais; nem exportação, nem restau
   session.exportTo(TARGET);
   assert.doesNotMatch(disk.store.get(TARGET), /mobileAccess|privado/);
   disk.store.set(TARGET, backupText({ ...IMPORTED, mobileAccess: { origin: 'https://pc.outro.ts.net', enabled: true } }));
-  session.previewFrom(TARGET);
-  session.apply({});
-  assert.doesNotMatch(disk.store.get(BEFORE), /mobileAccess|privado/);
+  const refused = session.previewFrom(TARGET);
+  assert.deepEqual(refused, { ok: false, quantas: 0, descartadas: 0, erro: 'Backup recusado: o arquivo traz uma configuração que esta versão do app não conhece.' });
+  assert.ok(!refused.erro.includes('outro.ts.net') && !refused.erro.includes('privado'), 'a mensagem não repete valores do arquivo');
+  says(() => session.apply({}), NO_PREVIEW);
+  assert.equal(disk.store.has(BEFORE), false, 'a cópia de segurança não é criada para um backup recusado');
+  assert.equal(disk.store.get(FILE), JSON.stringify({ ...onDisk(), mobileAccess }));
   assert.deepEqual(loadMain(disk).mobileAccess, { origin, enabled: false });
 });
 

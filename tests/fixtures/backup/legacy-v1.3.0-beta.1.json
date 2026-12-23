@@ -1,0 +1,242 @@
+{
+  "app": "pokeidle-multi",
+  "formato": 1,
+  "versao": "1.3.0-beta.1",
+  "criadoEm": "2026-12-22T12:00:00.000Z",
+  "preferencias": {
+    "appearance": {
+      "palette": "gelo",
+      "density": "comfortable",
+      "text": "standard",
+      "motion": "system"
+    },
+    "rail": {
+      "collapsed": false
+    },
+    "focusColumn": {
+      "collapsed": true
+    },
+    "performanceProfile": "Equilibrado",
+    "viewMode": "grid",
+    "accountCount": 4,
+    "alerts": true,
+    "notify": {
+      "quedas": true,
+      "lenta": false,
+      "shiny": true,
+      "p5": true,
+      "drop": true,
+      "sniper": false,
+      "reminders": true,
+      "lives": false,
+      "kick": true,
+      "objetivos": true
+    },
+    "names": [
+      null,
+      "B",
+      "C",
+      "D"
+    ],
+    "colors": [
+      "#6ee7b7",
+      "#60a5fa",
+      "#fbbf24",
+      "#c084fc"
+    ],
+    "zoom": [
+      0.5,
+      1,
+      1.25,
+      2
+    ],
+    "muted": [
+      false,
+      false,
+      false,
+      false
+    ],
+    "browsers": [
+      "default",
+      "edge",
+      "chrome",
+      "firefox"
+    ],
+    "lightMode": false,
+    "lightPinned": [
+      false,
+      false,
+      false,
+      false
+    ],
+    "economy": false,
+    "memory": {
+      "enabled": true,
+      "limitMb": 500,
+      "hours": 0
+    },
+    "trayMode": false,
+    "startWithWindows": false,
+    "objectives": {
+      "tasks": [
+        null,
+        {
+          "id": "tarefa-2",
+          "text": "Pegar o Passe",
+          "period": "semanal",
+          "doneAt": 0
+        }
+      ]
+    },
+    "order": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "autoHunt": [
+      false,
+      false,
+      false,
+      false
+    ],
+    "torreAuto": {
+      "enabled": [
+        false,
+        false,
+        false,
+        false
+      ],
+      "alvo": [
+        10,
+        20,
+        30,
+        40
+      ],
+      "done": [
+        "",
+        "",
+        "",
+        ""
+      ],
+      "hour": [
+        0,
+        1,
+        20,
+        23
+      ],
+      "remind": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "remindHour": [
+        16,
+        16,
+        16,
+        16
+      ]
+    },
+    "torreSwap": {
+      "enabled": [
+        false,
+        false,
+        false,
+        false
+      ]
+    },
+    "passeAuto": [
+      false,
+      false,
+      false,
+      false
+    ],
+    "passeRemind": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "url": "https://pokeidle.io",
+    "schedules": [
+      {
+        "enabled": false,
+        "ranges": []
+      },
+      {
+        "enabled": false,
+        "ranges": []
+      },
+      {
+        "enabled": false,
+        "ranges": []
+      },
+      {
+        "enabled": false,
+        "ranges": []
+      }
+    ],
+    "kick": {
+      "priorityEnabled": false,
+      "priority": [
+        "canal-alfa"
+      ]
+    },
+    "periodSummary": {
+      "daily": false,
+      "weekly": false,
+      "hour": 22
+    },
+    "alertRules": [],
+    "shortcuts": {
+      "palette": "Ctrl+K",
+      "grid": "Ctrl+Alt+G",
+      "columns": "Ctrl+Alt+C",
+      "focus": "Ctrl+Alt+F",
+      "collapse": "Ctrl+Alt+J",
+      "painel": "Ctrl+Alt+H",
+      "contas": "Ctrl+Alt+N",
+      "atividade": "Ctrl+Alt+A",
+      "ajustes": "Ctrl+Alt+T",
+      "ultra": "Ctrl+Alt+U",
+      "global": "Ctrl+Alt+M",
+      "enabled": false
+    },
+    "autoRecover": false,
+    "enabled": [
+      true,
+      true,
+      true,
+      true
+    ],
+    "zoomFull": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "keepAwake": false,
+    "accountAlerts": {
+      "windows": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "remote": [
+        true,
+        true,
+        true,
+        true
+      ]
+    },
+    "quietHours": {
+      "enabled": false,
+      "start": "23:00",
+      "end": "07:00"
+    },
+    "privateAlerts": false,
+    "miniReport": false
+  }
+}
