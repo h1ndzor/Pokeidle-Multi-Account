@@ -161,7 +161,7 @@ function createMobileActions({
           record('action-denied', deviceId, detail);
         }
       });
-    return { ok: true, status: 202,
+    return { ok: true, status: 202, effect: true,
       body: { id, action, account, summary: detail, expiresIn: TTL / 1000 } };
   }
 
@@ -189,7 +189,8 @@ function createMobileActions({
     try { done = apply(entry.action, entry.account) === true; } catch { done = false; }
     if (!done) return refuse('action-denied', deviceId, detail, 409);
     record('action-done', deviceId, detail);
-    return { ok: true, status: 200, body: { state: 'done', action: entry.action, account: entry.account } };
+    return { ok: true, status: 200, effect: true,
+      body: { state: 'done', action: entry.action, account: entry.account } };
   }
 
   function cancel() { pending = null; }

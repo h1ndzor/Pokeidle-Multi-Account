@@ -134,13 +134,28 @@ function createMobileServer({
     req.on('error', () => socket.destroy());
     res.on('error', () => socket.destroy());
     const live = () => !socket.destroyed && !res.writableEnded && sync() === entry.epoch;
-    function send(status, bytes, type = JSON_TYPE, grant) {
-      if (!live()) return;
-      if (grant && (!grant.current() || grant.locked !== entry.epoch.locked)) return deny(401);
+    function send(status, bytes, type = JSON_TYPE, grant, effect = false) {
+      if (!live()) {
+        if (effect) socket.destroy();
+        return;
+      }
+      if (grant && (!grant.current() || grant.locked !== entry.epoch.locked)) {
+        // Quando já houve efeito (pedido criado ou ação aplicada), não mandar
+        // recusa ao aparelho vencido: encerrar sem resposta deixa o desfecho
+        // indeterminado, sem novo "refused" e sem reenvio de dados.
+        if (effect) {
+          socket.destroy();
+          return;
+        }
+        return deny(401);
+      }
       res.statusCode = status;
       for (const [name, value] of Object.entries(HEADERS)) res.setHeader(name, value);
       res.setHeader('Content-Type', type);
-      if (!live()) return;
+      if (!live()) {
+        if (effect) socket.destroy();
+        return;
+      }
       res.end(bytes);
       return true;
     }
@@ -175,7 +190,7 @@ function createMobileServer({
             ? actions.intent({ action: body.action, account, deviceId: body.deviceId })
             : actions.confirm({ id: body.id, deviceId: body.deviceId });
           if (!result?.ok) return deny(result?.status ?? 403);
-          return send(result.status, JSON.stringify(result.body), JSON_TYPE, grant);
+          return send(result.status, JSON.stringify(result.body), JSON_TYPE, grant, result.effect === true);
         }
         if (req.url !== '/api/v1/snapshot') {
           const pair = req.url === '/api/v1/pair';

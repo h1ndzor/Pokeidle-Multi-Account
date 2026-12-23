@@ -19,7 +19,7 @@ const denied = '{"error":"denied"}';
 const ACTION = '/api/v1/action';
 const CONFIRM = '/api/v1/action/confirm';
 
-async function setup(t, { enabled = true } = {}) {
+async function setup(t, { enabled = true, applyAdvance = 0 } = {}) {
   const logs = [], dialogs = [], applied = [];
   let wall = 0, mono = 0, enabledNow = enabled, resolveDialog = null;
   const audit = createMobileAudit({ appLog: { info: (...a) => logs.push(a), warn: (...a) => logs.push(a) } });
@@ -29,11 +29,17 @@ async function setup(t, { enabled = true } = {}) {
     enabled: () => enabledNow,
     active: () => true,
     check: () => true,
-    apply: (action, account) => { applied.push([action, account]); return true; },
+    apply: (action, account) => {
+      applied.push([action, account]);
+      wall += applyAdvance;
+      mono += applyAdvance;
+      return true;
+    },
     confirm: (message, detail) => { dialogs.push([message, detail]); return new Promise(resolve => { resolveDialog = resolve; }); },
     audit, now: () => wall, monotonic: () => mono, randomBytes: () => Buffer.from('0123456789abcdef')
   });
-  const server = createMobileServer({ origin, audit, auth, actions, monotonic: () => mono, state: () => gate, snapshot: () => ({}) });
+  const server = createMobileServer({ origin, audit, auth, actions, monotonic: () => mono,
+    state: () => gate, snapshot: () => ({ locked: false, asOf: 1, accounts: [], events: [] }) });
   t.after(async () => { await server.close(); assert.ok(logs.every(([source]) => source === 'celular')); });
   const port = await server.start();
   function call(path, body, method = body === undefined ? 'GET' : 'POST') {
@@ -240,4 +246,41 @@ test('ações: relógio monotônico expira a intenção mesmo com prova de confi
   assert.equal(refused2.text, denied);
   assert.deepEqual(f.applied, []);
   assert.match(JSON.stringify(f.logs), /Ação expirada/);
+});
+
+test('ações: autorização vence durante a aplicação — efeito único sem 401 de recusa e sem resposta ao aparelho vencido', async t => {
+  const f = await setup(t, { applyAdvance: 2 });
+  const p = await f.phone();
+  const { deviceId } = p;
+  const DAY = 24 * 60 * 60_000, STEP = 15 * 60_000;
+  // Mantém o aparelho ativo com leituras a cada 15 min durante quase 24 h.
+  for (let i = 0; i < 95; i++) {
+    f.advance(STEP);
+    const read = await p.proof('snapshot');
+    const res = await f.call('/api/v1/snapshot', read.body);
+    assert.equal(res.status, 200);
+  }
+  // Falta 1 ms para as 24 h da emissão; a última leitura foi há menos de 15 min.
+  assert.equal(DAY - 1 - 95 * STEP, 899_999);
+  f.advance(DAY - 1 - 95 * STEP);
+  // Pede e confirma alerts.mute na conta 0; a aplicação avança 2 ms e vence o aparelho.
+  const intent = await p.proof(intentOp('alerts.mute', 0), { action: 'alerts.mute', account: '0' });
+  const created = await f.call(ACTION, intent.body);
+  assert.equal(created.status, 202);
+  const ticket = JSON.parse(created.text);
+  await flush();
+  f.answer(true);
+  await flush();
+  const signed = await p.proof(confirmOp(ticket.id), { id: ticket.id });
+  // Sem resposta HTTP: nem 200 nem 401 com corpo de recusa.
+  await assert.rejects(f.call(CONFIRM, signed.body));
+  // O efeito aconteceu uma única vez e foi auditado; o aparelho vencido não recebe recusa.
+  assert.deepEqual(f.applied, [['alerts.mute', 0]]);
+  f.audit.flush();
+  const log = JSON.stringify(f.logs);
+  assert.match(log, /Ação aplicada · aparelho 1: Silenciar avisos da conta 1/);
+  assert.doesNotMatch(log, /Ação negada/);
+  assert.doesNotMatch(log, /Recusas no período/);
+  assert.equal(log.includes(ticket.id), false);
+  assert.equal(log.includes(deviceId), false);
 });
