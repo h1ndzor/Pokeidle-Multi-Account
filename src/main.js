@@ -1599,9 +1599,35 @@ async function flushSessionsOnClose() {
   } else if (result.tried > 1) appLog.warn('sessoes', 'As sessões só gravaram na segunda rodada.');
   try { if (win && !win.isDestroyed()) win.destroy(); } catch { /* A janela já tinha sido destruída. */ }
 }
+// Fechamento comum da janela, numa sessão só: uma segunda chamada (clicar ✕ de novo, encerrar pelo Windows,
+// sair pelo menu da bandeja) não pode fechar por cima da gravação das sessões — com a versão pronta e a
+// instalação ainda armada, o app sairia na hora e o instalador rodaria sem esperar o resultado. A janela é
+// destruída uma única vez, pelo fim da gravação (flushSessionsOnClose). A exceção é a saída assumida pelo
+// instalador (quittingForInstall), que deixa o fechamento passar: o instalador já tomou conta dela.
+function commonClose(event) {
+  if (trayControl.onWindowClose(event) === 'hidden') return;
+  if (closing) {
+    if (!quittingForInstall) event.preventDefault();
+    return;
+  }
+  event.preventDefault();
+  saveWindowState();
+  closing = true;
+  livesApp.stop(); mobile.stop(); closeTwitch();
+  reportWindow?.close();
+  clearInterval(networkTimer); clearInterval(ultraTimer); clearInterval(dailyTimer); accounts.forEach(a => a.health?.stop());
+  monitor.stopAll(); sniper.closeAll(); applyKeepAwake(); void kickBridge.stop();
+  // Cookies pendentes vão para o disco com prazo e uma segunda rodada; se alguma sessão não gravar, a
+  // instalação automática desta saída é desarmada (flushSessionsOnClose). O fechamento nunca fica preso aqui.
+  void flushSessionsOnClose();
+}
 // Redefinição explícita das preferências: só aparece quando a leitura falhou na abertura, e nunca substitui nada
 // sem confirmação. "Deixar como está" é o padrão (Enter não escolhe começar de novo). O arquivo problemático vai
-// para a cópia preservada ao lado; os logins das contas ficam na pasta de dados do app e não são tocados.
+// para a cópia preservada ao lado, com o nome reservado por criação exclusiva (o rename não pode terminar sobre
+// um destino ocupado) e só depois de conferir que o objeto no lugar é um arquivo regular — uma pasta no lugar
+// não é movida para "cópia". O substituto com os padrões é preparado ANTES da troca; se a troca final falhar,
+// as gravações ficam suspensas (um início seguinte não pode virar "primeira execução" achando que deu certo).
+// Os logins das contas ficam na pasta de dados do app e não são tocados.
 async function offerPreferencesReset() {
   try {
     const answer = await dialog.showMessageBox(win, { type: 'warning', title: 'Preferências do PokeIdle Multi',
@@ -1731,20 +1757,7 @@ function createWindow(startHidden) {
   });
   updateMetrics();
   for (const name of ['minimize', 'restore', 'show', 'hide']) win.on(name, () => { layout(); updateMetrics(); publish(); });
-  win.on('close', event => {
-    if (trayControl.onWindowClose(event) === 'hidden') return;
-    if (closing) return;
-    event.preventDefault();
-    saveWindowState();
-    closing = true;
-    livesApp.stop(); mobile.stop(); closeTwitch();
-    reportWindow?.close();
-    clearInterval(networkTimer); clearInterval(ultraTimer); clearInterval(dailyTimer); accounts.forEach(a => a.health?.stop());
-    monitor.stopAll(); sniper.closeAll(); applyKeepAwake(); void kickBridge.stop();
-    // Cookies pendentes vão para o disco com prazo e uma segunda rodada; se alguma sessão não gravar, a
-    // instalação automática desta saída é desarmada (flushSessionsOnClose). O fechamento nunca fica preso aqui.
-    void flushSessionsOnClose();
-  });
+  win.on('close', commonClose);
   win.on('closed', () => {
     trayControl.destroy();
     // WebContentsView exige limpeza explícita quando a janela termina.
