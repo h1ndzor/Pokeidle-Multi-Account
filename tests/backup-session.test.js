@@ -375,6 +375,11 @@ function loadMain(disk, extra = {}) {
   const start = main.indexOf('let config = {'), tail = 'if (config.accountCount === 3) config.enabled[3] = false;';
   const end = main.indexOf(tail, start);
   assert.ok(start > 0 && end > start, 'o carregamento das preferências está onde se espera');
+  // A cópia exclusiva da suspensão é declarada mais abaixo no main.js (hoisted no processo principal);
+  // o recorte só traz o topo, então a função real entra aqui para o carregamento rodar como está.
+  const copyStart = main.indexOf('function writeExclusive(target, data) {');
+  const copyEnd = main.indexOf('\n}\n', copyStart) + 3;
+  assert.ok(copyStart > start && copyEnd > copyStart, 'writeExclusive está onde se espera');
   const layout = require('../src/ui-layout'), torre = require('../src/torre-auto');
   // O JSON e o validador usam o mesmo Object.prototype, como no processo principal.
   const context = { JSON, structuredClone, mobilePolicy: require('../src/mobile-policy'), huntV2:require('../src/hunt-v2'), autoHunt: require('../src/auto-hunt'), setup: require('../src/setup'), shortcuts: require('../src/shortcuts'), channels: require('../src/update-channel'), alertRules: require('../src/alert-rules'), periods: require('../src/period-summary'), validPriority: require('../src/kick-priority').validPriority, schedule: require('../src/schedule'), profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
@@ -390,7 +395,7 @@ function loadMain(disk, extra = {}) {
     normalizePinned: require('../src/light-mode').normalizePinned, sanitizeTasks: require('../src/objectives').sanitizeTasks, browserIds: require('../src/browser-links').browserIds,
     TORRE_TARGETS: torre.TARGETS, validHour: torre.validHour, ENTRY_HOUR: torre.ENTRY_HOUR, TORRE_REMIND_HOUR: torre.REMIND_HOUR,
     REMOTE_DEFAULT_TYPES: require('../src/remote-alerts').DEFAULT_TYPES, REMOTE_CHANNELS: require('../src/remote-alerts').CHANNELS, ...extra };
-  vm.runInNewContext(main.slice(start, end + tail.length) + '\nglobalThis.loaded = config;', context); // \`let\` no topo do script não vira propriedade do contexto.
+  vm.runInNewContext(main.slice(copyStart, copyEnd) + '\n' + main.slice(start, end + tail.length) + '\nglobalThis.loaded = config;', context); // \`let\` no topo do script não vira propriedade do contexto.
   return JSON.parse(JSON.stringify(context.loaded));
 }
 

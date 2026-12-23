@@ -27,6 +27,8 @@ const slice = (startMark, endMark) => {
 const SLICE_ABERTURA = slice('const prefsFolder = path.dirname(configPath);', '// Na primeira execução');
 // Fatia dos auxiliares de gravação usados pela redefinição: temporário exclusivo, texto das preferências.
 const SLICE_TEMP = slice('// Temporário novo, exclusivo e restrito (0600) desde a criação; a criação com wx recusa caminho ocupado.', '// Pasta de Downloads');
+// Auxiliar de cópia exclusiva usado tanto na abertura quanto na redefinição.
+const SLICE_WRITE_EXCLUSIVE = slice('function writeExclusive(target, data) {', '// Pasta de Downloads');
 // Fatia da redefinição: diálogo, conferência do objeto do lugar, troca em três passos e volta aos padrões.
 const SLICE_RESET = slice('async function offerPreferencesReset', 'function createWindow');
 
@@ -61,7 +63,7 @@ function openAbertura(dir, { broken, fsOverride } = {}) {
   if (broken !== undefined) fs.writeFileSync(configPath, broken);
   const context = { path, fs: fsWith(fsOverride), configPath, localStamp, createPreferencesGuard, startRead, describe: describeFake, appLog: appLogFake() };
   // const/let do topo da fatia não viram propriedades do contexto: o fim do script exporta o que interessa.
-  vm.runInNewContext(SLICE_ABERTURA + '\n;Object.assign(this, { prefsLoad, saved, savedRaw, prefsErro, prefsGuard });', context);
+  vm.runInNewContext(SLICE_ABERTURA + '\n' + SLICE_WRITE_EXCLUSIVE + '\n;Object.assign(this, { prefsLoad, saved, savedRaw, prefsErro, prefsGuard });', context);
   return { dir, configPath, context };
 }
 
@@ -86,6 +88,28 @@ function runReset(t, { response = 0, copyName = 'preferences.quebrado-teste.json
   vm.runInNewContext(SLICE_TEMP, context);
   vm.runInNewContext(SLICE_RESET, context);
   return { dir, configPath, context };
+};
+
+// Bytes de todos os arquivos da pasta, por nome: prova que nada anterior mudou (nem apagado nem trocado).
+const snapshot = dir => Object.fromEntries(fs.readdirSync(dir).sort().map(name => [name, fs.readFileSync(path.join(dir, name)).toString('hex')]));
+
+// Contexto da redefinição com a guarda REAL (createPreferencesGuard) e fs real na pasta temporária.
+// guardExists permite simular a consulta de nome (p. ex. resposta falsa para um nome já ocupado).
+function runResetReal(t, { response = 0, guardExists, fsOverride } = {}) {
+  const dir = folder(t);
+  const configPath = path.join(dir, 'preferences.json');
+  const prefsGuard = createPreferencesGuard({ stamp: 'teste', exists: guardExists ? nome => guardExists(nome, dir) : nome => fs.existsSync(path.join(dir, nome)) });
+  const context = {
+    path, fs: fsWith(fsOverride), crypto, structuredClone, configPath, prefsFolder: dir,
+    dialog: { showMessageBox: async () => ({ response }) }, win: {},
+    prefsGuard, appLog: appLogFake(), describe: describeFake,
+    backup: { pin: value => value }, mobilePolicy: { preferences: value => value }, profiles: { active: () => 'equilibrado' },
+    config: { estritoSites: true, marca: 'meia-carga', notify: { enabled: true } },
+    factoryConfig: { estritoSites: false, marca: 'fabrica', notify: { enabled: false } }
+  };
+  vm.runInNewContext(SLICE_TEMP, context);
+  vm.runInNewContext(SLICE_RESET, context);
+  return { dir, configPath, prefsGuard, context };
 };
 
 const filesIn = dir => fs.readdirSync(dir).sort();
@@ -127,7 +151,7 @@ test('abertura: ENOENT confirmado é primeira execução, sem criar arquivo nenh
 });
 
 test('abertura: falha na cópia de preservação não derruba a suspensão nem apaga o original', t => {
-  const { configPath, context } = runAbertura(t, { broken: '{', fsOverride: { writeFileSync: (p, ...rest) => { if (String(p).includes('.quebrado')) throw Error('ENOSPC: sem espaço'); return fs.writeFileSync(p, ...rest); } } });
+  const { configPath, context } = runAbertura(t, { broken: '{', fsOverride: { writeFileSync: (p, ...rest) => { if (typeof p === 'number' || String(p).includes('.quebrado')) throw Error('ENOSPC: sem espaço'); return fs.writeFileSync(p, ...rest); } } });
   assert.equal(context.prefsGuard.canSave(), false, 'a suspensão não depende da cópia');
   assert.equal(fs.readFileSync(configPath, 'utf8'), '{', 'original intacto');
   const copyLog = context.appLog.lines.find(([, text]) => text.includes('A cópia de preservação falhou'));
@@ -277,6 +301,142 @@ test('save real: falha no rename ou na escrita limpa o temporário e mantém o d
   assert.deepEqual(JSON.parse(fs.readFileSync(configPath, 'utf8')), { alerts: true, performanceProfile: 'equilibrado' }, 'save bem-sucedido grava o conteúdo');
   if (process.platform !== 'win32') assert.equal(modeOf(configPath), 0o600, 'destino restrito');
   assert.deepEqual(filesIn(dir), ['preferences.json'], 'save bem-sucedido não deixa temporário');
+});
+
+test('abertura (guarda real): nome ocupado — EEXIST, erro antes de criar e falha depois de criar não perdem cópias anteriores', t => {
+  const candidate = 'preferences.quebrado-teste.json';
+  const prev = Buffer.from('cópia anterior preservada');
+  const eio = () => Object.assign(Error('EIO simulado'), { code: 'EIO' });
+  const set = (dir, broken = undefined) => {
+    const configPath = path.join(dir, 'preferences.json');
+    if (broken !== undefined) fs.writeFileSync(configPath, broken);
+    return configPath;
+  };
+
+  // 1) Nome ocupado e consulta falsa: a abertura exclusiva devolve EEXIST e a cópia anterior fica.
+  {
+    const dir = folder(t);
+    set(dir, '{');
+    fs.writeFileSync(path.join(dir, candidate), prev);
+    const before = snapshot(dir);
+    const { context } = openAbertura(dir, { fsOverride: { existsSync: p => String(p).endsWith('quebrado-teste.json') ? false : fs.existsSync(p) } });
+    assert.equal(context.prefsLoad.outcome, 'suspended');
+    assert.equal(context.prefsGuard.canSave(), false);
+    assert.deepEqual(snapshot(dir), before, 'EEXIST: todos os bytes anteriores iguais');
+    assert.ok(context.appLog.lines.some(([, text]) => text.includes('A cópia de preservação falhou') && text.includes('EEXIST')), 'EEXIST fica registrado');
+  }
+  // 2) Erro antes de criar (EIO) com o nome ocupado: nada anterior é apagado.
+  {
+    const dir = folder(t);
+    set(dir, '{');
+    fs.writeFileSync(path.join(dir, candidate), prev);
+    const before = snapshot(dir);
+    const fail = p => typeof p === 'string' && p.endsWith(candidate);
+    const { context } = openAbertura(dir, { fsOverride: {
+      existsSync: p => String(p).endsWith('quebrado-teste.json') ? false : fs.existsSync(p),
+      openSync: (p, ...rest) => { if (fail(p)) throw eio(); return fs.openSync(p, ...rest); },
+      writeFileSync: (p, ...rest) => { if (fail(p)) throw eio(); return fs.writeFileSync(p, ...rest); }
+    } });
+    assert.equal(context.prefsLoad.outcome, 'suspended');
+    assert.equal(context.prefsGuard.canSave(), false);
+    assert.deepEqual(snapshot(dir), before, 'erro antes de criar: todos os bytes anteriores iguais');
+    assert.ok(context.appLog.lines.some(([, text]) => text.includes('A cópia de preservação falhou') && text.includes('EIO')), 'EIO fica registrado');
+  }
+  // 3) Falha depois de criar a cópia nova (nome livre ao lado da ocupada): só a própria cópia sai.
+  {
+    const dir = folder(t);
+    set(dir, '{');
+    fs.writeFileSync(path.join(dir, candidate), prev);
+    const before = snapshot(dir);
+    const { context } = openAbertura(dir, { fsOverride: {
+      writeFileSync: (p, ...rest) => {
+        if (typeof p === 'number') throw Object.assign(Error('ENOSPC simulado'), { code: 'ENOSPC' });
+        if (typeof p === 'string' && p.includes('.quebrado')) {
+          // Caminho antigo (writeFileSync com nome): cria o parcial e falha, exercitando a limpeza do próprio arquivo.
+          fs.writeFileSync(p, 'parcial');
+          throw Object.assign(Error('ENOSPC simulado'), { code: 'ENOSPC' });
+        }
+        return fs.writeFileSync(p, ...rest);
+      }
+    } });
+    assert.equal(context.prefsLoad.outcome, 'suspended');
+    assert.equal(context.prefsGuard.canSave(), false);
+    assert.deepEqual(snapshot(dir), before, 'falha depois de criar: só a cópia própria sai; anteriores intactas');
+    assert.ok(context.appLog.lines.some(([, text]) => text.includes('A cópia de preservação falhou') && text.includes('ENOSPC')));
+  }
+});
+
+test('redefinição (guarda real): nome ocupado/EEXIST, erro antes de criar e colisão na criação não apagam cópias anteriores', async t => {
+  const copy1 = 'preferences.quebrado-teste.json';
+  const copy2 = 'preferences.quebrado-teste-2.json';
+  const prev = Buffer.from('cópia anterior da abertura');
+  const foreign = Buffer.from('arquivo alheio criado na colisão');
+  const eio = () => Object.assign(Error('EIO simulado'), { code: 'EIO' });
+  // Guarda real com consulta falsa só para o nome já ocupado (como se a consulta não o visse).
+  const stale = (nome, dir) => nome === copy1 ? false : fs.existsSync(path.join(dir, nome));
+  const prepare = opts => {
+    const r = runResetReal(t, opts);
+    fs.writeFileSync(r.configPath, '{ meia carga');
+    fs.writeFileSync(path.join(r.dir, copy1), prev);
+    r.context.prefsGuard.suspend('invalid'); // como na abertura que falhou
+    return r;
+  };
+
+  // 1) Nome ocupado + EEXIST real: a cópia anterior fica com os mesmos bytes.
+  {
+    const r = prepare({ guardExists: stale });
+    const before = snapshot(r.dir);
+    await r.context.offerPreferencesReset();
+    assert.equal(r.context.prefsGuard.canSave(), false);
+    assert.deepEqual(snapshot(r.dir), before, 'EEXIST: todos os bytes anteriores iguais');
+    assert.ok(r.context.appLog.lines.some(([, text]) => text.includes('Não foi possível preservar') && text.includes('EEXIST')), 'EEXIST fica registrado');
+  }
+  // 2) Erro antes de criar (EIO na abertura) com o nome ocupado: nada anterior é apagado.
+  {
+    const r = prepare({ guardExists: stale, fsOverride: { openSync: (p, ...rest) => { if (String(p).endsWith(copy1)) throw eio(); return fs.openSync(p, ...rest); } } });
+    const before = snapshot(r.dir);
+    await r.context.offerPreferencesReset();
+    assert.equal(r.context.prefsGuard.canSave(), false);
+    assert.deepEqual(snapshot(r.dir), before, 'erro antes de criar: todos os bytes anteriores iguais');
+  }
+  // 3) Erro ao ler o original (antes de qualquer tentativa de cópia): a cópia anterior continua.
+  {
+    const r = prepare({ guardExists: stale, fsOverride: { readFileSync: (p, ...rest) => { if (String(p).endsWith('preferences.json') && !String(p).includes('.quebrado')) throw eio(); return fs.readFileSync(p, ...rest); } } });
+    const before = snapshot(r.dir);
+    await r.context.offerPreferencesReset();
+    assert.equal(r.context.prefsGuard.canSave(), false);
+    assert.deepEqual(snapshot(r.dir), before, 'leitura do original falhou: todos os bytes anteriores iguais');
+    assert.ok(r.context.appLog.lines.some(([, text]) => text.includes('Não foi possível preservar') && text.includes('EIO')));
+  }
+  // 4) Colisão entre a consulta e a criação: outro processo cria o -2 depois da consulta; EEXIST; o alheio fica.
+  {
+    const r = runResetReal(t, { fsOverride: { openSync: (p, ...rest) => {
+      if (typeof p === 'string' && p.endsWith(copy2) && rest[0] === 'wx' && !fs.existsSync(p)) fs.writeFileSync(p, foreign);
+      return fs.openSync(p, ...rest);
+    } } });
+    fs.writeFileSync(r.configPath, '{ meia carga');
+    fs.writeFileSync(path.join(r.dir, copy1), prev);
+    r.context.prefsGuard.suspend('invalid');
+    const before = snapshot(r.dir);
+    await r.context.offerPreferencesReset();
+    const expected = { ...before, [copy2]: foreign.toString('hex') };
+    assert.equal(r.context.prefsGuard.canSave(), false);
+    assert.deepEqual(snapshot(r.dir), expected, 'colisão: original, primeira cópia e o arquivo alheio intactos');
+    assert.ok(r.context.appLog.lines.some(([, text]) => text.includes('Não foi possível preservar') && text.includes('EEXIST')), 'EEXIST registrado');
+  }
+  // 5) Falha depois de criar a cópia (gravar o descritor): só a própria cópia nova sai; anteriores intactas.
+  {
+    const r = runResetReal(t, { fsOverride: { writeFileSync: (p, ...rest) => {
+      if (typeof p === 'number') throw Object.assign(Error('ENOSPC simulado'), { code: 'ENOSPC' });
+      return fs.writeFileSync(p, ...rest);
+    } } });
+    fs.writeFileSync(r.configPath, '{ meia carga');
+    r.context.prefsGuard.suspend('invalid');
+    const before = snapshot(r.dir);
+    await r.context.offerPreferencesReset();
+    assert.equal(r.context.prefsGuard.canSave(), false);
+    assert.deepEqual(snapshot(r.dir), before, 'falha ao gravar: cópia própria sai, nada anterior muda');
+  }
 });
 
 test('writeAtomic grava de uma vez, restrito, e limpa o temporário quando a gravação falha', t => {

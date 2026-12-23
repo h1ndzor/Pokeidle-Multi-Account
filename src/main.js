@@ -168,12 +168,9 @@ function suspendPreferences(reason, raw, warning) {
       const copyName = prefsGuard.copyName();
       if (!copyName) throw Error('nenhum nome de cópia livre');
       copy = path.join(prefsFolder, copyName);
-      try { fs.writeFileSync(copy, raw, { mode: 0o600, flag: 'wx' }); }
-      catch (error) {
-        // Falhando depois de criar, o arquivo vazio/parcial criado aqui sai; colisão (EEXIST) é de outro e fica.
-        if (error?.code !== 'EEXIST') { try { fs.rmSync(copy, { force: true }); } catch { /* fica para a próxima limpeza */ } }
-        throw error;
-      }
+      // writeExclusive só apaga o que criou depois da abertura exclusiva dar certo: nome ocupado ou erro
+      // antes de criar deixam o arquivo que já estava no caminho intacto.
+      writeExclusive(copy, raw);
       extra = ' O original foi preservado em ' + path.basename(copy) + '.';
     } catch (copyError) { extra = ' A cópia de preservação falhou (' + describe(copyError) + ').'; }
   }
@@ -985,16 +982,20 @@ function writeAtomic(target, text) {
     throw error;
   }
 }
-// Copia os bytes para um arquivo NOVO, exclusivo e restrito (0600), escrevendo pelo próprio descritor. Falhando
-// (criar ou gravar), o arquivo criado aqui é apagado: não fica cópia vazia nem parcial. A cópia nunca herda as
-// permissões do original (nasce 0600). Quem chama confere os bytes depois.
+// Copia os bytes para um arquivo NOVO, exclusivo e restrito (0600), escrevendo pelo próprio descritor. Só a
+// abertura exclusiva bem-sucedida prova que o arquivo é desta tentativa: se a abertura falhar (nome ocupado,
+// EIO), nada é apagado; falhando a gravação ou o fechamento depois de criar, só a cópia criada aqui sai (não
+// fica cópia vazia nem parcial). A cópia nunca herda as permissões do original (nasce 0600). Quem chama confere
+// os bytes depois.
 function writeExclusive(target, data) {
   const descriptor = fs.openSync(target, 'wx', 0o600);
-  let written = false;
-  try { fs.writeFileSync(descriptor, data); written = true; }
-  finally {
-    try { fs.closeSync(descriptor); } catch (error) { if (written) throw error; }
-    if (!written) { try { fs.rmSync(target, { force: true }); } catch { /* fica para a próxima limpeza */ } }
+  try {
+    fs.writeFileSync(descriptor, data);
+    fs.closeSync(descriptor);
+  } catch (error) {
+    try { fs.closeSync(descriptor); } catch { /* descritor já fechado ou inválido */ }
+    try { fs.rmSync(target, { force: true }); } catch { /* fica para a próxima limpeza */ }
+    throw error;
   }
   return target;
 }
@@ -1663,21 +1664,25 @@ async function offerPreferencesReset() {
     if (!copyName) { appLog.error('preferencias', 'Redefinição recusada: nenhum nome de cópia livre para guardar o arquivo atual. Nada mudou.'); return; }
     const copy = path.join(prefsFolder, copyName);
     // Preserva os bytes numa cópia nova, exclusiva e 0600 (não herda o modo do original) e confirma que ela confere.
-    // O original continua no lugar; se não der para preservar, não prossegue.
+    // O original continua no lugar; se não der para preservar, não prossegue. Só a abertura exclusiva desta
+    // tentativa prova que a cópia é nossa: erro antes dela (ler o original, nome ocupado, EIO) não apaga nada.
+    let created = false;
     try {
       const raw = fs.readFileSync(configPath);
       writeExclusive(copy, raw);
+      created = true;
       if (!fs.readFileSync(copy).equals(raw)) throw Error('a cópia não confere com o original');
     } catch (error) {
-      try { fs.rmSync(copy, { force: true }); } catch { /* fica para a próxima limpeza */ }
+      if (created) { try { fs.rmSync(copy, { force: true }); } catch { /* fica para a próxima limpeza */ } }
       appLog.error('preferencias', 'Não foi possível preservar o arquivo atual antes de redefinir (' + describe(error) + '). Nada mudou.');
       return;
     }
     // Padrões preparados em temporário exclusivo e escritos pelo descritor; o rename final troca o destino de uma
-    // vez. Falhando, o temporário e a cópia criados aqui saem; o original anterior continua no lugar.
+    // vez. Falhando, o temporário e a cópia criados aqui saem (a cópia foi criada e conferida nesta tentativa); o
+    // original anterior continua no lugar.
     try { writeAtomic(configPath, preferenceText(factoryConfig)); }
     catch (error) {
-      try { fs.rmSync(copy, { force: true }); } catch { /* idem */ }
+      if (created) { try { fs.rmSync(copy, { force: true }); } catch { /* idem */ } }
       prefsGuard.suspend(); // continua sem gravar; o original anterior segue no lugar
       appLog.error('preferencias', 'O arquivo novo com os padrões não pôde assumir o lugar (' + describe(error) + '). O original continua no lugar; as gravações seguem suspensas.');
       return;
