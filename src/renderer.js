@@ -264,7 +264,7 @@ for (const [key, text] of Object.entries(NOTIFY_LABELS)) {
   document.querySelector('#notify-options').append(label);
 }
 // Avisos no celular.
-const REMOTE_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', reminders: 'Lembretes', 'torre-dia': 'Torre diária', sniper: 'Rotom Sniper', lives: 'Live oficial', liveEnded: 'Live oficial terminou', estoque: 'Estoque de bolas, poções e revives', kick: 'Vigia da Kick', objetivos: 'Objetivos vencendo' };
+const REMOTE_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', reminders: 'Lembretes', 'torre-dia': 'Torre diária', sniper: 'Rotom Sniper', lives: 'Live oficial', liveEnded: 'Live oficial terminou', estoque: 'Estoque de bolas, poções e revives', kick: 'Vigia da Kick', objetivos: 'Objetivos vencendo', estoqueResumo: 'Resumo do estoque (a cada 6 h)' };
 const REMOTE_HELP = {
   off: '',
   discord: 'No Discord: Editar canal → Integrações → Webhooks → Novo webhook → Copiar URL do webhook. Cole aqui e clique em Salvar.',
