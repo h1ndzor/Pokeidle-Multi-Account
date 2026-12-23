@@ -104,3 +104,33 @@ test('ações: falha antes do ponto de efetivação não deixa efeito nem marca 
   assert.equal(g.events.some(([event]) => event === 'action-done'), false);
   assert.equal(confirm(g).ok, false);
 });
+
+test('ações: conta em transição, sem webContents ou destruída é recusada no pedido e na aplicação', async () => {
+  const broken = [
+    { name: 'em transição', apply: f => f.changing.add(0) },
+    { name: 'sem webContents', apply: f => { f.accounts[0].view = {}; } },
+    { name: 'webContents destruída', apply: f => { f.wc.destroyed = true; } }
+  ];
+  for (const c of broken) {
+    // No pedido: nem cria pendência nem abre diálogo.
+    const f = fixture();
+    c.apply(f);
+    assert.equal(f.host.check('alerts.mute', 0), false, c.name);
+    const denied = f.actions.intent({ action: 'alerts.mute', account: 0, deviceId: 'aparelho-1' });
+    assert.equal(denied.ok, false, c.name);
+    assert.equal(denied.status, 403, c.name);
+    assert.equal(f.calls.publish, 0);
+    assert.equal(f.events.some(([event]) => event === 'action-asked'), false, c.name);
+    // Na aplicação: aprovado antes, a conta quebra antes da confirmação.
+    const g = fixture();
+    await approved(g, 'alerts.mute');
+    c.apply(g);
+    const refused = confirm(g);
+    assert.equal(refused.ok, false, c.name);
+    assert.equal(refused.status, 409, c.name);
+    assert.equal(g.holds.muted(0), false, c.name + ': sem efeito');
+    assert.equal(g.calls.publish, 0, c.name);
+    assert.equal(g.events.some(([event]) => event === 'action-done'), false, c.name);
+    assert.equal(confirm(g).ok, false, c.name + ': pedido consumido');
+  }
+});

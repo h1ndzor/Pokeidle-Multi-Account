@@ -27,6 +27,7 @@ function createMobileActionHost({
     const config = getConfig();
     if (!config || getGate().locked || isClosing()) return false;
     if (account >= config.accountCount || config.enabled[account] !== true) return false;
+    if (isChanging(account)) return false;
     const wc = getAccounts()[account]?.view?.webContents;
     if (!wc || wc.isDestroyed()) return false;
     if (action === 'hunt.pause')

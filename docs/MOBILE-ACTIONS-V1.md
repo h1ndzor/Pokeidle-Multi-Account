@@ -22,7 +22,10 @@ Só existem quatro nomes. Qualquer outro valor é recusado sem efeito.
 | `alerts.unmute` | 0–3 | Retira o silêncio temporário daquela conta. |
 
 `account` é a posição 0–3 (a tela mostra “conta 1” a “conta 4”), sempre como
-string no JSON. A conta precisa estar habilitada no app e ter view viva.
+string no JSON. A conta precisa estar habilitada no app, não estar em
+transição e ter view viva (webContents presente e não destruída); isso é
+conferido tanto no pedido quanto na aplicação, e a conta que quebra entre a
+aprovação e a confirmação é recusada sem efeito.
 
 - **Hunt:** pausar só é aceito com o Auto-hunt ligado na conta (`autoHunt`) e
   sem execução reservada em andamento. A trava age sobre o que o app faria
