@@ -194,10 +194,11 @@ antes de “Autorização revogada” ou “Autorização expirada”; revogar o
 aparelho não cancela a intenção de um aparelho diferente. A autorização vence a
 partir de 24 h da emissão ou 30 min sem uso; o vencimento é detectado na
 próxima chamada ao autorizador (pedido do celular, comando local ou a ronda de
-1 min do servidor, que chama `auth.list()`). O pedido de ação vence aos 30 s;
-esse vencimento é detectado sob demanda, na próxima tentativa de pedir ou
-confirmar, no cancelamento/parada ou quando o aparelho é revogado ou expirado
-— a ronda do servidor não avalia os 30 s do pedido.
+1 min do servidor, que chama `auth.list()`). O prazo de 30 s do pedido de ação
+é verificado ao pedir uma ação, ao confirmar o pedido correspondente ou quando
+o diálogo do PC retorna normalmente. Se o pedido ainda não teve desfecho, a
+parada ou perda da autorização o cancela sem verificar o prazo. A ronda do
+servidor não verifica os 30 s.
 
 Tentativas de aparelho desconhecido entram só na contagem de recusas, como
 hoje. A auditoria não decide a ação: falha ao registrar não autoriza nem
