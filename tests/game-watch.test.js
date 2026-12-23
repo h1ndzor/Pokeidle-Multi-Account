@@ -174,6 +174,13 @@ test('entradaEstoque: confirmação recente por campo; delta alheio não ressusc
   assert.equal(g.entradaEstoque(), null, 'passou da janela, só um delta alheio não salva');
   g.onFrame(frame({ t: 'estado', estado: campos }));
   assert.notEqual(g.entradaEstoque(), null);
+  c.advance(130000);
+  g.onFrame(frame({ t: 'estado', estado: { balls: { 1: 9 }, automation: { ballIds: [1], lancar: true } } }));
+  const parcial = g.entradaEstoque();
+  assert.notEqual(parcial, null, 'com um campo fresco, a entrada existe');
+  assert.notEqual(parcial.balls, undefined, 'bolas confirmadas agora');
+  assert.notEqual(parcial.automation, undefined, 'automação confirmada agora');
+  assert.equal(parcial.items, undefined, 'poções sem confirmação recente vão ausentes, não velhas');
   g.onFrame(frame({ t: 'welcome', estado: { nick: 'Ash' } }));
   assert.equal(g.entradaEstoque(), null, 'sessão nova não herda a confirmação antiga');
   g.onFrame(frame({ t: 'welcome', estado: { nick: 'Ash', ...campos } }));

@@ -339,12 +339,17 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
     },
     nick: () => text(probe?.nick || fields?.nick || '', 24),
     // Só para o monitor local: nunca publicar o estado bruto na tela.
+    // Confirmação recente POR CAMPO: bolas vencidas não derrubam poções; automação vencida
+    // derruba todos (ela escolhe os IDs). O campo vencido vai ausente, nunca com valor velho.
     entradaEstoque() {
       const t = now();
-      const fresco = campo => { const idade = t - estoqueCamposEm[campo]; return idade >= 0 && idade <= 120000; };
-      if (!socketOpen || !welcomed || !sessaoEstoque || !fields ||
-          !fresco('balls') || !fresco('items') || !fresco('automation')) return null;
-      const { balls, items, automation } = fields;
+      if (!socketOpen || !welcomed || !sessaoEstoque || !fields) return null;
+      const fresco = campo => {
+        const idade = t - estoqueCamposEm[campo];
+        return idade >= 0 && idade <= 120000 ? fields[campo] : undefined;
+      };
+      const balls = fresco('balls'), items = fresco('items'), automation = fresco('automation');
+      if (balls === undefined && items === undefined && automation === undefined) return null;
       return { sessao: sessaoEstoque, balls, items, automation };
     },
     // Mais restritivo que o monitor: a janela oculta exige os dois sinais explícitos.
