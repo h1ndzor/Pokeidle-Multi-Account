@@ -76,18 +76,31 @@ test('pause: repetição suprimida por 5 min, contas independentes, relógio par
   assert.equal(vistos.length, 4);
 });
 
-test('hunt: espécies conhecidas avisam; desconhecida não consome janela nem avisa', () => {
+test('hunt: tipo desconhecido não avisa e não segura a janela do tipo conhecido', () => {
   const relogio = { t: 1000 };
   const { d, vistos } = memoria(relogio);
-  d.hunt(0, 'nula', 0);
+  d.hunt(0, 'ignorada', 5); // tipo fora do vocabulário: nada
+  assert.deepEqual(vistos, []);
+  d.hunt(0, 'nula', 0); // tipo conhecido NO MESMO instante: sai
   assert.match(vistos[0][2], /leituras nulas da \/hunt: 0$/); // zero real ≠ ausente
-  d.hunt(0, 'ignorada', 5); // espécie fora do mapa: nada, e a janela não é consumida
+  // Se o tipo desconhecido tivesse consumido/juntado a janela, a chamada
+  // conhecida acima estaria suprimida neste instante.
+  d.hunt(0, 'nula', 0); // repetida no mesmo instante: suprimida pela própria janela
   assert.equal(vistos.length, 1);
-  relogio.t += 300001;
+  d.hunt(0, 'ignorada', 9); // desconhecida de novo entre ciclos: segue sem avisar
+  assert.equal(vistos.length, 1);
+  relogio.t += 300000; // exatamente o período: conhecida sai de novo
   d.hunt(0, 'nula', 'muitas');
   assert.match(vistos[1][2], /leituras nulas da \/hunt: \?$/); // total hostil vira '?'
+});
+
+test('hunt: outros tipos conhecidos avisam dentro do próprio vocabulário', () => {
+  const relogio = { t: 1000 };
+  const { d, vistos } = memoria(relogio);
   d.hunt(2, 'temporizador', null);
   assert.ok(vistos.some(v => v[2].includes('falha no temporizador')));
+  d.hunt(2, 'temporizador', null); // repetido no mesmo instante: suprimido
+  assert.equal(vistos.length, 1);
 });
 
 test('supportLines: campos hostis nunca lançam e não viram dado falso', () => {

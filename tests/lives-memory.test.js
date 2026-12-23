@@ -1,7 +1,9 @@
 'use strict';
 // Robustez do vigia de memória das lives: leituras de sistema que falham não
-// derrubam nem travam o resto, pids hostis não recarregam nada, limite de
-// 500 MB é > estrito, carência de 10 min por live e transições honestas.
+// derrubam nem travam o resto, pids hostis não recarregam nada (com coleta que
+// chega a trazer exatamente esses pids e um controle válido), limite de
+// 500 MB é > estrito, carência de 10 min contada do instante do aviso,
+// transições honestas na MESMA instância e reset + start re-agendam.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createLivesMemory } = require('../src/lives-memory');
@@ -9,8 +11,10 @@ const { createLivesMemory } = require('../src/lives-memory');
 const HORA_MS = 30000, CARENCIA = 600000;
 
 function ambiente({ total = 10000, free = 9000, falhaOs = false, falhaMetrics = false, metricas = () => [] } = {}) {
-  const estado = { t: 1000, avisos: [], falhaMetrics, falhaOs };
-  const os = { totalmem: () => { if (estado.falhaOs) throw new Error('EIO no totalmem'); return total; }, freemem: () => { if (estado.falhaOs) throw new Error('EIO no freemem'); return free; } };
+  // total e free vivem no estado para a MESMA instância poder variar a
+  // memória livre entre ticks (prova de transição, não de instância nova).
+  const estado = { t: 1000, avisos: [], falhaMetrics, falhaOs, total, free };
+  const os = { totalmem: () => { if (estado.falhaOs) throw new Error('EIO no totalmem'); return estado.total; }, freemem: () => { if (estado.falhaOs) throw new Error('EIO no freemem'); return estado.free; } };
   const mem = createLivesMemory({
     os,
     metrics: () => { if (estado.falhaMetrics) throw new Error('coleta morreu'); return metricas(); },
@@ -22,33 +26,41 @@ function ambiente({ total = 10000, free = 9000, falhaOs = false, falhaMetrics = 
 }
 
 test('antes do start nada roda; start agenda a checagem 30 s à frente', () => {
-  const { mem, estado } = ambiente();
+  let coletas = 0;
+  const { mem, estado } = ambiente({ metricas: () => { coletas++; return []; } });
   const ativo = new Map([['l1', { window: { pid: () => 7, reload: () => true } }]]);
   assert.equal(mem.tick(ativo), false);
+  assert.equal(coletas, 0); // sem start: nem chega à coleta
   mem.start();
   assert.equal(mem.tick(ativo), false); // ainda antes da hora
+  assert.equal(coletas, 0); // nada coletado antes do prazo
   estado.t += HORA_MS;
   assert.equal(mem.tick(ativo), false); // roda, sem processo pesado
+  assert.equal(coletas, 1); // a coleta acontece exatamente uma vez no prazo
+  estado.t += HORA_MS;
+  assert.equal(mem.tick(ativo), false);
+  assert.equal(coletas, 2); // reagendada 30 s após o ciclo anterior
 });
 
-test('fronteira de 85%: exato não avisa, acima avisa uma vez e só repete após 10 min', () => {
-  const { mem, estado } = ambiente({ total: 1000, free: 150 }); // uso = 85% exato
+test('fronteira de 85%: exato não avisa, acima avisa uma vez e só repete na carência exata', () => {
+  const { mem, estado } = ambiente({ total: 1000, free: 150 }); // uso = 85% exato: não é acima
   mem.start();
   estado.t += HORA_MS;
   assert.equal(mem.tick(new Map()), false);
   assert.deepEqual(estado.avisos, []);
-  estado.falhaOs; // leitura estável
   const cheio = ambiente({ total: 1000, free: 140 }); // uso = 86%
   cheio.mem.start();
-  estado.t += HORA_MS;
-  cheio.estado.t = estado.t;
+  const inicio = 1000 + HORA_MS; // instante do primeiro aviso
+  cheio.estado.t = inicio;
   assert.equal(cheio.mem.tick(new Map()), true); // transição false→true
   assert.deepEqual(cheio.estado.avisos, ['Uso de memória do sistema acima de 85%.']);
-  cheio.estado.t += HORA_MS * 2;
-  assert.equal(cheio.mem.tick(new Map()), false); // segue em true, sem repetir aviso
-  assert.equal(cheio.estado.avisos.length, 1);
-  cheio.estado.t += CARENCIA; // exatamente a carência: avisa de novo
-  cheio.mem.tick(new Map());
+  for (let k = 1; k < CARENCIA / HORA_MS; k++) { // cada ciclo de 30 s até 9 min e meio: sem repetir
+    cheio.estado.t = inicio + HORA_MS * k;
+    assert.equal(cheio.mem.tick(new Map()), false);
+    assert.equal(cheio.estado.avisos.length, 1, 'ciclo ' + k);
+  }
+  cheio.estado.t = inicio + CARENCIA; // exatamente 10 min DEPOIS DO AVISO: repete
+  assert.equal(cheio.mem.tick(new Map()), false); // aviso já ativo: retorno sem mudança
   assert.equal(cheio.estado.avisos.length, 2);
 });
 
@@ -65,21 +77,26 @@ test('total zero ou livre negativo nunca viram aviso (impossível ≠ crítico)'
   assert.deepEqual(negativo.estado.avisos, []);
 });
 
-test('transição de volta ao normal é reportada como mudança', () => {
+test('transição de volta ao normal é reportada como mudança na mesma instância', () => {
   const { mem, estado } = ambiente({ total: 1000, free: 100 }); // 90%
   mem.start();
   estado.t += HORA_MS;
   assert.equal(mem.tick(new Map()), true);
   assert.equal(mem.warning(), true);
   estado.t += HORA_MS;
-  assert.equal(mem.tick(new Map()), false); // continua em true
-  const aliviado = ambiente({ total: 1000, free: 900 });
-  aliviado.mem.start();
-  aliviado.estado.t += HORA_MS;
-  assert.equal(aliviado.mem.tick(new Map()), false);
+  assert.equal(mem.tick(new Map()), false); // continua em alerta: sem mudança
+  estado.free = 900; // MESMA instância: memória volta ao normal (10%)
+  estado.t += HORA_MS; // próximo ciclo de 30 s
+  assert.equal(mem.tick(new Map()), true); // a saída do alerta também é mudança
+  assert.equal(mem.warning(), false);
+  assert.equal(estado.avisos.length, 1); // voltar ao normal não emite aviso novo
+  estado.t += HORA_MS;
+  assert.equal(mem.tick(new Map()), false); // já normal: nenhuma mudança
 });
 
-test('falha de disco/leitura do sistema: sem aviso, sem lanço e a recarga das lives segue', () => {
+test('falha de leitura do sistema (totalmem/freemem): sem aviso novo e a recarga das lives segue', () => {
+  // Falha de LEITURA do sistema operacional no mock — não equivale a falha de
+  // gravação em disco; o contrato provado aqui é conter o erro e seguir.
   let recargas = 0;
   const { mem, estado } = ambiente({ falhaOs: true, metricas: () => [{ pid: 9, memory: { workingSetSize: 600 * 1024 } }] });
   mem.start();
@@ -103,18 +120,22 @@ test('coleta de processos falhando: nada recarrega, retorno só reflete a mudan�
   assert.equal(recargas, 0);
 });
 
-test('pids hostis não recarregam janela nenhuma', () => {
+test('pids hostis não recarregam: coleta traz exatamente esses pids e um controle válido', () => {
   let recargas = 0;
   const janela = () => ({ pid: () => { throw new Error('processo saiu'); }, reload: () => { recargas++; return true; } });
   const pids = [0, -1, NaN, 2 ** 53, '7', undefined, null, Infinity];
-  const { mem, estado } = ambiente({ metricas: () => pids.map((p, i) => ({ pid: 100 + i, memory: { workingSetSize: 999 * 1024 } })) });
+  const { mem, estado } = ambiente({ metricas: () => [
+    ...pids.map(p => ({ pid: p, memory: { workingSetSize: 999 * 1024 } })), // mesmos pids hostis, memória absurda
+    { pid: 42, memory: { workingSetSize: 999 * 1024 } }, // controle válido: deve recarregar
+  ] });
   mem.start();
   estado.t += HORA_MS;
   const ativo = new Map(pids.map((p, i) => ['b' + i, { window: { pid: () => p, reload: () => { recargas++; return true; } } }]));
   ativo.set('quebrada', { window: janela() });
+  ativo.set('controle', { window: { pid: () => 42, reload: () => { recargas++; return true; } } });
   assert.equal(mem.tick(ativo), false);
-  assert.equal(recargas, 0);
-  assert.deepEqual(estado.avisos, []);
+  assert.equal(recargas, 1); // só o controle: o filtro de pid é o que segurou os hostis
+  assert.deepEqual(estado.avisos, ['Recarga solicitada: processo de live acima de 500 MB.']);
 });
 
 test('limite de 500 MB é estrito: 500 não recarrega, 501 recarrega', () => {
@@ -205,14 +226,22 @@ test('plataforma win32 lê do mapa privado; sem valor não recarrega', () => {
   assert.equal(recargas, 1); // sem leitura de memória não há recarga
 });
 
-test('reset zera o estado e o start volta a agendar', () => {
-  const { mem, estado } = ambiente({ total: 1000, free: 100 });
+test('reset zera o estado; start volta a agendar, checar e avisar', () => {
+  const { mem, estado } = ambiente({ total: 1000, free: 100 }); // 90%
   mem.start();
-  estado.t += HORA_MS;
+  estado.t += HORA_MS; // primeiro aviso em t = 1000 + 30.000
   assert.equal(mem.tick(new Map()), true);
   assert.equal(mem.warning(), true);
   mem.reset();
   assert.equal(mem.warning(), false);
   estado.t += HORA_MS * 5;
   assert.equal(mem.tick(new Map()), false); // sem start, não roda mais
+  mem.start(); // re-agenda 30 s à frente
+  assert.equal(mem.tick(new Map()), false); // dentro do novo agendamento: nada
+  estado.t += HORA_MS;
+  assert.equal(mem.tick(new Map()), true); // voltou a checar: alerta volta como mudança
+  assert.equal(mem.warning(), true);
+  estado.t = 1000 + HORA_MS + CARENCIA; // exatamente a carência do PRIMEIRO aviso
+  assert.equal(mem.tick(new Map()), false);
+  assert.equal(estado.avisos.length, 2); // o aviso de memória também volta após a carência
 });
