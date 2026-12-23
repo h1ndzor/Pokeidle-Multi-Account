@@ -187,6 +187,8 @@ function createMobileServer({
         // mobile-auth cobra os 24/min (desafios + provas) antes de crypto.verify.
         const grant = auth.verify(origin, body);
         if (grant.status !== 200) return deny(grant.status);
+        // A leitura exige a operação de leitura: prova de ação não abre o snapshot.
+        if (grant.op !== 'snapshot') return deny(401);
         if (grant.locked !== entry.epoch.locked || !grant.current()) return deny(401);
         let dto = { locked: true };
         if (!grant.locked) {

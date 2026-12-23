@@ -79,7 +79,10 @@ pokeidle-mobile-v1
 ```
 
 O `op` carrega a ação e a conta, ou o id do pedido. Trocar a ação, a conta, o
-id ou usar uma prova de `snapshot` não passa. O nonce continua de uso único.
+id ou usar uma prova de `snapshot` não passa. Na outra direção, a leitura
+(`/api/v1/snapshot`) exige `op=snapshot`: prova de ação ou de confirmação não
+abre o snapshot, e a recusa acontece antes de gerar o quadro. O nonce continua
+de uso único.
 
 ### 1. Pedir — `POST /api/v1/action`
 
