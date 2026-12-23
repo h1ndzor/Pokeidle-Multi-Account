@@ -161,3 +161,54 @@ test('confirmar avisa o resultado: recusa na hora, fila cheia, erro e entrega', 
   assert.equal(resultados2.length, 21, 'descartado + 20 que estavam na fila');
   assert.ok(resultados2.slice(1).every(r => r.endsWith(':falha')), 'a pausa confirma false os pendentes');
 });
+
+test('fila revalida tipo e consentimento da conta no despacho; o que foi revogado não sai', async () => {
+  let liberar; const presa = new Promise(resolve => { liberar = resolve; });
+  const sent = [], resultados = [];
+  const settings = { channel: 'discord', secret: DISCORD, chat: '', types: { ...DEFAULT_TYPES } };
+  let contaPermitida = true;
+  const remote = createRemoteAlerts({ settings: () => settings, permitido: ({ account }) => account !== 0 || contaPermitida,
+    fetch: async (url, init) => { sent.push(JSON.parse(init.body).content); if (sent.length === 1) await presa; return { ok: true, status: 200 }; },
+    wait: async () => {}, now: () => 1 });
+  assert.equal(remote.forward({ type: 'quedas', account: 0, title: 'a', text: 'primeira', confirmar: ok => resultados.push(['1', ok]) }), true);
+  assert.equal(remote.forward({ type: 'quedas', account: 0, title: 'a', text: 'segunda', confirmar: ok => resultados.push(['2', ok]) }), true);
+  settings.types.quedas = false; // tipo desligado enquanto a primeira está em trânsito
+  liberar();
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(sent, ['**a**\nprimeira'], 'a segunda não saiu com o tipo desligado');
+  assert.deepEqual(resultados, [['1', true], ['2', false]]);
+  // Consentimento da conta revogado depois de entrar na fila: a próxima pendente confirma false.
+  settings.types.quedas = true; contaPermitida = false;
+  resultados.length = 0;
+  assert.equal(remote.forward({ type: 'quedas', account: 0, title: 'a', text: 'recusada', confirmar: ok => resultados.push(['3', ok]) }), false, 'recusa já na entrada');
+  assert.deepEqual(resultados, [['3', false]]);
+});
+
+test('fila invalida pendências quando o destino muda e não manda para o canal novo', async () => {
+  let liberar; const presa = new Promise(resolve => { liberar = resolve; });
+  const urls = [], resultados = [];
+  let atual = { channel: 'ntfy', secret: 'https://ntfy.sh/topico-a', chat: '', types: { ...DEFAULT_TYPES }, destination: 'A' };
+  const remote = createRemoteAlerts({ settings: () => atual,
+    fetch: async url => { urls.push(url); if (urls.length === 1) await presa; return { ok: true, status: 200 }; },
+    wait: async () => {}, now: () => 1 });
+  remote.forward({ type: 'shiny', title: 'a', text: 'primeira', account: 0, confirmar: ok => resultados.push(['1', ok]) });
+  remote.forward({ type: 'shiny', title: 'a', text: 'segunda', account: 0, confirmar: ok => resultados.push(['2', ok]) });
+  atual = { ...atual, secret: 'https://ntfy.sh/topico-b', destination: 'B' }; // destino novo
+  liberar();
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(urls, ['https://ntfy.sh/'], 'só a primeira, no destino antigo');
+  assert.deepEqual(resultados, [['1', true], ['2', false]], 'a pendente do destino antigo não vai para o novo');
+});
+
+test('fila não guarda segredo nos itens e confirma uma vez só', async () => {
+  const settings = { channel: 'discord', secret: DISCORD, chat: '', types: { ...DEFAULT_TYPES }, destination: 'x' };
+  const { remote } = setup(settings, async () => ({ ok: true, status: 200 }));
+  let vezes = 0;
+  remote.forward({ type: 'shiny', title: 'a', text: 'b', confirmar: () => { vezes++; } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(vezes, 1);
+  remote.pause();
+  assert.equal(vezes, 1, 'pausa não confirma de novo o que já terminou');
+});

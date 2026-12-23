@@ -9,18 +9,19 @@ const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
 const token = '12345:token-falso-so-para-teste';
 
 function setup(safeStorage, secret = '') {
-  const writes = [], config = { remote: { channel: 'telegram', secret, chat: '', types: {} } };
+  const writes = [], paused = [], config = { remote: { channel: 'telegram', secret, chat: '', types: {} } };
   const ctx = { config, safeStorage, Buffer, path, validSecret, validChat,
     REMOTE_CHANNELS: CHANNELS, REMOTE_DEFAULT_TYPES: DEFAULT_TYPES,
     configPath: 'preferences.json', profiles: { active: () => null }, backup: { pin: value => value },
     writeRestricted: require('../src/restricted-write').writeRestricted,
+    remoteDestino: { valor: 0 }, remote: { pause: () => paused.push(1) },
     fs: { mkdirSync() {}, writeFileSync(file, data) { writes.push(data); }, renameSync() {} } };
   const block = (start, end) => main.slice(main.indexOf(start), main.indexOf(end, main.indexOf(start)));
   vm.runInNewContext(block('function sealSecret(', '// "Não incomodar"') +
     block('function save()', 'function downloadsFolder(') +
     "function submit(value) { const command = 'remote-options'; " +
     block("if (command === 'remote-options')", '// Teste pedido pela pessoa') + '}', ctx);
-  return { ...ctx, writes };
+  return { ...ctx, writes, paused };
 }
 
 for (const [name, storage] of Object.entries({
@@ -55,6 +56,16 @@ test('Avisos: leitura legada e alteração de tipos continuam disponíveis sem c
   const saved = JSON.parse(writes[0]).remote;
   assert.equal(saved.secret, token);
   assert.equal(saved.types.shiny, false);
+});
+
+test('Avisos: mudar canal, link ou chat invalida as pendências do destino antigo', () => {
+  const { submit, paused, remoteDestino } = setup({ isEncryptionAvailable: () => true, encryptString: value => Buffer.from('abc') }, 'enc:YWJj');
+  submit({ types: { shiny: false } });
+  assert.deepEqual([paused.length, remoteDestino.valor], [0, 0], 'só tipo não invalida a fila');
+  submit({ chat: '123456' });
+  assert.deepEqual([paused.length, remoteDestino.valor], [1, 1], 'novo destino invalida e troca o identificador');
+  submit({ channel: 'off' });
+  assert.deepEqual([paused.length, remoteDestino.valor], [2, 2], 'trocar o canal também');
 });
 
 test('Ajustes: Salvar e Descobrir meu chat mostram a recusa e não prosseguem', async () => {

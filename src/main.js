@@ -508,8 +508,12 @@ function alertChannels(account, type) {
     !gate.locked && on('remote') && config.remote.channel !== 'off' && Boolean(config.remote.secret) && config.remote.types[type] === true];
 }
 function quietHolds(account, type, windows, remote) { return silences(config.quietHours, [type], new Date()) && (windows || remote); }
+// Identificador sem segredo do destino atual dos avisos: muda de valor quando canal, link/token ou chat mudam.
+// A fila de avisos guarda esse número, nunca o segredo, e revalida no despacho.
+const remoteDestino = { valor: 0 };
 const remote = createRemoteAlerts({
-  settings: () => ({ channel: gate.locked ? 'off' : config.remote.channel, secret: openSecret(config.remote.secret), chat: config.remote.chat, types: config.remote.types }),
+  settings: () => ({ channel: gate.locked ? 'off' : config.remote.channel, secret: openSecret(config.remote.secret), chat: config.remote.chat, types: config.remote.types, destination: String(remoteDestino.valor) }),
+  permitido: ({ account }) => !gate.locked && (account === null || account === undefined || config.accountAlerts.remote[account] !== false),
   fetch: (url, init) => net.fetch(url, init),
   changed: () => publish()
 });
@@ -587,7 +591,7 @@ const monitor = createMonitor({
     }
     const out = outing(config.privateAlerts, fixedTitle ? "PokeIdle Multi" : account === null || account === undefined ? 'PokeIdle Multi' : `PokeIdle · ${config.names[account]}`, text);
     mobile.forward({ account, type, at });
-    remote.forward({ type, text: out.text, title: out.title, confirmar });
+    remote.forward({ type, account, text: out.text, title: out.title, confirmar });
   },
   muted: (account, type) => quietHolds(account, type, ...alertChannels(account, type))
 });
@@ -2083,6 +2087,7 @@ else {
         const previous = { quietHours: config.quietHours, privateAlerts: config.privateAlerts };
         config.quietHours = next.quietHours; config.privateAlerts = next.privateAlerts;
         try { save(); } catch (error) { config.quietHours = previous.quietHours; config.privateAlerts = previous.privateAlerts; throw error; }
+        if (next.privateAlerts !== previous.privateAlerts) remote.pause(); // o texto na fila foi montado com a privacidade antiga
       }
       else if (command === 'memory-options') {
         if (typeof value?.enabled !== 'boolean' || !MEMORY_LIMITS.includes(value.limitMb) || !MEMORY_HOURS.includes(value.hours)) throw new Error('Opções inválidas');
@@ -2205,6 +2210,10 @@ else {
         }
         const previous = config.remote; config.remote = next;
         try { save(); } catch (error) { config.remote = previous; throw error; }
+        if (previous.channel !== config.remote.channel || previous.secret !== config.remote.secret || previous.chat !== config.remote.chat) {
+          remoteDestino.valor++;
+          remote.pause(); // pendências do destino antigo não saem no novo
+        }
       }
       // Teste pedido pela pessoa: funciona mesmo com os alertas desligados.
       else if (command === 'notify-test' && value === undefined) showNotification('PokeIdle Multi', 'Teste: as notificações do Windows estão funcionando.');
@@ -2287,6 +2296,7 @@ else {
         if (!validChat(found.id)) throw new Error('O Telegram mandou um chat que o app não reconhece.');
         const previous = config.remote; config.remote = { ...config.remote, types: { ...config.remote.types }, chat: found.id };
         try { save(); } catch (error) { config.remote = previous; throw error; }
+        if (previous.chat !== config.remote.chat) { remoteDestino.valor++; remote.pause(); }
         await remote.test();
       }
       else if (/^(sniper|hunt)-(import|folder|auto-update|remove|enabled)$/.test(command)) {

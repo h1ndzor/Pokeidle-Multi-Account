@@ -37,12 +37,26 @@ function buildRequest({ channel, secret, chat }, title, body) {
   return { url: `${topic.origin}/`, init: { method: 'POST', headers, body: JSON.stringify({ topic: topic.pathname.slice(1), title: title.slice(0, 120), message: body.slice(0, 1900) }) } };
 }
 
-// settings(): { channel, secret, chat, types } com o segredo já aberto. changed(): atualiza a tela.
-function createRemoteAlerts({ settings, fetch = globalThis.fetch, now = Date.now, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), changed = () => {} }) {
+// settings(): { channel, secret, chat, types, destination? } com o segredo já aberto. changed(): atualiza a tela.
+// `destination` é um identificador SEM segredo do canal+destino atual (o main troca de valor quando muda canal,
+// link/token ou chat); `permitido({ type, account })` confere de novo o consentimento da conta no despacho.
+function createRemoteAlerts({ settings, fetch = globalThis.fetch, now = Date.now, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), changed = () => {}, permitido = () => true }) {
   const queue = [];
   const pending = new Set();
   let sending = false;
   let status = { at: 0, ok: null, text: '' };
+  const destinoDe = s => s.destination ?? ((s.channel ?? '') + '|' + (s.chat ?? ''));
+  // Cada item confirma o seu resultado uma vez só, mesmo com pausa, fila cheia e entrega correndo juntas.
+  const umaVez = confirmar => { let feito = false; return ok => { if (feito) return; feito = true; if (typeof confirmar === 'function') confirmar(ok === true); }; };
+  // Revalida no despacho: canal pronto, tipo ainda ligado, mesmo destino de quando entrou e conta ainda permitida.
+  function podeEnviar(item) {
+    const s = settings();
+    if (!ready(s)) return false;
+    if (item.type !== undefined && s.types?.[item.type] !== true) return false;
+    if (item.destino !== undefined && item.destino !== destinoDe(s)) return false;
+    try { if (permitido({ type: item.type, account: item.account }) === false) return false; } catch { return false; }
+    return true;
+  }
 
   async function deliver(title, body) {
     const s = settings();
@@ -64,6 +78,7 @@ function createRemoteAlerts({ settings, fetch = globalThis.fetch, now = Date.now
     try {
       while (queue.length) {
         const item = queue.shift();
+        if (!podeEnviar(item)) { if (item.confirmar) item.confirmar(false); continue; }
         const result = await deliver(item.title, item.body);
         record(result);
         if (typeof item.confirmar === 'function') item.confirmar(result.ok === true);
@@ -83,15 +98,19 @@ function createRemoteAlerts({ settings, fetch = globalThis.fetch, now = Date.now
     // Um aviso de "Últimos avisos". Devolve se entrou na fila. Com `confirmar`, o destino
     // fica sabendo o resultado: false na recusa na hora, no descarte da fila cheia ou no
     // erro de envio; true quando o serviço confirma a entrega.
-    forward({ type, title, text, confirmar }) {
-      const avisa = ok => { if (typeof confirmar === 'function') confirmar(ok === true); };
+    forward({ type, title, text, confirmar, account }) {
+      const avisa = umaVez(confirmar);
       const s = settings();
-      if (!ready(s) || s.types?.[type] !== true || typeof text !== 'string' || !text) { avisa(false); return false; }
+      let consentido = true;
+      try { consentido = permitido({ type, account }) !== false; } catch { consentido = false; }
+      if (!ready(s) || s.types?.[type] !== true || !consentido || typeof text !== 'string' || !text) { avisa(false); return false; }
       if (queue.length >= MAX_QUEUE) {
         const velho = queue.shift();
         if (typeof velho?.confirmar === 'function') velho.confirmar(false);
       }
-      queue.push({ title: String(title || 'PokeIdle Multi'), body: text, confirmar: typeof confirmar === 'function' ? confirmar : null });
+      // A fila não guarda segredo: só tipo, conta, texto já filtrado e o identificador do destino.
+      queue.push({ title: String(title || 'PokeIdle Multi'), body: text, type, account, destino: destinoDe(s),
+        confirmar: typeof confirmar === 'function' ? avisa : null });
       void pump();
       return true;
     },
