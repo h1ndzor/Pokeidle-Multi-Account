@@ -95,7 +95,11 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
   let fields = null; // os campos do estado que importam aqui, já juntados
   let team = new Map(); // equipe (pokémon com slot), atualizada como o jogo junta: lista inteira, pkMud e pkFora
   let typeChart = null, amplification = 1.5, towerRotation = null;
-  let sessaoEstoque = null, estoqueLidoEm = 0;
+  let sessaoEstoque = null, estadoLidoEm = 0; // carimbo do último quadro de estado mesclado (painel móvel)
+  // Confirmação recente por campo do estoque: cada um vale só se chegou num quadro
+  // recente da sessão. Um delta que só muda outro campo (ex.: noCentro) não renova
+  // bolas, itens nem automação antigos.
+  const estoqueCamposEm = { balls: 0, items: 0, automation: 0 };
   let lastHunt = '', huntReadAt = null, connection = null;
   // Mesma origem de hunt() usada pela Torre. Nunca validar depois de cortar o texto.
   const hunt = () => typeof fields?.huntSlug === 'string' ? text(fields.huntSlug, 40) : '';
@@ -154,7 +158,11 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
       }
     }
     if (Array.isArray(pkFora)) for (const id of pkFora) choiceTeam.delete(id);
-    if (!Array.isArray(partial)) estoqueLidoEm = now();
+    // Sessão nova (welcome/cheio) começa sem confirmação nenhuma; cada campo conta
+    // como confirmado só quando chega de verdade neste quadro (ausência não é zero).
+    if (!Array.isArray(partial)) estadoLidoEm = now();
+    if (restart) { estoqueCamposEm.balls = 0; estoqueCamposEm.items = 0; estoqueCamposEm.automation = 0; }
+    for (const campo of ['balls', 'items', 'automation']) if (rest[campo] != null) estoqueCamposEm[campo] = now();
     fields = restart ? rest : Object.assign(fields, rest);
     if (restart || Array.isArray(pokemons)) team = new Map((Array.isArray(pokemons) ? pokemons : []).map(teamMember).filter(Boolean).map(m => [m.id, m]));
     for (const p of Array.isArray(pkMud) ? pkMud : []) { const m = teamMember(p); if (m) team.set(m.id, m); else if (p?.id != null) team.delete(p.id); }
@@ -332,8 +340,10 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
     nick: () => text(probe?.nick || fields?.nick || '', 24),
     // Só para o monitor local: nunca publicar o estado bruto na tela.
     entradaEstoque() {
-      const age = now() - estoqueLidoEm;
-      if (!socketOpen || !welcomed || !sessaoEstoque || !fields || age < 0 || age > 120000) return null;
+      const t = now();
+      const fresco = campo => { const idade = t - estoqueCamposEm[campo]; return idade >= 0 && idade <= 120000; };
+      if (!socketOpen || !welcomed || !sessaoEstoque || !fields ||
+          !fresco('balls') || !fresco('items') || !fresco('automation')) return null;
       const { balls, items, automation } = fields;
       return { sessao: sessaoEstoque, balls, items, automation };
     },
@@ -398,7 +408,7 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
           slot: m.slot, speciesId: m.speciesId, level: m.nivel, hp: m.hp, maxHp: m.hpMax,
           active: m.id === fields.activeId
         })) : null;
-      return { stateAt: estoqueLidoEm, team: teamRows, session,
+      return { stateAt: estadoLidoEm, team: teamRows, session,
         floor: fields.torre?.andar, goal: fields.torre?.alvo };
     },
     summary() {
