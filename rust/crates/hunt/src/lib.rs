@@ -1,0 +1,10 @@
+//! Hunt: portas dos módulos puros de caça/auto hunt do PokeIdle.
+//!
+//! Os módulos seguem `src/hunt-ranking.js`, `src/hunt-evento.js`,
+//! `src/hunt-cotas.js`, `src/hunt-intervalo.js`, `src/hunt-decisao.js` e
+//! `src/auto-hunt.js`. O relógio entra por parâmetro e os estados são
+//! `serde_json::Value` (JSON puro), como no app.
+
+pub mod ranking;
+
+mod js;

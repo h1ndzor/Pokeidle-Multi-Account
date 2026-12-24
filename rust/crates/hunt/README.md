@@ -1,0 +1,55 @@
+# hunt — portas puras da caça e do auto hunt
+
+Portas em Rust dos módulos puros do jogo. Cada arquivo em `src/` corresponde a
+um módulo JS; o relógio entra por parâmetro e os estados são JSON puro
+(`serde_json::Value`), sem tocar em tela, processo principal ou disco.
+
+| Módulo Rust | JS original | Fixture |
+| --- | --- | --- |
+| `ranking` | `src/hunt-ranking.js` | `tests/fixtures/hunt_ranking.json` |
+| `evento` | `src/hunt-evento.js` | `tests/fixtures/hunt_evento.json` |
+| `cotas` | `src/hunt-cotas.js` | `tests/fixtures/hunt_cotas.json` |
+| `intervalo` | `src/hunt-intervalo.js` | `tests/fixtures/hunt_intervalo.json` |
+| `decisao` | `src/hunt-decisao.js` | `tests/fixtures/hunt_decisao.json` |
+| `auto_hunt` | `src/auto-hunt.js` | `tests/fixtures/hunt_auto_hunt.json` |
+
+As fixtures são geradas rodando o JS original com entradas sintéticas:
+
+```sh
+node rust/crates/hunt/tests/gerar-ranking.cjs
+node rust/crates/hunt/tests/gerar-evento.cjs
+node rust/crates/hunt/tests/gerar-cotas.cjs
+node rust/crates/hunt/tests/gerar-intervalo.cjs
+node rust/crates/hunt/tests/gerar-decisao.cjs
+node rust/crates/hunt/tests/gerar-auto-hunt.cjs
+cd rust && cargo test -p hunt
+```
+
+`js.rs` é só um apoio interno (texto, números, datas e comparações do
+JavaScript), não porta nenhum módulo do app.
+
+## O que NÃO é igual
+
+- Entradas com getters que lançam exceção (testadas no JS) não existem em JSON;
+  no Rust o valor simplesmente não está no objeto. Para os módulos que já
+  capturam exceções (`ranking`, `evento`, `cotas`, `intervalo`, `decisao`) o
+  resultado é o mesmo de um valor ausente/inválido.
+- Cortes de texto usam unidades UTF-16 como o `slice` do JS. Se o corte cair no
+  meio de um par substituto (emoji), o Rust para antes do par; o JS poderia
+  devolver um surrogate solto, que JSON não consegue representar.
+- `NaN`/`Infinity` diretos não são representáveis em JSON; para os valores
+  JSON que o app grava, os resultados são os das fixtures. Strings como
+  `"1e999"` continuam virando infinito e são rejeitadas onde o JS rejeita.
+- `auto_hunt::decidir` devolve `Result`, porque o `decide` original lança
+  `TypeError` em estado não objeto ou `memory.attempts` que não seja lista; o
+  relógio é `f64` (o JS aceita coerção de outros tipos) e `history` exige o
+  `now` explícito (o JS usa `Date.now()` quando omitido).
+
+## Módulos
+
+### `ranking`
+
+Porta de `src/hunt-ranking.js`. `normalizar_ranking` devolve `Vec<Value>`;
+`melhor_por`, `melhor_outland` e `eh_outland` reproduzem os apelidos, o corte
+de 500 linhas, a deduplicação por slug, os limites de número e o desempate.
+`campos()` expõe o mapa de apelidos `CAMPOS` como JSON.
