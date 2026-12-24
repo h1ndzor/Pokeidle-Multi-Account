@@ -1,0 +1,218 @@
+# Prova Rust fase 0 (experimental): compila o protótipo Tauri 2 no Windows e roda as provas com páginas e
+# extensão SINTÉTICAS em 127.0.0.1 (nunca o jogo nem contas reais), comparando com o Electron do app no
+# mesmo roteiro. Só em pushes de branches exp/rust-*. Sem segredos; o app não usa nada disto.
+# O job avaliar só passa se cada item obrigatório sair "confirmado" (parcial, ausente ou inválido reprova) e se a
+# memória de cada modo vier de Tauri e Electron alternados NA MESMA VM (job pareado).
+# Artefatos: só os JSON e textos de diagnóstico, por lista de arquivos; os perfis sintéticos das contas ficam
+# fora da pasta enviada.
+name: Prova Rust fase 0
+
+on:
+  push:
+    branches: ['exp/rust-*']
+
+concurrency:
+  group: rust-fase0-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  compilar:
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: experimentos/rust-fase0/prova-tauri
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust 1.101.0 (rustup do runner; versão fixada em rust-toolchain.toml)
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal
+          rustc --version
+          cargo --version
+
+      - name: Compilar (release, Cargo.lock travado)
+        run: cargo build --release --locked
+
+      - name: Guardar o executável
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prova-tauri-exe
+          path: experimentos/rust-fase0/prova-tauri/target/release/prova-fase0.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  tauri:
+    needs: compilar
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # perfil-oculta e perfil-minimizada rodam no job pareado, ao lado do Electron.
+          - { cenario: diretorio-oculta, isolamento: diretorio, modo: oculta, sem_throttle: '1' }
+          # Controle: sem argumentos anti-throttle (comportamento padrão do WebView2). Só o item 4 não reprova a CI.
+          - { cenario: perfil-oculta-padrao, isolamento: perfil, modo: oculta, sem_throttle: '0' }
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prova-tauri-exe
+          path: ${{ runner.temp }}/prova-tauri
+
+      - name: Versão do WebView2 instalada
+        run: |
+          $chave = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          if (Test-Path $chave) { "WebView2 Runtime: $((Get-ItemProperty $chave).pv)" } else { 'WebView2 Runtime: chave não encontrada (a prova registra a versão usada)' }
+
+      - name: Rodar cenário ${{ matrix.cenario }}
+        run: >-
+          ./experimentos/rust-fase0/ci/rodar-cenario.ps1 -App tauri
+          -Exe "${{ runner.temp }}/prova-tauri/prova-fase0.exe"
+          -Saida "${{ runner.temp }}/fase0/${{ matrix.cenario }}"
+          -Cenario ${{ matrix.cenario }} -Isolamento ${{ matrix.isolamento }} -Modo ${{ matrix.modo }}
+          -SemThrottle ${{ matrix.sem_throttle }} -SegundosOculta 360
+
+      - name: Guardar resultados (só JSON e textos de diagnóstico)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: resultados-${{ matrix.cenario }}
+          path: |
+            ${{ runner.temp }}/fase0/${{ matrix.cenario }}/*.json
+            ${{ runner.temp }}/fase0/${{ matrix.cenario }}/*.txt
+            ${{ runner.temp }}/fase0/${{ matrix.cenario }}/rodada*/*.json
+            ${{ runner.temp }}/fase0/${{ matrix.cenario }}/rodada*/*.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Memória comparável: Tauri (modo perfil) e Electron alternados na MESMA VM (T1, E1, E2, T2), com a mesma
+  # página, extensão, tempos e marcadores. Cada execução também é um cenário completo (itens 0 a 4).
+  pareado:
+    needs: compilar
+    runs-on: windows-2025
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        modo: [oculta, minimizada]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Electron 44.13.2 (mesma versão e integridade do app)
+        working-directory: experimentos/rust-fase0/electron-ref
+        run: npm ci --no-audit --no-fund
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: prova-tauri-exe
+          path: ${{ runner.temp }}/prova-tauri
+
+      - name: Pareado ${{ matrix.modo }} (Tauri e Electron alternados nesta VM)
+        env:
+          MODO: ${{ matrix.modo }}
+          BASE: ${{ runner.temp }}/fase0/pareado-${{ matrix.modo }}
+          EXE_TAURI: ${{ runner.temp }}/prova-tauri/prova-fase0.exe
+          EXE_ELECTRON: ${{ github.workspace }}/experimentos/rust-fase0/electron-ref/node_modules/electron/dist/electron.exe
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:BASE | Out-Null
+          $grupo = "pareado-$env:MODO"
+          # grupo.json fixa a raiz do artefato mesmo se só uma execução gravar arquivos.
+          [ordered]@{ grupo = $grupo; ordem = 'T1 E1 E2 T2' } | ConvertTo-Json | Set-Content -Encoding utf8 (Join-Path $env:BASE 'grupo.json')
+          $falhas = 0
+          $porta = 47800
+          foreach ($r in @(@{ app = 'tauri'; n = 1 }, @{ app = 'electron'; n = 1 }, @{ app = 'electron'; n = 2 }, @{ app = 'tauri'; n = 2 })) {
+            $porta++
+            if ($r.app -eq 'tauri') { $nome = "perfil-$env:MODO-$($r.n)"; $exe = $env:EXE_TAURI; $iso = 'perfil'; $st = '1' }
+            else { $nome = "electron-$env:MODO-$($r.n)"; $exe = $env:EXE_ELECTRON; $iso = 'particao'; $st = '0' }
+            try {
+              $global:LASTEXITCODE = 0
+              ./experimentos/rust-fase0/ci/rodar-cenario.ps1 -App $r.app -Exe $exe -Saida (Join-Path $env:BASE $nome) -Cenario $nome `
+                -Isolamento $iso -Modo $env:MODO -SemThrottle $st -SegundosOculta 360 -Porta $porta -Grupo $grupo -Ordem $r.n
+              if ($LASTEXITCODE -ne 0) { $falhas++ }
+            } catch { Write-Output "::error title=Fase 0 ($nome)::$($_.Exception.Message)"; $falhas++ }
+          }
+          if ($falhas) { Write-Output "::error title=Fase 0 ($grupo)::$falhas de 4 execuções falharam"; exit 1 }
+
+      - name: Guardar resultados (só JSON e textos de diagnóstico)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: resultados-pareado-${{ matrix.modo }}
+          path: |
+            ${{ runner.temp }}/fase0/pareado-${{ matrix.modo }}/grupo.json
+            ${{ runner.temp }}/fase0/pareado-${{ matrix.modo }}/*/*.json
+            ${{ runner.temp }}/fase0/pareado-${{ matrix.modo }}/*/*.txt
+            ${{ runner.temp }}/fase0/pareado-${{ matrix.modo }}/*/rodada*/*.json
+            ${{ runner.temp }}/fase0/pareado-${{ matrix.modo }}/*/rodada*/*.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+  avaliar:
+    needs: [tauri, pareado]
+    if: always() && (github.event_name != 'push' || !github.event.deleted)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Node 24 como nos outros jobs: os testes usam o WebSocket global do Node.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Testes locais da prova (servidor, página, extensão, avaliador e veredito)
+        run: node --test experimentos/rust-fase0/testes/*.test.cjs
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: resultados-*
+          path: ${{ runner.temp }}/resultados
+
+      - name: Veredito por item (anotações e resumo)
+        shell: bash
+        run: |
+          set -euo pipefail
+          r="${{ runner.temp }}/resultados"
+          pastas=()
+          # Cenário sem artefato entra mesmo assim e vira "não confirmado" (reprova).
+          for c in diretorio-oculta perfil-oculta-padrao; do
+            mkdir -p "$r/resultados-$c"
+            pastas+=("$r/resultados-$c")
+          done
+          for m in oculta minimizada; do
+            for n in "perfil-$m-1" "electron-$m-1" "electron-$m-2" "perfil-$m-2"; do
+              mkdir -p "$r/resultados-pareado-$m/$n"
+              pastas+=("$r/resultados-pareado-$m/$n")
+            done
+          done
+          node experimentos/rust-fase0/ci/avaliar.cjs --falhar --grupos=pareado-oculta,pareado-minimizada "${pastas[@]}"

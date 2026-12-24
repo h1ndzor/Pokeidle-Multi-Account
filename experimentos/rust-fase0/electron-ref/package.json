@@ -1,0 +1,10 @@
+{
+  "name": "fase0-electron-ref",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Referência Electron da prova fase 0 (mesma versão do app 1.4).",
+  "main": "main.cjs",
+  "devDependencies": {
+    "electron": "44.13.2"
+  }
+}

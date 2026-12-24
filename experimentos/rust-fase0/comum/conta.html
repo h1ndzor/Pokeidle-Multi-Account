@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Conta sintética (fase 0)</title>
+<style>body{font:14px system-ui,sans-serif;background:#111827;color:#e5e7eb;margin:12px}b{color:#f59e0b}</style>
+</head>
+<body>
+<p>Página <b>sintética</b> da prova fase 0. Não é o jogo. Conta <b id="conta">?</b>.</p>
+<pre id="estado">carregando…</pre>
+<script>
+'use strict';
+// Simula o que o app precisa de uma conta: armazenamento próprio (localStorage + cookie persistente),
+// um WebSocket que recebe quadros do servidor ({"t":...}, como o jogo) e envia um ping por segundo,
+// e timers que precisam continuar com a janela oculta.
+(() => {
+  // Primeira instrução: o marcador do host só conta se já existia antes do código da página.
+  const injetadoNoInicio = window.__fase0Injetado ? { ...window.__fase0Injetado, noInicio: true } : null;
+  const busca = new URLSearchParams(location.search);
+  const conta = busca.get('c') || '?';
+  const nonce = busca.get('n') || null; // nonce da rodada (gerado pelo executor)
+  const lerCookie = nome => {
+    const par = document.cookie.split('; ').find(p => p.startsWith(nome + '='));
+    return par ? decodeURIComponent(par.slice(nome.length + 1)) : null;
+  };
+  const antes = { ls: localStorage.getItem('fase0-conta'), cookie: lerCookie('fase0') };
+  localStorage.setItem('fase0-conta', conta);
+  document.cookie = 'fase0=' + encodeURIComponent(conta) + '; max-age=86400; path=/; SameSite=Lax';
+
+  // Contagens totais e por janela de 10 s do relógio monotônico (performance.now): janela sem atividade
+  // simplesmente não existe, e o avaliador a trata como zero.
+  const est = { ticks: 0, wsRecebidos: 0, wsEnviados: 0, wsContaErrada: 0, wsAberturas: 0, wsAberto: false, ultimoN: null, inicioMs: Date.now(), janelas: {} };
+  const janela = campo => { const k = Math.floor(performance.now() / 10000); const j = est.janelas[k] || (est.janelas[k] = { t: 0, r: 0, e: 0 }); j[campo]++; };
+  setInterval(() => { est.ticks++; janela('t'); }, 100);
+
+  let ws = null, ping = 0;
+  const conectar = () => {
+    ws = new WebSocket('ws://' + location.host + '/ws?n=' + encodeURIComponent(nonce || '') + '&c=' + encodeURIComponent(conta));
+    ws.onopen = () => { est.wsAberto = true; est.wsAberturas++; };
+    ws.onmessage = e => {
+      est.wsRecebidos++;
+      janela('r');
+      try { const q = JSON.parse(e.data); est.ultimoN = q.n; if (q.c !== conta) est.wsContaErrada++; } catch { est.wsContaErrada++; }
+    };
+    ws.onclose = () => { est.wsAberto = false; setTimeout(conectar, 2000); };
+  };
+  conectar();
+  setInterval(() => {
+    if (ws && ws.readyState === 1) { ws.send(JSON.stringify({ ping: ++ping, c: conta })); est.wsEnviados++; janela('e'); }
+  }, 1000);
+
+  const raiz = document.documentElement;
+  const json = texto => { try { return texto ? JSON.parse(texto) : null; } catch { return { bruto: texto }; } };
+  window.__fase0Relatorio = () => ({
+    conta,
+    nonce,
+    antes,
+    agora: { ls: localStorage.getItem('fase0-conta'), cookie: lerCookie('fase0') },
+    injetado: injetadoNoInicio,
+    ext: { id: raiz.dataset.fase0Ext || null, mv: raiz.dataset.fase0ExtMv || null, sw: json(raiz.dataset.fase0ExtSw) },
+    est: { ...est, janelas: JSON.parse(JSON.stringify(est.janelas)) },
+    visibilidade: document.visibilityState,
+    monoMs: performance.now(),
+    paginaMs: Date.now()
+  });
+  document.getElementById('conta').textContent = conta;
+  setInterval(() => { document.getElementById('estado').textContent = JSON.stringify(window.__fase0Relatorio(), null, 1); }, 1000);
+})();
+</script>
+</body>
+</html>

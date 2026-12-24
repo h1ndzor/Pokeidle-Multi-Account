@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "PokeIdle Fase0 Sintetica",
+  "version": "0.0.1",
+  "description": "Extensão sintética da prova fase 0: content script, service worker e chrome.storage. Sem rede externa.",
+  "permissions": ["storage"],
+  "background": { "service_worker": "sw.js" },
+  "content_scripts": [
+    { "matches": ["http://127.0.0.1/*"], "js": ["contexto.js"], "run_at": "document_start" }
+  ]
+}

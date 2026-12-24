@@ -1,0 +1,8 @@
+{
+  "productName": "prova-fase0",
+  "version": "0.0.0",
+  "identifier": "io.pokeidle.fase0.prova",
+  "build": { "frontendDist": "dist-vazio" },
+  "app": { "windows": [], "withGlobalTauri": false, "security": { "csp": null } },
+  "bundle": { "active": false, "icon": ["icons/icon.png", "icons/icon.ico"] }
+}
