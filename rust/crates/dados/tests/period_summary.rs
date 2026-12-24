@@ -1,5 +1,6 @@
 mod comum;
 use comum::*;
+use dados::history::{blank_rows, Historico, MAX_VALUE};
 use dados::js::Js;
 use dados::period_summary::*;
 use dados::tempo::{Dia, Fuso};
@@ -319,4 +320,59 @@ fn preferencia_e_arquivos_das_versoes_antigas() {
         igual(&reservou.into(), campo(esperado, "reservou"), "reserva");
         igual(&disco.conteudo("stats"), campo(esperado, "depois"), "depois");
     }
+}
+
+const DIA_10: i64 = 1_796_860_800_000; // 2026-12-10 00:00 UTC
+
+/// Histórico válido com o tempo ligado da conta 0 no teto nos dias pedidos.
+fn no_teto(dias: &[&str]) -> String {
+    let mut h = Historico::default();
+    for dia in dias {
+        let mut linhas = blank_rows();
+        linhas[0][4] = Some(MAX_VALUE);
+        h.dias.push((dia.to_string(), linhas));
+    }
+    h.para_js().stringify()
+}
+
+/// Duas leituras ativas, descarga e reabertura.
+fn amostrar_e_reabrir(disco: &mut Memoria, antes: i64, depois: i64) -> Historico {
+    let utc = Tabela(vec![(0, 0)]);
+    let jogando = Js::obj([("inGame", true.into()), ("nick", "x".into())]);
+    let mut store = Store::open("stats", disco);
+    assert!(store.snapshot().is_ok());
+    for t in [antes, depois] {
+        store.sample(0, Some(&jogando), true, t, 1, &utc).unwrap();
+    }
+    store.flush(disco).unwrap();
+    Store::open("stats", disco).snapshot().expect("o arquivo continua legível")
+}
+
+#[test]
+fn tempo_no_teto_reabre() {
+    let mut disco = Memoria::com(Some(&no_teto(&["2026-12-10"])));
+    let meio_dia = DIA_10 + 43_200_000;
+    let h = amostrar_e_reabrir(&mut disco, meio_dia, meio_dia + 1);
+    assert_eq!(h.dia("2026-12-10").unwrap()[0][4], Some(MAX_VALUE));
+}
+
+#[test]
+fn tempo_no_teto_atravessando_a_meia_noite_reabre() {
+    let mut disco = Memoria::com(Some(&no_teto(&["2026-12-09", "2026-12-10"])));
+    let h = amostrar_e_reabrir(&mut disco, DIA_10 - 1_000, DIA_10 + 1_000);
+    for dia in ["2026-12-09", "2026-12-10"] {
+        assert_eq!(h.dia(dia).unwrap()[0][4], Some(MAX_VALUE), "{dia}");
+    }
+}
+
+#[test]
+fn estado_que_a_leitura_recusaria_nao_substitui_o_arquivo() {
+    let original = no_teto(&["2026-12-10"]);
+    let mut disco = Memoria::com(Some(&original));
+    let mut store = Store::open("stats", &mut disco);
+    // Ano 10000: a chave do dia não cabe no formato do histórico.
+    store.record(0, 2, 253_402_300_800_000, &Tabela(vec![(0, 0)])).unwrap();
+    assert!(matches!(store.flush(&mut disco), Err(Erro::Invalido(_))));
+    assert_eq!(disco.arquivos.len(), 1);
+    assert_eq!(disco.arquivos["stats"], original);
 }

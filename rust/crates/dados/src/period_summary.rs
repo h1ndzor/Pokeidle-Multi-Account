@@ -182,12 +182,15 @@ impl Store {
     }
 
     /// Temporário e rename. Falhando, o acumulado continua pendente para a próxima descarga.
+    /// O texto que a leitura recusaria não é gravado, e o arquivo anterior fica como está.
     pub fn flush(&mut self, disco: &mut dyn Disco) -> Result<(), Erro> {
         if self.bloqueado || !self.sujo {
             return Ok(());
         }
         let temporario = format!("{}.tmp", self.arquivo);
-        disco.gravar_restrito(&temporario, &self.s.para_js().stringify())?;
+        let texto = self.s.para_js().stringify();
+        history::parse(&texto).map_err(Erro::Invalido)?;
+        disco.gravar_restrito(&temporario, &texto)?;
         disco.renomear(&temporario, &self.arquivo)?;
         self.sujo = false;
         Ok(())
@@ -260,11 +263,11 @@ impl Store {
         self.linha(t, id, fuso)?;
         if p.ativo && ativo {
             if let Some(ms) = self.linha(t, id, fuso)?[4].as_mut() {
-                *ms += t - p.t.max(meia_noite);
+                *ms = MAX_VALUE.min(*ms + t - p.t.max(meia_noite));
             }
             if meia_noite > p.t {
                 if let Some(ms) = self.linha(p.t, id, fuso)?[4].as_mut() {
-                    *ms += meia_noite - p.t;
+                    *ms = MAX_VALUE.min(*ms + meia_noite - p.t);
                 }
             }
         }

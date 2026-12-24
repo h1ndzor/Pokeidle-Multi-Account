@@ -27,6 +27,9 @@ Entrada e JSON
 - Objetos hostis do JS (getter que lança, Proxy) não existem em valores vindos de JSON.
 
 Estoque e monitor
+- Número impresso em notação exponencial pelo Rust pode arredondar o último dígito de outro jeito
+  num empate: `1099511627776.03125` sai `.0312` no JS e `.0313` aqui (`js::numero`). Relido, é o
+  mesmo `double`; só o texto serializado deixa de ser byte a byte igual.
 - `localeCompare` virou `comparar_ids`, válido só para o alfabeto dos IDs (`A-Za-z0-9_.-`).
 - `sessao` é `Symbol()` no JS; aqui é um valor comparado por igualdade: **quem monta a entrada
   precisa dar um número único por conexão**.
@@ -44,6 +47,11 @@ Comando de histórico
   respondida por quem chama.
 
 Resumo por período
+- **Divergência deliberada:** o tempo ligado é limitado a `MAX_VALUE` também nas duas parcelas da
+  meia-noite. O `period-summary.js` soma sem limite, grava o valor acima do teto e depois recusa o
+  arquivo inteiro. Aqui o dia cheio fica no teto e o arquivo continua legível.
+- `flush` confere o texto com a mesma leitura do histórico antes de gravar; se for recusado, devolve
+  `Erro::Invalido` e não toca no arquivo (o JS grava sem conferir).
 - Horários são `i64` em ms: não dá para passar `NaN` (no JS criaria o dia `NaN-NaN-NaN`).
 - O silêncio (`quiet-hours`) é calculado por quem chama.
 - O envio é por passos (`iniciar`, `proxima`, `encerrar`), para o app usar envio assíncrono.
