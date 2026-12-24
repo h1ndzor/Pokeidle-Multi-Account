@@ -5,4 +5,5 @@ pub mod estoque_resumo;
 pub mod history;
 pub mod history_command;
 pub mod js;
+pub mod period_summary;
 pub mod tempo;
