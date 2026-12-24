@@ -40,9 +40,9 @@ JavaScript), não porta nenhum módulo do app.
 - `NaN`/`Infinity` diretos não são representáveis em JSON; para os valores
   JSON que o app grava, os resultados são os das fixtures. Strings como
   `"1e999"` continuam virando infinito e são rejeitadas onde o JS rejeita.
-- `auto_hunt::decidir` devolve `Result`, porque o `decide` original lança
-  `TypeError` em estado não objeto ou `memory.attempts` que não seja lista; o
-  relógio é `f64` (o JS aceita coerção de outros tipos) e `history` exige o
+- `auto_hunt::decide` devolve `Result`, porque o `decide` original lança
+  `TypeError` em estado nulo/ausente ou `memory.attempts` que não seja lista;
+  o relógio é `f64` (o JS aceita coerção de outros tipos) e `history` exige o
   `now` explícito (o JS usa `Date.now()` quando omitido).
 
 ## Módulos
@@ -90,3 +90,14 @@ devolve sempre `{ acao, destino, motivo }` com as mesmas mensagens em
 português e a mesma ordem de recusas (configuração, estado/vetos, relógio,
 última troca, evento, ranking, hunt atual, carência). Usa a porta `ranking`
 duas vezes como o original (normaliza e consulta `melhor_por`/`melhor_outland`).
+
+### `auto_hunt`
+
+Porta de `src/auto-hunt.js`: `decide`, `valid_slug`, `valid_prefs`, `history` e
+`FRESH`. `decide` devolve `Result<Value, ErroDecidir>`: os dois casos em que o
+JS lança `TypeError` (estado nulo ou `memory.attempts` não-lista) viram
+`EstadoInvalido`/`TentativasInvalidas`; o resto devolve o objeto
+`{ action, reason, memory, slug? }`. A fixture tem casos diretos com memória
+explícita e cinco roteiros com memória encadeada (cinco minutos no Centro,
+troca autorizada, falha/pausa do celular/desligar, limite por hora e troca
+não autorizada).

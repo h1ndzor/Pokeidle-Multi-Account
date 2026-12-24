@@ -227,7 +227,22 @@ pub(crate) fn para_numero(v: &Value) -> Option<f64> {
         Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
         Value::Number(n) => n.as_f64(),
         Value::String(s) => numero_de_string(s),
+        Value::Array(a) => {
+            let partes: Vec<String> = a.iter().map(texto_para_numero).collect();
+            numero_de_string(&partes.join(","))
+        }
         _ => None,
+    }
+}
+
+fn texto_para_numero(v: &Value) -> String {
+    match v {
+        Value::Null => String::new(),
+        Value::Bool(b) => if *b { "true" } else { "false" }.to_string(),
+        Value::Number(n) => numero_str_js(n.as_f64().unwrap_or(f64::NAN)),
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a.iter().map(texto_para_numero).collect::<Vec<_>>().join(","),
+        Value::Object(_) => "[object Object]".to_string(),
     }
 }
 
