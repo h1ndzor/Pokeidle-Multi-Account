@@ -274,3 +274,62 @@ pub fn cortar(texto: &str, max: usize) -> String {
         })
         .collect()
 }
+
+/// `numero.toLocaleString('pt-BR', { maximumFractionDigits: casas })`: arredonda o decimal mais
+/// curto do número, meio para cima, com "." no milhar e "," no decimal.
+pub fn pt_br(x: f64, casas: usize) -> String {
+    if x.is_nan() {
+        return "NaN".into();
+    }
+    let sinal = if x.is_sign_negative() { "-" } else { "" };
+    if x.is_infinite() {
+        return format!("{sinal}∞");
+    }
+    let decimal = format!("{}", x.abs()); // sem expoente
+    let (inteiro, fracao) = decimal.split_once('.').unwrap_or((&decimal, ""));
+    let mut digitos: Vec<u8> = inteiro.bytes().chain(fracao.bytes().chain(std::iter::repeat(b'0')).take(casas)).collect();
+    let mut inteiros = inteiro.len();
+    if fracao.as_bytes().get(casas).is_some_and(|d| *d >= b'5') {
+        let mut i = digitos.len();
+        loop {
+            if i == 0 {
+                digitos.insert(0, b'1');
+                inteiros += 1;
+                break;
+            }
+            i -= 1;
+            if digitos[i] == b'9' {
+                digitos[i] = b'0';
+            } else {
+                digitos[i] += 1;
+                break;
+            }
+        }
+    }
+    let mut saida = String::from(sinal);
+    for (i, d) in digitos[..inteiros].iter().enumerate() {
+        if i > 0 && (inteiros - i) % 3 == 0 {
+            saida.push('.');
+        }
+        saida.push(char::from(*d));
+    }
+    let resto: String = digitos[inteiros..].iter().map(|&d| char::from(d)).collect();
+    let resto = resto.trim_end_matches('0');
+    if !resto.is_empty() {
+        saida.push(',');
+        saida.push_str(resto);
+    }
+    saida
+}
+
+/// `String(valor)` para os valores que um JSON carrega.
+pub fn texto(valor: &Js) -> String {
+    match valor {
+        Js::Null => "null".into(),
+        Js::Bool(b) => b.to_string(),
+        Js::Num(n) => numero(*n),
+        Js::Str(s) => s.clone(),
+        Js::Arr(a) => a.iter().map(|v| if *v == Js::Null { String::new() } else { texto(v) }).collect::<Vec<_>>().join(","),
+        Js::Obj(_) => "[object Object]".into(),
+    }
+}
