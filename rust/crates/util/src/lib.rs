@@ -10,3 +10,4 @@ pub mod quiet_hours;
 pub mod ui_layout;
 pub mod light_mode;
 pub mod appearance;
+pub mod update_channel;
