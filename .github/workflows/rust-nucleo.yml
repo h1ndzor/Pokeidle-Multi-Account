@@ -1,0 +1,42 @@
+# Testes do núcleo Rust. Só roda nas branches exp/rust-*; sem segredo; permissão só de leitura.
+name: Rust núcleo
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['exp/rust-*']
+
+concurrency:
+  group: rust-nucleo-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  cargo-test:
+    if: github.event_name != 'push' || !github.event.deleted
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust 1.101.0 (perfil mínimo, sem atualizar o rustup)
+        run: |
+          rustup toolchain install 1.101.0 --profile minimal --no-self-update
+          rustup default 1.101.0
+
+      - name: cargo test
+        working-directory: rust
+        env:
+          NO_COLOR: '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked
