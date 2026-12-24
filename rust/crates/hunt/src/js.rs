@@ -220,30 +220,76 @@ fn numero_radix(digitos: &str, radix: u32) -> Option<f64> {
     Some(total)
 }
 
-/// Aproximação de `Number(texto)` do JavaScript para os tipos que o app usa.
-pub(crate) fn para_numero(v: &Value) -> Option<f64> {
-    match v {
-        Value::Null => Some(0.0),
-        Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
-        Value::Number(n) => n.as_f64(),
-        Value::String(s) => numero_de_string(s),
-        Value::Array(a) => {
-            let partes: Vec<String> = a.iter().map(texto_para_numero).collect();
-            numero_de_string(&partes.join(","))
+/// Resultado de `ToPrimitive(x, number)` para valores JSON. `Err` representa o
+/// `TypeError` que o JS lança quando o objeto tem `toString` próprio que não é
+/// chamável (JSON não carrega funções, então qualquer chave `toString` vira
+/// valor não chamável e impede a conversão).
+#[derive(Debug)]
+pub(crate) enum Primitivo {
+    Texto(String),
+    Numero(f64),
+    Bool(bool),
+    Nulo,
+}
+
+impl Primitivo {
+    fn para_numero(&self) -> f64 {
+        match self {
+            Primitivo::Texto(s) => numero_de_string(s).unwrap_or(f64::NAN),
+            Primitivo::Numero(x) => *x,
+            Primitivo::Bool(b) => if *b { 1.0 } else { 0.0 },
+            Primitivo::Nulo => 0.0,
         }
-        _ => None,
     }
 }
 
-fn texto_para_numero(v: &Value) -> String {
+/// `ToString` de um elemento de array (join do JS). Em array, `null` vira
+/// vazio; objetos só lançam quando têm `toString` próprio não chamável.
+fn texto_de_elemento(v: &Value) -> Result<String, ()> {
     match v {
-        Value::Null => String::new(),
-        Value::Bool(b) => if *b { "true" } else { "false" }.to_string(),
-        Value::Number(n) => numero_str_js(n.as_f64().unwrap_or(f64::NAN)),
-        Value::String(s) => s.clone(),
-        Value::Array(a) => a.iter().map(texto_para_numero).collect::<Vec<_>>().join(","),
-        Value::Object(_) => "[object Object]".to_string(),
+        Value::Null => Ok(String::new()),
+        Value::Bool(b) => Ok(if *b { "true" } else { "false" }.to_string()),
+        Value::Number(n) => Ok(numero_str_js(n.as_f64().unwrap_or(f64::NAN))),
+        Value::String(s) => Ok(s.clone()),
+        Value::Array(a) => {
+            let mut partes = Vec::with_capacity(a.len());
+            for x in a {
+                partes.push(texto_de_elemento(x)?);
+            }
+            Ok(partes.join(","))
+        }
+        Value::Object(o) => {
+            if o.contains_key("toString") {
+                Err(())
+            } else {
+                Ok("[object Object]".to_string())
+            }
+        }
     }
+}
+
+fn to_primitive_numero(v: &Value) -> Result<Primitivo, ()> {
+    match v {
+        Value::Null => Ok(Primitivo::Nulo),
+        Value::Bool(b) => Ok(Primitivo::Bool(*b)),
+        Value::Number(n) => Ok(Primitivo::Numero(n.as_f64().unwrap_or(f64::NAN))),
+        Value::String(s) => Ok(Primitivo::Texto(s.clone())),
+        Value::Array(_) => Ok(Primitivo::Texto(texto_de_elemento(v)?)),
+        Value::Object(o) => {
+            if o.contains_key("toString") {
+                Err(())
+            } else {
+                Ok(Primitivo::Texto("[object Object]".to_string()))
+            }
+        }
+    }
+}
+
+/// `ToNumber` do JavaScript. Devolve `Err` onde o JS lança `TypeError` de
+/// coerção; valores que viram `NaN` comum (objeto sem `toString` próprio,
+/// texto inválido) continuam `Ok(NaN)`.
+pub(crate) fn numero_por_coercao(v: &Value) -> Result<f64, ()> {
+    Ok(to_primitive_numero(v)?.para_numero())
 }
 
 fn numero_de_string(s: &str) -> Option<f64> {
@@ -349,14 +395,16 @@ fn comparar_utf16(a: &str, b: &str) -> Ordering {
 }
 
 /// Comparação relacional `a >= b` do JavaScript (strings entre si, senão número).
-pub(crate) fn maior_ou_igual_js(a: &Value, b: &Value) -> bool {
-    if let (Value::String(x), Value::String(y)) = (a, b) {
-        return comparar_utf16(x, y) != Ordering::Less;
+/// Devolve `Err` quando a coerção de um dos lados lança `TypeError` no JS.
+pub(crate) fn maior_ou_igual_resultado(a: &Value, b: &Value) -> Result<bool, ()> {
+    let pa = to_primitive_numero(a)?;
+    let pb = to_primitive_numero(b)?;
+    if let (Primitivo::Texto(x), Primitivo::Texto(y)) = (&pa, &pb) {
+        return Ok(comparar_utf16(x, y) != Ordering::Less);
     }
-    match (para_numero(a), para_numero(b)) {
-        (Some(x), Some(y)) if !x.is_nan() && !y.is_nan() => x >= y,
-        _ => false,
-    }
+    let x = pa.para_numero();
+    let y = pb.para_numero();
+    Ok(!x.is_nan() && !y.is_nan() && x >= y)
 }
 
 pub(crate) fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {

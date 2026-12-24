@@ -1,4 +1,4 @@
-use hunt::auto_hunt::{decide, history, valid_prefs, valid_slug, FRESH};
+use hunt::auto_hunt::{decide, history, valid_prefs, valid_slug, ErroDecidir, FRESH};
 use serde_json::Value;
 
 fn fixture() -> Value {
@@ -50,6 +50,117 @@ fn history_igual_ao_original() {
             None => history(None, agora),
         };
         assert_eq!(resultado, c["esperado"], "history({:?}, {agora})", c.get("linhas"));
+    }
+}
+
+#[test]
+fn coercao_invalida_vira_err_sem_autorizar_troca() {
+    let base = serde_json::json!({
+        "enabled": true, "active": true, "inSchedule": true, "online": true,
+        "place": "hunt", "slug": "rota-1", "xp": 0, "ready": true,
+        "supplies": true, "access": true, "clear": true,
+        "frameAt": 300000, "readAt": 300000, "placeFor": 300000,
+        "switchEnabled": true, "connection": {}, "welcomed": true,
+        "document": {}, "shortcut": true
+    });
+    let destino = serde_json::json!("rota-2");
+
+    for attempts in [
+        serde_json::json!([0, 1, {"toString": 0}]),
+        serde_json::json!([0, 1, [{"toString": null}]]),
+        serde_json::json!([0, 1, {"toString": "x"}]),
+    ] {
+        let mut s = base.clone();
+        s["memory"] = serde_json::json!({ "attempts": attempts });
+        assert_eq!(
+            decide(&s, 300000.0, Some(&destino)),
+            Err(ErroDecidir::CoercaoInvalida),
+            "attempts={attempts}"
+        );
+    }
+
+    // NaN comum (objeto sem `toString` proprio) nao vira erro: o elemento e
+    // descartado e a troca acontece como nos controles.
+    for attempts in [
+        serde_json::json!([0, 1]),
+        serde_json::json!([0, 1, {}]),
+        serde_json::json!([0, 1, {"valueOf": 0}]),
+    ] {
+        let mut s = base.clone();
+        s["memory"] = serde_json::json!({ "attempts": attempts });
+        let saida = decide(&s, 300000.0, Some(&destino)).unwrap();
+        assert_eq!(saida["action"].as_str(), Some("agir"));
+        assert_eq!(saida["slug"].as_str(), Some("rota-2"));
+        assert_eq!(
+            saida["memory"]["attempts"],
+            serde_json::json!([0, 1, 300000])
+        );
+    }
+
+    // Controle: tres tentativas validas pausam, como no JS.
+    let mut s = base;
+    s["memory"] = serde_json::json!({ "attempts": [0, 1, 2] });
+    assert_eq!(
+        decide(&s, 300000.0, Some(&destino)).unwrap()["action"].as_str(),
+        Some("pausar")
+    );
+}
+
+#[test]
+fn coercao_invalida_na_comparacao_de_since_vira_err() {
+    let base = serde_json::json!({
+        "enabled": true, "active": true, "inSchedule": true, "online": true,
+        "place": "centro", "slug": "rota-1", "xp": 0, "ready": true,
+        "supplies": true, "access": true, "clear": true,
+        "frameAt": 300000, "readAt": 300000, "placeFor": 300000
+    });
+    let memoria = serde_json::json!({
+        "attempts": [], "used": false, "failed": false, "since": 0,
+        "readAt": 299000, "frameAt": 299000, "xp": 0, "slug": "rota-1"
+    });
+
+    for since in [
+        serde_json::json!({"toString": 0}),
+        serde_json::json!([{"toString": null}]),
+    ] {
+        let mut s = base.clone();
+        s["memory"] = memoria.clone();
+        s["memory"]["since"] = since.clone();
+        assert_eq!(
+            decide(&s, 300000.0, None),
+            Err(ErroDecidir::CoercaoInvalida),
+            "since={since}"
+        );
+    }
+
+    for entered_at in [
+        serde_json::json!({"toString": 0}),
+        serde_json::json!([{"toString": null}]),
+    ] {
+        let mut s = base.clone();
+        s["memory"] = memoria.clone();
+        s["enteredAt"] = entered_at.clone();
+        assert_eq!(
+            decide(&s, 300000.0, None),
+            Err(ErroDecidir::CoercaoInvalida),
+            "enteredAt={entered_at}"
+        );
+        // Mesmo sem `prev.since`, o JS converte `entered` e lanca.
+        s["memory"].as_object_mut().unwrap().remove("since");
+        assert_eq!(
+            decide(&s, 300000.0, None),
+            Err(ErroDecidir::CoercaoInvalida),
+            "since ausente, enteredAt={entered_at}"
+        );
+    }
+
+    // NaN comum: objeto sem `toString` proprio nao lanca; segue o fluxo normal.
+    for since in [serde_json::json!({}), serde_json::json!({"valueOf": 0})] {
+        let mut s = base.clone();
+        s["memory"] = memoria.clone();
+        s["memory"]["since"] = since.clone();
+        let saida = decide(&s, 300000.0, None).unwrap();
+        assert_eq!(saida["action"].as_str(), Some("esperar"));
     }
 }
 

@@ -122,8 +122,17 @@ for (const v of [false, null, 0, '', undefined, {}, 1, true]) add(sw(t, { docume
 for (const v of [false, null, 0, '', 1, 'x', true]) add(sw(t, { shortcut: v }), t, 'rota-2');
 add(sw(t, { place: 'centro' }), t, 'rota-2');
 add(sw(t, { memory: { attempts: [], used: true } }), t, 'rota-2');
+// controles: dois descartados ainda autorizam; três pausam
 add(sw(t, { memory: { attempts: [0, 1] } }), t, 'rota-2');
 add(sw(t, { memory: { attempts: [0, 1, 2] } }), t, 'rota-2');
+// `now - t` lança TypeError no JS quando o objeto tem `toString` próprio não
+// chamável (direto ou dentro de array); o Rust deve devolver erro, nunca agir.
+add(sw(t, { memory: { attempts: [0, 1, { toString: 0 }] } }), t, 'rota-2');
+add(sw(t, { memory: { attempts: [0, 1, [{ toString: null }]] } }), t, 'rota-2');
+add(sw(t, { memory: { attempts: [0, 1, { toString: 'x' }] } }), t, 'rota-2');
+// NaN comum (objeto sem `toString` próprio) continua descartado sem erro
+add(sw(t, { memory: { attempts: [0, 1, {}] } }), t, 'rota-2');
+add(sw(t, { memory: { attempts: [0, 1, { valueOf: 0 }] } }), t, 'rota-2');
 add(sw(t, { memory: { attempts: [0, 1, 2] } }), t, null);
 add(sw(t, { slug: 'ROTA-1' }), t, 'rota-1');
 add(sw(t, { slug: 'ROTA-1' }), t, 'ROTA-1');
@@ -145,9 +154,15 @@ for (const graceMs of [300000, 1, 0, -1, 1.5, '300000', null, undefined, true, 3
   const s2 = safe(t, { graceMs });
   add({ ...s2, memory: memPronta(s2) }, t);
 }
-for (const enteredAt of [0, 1, -1, 300000, t, t + 1, '0', 'x', null, undefined, true, {}, []]) {
+for (const enteredAt of [0, 1, -1, 300000, t, t + 1, '0', 'x', null, undefined, true, {}, [], { toString: 0 }, [{ toString: null }]]) {
   const s = safe(t, { enteredAt });
   add({ ...s, memory: memPronta(s) }, t);
+}
+// `entered` também é coagido em `prev.since >= entered`; com `prev.since`
+// ausente o JS ainda converte `entered` antes de comparar.
+{
+  const s = safe(t, { enteredAt: { toString: 0 } });
+  add({ ...s, memory: { ...memPronta(s), since: undefined } }, t);
 }
 const baseCont = safe(t);
 const mCont = memPronta(baseCont);
@@ -171,6 +186,10 @@ for (const patch of [
   { since: 'x' },
   { since: null },
   { since: undefined },
+  { since: { toString: 0 } },
+  { since: [{ toString: null }] },
+  { since: {} },
+  { since: { valueOf: 0 } },
   { readAt: 'x' },
   { frameAt: null },
   { attempts: undefined }

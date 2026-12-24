@@ -34,6 +34,10 @@ JavaScript), não porta nenhum módulo do app.
   no Rust o valor simplesmente não está no objeto. Para os módulos que já
   capturam exceções (`ranking`, `evento`, `cotas`, `intervalo`, `decisao`) o
   resultado é o mesmo de um valor ausente/inválido.
+- Um objeto JSON com chave `toString` própria (valor não chamável) é
+  representável e faz o JS lançar `TypeError` ao coagir (`now - t`, `a >= b`).
+  Em `auto_hunt::decide` isso vira `Err(CoercaoInvalida)`; objetos sem
+  `toString` próprio continuam virando `"[object Object]"`/`NaN`, como no JS.
 - Cortes de texto usam unidades UTF-16 como o `slice` do JS. Se o corte cair no
   meio de um par substituto (emoji), o Rust para antes do par; o JS poderia
   devolver um surrogate solto, que JSON não consegue representar.
@@ -41,9 +45,10 @@ JavaScript), não porta nenhum módulo do app.
   JSON que o app grava, os resultados são os das fixtures. Strings como
   `"1e999"` continuam virando infinito e são rejeitadas onde o JS rejeita.
 - `auto_hunt::decide` devolve `Result`, porque o `decide` original lança
-  `TypeError` em estado nulo/ausente ou `memory.attempts` que não seja lista;
-  o relógio é `f64` (o JS aceita coerção de outros tipos) e `history` exige o
-  `now` explícito (o JS usa `Date.now()` quando omitido).
+  `TypeError` em estado nulo/ausente, `memory.attempts` que não seja lista ou
+  coerção de objeto com `toString` próprio não chamável; o relógio é `f64` (o
+  JS aceita coerção de outros tipos) e `history` exige o `now` explícito (o JS
+  usa `Date.now()` quando omitido).
 
 ## Módulos
 
@@ -94,9 +99,11 @@ duas vezes como o original (normaliza e consulta `melhor_por`/`melhor_outland`).
 ### `auto_hunt`
 
 Porta de `src/auto-hunt.js`: `decide`, `valid_slug`, `valid_prefs`, `history` e
-`FRESH`. `decide` devolve `Result<Value, ErroDecidir>`: os dois casos em que o
-JS lança `TypeError` (estado nulo ou `memory.attempts` não-lista) viram
-`EstadoInvalido`/`TentativasInvalidas`; o resto devolve o objeto
+`FRESH`. `decide` devolve `Result<Value, ErroDecidir>`: os casos em que o JS
+lança `TypeError` viram `EstadoInvalido` (estado nulo), `TentativasInvalidas`
+(`memory.attempts` não-lista) ou `CoercaoInvalida` (objeto com `toString`
+próprio não chamável em `memory.attempts`, em `enteredAt` ou em `prev.since`
+na comparação de continuidade); o resto devolve o objeto
 `{ action, reason, memory, slug? }`. A fixture tem casos diretos com memória
 explícita e cinco roteiros com memória encadeada (cinco minutos no Centro,
 troca autorizada, falha/pausa do celular/desligar, limite por hora e troca

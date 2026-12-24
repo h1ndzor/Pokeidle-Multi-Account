@@ -1,13 +1,13 @@
 //! Porta de `src/auto-hunt.js`: memória por conta do retorno/troca de hunt.
 //!
 //! `decide` devolve `Result` porque o original lança `TypeError` em estado
-//! nulo ou `memory.attempts` que não seja lista. O relógio é `f64` e
-//! `history` recebe o `now` explícito (o original usa `Date.now()` quando
-//! omitido).
+//! nulo, `memory.attempts` que não seja lista ou coerção de objeto com
+//! `toString` próprio não chamável. O relógio é `f64` e `history` recebe o
+//! `now` explícito (o original usa `Date.now()` quando omitido).
 
 use crate::js::{
-    igual_estrito, maior_ou_igual_js, num_val, numero_finito, para_numero,
-    valor_inteiro_seguro, verdadeiro,
+    igual_estrito, maior_ou_igual_resultado, num_val, numero_finito,
+    numero_por_coercao, valor_inteiro_seguro, verdadeiro,
 };
 use serde_json::{Map, Value};
 
@@ -21,6 +21,9 @@ pub enum ErroDecidir {
     EstadoInvalido,
     /// `memory.attempts` existia e não era lista (no JS, `.filter` lança TypeError).
     TentativasInvalidas,
+    /// Um valor precisou de coerção e o JS lançaria TypeError (objeto com
+    /// `toString` próprio não chamável em `memory.attempts` ou em `since`).
+    CoercaoInvalida,
 }
 
 fn prop<'a>(v: &'a Value, chave: &str) -> Option<&'a Value> {
@@ -162,14 +165,16 @@ fn resultado(acao: &str, motivo: &str, memoria: &Memoria, slug: Option<Value>) -
 fn tentativas_previas(prev: &Value, now: f64) -> Result<Vec<Value>, ErroDecidir> {
     match prop(prev, "attempts") {
         None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::Array(a)) => Ok(a
-            .iter()
-            .filter(|t| match para_numero(t) {
-                Some(x) => now - x < HOUR,
-                None => false,
-            })
-            .cloned()
-            .collect()),
+        Some(Value::Array(a)) => {
+            let mut filtradas = Vec::new();
+            for t in a {
+                let x = numero_por_coercao(t).map_err(|_| ErroDecidir::CoercaoInvalida)?;
+                if now - x < HOUR {
+                    filtradas.push(t.clone());
+                }
+            }
+            Ok(filtradas)
+        }
         Some(_) => Err(ErroDecidir::TentativasInvalidas),
     }
 }
@@ -317,13 +322,24 @@ pub fn decide(s: &Value, now: f64, destination: Option<&Value>) -> Result<Value,
     let prev_xp = prop(prev, "xp");
     let prev_slug = prop(prev, "slug");
     let prev_since = prop(prev, "since");
-    let continuous = recent_em(prev_read, read_at)
+    let continuous = if recent_em(prev_read, read_at)
         && recent_em(prev_frame, frame_at)
         && prev_xp.map(|v| igual_estrito(v, xp.unwrap())).unwrap_or(false)
         && prev_slug.map(|v| igual_estrito(v, slug.unwrap())).unwrap_or(false)
-        && prev_since
-            .map(|v| maior_ou_igual_js(v, &entered))
-            .unwrap_or(false);
+    {
+        match prev_since {
+            Some(v) => maior_ou_igual_resultado(v, &entered)
+                .map_err(|_| ErroDecidir::CoercaoInvalida)?,
+            None => {
+                // `undefined >= entered`: mesmo sem `prev.since`, o JS ainda
+                // converte `entered` e lança se ele não puder virar primitivo.
+                numero_por_coercao(&entered).map_err(|_| ErroDecidir::CoercaoInvalida)?;
+                false
+            }
+        }
+    } else {
+        false
+    };
     let since = if continuous {
         prev_since.cloned().unwrap_or(Value::Null)
     } else {
@@ -336,7 +352,7 @@ pub fn decide(s: &Value, now: f64, destination: Option<&Value>) -> Result<Value,
         xp: xp.cloned().unwrap_or(Value::Null),
         slug: slug.cloned().unwrap_or(Value::Null),
     });
-    let since_num = para_numero(&since).unwrap_or(f64::NAN);
+    let since_num = numero_por_coercao(&since).map_err(|_| ErroDecidir::CoercaoInvalida)?;
     if place_for < grace || read_at - since_num < grace {
         return Ok(resultado(
             "esperar",
