@@ -82,3 +82,11 @@ padrão de 3 por hora e 12 por dia, intervalo padrão de 600 s (120 s a 24 h) e
 relógio para trás sem recuar carimbo. `serializar` reproduz o JSON compacto
 e os roteiros gravados cobrem intervalo, teto por hora, teto por dia,
 relógio para trás e roundtrip.
+
+### `decisao`
+
+Porta de `src/hunt-decisao.js`. `decidir` recebe o objeto de entrada do app e
+devolve sempre `{ acao, destino, motivo }` com as mesmas mensagens em
+português e a mesma ordem de recusas (configuração, estado/vetos, relógio,
+última troca, evento, ranking, hunt atual, carência). Usa a porta `ranking`
+duas vezes como o original (normaliza e consulta `melhor_por`/`melhor_outland`).

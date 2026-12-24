@@ -7,6 +7,7 @@
 
 pub mod evento;
 pub mod cotas;
+pub mod decisao;
 pub mod intervalo;
 pub mod ranking;
 
