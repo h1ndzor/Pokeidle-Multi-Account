@@ -42,6 +42,14 @@ const CAMPOS_DO_GRUPO = Object.freeze({
   pocoes: ['items', 'automation'],
   revives: ['items', 'automation']
 });
+// Versão dos campos que alimentam cada grupo: o painel só mostra a última
+// leitura enquanto os campos atuais são exatamente os que ela usou. Quadro com
+// valores novos (reposição, interruptor mudou) ou vencido não reapresenta o que
+// já foi medido: fica indisponível até a leitura seguinte.
+function carimboDoGrupo(chave, entrada) {
+  try { return JSON.stringify(CAMPOS_DO_GRUPO[chave].map(campo => entrada?.[campo] ?? null)); }
+  catch { return null; }
+}
 const nomes = { bolas: 'Bolas', pocoes: 'Poções', revives: 'Revives' };
 const grupoIndisponivel = () => ({ disponivel: false, ativo: null, duracaoMs: null, duracaoTexto: 'indisponível', aviso: null });
 function painelDe(relatorio) {
@@ -95,18 +103,21 @@ function emSilencio(resumo) {
 
 function criarEstoque(leitores = LEITORES_CONFIRMADOS) {
   let sessao, estado, painel = painelDe(null);
+  let carimbos = null; // versão dos campos de cada grupo usada pela última leitura
   let resumoVivo = null; // contrato mais recente, para resultadoResumo (testes e compatibilidade)
   let tokenAtual = null; // token criado na última leitura, para quem monta a confirmação do aviso
   let tokenPendente = null, resumoDaTentativa = null;
   return {
-    // Valida no acesso os campos que cada grupo precisa: dado vencido não aparece.
-    // Recalcula duração e alerta no instante `agora` sem registrar amostras.
+    // Mostra a última leitura só com os campos frescos E iguais aos que ela usou:
+    // quadro com valores novos não reapresenta o que já foi medido. Recalcula
+    // duração e alerta no instante `agora` sem registrar amostras nem chamar leitores.
     painel(entrada, agora) {
       if (!entrada || entrada.sessao !== sessao) return painelDe(null);
       const base = Number.isFinite(agora) && estado ? painelDe(calcular(estado, agora)) : painel;
       const grupos = {};
       for (const chave of GRUPOS) {
-        const fresco = CAMPOS_DO_GRUPO[chave].every(campo => entrada[campo] != null);
+        const fresco = carimbos !== null && carimbos[chave] === carimboDoGrupo(chave, entrada) &&
+          CAMPOS_DO_GRUPO[chave].every(campo => entrada[campo] != null);
         grupos[chave] = fresco ? { ...base.grupos[chave] } : grupoIndisponivel();
       }
       return { grupos, alerta: GRUPOS.some(k => grupos[k].aviso !== null) };
@@ -131,9 +142,12 @@ function criarEstoque(leitores = LEITORES_CONFIRMADOS) {
         estado = null;
         sessao = entrada?.sessao;
         painel = painelDe(null);
+        carimbos = null;
       }
       if (!entrada) return [];
       estado = registrarConfirmado(estado, entrada, agora, leitores);
+      carimbos = {};
+      for (const chave of GRUPOS) carimbos[chave] = carimboDoGrupo(chave, entrada);
       const relatorio = calcular(estado, agora);
       const anterior = painel;
       painel = painelDe(relatorio);

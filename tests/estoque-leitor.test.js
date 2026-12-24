@@ -239,14 +239,73 @@ test('dado velho: sem quadro recente a entrada some e o painel fica indisponíve
   assert.equal(c.game.entradaEstoque(), null, 'passou da janela de 2 min');
   for (const chave of ['bolas', 'pocoes', 'revives']) assert.deepEqual(c.painel().grupos[chave], indisponivel, 'dado velho: ' + chave);
   assert.equal(c.painel().alerta, false);
-  // Quadro novo com os campos confirma de novo.
+  // Quadro novo com valores diferentes: a leitura velha não reaparece sem ler.
   c.estado({
     balls: { 1: 5 },
     items: { 10: 4, 20: 2 },
     automation: { ballIds: [1], autoRevive: true, reviveIds: [20], autoPotion: true, potionIds: [10] }
   });
+  assert.deepEqual(c.painel().grupos.pocoes, indisponivel, 'retorno diferente antes de ler não reapresenta a leitura');
+  assert.deepEqual(c.painel().grupos.revives, indisponivel, 'retorno diferente antes de ler não reapresenta a leitura');
+  assert.equal(c.painel().alerta, false, 'sem leitura válida não há alerta');
+  // A leitura seguinte com o quadro novo confirma de novo.
+  c.ler(false);
   assert.equal(c.painel().grupos.pocoes.disponivel, true);
   assert.equal(c.painel().grupos.revives.disponivel, true);
+});
+
+test('painel não reapresenta leitura vencida quando o quadro volta diferente antes de ler', () => {
+  const estoque = criarEstoque();
+  const t = T0;
+  const entrada = { sessao: 1, items: { 10: 0 }, automation: { autoPotion: true, potionIds: [10] } };
+  estoque.ler(entrada, t, false);
+  // Ainda vale: mesmos campos → zerado com alerta.
+  const p0 = estoque.painel(entrada, t);
+  assert.equal(p0.grupos.pocoes.aviso, 'zerado');
+  assert.equal(p0.alerta, true);
+  // Campo some → indisponível.
+  assert.deepEqual(estoque.painel({ ...entrada, items: undefined }, t + 1000).grupos.pocoes, indisponivel);
+  // Reposição chega no quadro ANTES de ler: a leitura vencida não reaparece.
+  const repost = { ...entrada, items: { 10: 50 } };
+  const p1 = estoque.painel(repost, t + 122000);
+  assert.deepEqual(p1.grupos.pocoes, indisponivel);
+  assert.equal(p1.alerta, false);
+  // Interruptor que muda o grupo também vence a leitura.
+  const desligada = { ...entrada, automation: { ...entrada.automation, autoPotion: false } };
+  assert.deepEqual(estoque.painel(desligada, t + 1000).grupos.pocoes, indisponivel);
+  // Renovação dos mesmos valores sem ler no meio: a leitura continua valendo.
+  const renovado = { sessao: 1, items: { 10: 0 }, automation: { autoPotion: true, potionIds: [10] } };
+  const p2 = estoque.painel(renovado, t + 60000);
+  assert.equal(p2.grupos.pocoes.disponivel, true);
+  assert.equal(p2.grupos.pocoes.aviso, 'zerado');
+  // Depois de ler com o quadro novo: resultado atualizado sem alerta.
+  estoque.ler(repost, t + 122000, false);
+  const p3 = estoque.painel(repost, t + 122000);
+  assert.equal(p3.grupos.pocoes.disponivel, true);
+  assert.equal(p3.grupos.pocoes.aviso, null);
+  assert.equal(p3.alerta, false);
+});
+
+test('quadro que muda items vence a leitura de poções e revives até a leitura seguinte', () => {
+  const estoque = criarEstoque();
+  const t = T0;
+  const entrada = { sessao: 2, items: { 10: 0, 20: 2 },
+    automation: { autoPotion: true, potionIds: [10], autoRevive: true, reviveIds: [20] } };
+  estoque.ler(entrada, t, false);
+  assert.equal(estoque.painel(entrada, t).grupos.revives.aviso, null);
+  assert.equal(estoque.painel(entrada, t).alerta, true, 'zerado de poções segue alertando');
+  // O revive zerou no quadro novo: items é comum aos dois grupos, então poções
+  // e revives ficam indisponíveis até ler() — nenhuma leitura velha reaparece.
+  const novo = { sessao: 2, items: { 10: 0, 20: 0 }, automation: entrada.automation };
+  const p = estoque.painel(novo, t + 60000);
+  assert.deepEqual(p.grupos.pocoes, indisponivel);
+  assert.deepEqual(p.grupos.revives, indisponivel);
+  assert.equal(p.alerta, false);
+  // A leitura seguinte reavalia os dois grupos com os valores novos.
+  estoque.ler(novo, t + 60000, false);
+  const depois = estoque.painel(novo, t + 60000);
+  assert.equal(depois.grupos.pocoes.aviso, 'zerado');
+  assert.equal(depois.grupos.revives.aviso, 'zerado');
 });
 
 test('diagnóstico mostra nome de interruptor booleano fora do vocabulário antigo, sem valores nem chaves privadas', () => {
