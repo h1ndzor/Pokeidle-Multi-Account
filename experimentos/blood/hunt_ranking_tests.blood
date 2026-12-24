@@ -1,0 +1,47 @@
+// Testes escritos à mão do piloto: sanidade da porta (nulo no topo, empate do
+// melhor_por, objetivo inválido, eh_outland e campos personalizados). A
+// paridade completa com o JS original está nos testes GERADOS
+// (paridade_tests.blood) — não duplique casos aqui.
+namespace hunt_ranking
+
+test "nulo no topo nao vira linha" {
+    let saida = normalizar_ranking(std.json.Value.Null, campos_padrao())
+    assert saida.len() == 0
+}
+
+test "campos personalizados via espalhamento do padrao" {
+    let texto = "[{\"regiao\":\"outland\",\"slug\":\"x-1\",\"nivel\":1,\"xpEspecial\":777,\"liberada\":true}]"
+    let campos = Campos { xp_h: ["xpEspecial"], ..campos_padrao() }
+    let saida = normalizar_ranking(std.json.Value.parse(texto)?, campos)
+    assert saida.len() == 1
+    let l = saida.get_cloned(0)?
+    assert l.slug == "x-1"
+    assert l.xp_h == 777.0
+    assert l.outland == .Some(0)
+}
+
+test "melhor_por fica com a primeira no empate e recusa objetivo invalido" {
+    let texto = "[{\"slug\":\"a\",\"regiao\":\"outland\",\"nivel\":1,\"liberada\":true,\"xpH\":300.0},{\"slug\":\"b\",\"regiao\":\"outland\",\"nivel\":2,\"liberada\":true,\"xpH\":300.0}]"
+    let entrada = std.json.Value.parse(texto)?
+    if melhor_por(entrada, "xp", campos_padrao()) is .Some(l) {
+        assert l.slug == "a"
+        assert l.nivel == 1
+    } else {
+        assert false
+    }
+    assert (melhor_por(entrada, "velocidade", campos_padrao()) is .None)
+}
+
+test "eh_outland reconhece outland e outland-N e recusa outras regioes" {
+    let texto = "[{\"slug\":\"k\",\"regiao\":\"kanto\",\"nivel\":1,\"liberada\":true},{\"slug\":\"o\",\"regiao\":\"outland-7\",\"nivel\":1,\"liberada\":true}]"
+    let saida = normalizar_ranking(std.json.Value.parse(texto)?, campos_padrao())
+    assert saida.len() == 2
+    assert !eh_outland(saida.get_cloned(0)?)
+    assert eh_outland(saida.get_cloned(1)?)
+    if melhor_outland(std.json.Value.parse(texto)?, campos_padrao()) is .Some(o) {
+        assert o.slug == "o"
+        assert o.outland == .Some(7)
+    } else {
+        assert false
+    }
+}

@@ -1,0 +1,77 @@
+# CI do piloto Blood (experimental): compila e testa só experimentos/blood em
+# pushes de branches exp/blood-*. O app não usa isto. Sem segredos.
+name: Piloto Blood
+
+on:
+  push:
+    branches: ['exp/blood-*']
+
+concurrency:
+  group: blood-piloto-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  blood:
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Baixar Blood 0.0.21 conferindo SHA256SUMS.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          ver=0.0.21
+          base="https://github.com/anomalyco/blood/releases/download/v${ver}"
+          dir="$RUNNER_TEMP/blood"
+          mkdir -p "$dir"
+          curl -fsSL "$base/blood-${ver}-linux-x86_64.tar.gz" -o "$dir/blood.tar.gz"
+          curl -fsSL "$base/SHA256SUMS.txt" -o "$dir/SHA256SUMS.txt"
+          grep "  blood-${ver}-linux-x86_64.tar.gz\$" "$dir/SHA256SUMS.txt" > "$dir/conferencia.sha256"
+          (cd "$dir" && sha256sum -c conferencia.sha256)
+          mkdir -p "$dir/instalado"
+          tar -xzf "$dir/blood.tar.gz" -C "$dir/instalado"
+          test -x "$dir/instalado/blood"
+          echo "$dir/instalado" >> "$GITHUB_PATH"
+
+      - name: blood test
+        shell: bash
+        working-directory: experimentos/blood
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/blood-test.log"
+          status=0
+          blood test > "$log" 2>&1 || status=$?
+          tail -40 "$log"
+          if (( status == 0 )); then
+            echo "::notice::blood test passou em experimentos/blood (piloto experimental)."
+          else
+            tail -25 "$log" | sed 's/%/%25/g; s/\r/%0D/g' | while IFS= read -r linha; do
+              echo "::error::blood test: $linha"
+            done
+          fi
+          exit "$status"
+
+      - name: blood check
+        shell: bash
+        working-directory: experimentos/blood
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/blood-check.log"
+          status=0
+          blood check > "$log" 2>&1 || status=$?
+          tail -40 "$log"
+          if (( status == 0 )); then
+            echo "::notice::blood check passou em experimentos/blood (piloto experimental)."
+          else
+            tail -25 "$log" | sed 's/%/%25/g; s/\r/%0D/g' | while IFS= read -r linha; do
+              echo "::error::blood check: $linha"
+            done
+          fi
+          exit "$status"

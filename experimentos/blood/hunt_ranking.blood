@@ -1,0 +1,665 @@
+// Piloto experimental: leitura pura do ranking da /hunt, reescrita em Blood a
+// partir de src/hunt-ranking.js (169 linhas). O app não muda; esta pasta é
+// compilada só pelo GitHub Actions (.github/workflows/blood-piloto.yml).
+// A extensão ainda não foi confirmada, então os nomes de campos dela vivem
+// todos em Campos: cada campo normalizado aceita apelidos, na ordem em que
+// aparecem. Linhas inválidas, não liberadas ou inviáveis são descartadas;
+// nada aqui falha (como no original, que também não lança).
+// A paridade com o JS é provada por testes gerados (paridade_tests.blood).
+namespace hunt_ranking
+
+/// Uma linha normalizada do ranking (mesmos campos do original).
+pub struct Linha {
+    pub regiao: str
+    pub nome: str
+    pub slug: str
+    pub nivel: u64
+    pub xp_h: f64
+    pub ouro_h: f64
+    pub abates_h: f64
+    pub shiny_h: f64
+    pub liberada: bool
+    pub inviavel: bool
+    pub outland: Option<u64>
+}
+
+/// Mapa de apelidos por campo (o CAMPOS do original; xpH etc. viram xp_h
+/// porque identificadores de campo seguem snake_case).
+pub struct Campos {
+    pub regiao: Vec<str>
+    pub nome: Vec<str>
+    pub slug: Vec<str>
+    pub nivel: Vec<str>
+    pub xp_h: Vec<str>
+    pub ouro_h: Vec<str>
+    pub abates_h: Vec<str>
+    pub shiny_h: Vec<str>
+    pub liberada: Vec<str>
+    pub inviavel: Vec<str>
+    pub outland: Vec<str>
+}
+
+/// Apelidos padrão, na mesma ordem do CAMPOS do original.
+pub fn campos_padrao() -> Campos {
+    Campos {
+        regiao: ["regiao", "regiaoNome", "region"],
+        nome: ["nome", "name"],
+        slug: ["slug", "id"],
+        nivel: ["nivel", "level", "nivelMinimo"],
+        xp_h: ["xpH", "xpTreinadorH", "xpPorHora"],
+        ouro_h: ["ouroH", "goldH", "ouroPorHora"],
+        abates_h: ["abatesH", "kph", "abatesPorHora"],
+        shiny_h: ["shinyH", "shinyPorHora"],
+        liberada: ["liberada", "liberado", "acessivel", "available"],
+        inviavel: ["inviavel", "inviável", "invalida", "blocked"],
+        outland: ["outland", "numeroOutland", "outlandNum"],
+    }
+}
+
+const MAX_LINHAS: u64 = 500
+const MAX_TAXA: f64 = 1000000000.0
+const MAX_NIVEL: u64 = 100000
+const MAX_OUTLAND: u64 = 10000
+const MAX_SEGURO: u64 = 9007199254740991
+
+// ---------- texto ----------
+
+/// Reproduz o conjunto `\s` do JavaScript (ECMA-262: WhiteSpace + LineTerminator).
+priv fn js_espaco(c: u32) -> bool {
+    (c == 9 || c == 10 || c == 11 || c == 12 || c == 13 || c == 32 ||
+        c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) ||
+        c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f ||
+        c == 0x3000 || c == 0xfeff)
+}
+
+/// Reproduz String.prototype.trim (mesmo conjunto de espaços do JS).
+priv fn aparar(s: str) -> str {
+    let viva = false
+    let guardado = ""
+    let pendente = ""
+    for c: u32 in s.chars() {
+        if js_espaco(c) {
+            if viva {
+                pendente.push_scalar(c)
+            }
+        } else {
+            guardado.push(pendente)
+            pendente = ""
+            viva = true
+            guardado.push_scalar(c)
+        }
+    }
+    guardado
+}
+
+/// Troca caracteres de controle por espaço, remove espaços das pontas e corta
+/// em `max` pontos de código — a ordem exata do textoLimpo do original
+/// (replace(CONTROLE, ' ').trim().slice(0, max)).
+priv fn texto_limpo(candidato: Option<std.json.Value>, max: u64) -> str {
+    match candidato {
+        .Some(.Str { value }) => {
+            let limpo = ""
+            for c: u32 in value.chars() {
+                if (c < 32) || (c >= 127 && c <= 159) {
+                    limpo.push_scalar(32)
+                } else {
+                    limpo.push_scalar(c)
+                }
+            }
+            cortar(aparar(limpo), max)
+        },
+        _ => "",
+    }
+}
+
+/// slice(0, max) por pontos de código (o original corta unidades UTF-16; veja README).
+priv fn cortar(s: str, max: u64) -> str {
+    let fora = ""
+    let n: u64 = 0
+    for c: u32 in s.chars() {
+        if n >= max {
+            break
+        }
+        fora.push_scalar(c)
+        n += 1
+    }
+    fora
+}
+
+/// toLowerCase() + replace(/\s+/g, '-') da região. Minúsculas só ASCII: como a
+/// região só é válida se sobrar [a-z0-9-], os demais casos caem nos dois lados
+/// (exceção conhecida: U+212A KELVIN SIGN, documentada no README).
+priv fn regiao_normalizada(limpa: str) -> str {
+    let fora = ""
+    let traco = false
+    for c: u32 in limpa.chars() {
+        if js_espaco(c) {
+            if !traco {
+                fora.push_scalar('-')
+                traco = true
+            }
+        } else {
+            traco = false
+            if (c >= 65) && (c <= 90) {
+                fora.push_scalar(c + 32)
+            } else {
+                fora.push_scalar(c)
+            }
+        }
+    }
+    fora
+}
+
+/// Testa /^[a-z0-9-]{1,max}$/ (slug com 40, região com 30).
+priv fn valido_ascii(s: str, max: u64) -> bool {
+    let n: u64 = 0
+    for c: u32 in s.chars() {
+        n += 1
+        if !(((c >= 97) && (c <= 122)) || ((c >= 48) && (c <= 57)) || (c == 45)) {
+            return false
+        }
+    }
+    (n >= 1) && (n <= max)
+}
+
+/// Colapsa sequências de espaços em um só (replace(/\s+/g, ' ') do nome).
+priv fn colapsar_espacos(s: str) -> str {
+    let fora = ""
+    let espaco = false
+    for c: u32 in s.chars() {
+        if js_espaco(c) {
+            espaco = true
+        } else {
+            if espaco {
+                fora.push_scalar(32)
+                espaco = false
+            }
+            fora.push_scalar(c)
+        }
+    }
+    fora
+}
+
+// ---------- números ----------
+
+/// decode<f64> do JSON: arredondamento correto e só valor finito — o mesmo
+/// resultado de Number(...) + Number.isFinite(...) do original para os textos
+/// que chegam aqui.
+priv fn f64_de(t: str) -> Option<f64> {
+    try { .Some(std.json.decode<f64>(t)?) } catch { std.json.Bad { .. } => .None }
+}
+
+/// Parte inteira sem zeros à esquerda ("007" → "7", "000" → "0"), como o
+/// Number() do JS interpreta; faixa `[de, ate)` de bytes ASCII já validados.
+priv fn int_sem_zeros(t: str, de: u64, ate: u64) -> str {
+    let k = de
+    while k < ate {
+        if t.byte(k) != '0' {
+            break
+        }
+        k += 1
+    }
+    if k < ate {
+        t[k..ate]
+    } else {
+        "0"
+    }
+}
+
+/// O trecho é zero (só dígitos zero e no máximo um separador)? O JS só aceita
+/// sinal negativo quando o valor é -0, que numericamente é 0.
+priv fn so_zeros(t: str, de: u64, ate: u64) -> bool {
+    let digitos: u64 = 0
+    let j = de
+    while j < ate {
+        let b = t.byte(j)
+        if b == '0' {
+            digitos += 1
+        } else if (b != '.') && (b != ',') {
+            return false
+        }
+        j += 1
+    }
+    digitos > 0
+}
+
+/// Valida como a regex /^[+-]?\d+(?:[.,]\d+)?$/ do original (no texto aparado)
+/// e devolve o corpo sem sinal, sem zeros à esquerda e com vírgula trocada por
+/// ponto — o que Number(v.trim().replace(',', '.')) veria, menos o sinal.
+priv fn corpo_numero(t_bruto: str) -> Option<str> {
+    let t = aparar(t_bruto)
+    let n = t.len()
+    if n == 0 {
+        return .None
+    }
+    let primeiro = t.byte(0)
+    if primeiro == '-' {
+        // "-0" é aceito pelo JS (-0 < 0 é falso); qualquer outro negativo cai.
+        if so_zeros(t, 1, n) {
+            return .Some("0")
+        }
+        return .None
+    }
+    let inicio: u64 = if primeiro == '+' { 1 } else { 0 }
+    if inicio >= n {
+        return .None
+    }
+    let sep = n
+    let digitos: u64 = 0
+    let j = inicio
+    while j < n {
+        let b = t.byte(j)
+        if (b >= '0') && (b <= '9') {
+            digitos += 1
+        } else if ((b == '.') || (b == ',')) && (sep == n) && (digitos > 0) {
+            sep = j
+        } else {
+            return .None
+        }
+        j += 1
+    }
+    if sep < n {
+        if (n - sep - 1) == 0 {
+            return .None
+        }
+    }
+    if digitos == 0 {
+        return .None
+    }
+    let corpo = int_sem_zeros(t, inicio, sep)
+    if sep < n {
+        corpo.push(".")
+        let fracionaria: view str = t[sep + 1..]
+        corpo.push(fracionaria)
+    }
+    .Some(corpo)
+}
+
+/// Math.min(MAX_TAXA, n) do original para taxas.
+priv fn teto_taxa(n: f64) -> f64 {
+    if n > MAX_TAXA {
+        MAX_TAXA
+    } else {
+        n
+    }
+}
+
+/// numero(v, {inteiro: true, max: Number.MAX_SAFE_INTEGER}) para texto.
+priv fn inteiro_de_texto(t_bruto: str) -> Option<u64> {
+    match corpo_numero(t_bruto) {
+        .Some(corpo) => inteiro_do_corpo(corpo),
+        .None => .None,
+    }
+}
+
+/// Corpo já normalizado: parte decimal só pode ser zero; parte inteira deve
+/// caber num inteiro seguro do JS (Number.isSafeInteger).
+priv fn inteiro_do_corpo(corpo: str) -> Option<u64> {
+    let ponto = corpo.len()
+    let j: u64 = 0
+    while j < corpo.len() {
+        if corpo.byte(j) == '.' {
+            ponto = j
+            break
+        }
+        j += 1
+    }
+    if ponto < corpo.len() {
+        let k = ponto + 1
+        while k < corpo.len() {
+            if corpo.byte(k) != '0' {
+                return .None
+            }
+            k += 1
+        }
+    }
+    let fatia: view str = corpo[..ponto]
+    match std.text.parse_u64(fatia) {
+        .Ok(n) => {
+            if n > MAX_SEGURO {
+                .None
+            } else {
+                .Some(n)
+            }
+        },
+        .Err(_) => .None,
+    }
+}
+
+/// numero() para texto com taxa: f64 finito não negativo, limitado a MAX_TAXA.
+priv fn taxa_de_texto(t_bruto: str) -> Option<f64> {
+    match corpo_numero(t_bruto) {
+        .Some(corpo) => match f64_de(corpo) {
+            .Some(n) => .Some(teto_taxa(n)),
+            .None => .None,
+        },
+        .None => .None,
+    }
+}
+
+/// numero() para número JSON (texto exato que veio no JSON) com taxa.
+priv fn taxa_de_numero(t: str) -> Option<f64> {
+    match f64_de(t) {
+        .Some(n) => {
+            if n < 0 {
+                .None
+            } else {
+                .Some(teto_taxa(n))
+            }
+        },
+        .None => .None,
+    }
+}
+
+/// numero(v, {inteiro: true, ...}) para número JSON. Texto com ponto ou
+/// expoente nunca é inteiro seguro no JS para os textos que o JSON.stringify
+/// produz (exceções documentadas no README); acima do seguro também não.
+priv fn inteiro_de_numero(t: str) -> Option<u64> {
+    if t.len() == 0 {
+        return .None
+    }
+    if t.byte(0) == '-' {
+        if so_zeros(t, 1, t.len()) {
+            return .Some(0)
+        }
+        return .None
+    }
+    let j: u64 = 0
+    while j < t.len() {
+        let b = t.byte(j)
+        if (b < '0') || (b > '9') {
+            return .None
+        }
+        j += 1
+    }
+    match std.text.parse_u64(t) {
+        .Ok(n) => {
+            if n > MAX_SEGURO {
+                .None
+            } else {
+                .Some(n)
+            }
+        },
+        .Err(_) => .None,
+    }
+}
+
+/// Math.min(10000, n) do original para o número direto de outland.
+priv fn com_teto_outland(n: Option<u64>) -> Option<u64> {
+    match n {
+        .Some(v) => {
+            if v > MAX_OUTLAND {
+                .Some(MAX_OUTLAND)
+            } else {
+                .Some(v)
+            }
+        },
+        .None => .None,
+    }
+}
+
+/// verdadeiro(v): true, 1, 'true' ou '1' — como no original.
+priv fn verdadeiro(candidato: Option<std.json.Value>) -> bool {
+    match candidato {
+        .Some(.Bool { value }) => value,
+        .Some(.Number { value }) => value.text == "1",
+        .Some(.Str { value }) => (value == "true") || (value == "1"),
+        _ => false,
+    }
+}
+
+/// O primeiro apelido presente cujo valor não é nulo (chaves herdadas e
+/// undefined não existem em JSON; nulo pula para o próximo apelido, como
+/// Object.hasOwn + v !== null && v !== undefined no original).
+priv fn valor(row: std.json.Value, lista: Vec<str>) -> Option<std.json.Value> {
+    for alias in lista {
+        match row.get(alias) {
+            .Ok(v) => {
+                if !std.json.Value.is_null(v) {
+                    return .Some(v)
+                }
+            },
+            .Err(_) => (),
+        }
+    }
+    .None
+}
+
+/// Uma taxa: ausente (ou toda nula na cadeia de apelidos) vira zero; valor de
+/// outro tipo, negativo ou inválido derruba a linha (devolve .None), como no
+/// numero() do original.
+priv fn taxa(row: std.json.Value, lista: Vec<str>) -> Option<f64> {
+    match valor(row, lista) {
+        .Some(.Number { value }) => taxa_de_numero(value.text),
+        .Some(.Str { value }) => taxa_de_texto(value),
+        .Some(_) => .None,
+        .None => .Some(0.0),
+    }
+}
+
+/// /^outland-(\d{1,4})$/ → número; sem casar, a chamadora usa 0.
+priv fn outland_sufixo(regiao: str) -> Option<u64> {
+    let sufixo: view str = regiao["outland-".len()..]
+    let n = sufixo.len()
+    if (n < 1) || (n > 4) {
+        return .None
+    }
+    let j: u64 = 0
+    while j < n {
+        let b = sufixo.byte(j)
+        if (b < '0') || (b > '9') {
+            return .None
+        }
+        j += 1
+    }
+    match std.text.parse_u64(sufixo) {
+        .Ok(v) => .Some(v),
+        .Err(_) => .None,
+    }
+}
+
+/// lerLinha: .None quando a linha não serve (inválida, não liberada, inviável).
+priv fn ler_linha(row: std.json.Value, campos: Campos) -> Option<Linha> {
+    match row {
+        .Object { .. } => (),
+        _ => return .None,
+    }
+    let regiao = regiao_normalizada(texto_limpo(valor(row, campos.regiao), 60))
+    if !valido_ascii(regiao, 30) {
+        return .None
+    }
+    let slug = match valor(row, campos.slug) {
+        .Some(.Str { value }) => {
+            if !valido_ascii(value, 40) {
+                return .None
+            }
+            value.clone()
+        },
+        _ => return .None,
+    }
+    if !verdadeiro(valor(row, campos.liberada)) {
+        return .None
+    }
+    if verdadeiro(valor(row, campos.inviavel)) {
+        return .None
+    }
+    let nivel = (match valor(row, campos.nivel) {
+        .Some(.Number { value }) => inteiro_de_numero(value.text),
+        .Some(.Str { value }) => inteiro_de_texto(value),
+        _ => .None,
+    })?
+    if nivel > MAX_NIVEL {
+        return .None
+    }
+    let xp_h = taxa(row, campos.xp_h)?
+    let ouro_h = taxa(row, campos.ouro_h)?
+    let abates_h = taxa(row, campos.abates_h)?
+    let shiny_h = taxa(row, campos.shiny_h)?
+    let nome_colapsado = colapsar_espacos(texto_limpo(valor(row, campos.nome), 60))
+    let nome = if nome_colapsado.is_empty() { slug.clone() } else { nome_colapsado }
+    let outland_resultante: Option<u64> = .None
+    if (regiao == "outland") || regiao.starts_with("outland-") {
+        let direto = match valor(row, campos.outland) {
+            .Some(.Number { value }) => com_teto_outland(inteiro_de_numero(value.text)),
+            .Some(.Str { value }) => com_teto_outland(inteiro_de_texto(value)),
+            _ => .None,
+        }
+        outland_resultante = match direto {
+            .Some(n) => .Some(n),
+            .None => match outland_sufixo(regiao) {
+                .Some(n) => .Some(n),
+                .None => .Some(0),
+            },
+        }
+    }
+    .Some(Linha {
+        regiao,
+        nome,
+        slug,
+        nivel,
+        xp_h,
+        ouro_h,
+        abates_h,
+        shiny_h,
+        liberada: true,
+        inviavel: false,
+        outland: outland_resultante,
+    })
+}
+
+/// normalizarRanking: aceita lista direta ou {linhas} / {itens}; ignora
+/// inválidas, mantém o primeiro slug de cada duplicata e corta em 500 linhas.
+pub fn normalizar_ranking(ranking: std.json.Value, campos: Campos) -> Vec<Linha> {
+    let escolhido = match ranking {
+        .Object { .. } => {
+            match ranking.get("linhas") {
+                .Ok(v) => .Some(v),
+                .Err(_) => match ranking.get("itens") {
+                    .Ok(v) => .Some(v),
+                    .Err(_) => .None,
+                },
+            }
+        },
+        _ => .Some(ranking),
+    }
+    let saida: Vec<Linha> = []
+    match escolhido {
+        .Some(v) => {
+            if std.json.Value.is_array(v) {
+                let limite = std.num.min<u64>(std.json.Value.len(v), MAX_LINHAS)
+                let vistos: Vec<str> = []
+                let i: u64 = 0
+                while i < limite {
+                    match v.at(i) {
+                        .Ok(row) => {
+                            match ler_linha(row, campos) {
+                                .Some(linha) => {
+                                    if !vistos.contains(linha.slug) {
+                                        vistos.push(linha.slug.clone())
+                                        saida.push(linha)
+                                    }
+                                },
+                                .None => (),
+                            }
+                        },
+                        .Err(_) => (),
+                    }
+                    i += 1
+                }
+            }
+        },
+        .None => (),
+    }
+    saida
+}
+
+/// Taxa da linha para o objetivo já validado (xp, ouro, abates ou shiny).
+priv fn taxa_da(l: Linha, objetivo: str) -> f64 {
+    if objetivo == "xp" {
+        l.xp_h
+    } else if objetivo == "ouro" {
+        l.ouro_h
+    } else if objetivo == "abates" {
+        l.abates_h
+    } else {
+        l.shiny_h
+    }
+}
+
+/// melhorPor: a maior taxa do objetivo ('xp', 'ouro', 'abates' ou 'shiny');
+/// empate fica com a primeira. Objetivo inválido ou nada válido → .None.
+pub fn melhor_por(linhas: std.json.Value, objetivo: str, campos: Campos) -> Option<Linha> {
+    if !((objetivo == "xp") || (objetivo == "ouro") || (objetivo == "abates") || (objetivo == "shiny")) {
+        return .None
+    }
+    let rows = normalizar_ranking(linhas, campos)
+    if rows.is_empty() {
+        return .None
+    }
+    let melhor_i: u64 = 0
+    let i: u64 = 1
+    while i < rows.len() {
+        let cand = rows.get_cloned(i)?
+        let atual = rows.get_cloned(melhor_i)?
+        if taxa_da(cand, objetivo) > taxa_da(atual, objetivo) {
+            melhor_i = i
+        }
+        i += 1
+    }
+    rows.get_cloned(melhor_i)
+}
+
+/// ehOutland: região 'outland' ou 'outland-N' (nulo não existe aqui; o tipo
+/// Linha já garante regiao: str).
+pub fn eh_outland(l: Linha) -> bool {
+    (l.regiao == "outland") || l.regiao.starts_with("outland-")
+}
+
+/// melhorOutland: a Outland liberada mais alta (pelo número, quando houver) e,
+/// dentro dela, a área com mais abates/h (desempate por xp/h; tudo igual, fica
+/// a primeira). Sem outland → .None.
+pub fn melhor_outland(linhas: std.json.Value, campos: Campos) -> Option<Linha> {
+    let todas = normalizar_ranking(linhas, campos)
+    let rows: Vec<Linha> = []
+    for l in todas {
+        if eh_outland(l) {
+            rows.push(l.to_owned())
+        }
+    }
+    if rows.is_empty() {
+        return .None
+    }
+    let maior: u64 = 0
+    for l in rows {
+        if l.outland is .Some(n) {
+            if n > maior {
+                maior = n
+            }
+        }
+    }
+    let melhor_i: Option<u64> = .None
+    let i: u64 = 0
+    while i < rows.len() {
+        let cand = rows.get_cloned(i)?
+        let de = match cand.outland {
+            .Some(n) => n,
+            .None => 0,
+        }
+        if de == maior {
+            match melhor_i {
+                .None => melhor_i = .Some(i),
+                .Some(atual_i) => {
+                    let atual = rows.get_cloned(atual_i)?
+                    if (cand.abates_h > atual.abates_h) || ((cand.abates_h == atual.abates_h) && (cand.xp_h > atual.xp_h)) {
+                        melhor_i = .Some(i)
+                    }
+                },
+            }
+        }
+        i += 1
+    }
+    match melhor_i {
+        .Some(i) => rows.get_cloned(i),
+        .None => .None,
+    }
+}

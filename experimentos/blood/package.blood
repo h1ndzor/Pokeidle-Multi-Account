@@ -1,0 +1,2 @@
+// Manifesto mínimo do piloto Blood (experimental; o app não usa isto).
+Package { name: "blood-piloto" }

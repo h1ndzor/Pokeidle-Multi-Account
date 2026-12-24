@@ -1,0 +1,1310 @@
+// GERADO por experimentos/blood/gerar-paridade.cjs - não editar à mão.
+// Paridade com o JS original: cada caso roda a mesma entrada JSON pela porta
+// em Blood e compara campo a campo com a saída que o JS original produziu
+// quando o gerador rodou (node experimentos/blood/gerar-paridade.cjs).
+// Inclui entradas vazias, empates, cortes de 500 linhas, duplicatas, nulos,
+// whitespace unicode, apelidos alternativos e campos personalizados.
+namespace hunt_ranking
+
+test "campos padrao identicos ao CAMPOS do original" {
+    let c = campos_padrao()
+    assert c.regiao == ["regiao","regiaoNome","region"]
+    assert c.nome == ["nome","name"]
+    assert c.slug == ["slug","id"]
+    assert c.nivel == ["nivel","level","nivelMinimo"]
+    assert c.xp_h == ["xpH","xpTreinadorH","xpPorHora"]
+    assert c.ouro_h == ["ouroH","goldH","ouroPorHora"]
+    assert c.abates_h == ["abatesH","kph","abatesPorHora"]
+    assert c.shiny_h == ["shinyH","shinyPorHora"]
+    assert c.liberada == ["liberada","liberado","acessivel","available"]
+    assert c.inviavel == ["inviavel","inviável","invalida","blocked"]
+    assert c.outland == ["outland","numeroOutland","outlandNum"]
+}
+
+test "caso 01 - linha valida basica" {
+    let entrada = std.json.Value.parse(C01)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 1
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "rota-1"
+    assert l0.nivel == 10
+    assert l0.xp_h == 1000.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 50.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(0)
+    assert l0.liberada
+    assert !l0.inviavel
+}
+
+test "caso 02 - apelidos alternativos e regiao com espaco e maiuscula" {
+    let entrada = std.json.Value.parse(C02)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 1
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland-5"
+    assert l0.nome == "Área 5"
+    assert l0.slug == "area-5"
+    assert l0.nivel == 20
+    assert l0.xp_h == 2000.0
+    assert l0.ouro_h == 5.0
+    assert l0.abates_h == 80.0
+    assert l0.shiny_h == 2.0
+    assert l0.outland == .Some(5)
+    assert l0.liberada
+    assert !l0.inviavel
+}
+
+test "caso 03 - slugs invalidos sao descartados" {
+    let entrada = std.json.Value.parse(C03)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 1
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "rota-1"
+    assert l0.nivel == 10
+    assert l0.xp_h == 1000.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 50.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(0)
+    assert l0.liberada
+    assert !l0.inviavel
+}
+
+test "caso 04 - regiao invalida cai e maiuscula ascii passa" {
+    let entrada = std.json.Value.parse(C04)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 1
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland-9"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "r-2"
+    assert l0.nivel == 10
+    assert l0.xp_h == 1000.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 50.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(9)
+    assert l0.liberada
+    assert !l0.inviavel
+}
+
+test "caso 05 - niveis invalidos caem e validos passam" {
+    let entrada = std.json.Value.parse(C05)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 3
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "n-ok"
+    assert l0.nivel == 10
+    assert l0.xp_h == 1000.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 50.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(0)
+    assert l0.liberada
+    assert !l0.inviavel
+    let l1 = saida.get_cloned(1)?
+    assert l1.regiao == "outland"
+    assert l1.nome == "Rota 1"
+    assert l1.slug == "n-limite"
+    assert l1.nivel == 100000
+    assert l1.xp_h == 1000.0
+    assert l1.ouro_h == 100.0
+    assert l1.abates_h == 50.0
+    assert l1.shiny_h == 0.0
+    assert l1.outland == .Some(0)
+    assert l1.liberada
+    assert !l1.inviavel
+    let l2 = saida.get_cloned(2)?
+    assert l2.regiao == "outland"
+    assert l2.nome == "Rota 1"
+    assert l2.slug == "n-texto"
+    assert l2.nivel == 42
+    assert l2.xp_h == 1000.0
+    assert l2.ouro_h == 100.0
+    assert l2.abates_h == 50.0
+    assert l2.shiny_h == 0.0
+    assert l2.outland == .Some(0)
+    assert l2.liberada
+    assert !l2.inviavel
+}
+
+test "caso 06 - taxas invalidas derrubam a linha e nula vira zero" {
+    let entrada = std.json.Value.parse(C06)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 2
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "t-nula"
+    assert l0.nivel == 10
+    assert l0.xp_h == 0.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 50.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(0)
+    assert l0.liberada
+    assert !l0.inviavel
+    let l1 = saida.get_cloned(1)?
+    assert l1.regiao == "outland"
+    assert l1.nome == "Rota 1"
+    assert l1.slug == "t-ausente"
+    assert l1.nivel == 10
+    assert l1.xp_h == 1000.0
+    assert l1.ouro_h == 100.0
+    assert l1.abates_h == 50.0
+    assert l1.shiny_h == 0.0
+    assert l1.outland == .Some(0)
+    assert l1.liberada
+    assert !l1.inviavel
+}
+
+test "caso 07 - taxas por texto e tetos" {
+    let entrada = std.json.Value.parse(C07)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 8
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "x-virgula"
+    assert l0.nivel == 10
+    assert l0.xp_h == 1.5
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 50.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(0)
+    assert l0.liberada
+    assert !l0.inviavel
+    let l1 = saida.get_cloned(1)?
+    assert l1.regiao == "outland"
+    assert l1.nome == "Rota 1"
+    assert l1.slug == "x-espacos"
+    assert l1.nivel == 10
+    assert l1.xp_h == 42.0
+    assert l1.ouro_h == 100.0
+    assert l1.abates_h == 50.0
+    assert l1.shiny_h == 0.0
+    assert l1.outland == .Some(0)
+    assert l1.liberada
+    assert !l1.inviavel
+    let l2 = saida.get_cloned(2)?
+    assert l2.regiao == "outland"
+    assert l2.nome == "Rota 1"
+    assert l2.slug == "x-mais"
+    assert l2.nivel == 10
+    assert l2.xp_h == 7.0
+    assert l2.ouro_h == 100.0
+    assert l2.abates_h == 50.0
+    assert l2.shiny_h == 0.0
+    assert l2.outland == .Some(0)
+    assert l2.liberada
+    assert !l2.inviavel
+    let l3 = saida.get_cloned(3)?
+    assert l3.regiao == "outland"
+    assert l3.nome == "Rota 1"
+    assert l3.slug == "x-zeros"
+    assert l3.nivel == 10
+    assert l3.xp_h == 7.0
+    assert l3.ouro_h == 100.0
+    assert l3.abates_h == 50.0
+    assert l3.shiny_h == 0.0
+    assert l3.outland == .Some(0)
+    assert l3.liberada
+    assert !l3.inviavel
+    let l4 = saida.get_cloned(4)?
+    assert l4.regiao == "outland"
+    assert l4.nome == "Rota 1"
+    assert l4.slug == "x-fracao"
+    assert l4.nivel == 10
+    assert l4.xp_h == 0.25
+    assert l4.ouro_h == 100.0
+    assert l4.abates_h == 50.0
+    assert l4.shiny_h == 0.0
+    assert l4.outland == .Some(0)
+    assert l4.liberada
+    assert !l4.inviavel
+    let l5 = saida.get_cloned(5)?
+    assert l5.regiao == "outland"
+    assert l5.nome == "Rota 1"
+    assert l5.slug == "x-alto"
+    assert l5.nivel == 10
+    assert l5.xp_h == 1000000000.0
+    assert l5.ouro_h == 100.0
+    assert l5.abates_h == 50.0
+    assert l5.shiny_h == 0.0
+    assert l5.outland == .Some(0)
+    assert l5.liberada
+    assert !l5.inviavel
+    let l6 = saida.get_cloned(6)?
+    assert l6.regiao == "outland"
+    assert l6.nome == "Rota 1"
+    assert l6.slug == "x-gigante"
+    assert l6.nivel == 10
+    assert l6.xp_h == 1000000000.0
+    assert l6.ouro_h == 100.0
+    assert l6.abates_h == 50.0
+    assert l6.shiny_h == 0.0
+    assert l6.outland == .Some(0)
+    assert l6.liberada
+    assert !l6.inviavel
+    let l7 = saida.get_cloned(7)?
+    assert l7.regiao == "outland"
+    assert l7.nome == "Rota 1"
+    assert l7.slug == "x-decimal"
+    assert l7.nivel == 10
+    assert l7.xp_h == 10.0
+    assert l7.ouro_h == 100.0
+    assert l7.abates_h == 50.0
+    assert l7.shiny_h == 0.0
+    assert l7.outland == .Some(0)
+    assert l7.liberada
+    assert !l7.inviavel
+}
+
+test "caso 08 - liberada aceita apenas true 1 true e 1" {
+    let entrada = std.json.Value.parse(C08)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 4
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "l-true"
+    assert l0.nivel == 10
+    assert l0.xp_h == 1000.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 50.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(0)
+    assert l0.liberada
+    assert !l0.inviavel
+    let l1 = saida.get_cloned(1)?
+    assert l1.regiao == "outland"
+    assert l1.nome == "Rota 1"
+    assert l1.slug == "l-1"
+    assert l1.nivel == 10
+    assert l1.xp_h == 1000.0
+    assert l1.ouro_h == 100.0
+    assert l1.abates_h == 50.0
+    assert l1.shiny_h == 0.0
+    assert l1.outland == .Some(0)
+    assert l1.liberada
+    assert !l1.inviavel
+    let l2 = saida.get_cloned(2)?
+    assert l2.regiao == "outland"
+    assert l2.nome == "Rota 1"
+    assert l2.slug == "l-str"
+    assert l2.nivel == 10
+    assert l2.xp_h == 1000.0
+    assert l2.ouro_h == 100.0
+    assert l2.abates_h == 50.0
+    assert l2.shiny_h == 0.0
+    assert l2.outland == .Some(0)
+    assert l2.liberada
+    assert !l2.inviavel
+    let l3 = saida.get_cloned(3)?
+    assert l3.regiao == "outland"
+    assert l3.nome == "Rota 1"
+    assert l3.slug == "l-str1"
+    assert l3.nivel == 10
+    assert l3.xp_h == 1000.0
+    assert l3.ouro_h == 100.0
+    assert l3.abates_h == 50.0
+    assert l3.shiny_h == 0.0
+    assert l3.outland == .Some(0)
+    assert l3.liberada
+    assert !l3.inviavel
+}
+
+test "caso 09 - inviavel descarta e valores falsos nao" {
+    let entrada = std.json.Value.parse(C09)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 3
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "i-false"
+    assert l0.nivel == 10
+    assert l0.xp_h == 1000.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 50.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(0)
+    assert l0.liberada
+    assert !l0.inviavel
+    let l1 = saida.get_cloned(1)?
+    assert l1.regiao == "outland"
+    assert l1.nome == "Rota 1"
+    assert l1.slug == "i-nula"
+    assert l1.nivel == 10
+    assert l1.xp_h == 1000.0
+    assert l1.ouro_h == 100.0
+    assert l1.abates_h == 50.0
+    assert l1.shiny_h == 0.0
+    assert l1.outland == .Some(0)
+    assert l1.liberada
+    assert !l1.inviavel
+    let l2 = saida.get_cloned(2)?
+    assert l2.regiao == "outland"
+    assert l2.nome == "Rota 1"
+    assert l2.slug == "i-0str"
+    assert l2.nivel == 10
+    assert l2.xp_h == 1000.0
+    assert l2.ouro_h == 100.0
+    assert l2.abates_h == 50.0
+    assert l2.shiny_h == 0.0
+    assert l2.outland == .Some(0)
+    assert l2.liberada
+    assert !l2.inviavel
+}
+
+test "caso 10 - nomes com controles colapsados fallback e corte" {
+    let entrada = std.json.Value.parse(C10)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 7
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland"
+    assert l0.nome == "Rota 7 X"
+    assert l0.slug == "m-ctrl"
+    assert l0.nivel == 10
+    assert l0.xp_h == 1000.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 50.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(0)
+    assert l0.liberada
+    assert !l0.inviavel
+    let l1 = saida.get_cloned(1)?
+    assert l1.regiao == "outland"
+    assert l1.nome == "m-sem-nome"
+    assert l1.slug == "m-sem-nome"
+    assert l1.nivel == 10
+    assert l1.xp_h == 1000.0
+    assert l1.ouro_h == 100.0
+    assert l1.abates_h == 50.0
+    assert l1.shiny_h == 0.0
+    assert l1.outland == .Some(0)
+    assert l1.liberada
+    assert !l1.inviavel
+    let l2 = saida.get_cloned(2)?
+    assert l2.regiao == "outland"
+    assert l2.nome == "m-num"
+    assert l2.slug == "m-num"
+    assert l2.nivel == 10
+    assert l2.xp_h == 1000.0
+    assert l2.ouro_h == 100.0
+    assert l2.abates_h == 50.0
+    assert l2.shiny_h == 0.0
+    assert l2.outland == .Some(0)
+    assert l2.liberada
+    assert !l2.inviavel
+    let l3 = saida.get_cloned(3)?
+    assert l3.regiao == "outland"
+    assert l3.nome == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    assert l3.slug == "m-longo"
+    assert l3.nivel == 10
+    assert l3.xp_h == 1000.0
+    assert l3.ouro_h == 100.0
+    assert l3.abates_h == 50.0
+    assert l3.shiny_h == 0.0
+    assert l3.outland == .Some(0)
+    assert l3.liberada
+    assert !l3.inviavel
+    let l4 = saida.get_cloned(4)?
+    assert l4.regiao == "outland"
+    assert l4.nome == "Área Nº5"
+    assert l4.slug == "m-acentos"
+    assert l4.nivel == 10
+    assert l4.xp_h == 1000.0
+    assert l4.ouro_h == 100.0
+    assert l4.abates_h == 50.0
+    assert l4.shiny_h == 0.0
+    assert l4.outland == .Some(0)
+    assert l4.liberada
+    assert !l4.inviavel
+    let l5 = saida.get_cloned(5)?
+    assert l5.regiao == "outland"
+    assert l5.nome == "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "
+    assert l5.slug == "m-trailing"
+    assert l5.nivel == 10
+    assert l5.xp_h == 1000.0
+    assert l5.ouro_h == 100.0
+    assert l5.abates_h == 50.0
+    assert l5.shiny_h == 0.0
+    assert l5.outland == .Some(0)
+    assert l5.liberada
+    assert !l5.inviavel
+    let l6 = saida.get_cloned(6)?
+    assert l6.regiao == "outland"
+    assert l6.nome == "A B"
+    assert l6.slug == "m-espacos"
+    assert l6.nivel == 10
+    assert l6.xp_h == 1000.0
+    assert l6.ouro_h == 100.0
+    assert l6.abates_h == 50.0
+    assert l6.shiny_h == 0.0
+    assert l6.outland == .Some(0)
+    assert l6.liberada
+    assert !l6.inviavel
+}
+
+test "caso 11 - outland direto teto e sufixo" {
+    let entrada = std.json.Value.parse(C11)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 9
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "o-dir"
+    assert l0.nivel == 10
+    assert l0.xp_h == 1000.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 50.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(7)
+    assert l0.liberada
+    assert !l0.inviavel
+    let l1 = saida.get_cloned(1)?
+    assert l1.regiao == "outland"
+    assert l1.nome == "Rota 1"
+    assert l1.slug == "o-dir-str"
+    assert l1.nivel == 10
+    assert l1.xp_h == 1000.0
+    assert l1.ouro_h == 100.0
+    assert l1.abates_h == 50.0
+    assert l1.shiny_h == 0.0
+    assert l1.outland == .Some(12)
+    assert l1.liberada
+    assert !l1.inviavel
+    let l2 = saida.get_cloned(2)?
+    assert l2.regiao == "outland"
+    assert l2.nome == "Rota 1"
+    assert l2.slug == "o-dir-alto"
+    assert l2.nivel == 10
+    assert l2.xp_h == 1000.0
+    assert l2.ouro_h == 100.0
+    assert l2.abates_h == 50.0
+    assert l2.shiny_h == 0.0
+    assert l2.outland == .Some(10000)
+    assert l2.liberada
+    assert !l2.inviavel
+    let l3 = saida.get_cloned(3)?
+    assert l3.regiao == "outland-3"
+    assert l3.nome == "Rota 1"
+    assert l3.slug == "o-dir-x"
+    assert l3.nivel == 10
+    assert l3.xp_h == 1000.0
+    assert l3.ouro_h == 100.0
+    assert l3.abates_h == 50.0
+    assert l3.shiny_h == 0.0
+    assert l3.outland == .Some(3)
+    assert l3.liberada
+    assert !l3.inviavel
+    let l4 = saida.get_cloned(4)?
+    assert l4.regiao == "outland"
+    assert l4.nome == "Rota 1"
+    assert l4.slug == "o-sem-sufixo"
+    assert l4.nivel == 10
+    assert l4.xp_h == 1000.0
+    assert l4.ouro_h == 100.0
+    assert l4.abates_h == 50.0
+    assert l4.shiny_h == 0.0
+    assert l4.outland == .Some(0)
+    assert l4.liberada
+    assert !l4.inviavel
+    let l5 = saida.get_cloned(5)?
+    assert l5.regiao == "outland-12345"
+    assert l5.nome == "Rota 1"
+    assert l5.slug == "o-longo"
+    assert l5.nivel == 10
+    assert l5.xp_h == 1000.0
+    assert l5.ouro_h == 100.0
+    assert l5.abates_h == 50.0
+    assert l5.shiny_h == 0.0
+    assert l5.outland == .Some(0)
+    assert l5.liberada
+    assert !l5.inviavel
+    let l6 = saida.get_cloned(6)?
+    assert l6.regiao == "outland-"
+    assert l6.nome == "Rota 1"
+    assert l6.slug == "o-traco"
+    assert l6.nivel == 10
+    assert l6.xp_h == 1000.0
+    assert l6.ouro_h == 100.0
+    assert l6.abates_h == 50.0
+    assert l6.shiny_h == 0.0
+    assert l6.outland == .Some(0)
+    assert l6.liberada
+    assert !l6.inviavel
+    let l7 = saida.get_cloned(7)?
+    assert l7.regiao == "outland-007"
+    assert l7.nome == "Rota 1"
+    assert l7.slug == "o-zeros"
+    assert l7.nivel == 10
+    assert l7.xp_h == 1000.0
+    assert l7.ouro_h == 100.0
+    assert l7.abates_h == 50.0
+    assert l7.shiny_h == 0.0
+    assert l7.outland == .Some(7)
+    assert l7.liberada
+    assert !l7.inviavel
+    let l8 = saida.get_cloned(8)?
+    assert l8.regiao == "outland-8"
+    assert l8.nome == "Rota 1"
+    assert l8.slug == "o-neg"
+    assert l8.nivel == 10
+    assert l8.xp_h == 1000.0
+    assert l8.ouro_h == 100.0
+    assert l8.abates_h == 50.0
+    assert l8.shiny_h == 0.0
+    assert l8.outland == .Some(8)
+    assert l8.liberada
+    assert !l8.inviavel
+}
+
+test "caso 12 - slug duplicado mantem a primeira" {
+    let entrada = std.json.Value.parse(C12)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 2
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "rota-1"
+    assert l0.nivel == 10
+    assert l0.xp_h == 1.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 50.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(0)
+    assert l0.liberada
+    assert !l0.inviavel
+    let l1 = saida.get_cloned(1)?
+    assert l1.regiao == "outland"
+    assert l1.nome == "Rota 1"
+    assert l1.slug == "outra"
+    assert l1.nivel == 10
+    assert l1.xp_h == 3.0
+    assert l1.ouro_h == 100.0
+    assert l1.abates_h == 50.0
+    assert l1.shiny_h == 0.0
+    assert l1.outland == .Some(0)
+    assert l1.liberada
+    assert !l1.inviavel
+}
+
+test "caso 13 - linhas vence itens no objeto do topo" {
+    let entrada = std.json.Value.parse(C13)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 1
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "rota-1"
+    assert l0.nivel == 10
+    assert l0.xp_h == 1000.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 50.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(0)
+    assert l0.liberada
+    assert !l0.inviavel
+    if melhor_por(entrada, "xp", campos) is .Some(m12) {
+        assert m12.regiao == "outland"
+        assert m12.nome == "Rota 1"
+        assert m12.slug == "rota-1"
+        assert m12.nivel == 10
+        assert m12.xp_h == 1000.0
+        assert m12.ouro_h == 100.0
+        assert m12.abates_h == 50.0
+        assert m12.shiny_h == 0.0
+        assert m12.outland == .Some(0)
+        assert m12.liberada
+        assert !m12.inviavel
+    } else {
+        assert false
+    }
+}
+
+test "caso 14 - entradas que nao sao lista dao vazio" {
+    let entrada = std.json.Value.parse(C14)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 0
+}
+
+test "caso 15 - lixo dentro da lista e ignorado" {
+    let entrada = std.json.Value.parse(C15)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 1
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "rota-1"
+    assert l0.nivel == 10
+    assert l0.xp_h == 1000.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 50.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(0)
+    assert l0.liberada
+    assert !l0.inviavel
+}
+
+test "caso 16 - lista gigante e cortada em 500" {
+    let entrada = std.json.Value.parse(C16)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 500
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "s-0"
+    assert l0.nivel == 10
+    assert l0.xp_h == 1000.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 50.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(0)
+    assert l0.liberada
+    assert !l0.inviavel
+    let l499 = saida.get_cloned(499)?
+    assert l499.regiao == "outland"
+    assert l499.nome == "Rota 1"
+    assert l499.slug == "s-499"
+    assert l499.nivel == 10
+    assert l499.xp_h == 1000.0
+    assert l499.ouro_h == 100.0
+    assert l499.abates_h == 50.0
+    assert l499.shiny_h == 0.0
+    assert l499.outland == .Some(0)
+    assert l499.liberada
+    assert !l499.inviavel
+}
+
+test "caso 17 - campos personalizados com xpEspecial" {
+    let entrada = std.json.Value.parse(C17)?
+    let campos = Campos { xp_h: ["xpEspecial"], ..campos_padrao() }
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 1
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland"
+    assert l0.nome == "x-1"
+    assert l0.slug == "x-1"
+    assert l0.nivel == 1
+    assert l0.xp_h == 777.0
+    assert l0.ouro_h == 0.0
+    assert l0.abates_h == 0.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(0)
+    assert l0.liberada
+    assert !l0.inviavel
+}
+
+test "caso 18 - campos personalizados com cod e nv" {
+    let entrada = std.json.Value.parse(C18)?
+    let campos = Campos { slug: ["cod"], nivel: ["nv"], ..campos_padrao() }
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 1
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland"
+    assert l0.nome == "cod-9"
+    assert l0.slug == "cod-9"
+    assert l0.nivel == 30
+    assert l0.xp_h == 0.0
+    assert l0.ouro_h == 0.0
+    assert l0.abates_h == 0.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(0)
+    assert l0.liberada
+    assert !l0.inviavel
+}
+
+test "caso 19 - nulos na cadeia de apelidos pulam para o proximo" {
+    let entrada = std.json.Value.parse(C19)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 2
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland-7"
+    assert l0.nome == "c-1"
+    assert l0.slug == "c-1"
+    assert l0.nivel == 1
+    assert l0.xp_h == 0.0
+    assert l0.ouro_h == 0.0
+    assert l0.abates_h == 0.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(7)
+    assert l0.liberada
+    assert !l0.inviavel
+    let l1 = saida.get_cloned(1)?
+    assert l1.regiao == "outland"
+    assert l1.nome == "c-2"
+    assert l1.slug == "c-2"
+    assert l1.nivel == 1
+    assert l1.xp_h == 0.0
+    assert l1.ouro_h == 0.0
+    assert l1.abates_h == 0.0
+    assert l1.shiny_h == 0.0
+    assert l1.outland == .Some(0)
+    assert l1.liberada
+    assert !l1.inviavel
+}
+
+test "caso 20 - espacos unicode na regiao viram traco" {
+    let entrada = std.json.Value.parse(C20)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 4
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland-5"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "w-1"
+    assert l0.nivel == 10
+    assert l0.xp_h == 1000.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 50.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(5)
+    assert l0.liberada
+    assert !l0.inviavel
+    let l1 = saida.get_cloned(1)?
+    assert l1.regiao == "outland-9"
+    assert l1.nome == "Rota 1"
+    assert l1.slug == "w-2"
+    assert l1.nivel == 10
+    assert l1.xp_h == 1000.0
+    assert l1.ouro_h == 100.0
+    assert l1.abates_h == 50.0
+    assert l1.shiny_h == 0.0
+    assert l1.outland == .Some(9)
+    assert l1.liberada
+    assert !l1.inviavel
+    let l2 = saida.get_cloned(2)?
+    assert l2.regiao == "outland"
+    assert l2.nome == "Rota 1"
+    assert l2.slug == "w-3"
+    assert l2.nivel == 10
+    assert l2.xp_h == 1000.0
+    assert l2.ouro_h == 100.0
+    assert l2.abates_h == 50.0
+    assert l2.shiny_h == 0.0
+    assert l2.outland == .Some(0)
+    assert l2.liberada
+    assert !l2.inviavel
+    let l3 = saida.get_cloned(3)?
+    assert l3.regiao == "outland-5"
+    assert l3.nome == "Rota 1"
+    assert l3.slug == "w-4"
+    assert l3.nivel == 10
+    assert l3.xp_h == 1000.0
+    assert l3.ouro_h == 100.0
+    assert l3.abates_h == 50.0
+    assert l3.shiny_h == 0.0
+    assert l3.outland == .Some(5)
+    assert l3.liberada
+    assert !l3.inviavel
+}
+
+test "caso 21 - regiao no limite de trinta" {
+    let entrada = std.json.Value.parse(C21)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 1
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "r-30"
+    assert l0.nivel == 10
+    assert l0.xp_h == 1000.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 50.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .None
+    assert l0.liberada
+    assert !l0.inviavel
+}
+
+test "caso 22 - melhorPor empates objetivos e entradas vazias" {
+    let entrada = std.json.Value.parse(C22)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 3
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "a"
+    assert l0.nivel == 10
+    assert l0.xp_h == 100.0
+    assert l0.ouro_h == 900.0
+    assert l0.abates_h == 10.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(0)
+    assert l0.liberada
+    assert !l0.inviavel
+    let l1 = saida.get_cloned(1)?
+    assert l1.regiao == "outland"
+    assert l1.nome == "Rota 1"
+    assert l1.slug == "b"
+    assert l1.nivel == 10
+    assert l1.xp_h == 300.0
+    assert l1.ouro_h == 500.0
+    assert l1.abates_h == 10.0
+    assert l1.shiny_h == 5.0
+    assert l1.outland == .Some(0)
+    assert l1.liberada
+    assert !l1.inviavel
+    let l2 = saida.get_cloned(2)?
+    assert l2.regiao == "outland"
+    assert l2.nome == "Rota 1"
+    assert l2.slug == "c"
+    assert l2.nivel == 10
+    assert l2.xp_h == 300.0
+    assert l2.ouro_h == 100.0
+    assert l2.abates_h == 80.0
+    assert l2.shiny_h == 2.0
+    assert l2.outland == .Some(0)
+    assert l2.liberada
+    assert !l2.inviavel
+    if melhor_por(entrada, "xp", campos) is .Some(m21) {
+        assert m21.regiao == "outland"
+        assert m21.nome == "Rota 1"
+        assert m21.slug == "b"
+        assert m21.nivel == 10
+        assert m21.xp_h == 300.0
+        assert m21.ouro_h == 500.0
+        assert m21.abates_h == 10.0
+        assert m21.shiny_h == 5.0
+        assert m21.outland == .Some(0)
+        assert m21.liberada
+        assert !m21.inviavel
+    } else {
+        assert false
+    }
+    if melhor_por(entrada, "ouro", campos) is .Some(m21) {
+        assert m21.regiao == "outland"
+        assert m21.nome == "Rota 1"
+        assert m21.slug == "a"
+        assert m21.nivel == 10
+        assert m21.xp_h == 100.0
+        assert m21.ouro_h == 900.0
+        assert m21.abates_h == 10.0
+        assert m21.shiny_h == 0.0
+        assert m21.outland == .Some(0)
+        assert m21.liberada
+        assert !m21.inviavel
+    } else {
+        assert false
+    }
+    if melhor_por(entrada, "abates", campos) is .Some(m21) {
+        assert m21.regiao == "outland"
+        assert m21.nome == "Rota 1"
+        assert m21.slug == "c"
+        assert m21.nivel == 10
+        assert m21.xp_h == 300.0
+        assert m21.ouro_h == 100.0
+        assert m21.abates_h == 80.0
+        assert m21.shiny_h == 2.0
+        assert m21.outland == .Some(0)
+        assert m21.liberada
+        assert !m21.inviavel
+    } else {
+        assert false
+    }
+    if melhor_por(entrada, "shiny", campos) is .Some(m21) {
+        assert m21.regiao == "outland"
+        assert m21.nome == "Rota 1"
+        assert m21.slug == "b"
+        assert m21.nivel == 10
+        assert m21.xp_h == 300.0
+        assert m21.ouro_h == 500.0
+        assert m21.abates_h == 10.0
+        assert m21.shiny_h == 5.0
+        assert m21.outland == .Some(0)
+        assert m21.liberada
+        assert !m21.inviavel
+    } else {
+        assert false
+    }
+    assert (melhor_por(entrada, "gold", campos) is .None)
+    assert (melhor_por(entrada, "XP", campos) is .None)
+    assert (melhor_por(entrada, "", campos) is .None)
+    assert (melhor_por(std.json.Value.parse(V22V0)?, "xp", campos) is .None)
+    assert (melhor_por(std.json.Value.parse(V22V1)?, "xp", campos) is .None)
+    assert (melhor_por(std.json.Value.parse(V22V2)?, "xp", campos) is .None)
+    assert (melhor_por(std.json.Value.parse(V22V3)?, "xp", campos) is .None)
+    assert (melhor_por(std.json.Value.parse(V22V4)?, "xp", campos) is .None)
+    assert (melhor_por(std.json.Value.parse(V22V5)?, "xp", campos) is .None)
+    assert (melhor_por(std.json.Value.parse(V22V6)?, "xp", campos) is .None)
+}
+
+test "caso 23 - melhorPor empate total fica com a primeira" {
+    let entrada = std.json.Value.parse(C23)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 2
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "t1"
+    assert l0.nivel == 10
+    assert l0.xp_h == 300.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 50.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(0)
+    assert l0.liberada
+    assert !l0.inviavel
+    let l1 = saida.get_cloned(1)?
+    assert l1.regiao == "outland"
+    assert l1.nome == "Rota 1"
+    assert l1.slug == "t2"
+    assert l1.nivel == 10
+    assert l1.xp_h == 300.0
+    assert l1.ouro_h == 100.0
+    assert l1.abates_h == 50.0
+    assert l1.shiny_h == 0.0
+    assert l1.outland == .Some(0)
+    assert l1.liberada
+    assert !l1.inviavel
+    if melhor_por(entrada, "xp", campos) is .Some(m22) {
+        assert m22.regiao == "outland"
+        assert m22.nome == "Rota 1"
+        assert m22.slug == "t1"
+        assert m22.nivel == 10
+        assert m22.xp_h == 300.0
+        assert m22.ouro_h == 100.0
+        assert m22.abates_h == 50.0
+        assert m22.shiny_h == 0.0
+        assert m22.outland == .Some(0)
+        assert m22.liberada
+        assert !m22.inviavel
+    } else {
+        assert false
+    }
+}
+
+test "caso 24 - melhorOutland escolhe numero mais alto e desempata por xp" {
+    let entrada = std.json.Value.parse(C24)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 5
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland-2"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "o2"
+    assert l0.nivel == 10
+    assert l0.xp_h == 10.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 999.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(2)
+    assert l0.liberada
+    assert !l0.inviavel
+    let l1 = saida.get_cloned(1)?
+    assert l1.regiao == "outland-5"
+    assert l1.nome == "Rota 1"
+    assert l1.slug == "o5a"
+    assert l1.nivel == 10
+    assert l1.xp_h == 10.0
+    assert l1.ouro_h == 100.0
+    assert l1.abates_h == 20.0
+    assert l1.shiny_h == 0.0
+    assert l1.outland == .Some(5)
+    assert l1.liberada
+    assert !l1.inviavel
+    let l2 = saida.get_cloned(2)?
+    assert l2.regiao == "outland-5"
+    assert l2.nome == "Rota 1"
+    assert l2.slug == "o5b"
+    assert l2.nivel == 10
+    assert l2.xp_h == 10.0
+    assert l2.ouro_h == 100.0
+    assert l2.abates_h == 60.0
+    assert l2.shiny_h == 0.0
+    assert l2.outland == .Some(5)
+    assert l2.liberada
+    assert !l2.inviavel
+    let l3 = saida.get_cloned(3)?
+    assert l3.regiao == "outland-5"
+    assert l3.nome == "Rota 1"
+    assert l3.slug == "o5c"
+    assert l3.nivel == 10
+    assert l3.xp_h == 99.0
+    assert l3.ouro_h == 100.0
+    assert l3.abates_h == 60.0
+    assert l3.shiny_h == 0.0
+    assert l3.outland == .Some(5)
+    assert l3.liberada
+    assert !l3.inviavel
+    let l4 = saida.get_cloned(4)?
+    assert l4.regiao == "kanto-1"
+    assert l4.nome == "Rota 1"
+    assert l4.slug == "k"
+    assert l4.nivel == 10
+    assert l4.xp_h == 5000.0
+    assert l4.ouro_h == 100.0
+    assert l4.abates_h == 5000.0
+    assert l4.shiny_h == 0.0
+    assert l4.outland == .None
+    assert l4.liberada
+    assert !l4.inviavel
+    if melhor_outland(entrada, campos) is .Some(o23) {
+        assert o23.regiao == "outland-5"
+        assert o23.nome == "Rota 1"
+        assert o23.slug == "o5c"
+        assert o23.nivel == 10
+        assert o23.xp_h == 99.0
+        assert o23.ouro_h == 100.0
+        assert o23.abates_h == 60.0
+        assert o23.shiny_h == 0.0
+        assert o23.outland == .Some(5)
+        assert o23.liberada
+        assert !o23.inviavel
+    } else {
+        assert false
+    }
+}
+
+test "caso 25 - melhorOutland desempate por abates depois xp" {
+    let entrada = std.json.Value.parse(C25)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 4
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland-4"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "m1"
+    assert l0.nivel == 10
+    assert l0.xp_h == 10.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 50.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(4)
+    assert l0.liberada
+    assert !l0.inviavel
+    let l1 = saida.get_cloned(1)?
+    assert l1.regiao == "outland-4"
+    assert l1.nome == "Rota 1"
+    assert l1.slug == "m2"
+    assert l1.nivel == 10
+    assert l1.xp_h == 20.0
+    assert l1.ouro_h == 100.0
+    assert l1.abates_h == 50.0
+    assert l1.shiny_h == 0.0
+    assert l1.outland == .Some(4)
+    assert l1.liberada
+    assert !l1.inviavel
+    let l2 = saida.get_cloned(2)?
+    assert l2.regiao == "outland-4"
+    assert l2.nome == "Rota 1"
+    assert l2.slug == "m3"
+    assert l2.nivel == 10
+    assert l2.xp_h == 20.0
+    assert l2.ouro_h == 100.0
+    assert l2.abates_h == 50.0
+    assert l2.shiny_h == 0.0
+    assert l2.outland == .Some(4)
+    assert l2.liberada
+    assert !l2.inviavel
+    let l3 = saida.get_cloned(3)?
+    assert l3.regiao == "outland-4"
+    assert l3.nome == "Rota 1"
+    assert l3.slug == "m4"
+    assert l3.nivel == 10
+    assert l3.xp_h == 900.0
+    assert l3.ouro_h == 100.0
+    assert l3.abates_h == 10.0
+    assert l3.shiny_h == 0.0
+    assert l3.outland == .Some(4)
+    assert l3.liberada
+    assert !l3.inviavel
+    if melhor_outland(entrada, campos) is .Some(o24) {
+        assert o24.regiao == "outland-4"
+        assert o24.nome == "Rota 1"
+        assert o24.slug == "m2"
+        assert o24.nivel == 10
+        assert o24.xp_h == 20.0
+        assert o24.ouro_h == 100.0
+        assert o24.abates_h == 50.0
+        assert o24.shiny_h == 0.0
+        assert o24.outland == .Some(4)
+        assert o24.liberada
+        assert !o24.inviavel
+    } else {
+        assert false
+    }
+}
+
+test "caso 26 - melhorOutland empate total fica com a primeira" {
+    let entrada = std.json.Value.parse(C26)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 2
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland-4"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "p1"
+    assert l0.nivel == 10
+    assert l0.xp_h == 10.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 10.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(4)
+    assert l0.liberada
+    assert !l0.inviavel
+    let l1 = saida.get_cloned(1)?
+    assert l1.regiao == "outland-4"
+    assert l1.nome == "Rota 1"
+    assert l1.slug == "p2"
+    assert l1.nivel == 10
+    assert l1.xp_h == 10.0
+    assert l1.ouro_h == 100.0
+    assert l1.abates_h == 10.0
+    assert l1.shiny_h == 0.0
+    assert l1.outland == .Some(4)
+    assert l1.liberada
+    assert !l1.inviavel
+    if melhor_outland(entrada, campos) is .Some(o25) {
+        assert o25.regiao == "outland-4"
+        assert o25.nome == "Rota 1"
+        assert o25.slug == "p1"
+        assert o25.nivel == 10
+        assert o25.xp_h == 10.0
+        assert o25.ouro_h == 100.0
+        assert o25.abates_h == 10.0
+        assert o25.shiny_h == 0.0
+        assert o25.outland == .Some(4)
+        assert o25.liberada
+        assert !o25.inviavel
+    } else {
+        assert false
+    }
+}
+
+test "caso 27 - melhorOutland sem numero em nenhuma linha" {
+    let entrada = std.json.Value.parse(C27)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 4
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "x"
+    assert l0.nivel == 10
+    assert l0.xp_h == 1000.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 10.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(0)
+    assert l0.liberada
+    assert !l0.inviavel
+    let l1 = saida.get_cloned(1)?
+    assert l1.regiao == "outland"
+    assert l1.nome == "Rota 1"
+    assert l1.slug == "y"
+    assert l1.nivel == 10
+    assert l1.xp_h == 1000.0
+    assert l1.ouro_h == 100.0
+    assert l1.abates_h == 30.0
+    assert l1.shiny_h == 0.0
+    assert l1.outland == .Some(0)
+    assert l1.liberada
+    assert !l1.inviavel
+    let l2 = saida.get_cloned(2)?
+    assert l2.regiao == "outland"
+    assert l2.nome == "Rota 1"
+    assert l2.slug == "z"
+    assert l2.nivel == 10
+    assert l2.xp_h == 5.0
+    assert l2.ouro_h == 100.0
+    assert l2.abates_h == 30.0
+    assert l2.shiny_h == 0.0
+    assert l2.outland == .Some(0)
+    assert l2.liberada
+    assert !l2.inviavel
+    let l3 = saida.get_cloned(3)?
+    assert l3.regiao == "kanto"
+    assert l3.nome == "Rota 1"
+    assert l3.slug == "k"
+    assert l3.nivel == 10
+    assert l3.xp_h == 1000.0
+    assert l3.ouro_h == 100.0
+    assert l3.abates_h == 100.0
+    assert l3.shiny_h == 0.0
+    assert l3.outland == .None
+    assert l3.liberada
+    assert !l3.inviavel
+    if melhor_outland(entrada, campos) is .Some(o26) {
+        assert o26.regiao == "outland"
+        assert o26.nome == "Rota 1"
+        assert o26.slug == "y"
+        assert o26.nivel == 10
+        assert o26.xp_h == 1000.0
+        assert o26.ouro_h == 100.0
+        assert o26.abates_h == 30.0
+        assert o26.shiny_h == 0.0
+        assert o26.outland == .Some(0)
+        assert o26.liberada
+        assert !o26.inviavel
+    } else {
+        assert false
+    }
+}
+
+test "caso 28 - melhorOutland sem outland valida" {
+    let entrada = std.json.Value.parse(C28)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 0
+}
+
+test "caso 29 - duplicadas em massa com corte" {
+    let entrada = std.json.Value.parse(C29)?
+    let campos = campos_padrao()
+    let saida = normalizar_ranking(entrada, campos)
+    assert saida.len() == 251
+    let l0 = saida.get_cloned(0)?
+    assert l0.regiao == "outland"
+    assert l0.nome == "Rota 1"
+    assert l0.slug == "dup"
+    assert l0.nivel == 10
+    assert l0.xp_h == 9.0
+    assert l0.ouro_h == 100.0
+    assert l0.abates_h == 50.0
+    assert l0.shiny_h == 0.0
+    assert l0.outland == .Some(0)
+    assert l0.liberada
+    assert !l0.inviavel
+    let l250 = saida.get_cloned(250)?
+    assert l250.regiao == "outland"
+    assert l250.nome == "Rota 1"
+    assert l250.slug == "s-499"
+    assert l250.nivel == 10
+    assert l250.xp_h == 1.0
+    assert l250.ouro_h == 100.0
+    assert l250.abates_h == 50.0
+    assert l250.shiny_h == 0.0
+    assert l250.outland == .Some(0)
+    assert l250.liberada
+    assert !l250.inviavel
+}
+
