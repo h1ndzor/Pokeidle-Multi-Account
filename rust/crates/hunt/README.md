@@ -72,3 +72,13 @@ UTC-3, com `viradaHora`/`viradaMinuto`/`fusoMinutos` limitados como no JS.
 `JSON.stringify`. A fixture tem roteiros gravados (`inicial`, `registrar`,
 `restante`, `escolher`, `serializar`, `desserializar`) que encadeiam os
 estados, além dos casos diretos.
+
+### `intervalo`
+
+Porta de `src/hunt-intervalo.js`. `pode` só consulta e nunca grava carimbo;
+`registrar_aceite` grava depois do aceite. O estado `{ versao, aceitas }` é
+JSON puro (até 2000 carimbos, saneados antes e depois do corte), com teto
+padrão de 3 por hora e 12 por dia, intervalo padrão de 600 s (120 s a 24 h) e
+relógio para trás sem recuar carimbo. `serializar` reproduz o JSON compacto
+e os roteiros gravados cobrem intervalo, teto por hora, teto por dia,
+relógio para trás e roundtrip.
