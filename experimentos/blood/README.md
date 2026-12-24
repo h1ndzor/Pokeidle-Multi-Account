@@ -33,11 +33,13 @@ REGENERADA com o JS original e comparada com os arquivos versionados. Os dois
 comandos rodam no `ubuntu-24.04`; erros e resumo são publicados como
 anotações (`::error::` / `::notice::`), porque os logs completos exigem login.
 
-## Diferências conhecidas (fora dos casos de teste)
+## Estado da compilação e diferenças conhecidas
 
-Nada aqui compilou ainda: o Blood não é instalado neste ambiente por decisão do
-piloto — quem compila é o CI. A porta segue o original nos casos cobertos, com
-estas ressalvas teóricas:
+A porta JÁ compila e passa localmente: com o Blood 0.0.21 oficial (o mesmo
+artefato fixado no workflow, SHA-256 conferido no download), `blood check` fica
+verde e `blood test --engine vm` executa os 35 testes com 35 passes. O CI segue
+como porte oficial, repetindo os dois passos em engine nativo (com Clang). A
+porta segue o original nos casos cobertos, com estas ressalvas teóricas:
 
 1. **Corte de texto**: o JS corta por unidades UTF-16; a porta corta por pontos
    de código. Igual para BMP (todos os casos); emoji/astrais podem divergir.

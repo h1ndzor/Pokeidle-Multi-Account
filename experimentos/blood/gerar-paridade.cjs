@@ -282,8 +282,13 @@ for (const c of CASOS) {
   const indices = c.amostra || saida.map((_, i) => i);
   for (const i of indices) {
     if (i >= saida.length) throw new Error('amostra fora da saída no caso ' + num);
-    l.push('    let l' + i + ' = saida.get_cloned(' + i + ')?');
-    l.push(...assercoesDeLinha('    ', 'l' + i, saida[i]));
+    // `?` não propaga Option (só falha de Result) e fora de função que
+    // devolve o mesmo enum é recusado; o padrão aceito é `is .Some`.
+    l.push('    if saida.get_cloned(' + i + ') is .Some(l' + i + ') {');
+    l.push(...assercoesDeLinha('        ', 'l' + i, saida[i]));
+    l.push('    } else {');
+    l.push('        assert false');
+    l.push('    }');
   }
   if (c.melhor) {
     for (const objetivo of c.melhor) {

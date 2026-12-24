@@ -162,7 +162,8 @@ priv fn valido_ascii(s: str, max: u64) -> bool {
     (n >= 1) && (n <= max)
 }
 
-/// Colapsa sequências de espaços em um só (replace(/\s+/g, ' ') do nome).
+/// Colapsa sequências de espaços em um só (replace(/\s+/g, ' ') do nome);
+/// como o replace do JS, um espaço pendente no FIM também vira um espaço só.
 priv fn colapsar_espacos(s: str) -> str {
     let fora = ""
     let espaco = false
@@ -176,6 +177,9 @@ priv fn colapsar_espacos(s: str) -> str {
             }
             fora.push_scalar(c)
         }
+    }
+    if espaco {
+        fora.push_scalar(32)
     }
     fora
 }
@@ -266,7 +270,7 @@ priv fn corpo_numero(t_bruto: str) -> Option<str> {
     if digitos == 0 {
         return .None
     }
-    let corpo = int_sem_zeros(t, inicio, sep)
+    let corpo = int_sem_zeros(t, inicio, sep).clone()
     if sep < n {
         corpo.push(".")
         let fracionaria: view str = t[sep + 1..]
@@ -314,15 +318,16 @@ priv fn inteiro_do_corpo(corpo: str) -> Option<u64> {
         }
     }
     let fatia: view str = corpo[..ponto]
-    match std.text.parse_u64(fatia) {
-        .Ok(n) => {
+    let n_inteiro: Option<u64> = try std.text.parse_u64(fatia)
+    match n_inteiro {
+        .Some(n) => {
             if n > MAX_SEGURO {
                 .None
             } else {
                 .Some(n)
             }
         },
-        .Err(_) => .None,
+        .None => .None,
     }
 }
 
@@ -341,7 +346,7 @@ priv fn taxa_de_texto(t_bruto: str) -> Option<f64> {
 priv fn taxa_de_numero(t: str) -> Option<f64> {
     match f64_de(t) {
         .Some(n) => {
-            if n < 0 {
+            if n < 0.0 {
                 .None
             } else {
                 .Some(teto_taxa(n))
@@ -372,15 +377,16 @@ priv fn inteiro_de_numero(t: str) -> Option<u64> {
         }
         j += 1
     }
-    match std.text.parse_u64(t) {
-        .Ok(n) => {
+    let n_inteiro: Option<u64> = try std.text.parse_u64(t)
+    match n_inteiro {
+        .Some(n) => {
             if n > MAX_SEGURO {
                 .None
             } else {
                 .Some(n)
             }
         },
-        .Err(_) => .None,
+        .None => .None,
     }
 }
 
@@ -413,7 +419,7 @@ priv fn verdadeiro(candidato: Option<std.json.Value>) -> bool {
 /// Object.hasOwn + v !== null && v !== undefined no original).
 priv fn valor(row: std.json.Value, lista: Vec<str>) -> Option<std.json.Value> {
     for alias in lista {
-        match row.get(alias) {
+        match try row.get(alias) {
             .Ok(v) => {
                 if !std.json.Value.is_null(v) {
                     return .Some(v)
@@ -439,7 +445,13 @@ priv fn taxa(row: std.json.Value, lista: Vec<str>) -> Option<f64> {
 
 /// /^outland-(\d{1,4})$/ → número; sem casar, a chamadora usa 0.
 priv fn outland_sufixo(regiao: str) -> Option<u64> {
-    let sufixo: view str = regiao["outland-".len()..]
+    // slice(8) do JS devolve "" sem erro quando a região é só "outland";
+    // aqui o corte precisa de guarda explícita para não estourar o bounds.
+    let corte = "outland-".len()
+    if regiao.len() < corte {
+        return .None
+    }
+    let sufixo: view str = regiao[corte..]
     let n = sufixo.len()
     if (n < 1) || (n > 4) {
         return .None
@@ -452,10 +464,8 @@ priv fn outland_sufixo(regiao: str) -> Option<u64> {
         }
         j += 1
     }
-    match std.text.parse_u64(sufixo) {
-        .Ok(v) => .Some(v),
-        .Err(_) => .None,
-    }
+    let n_sufixo: Option<u64> = try std.text.parse_u64(sufixo)
+    n_sufixo
 }
 
 /// lerLinha: .None quando a linha não serve (inválida, não liberada, inviável).
@@ -483,10 +493,10 @@ priv fn ler_linha(row: std.json.Value, campos: Campos) -> Option<Linha> {
     if verdadeiro(valor(row, campos.inviavel)) {
         return .None
     }
-    let nivel = (match valor(row, campos.nivel) {
+    let nivel: u64 = (match valor(row, campos.nivel) {
         .Some(.Number { value }) => inteiro_de_numero(value.text),
         .Some(.Str { value }) => inteiro_de_texto(value),
-        _ => .None,
+        _ => Option<u64>.None,
     })?
     if nivel > MAX_NIVEL {
         return .None
@@ -502,7 +512,7 @@ priv fn ler_linha(row: std.json.Value, campos: Campos) -> Option<Linha> {
         let direto = match valor(row, campos.outland) {
             .Some(.Number { value }) => com_teto_outland(inteiro_de_numero(value.text)),
             .Some(.Str { value }) => com_teto_outland(inteiro_de_texto(value)),
-            _ => .None,
+            _ => Option<u64>.None,
         }
         outland_resultante = match direto {
             .Some(n) => .Some(n),
@@ -530,17 +540,17 @@ priv fn ler_linha(row: std.json.Value, campos: Campos) -> Option<Linha> {
 /// normalizarRanking: aceita lista direta ou {linhas} / {itens}; ignora
 /// inválidas, mantém o primeiro slug de cada duplicata e corta em 500 linhas.
 pub fn normalizar_ranking(ranking: std.json.Value, campos: Campos) -> Vec<Linha> {
-    let escolhido = match ranking {
+    let escolhido: Option<std.json.Value> = match ranking {
         .Object { .. } => {
-            match ranking.get("linhas") {
+            match try ranking.get("linhas") {
                 .Ok(v) => .Some(v),
-                .Err(_) => match ranking.get("itens") {
+                .Err(_) => match try ranking.get("itens") {
                     .Ok(v) => .Some(v),
                     .Err(_) => .None,
                 },
             }
         },
-        _ => .Some(ranking),
+        _ => .Some(ranking.clone())
     }
     let saida: Vec<Linha> = []
     match escolhido {
@@ -550,7 +560,7 @@ pub fn normalizar_ranking(ranking: std.json.Value, campos: Campos) -> Vec<Linha>
                 let vistos: Vec<str> = []
                 let i: u64 = 0
                 while i < limite {
-                    match v.at(i) {
+                    match try v.at(i) {
                         .Ok(row) => {
                             match ler_linha(row, campos) {
                                 .Some(linha) => {
@@ -623,7 +633,7 @@ pub fn melhor_outland(linhas: std.json.Value, campos: Campos) -> Option<Linha> {
     let rows: Vec<Linha> = []
     for l in todas {
         if eh_outland(l) {
-            rows.push(l.to_owned())
+            rows.push(l.clone())
         }
     }
     if rows.is_empty() {

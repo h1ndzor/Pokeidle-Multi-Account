@@ -14,10 +14,13 @@ test "campos personalizados via espalhamento do padrao" {
     let campos = Campos { xp_h: ["xpEspecial"], ..campos_padrao() }
     let saida = normalizar_ranking(std.json.Value.parse(texto)?, campos)
     assert saida.len() == 1
-    let l = saida.get_cloned(0)?
-    assert l.slug == "x-1"
-    assert l.xp_h == 777.0
-    assert l.outland == .Some(0)
+    if saida.get_cloned(0) is .Some(l) {
+        assert l.slug == "x-1"
+        assert l.xp_h == 777.0
+        assert l.outland == .Some(0)
+    } else {
+        assert false
+    }
 }
 
 test "melhor_por fica com a primeira no empate e recusa objetivo invalido" {
@@ -36,8 +39,16 @@ test "eh_outland reconhece outland e outland-N e recusa outras regioes" {
     let texto = "[{\"slug\":\"k\",\"regiao\":\"kanto\",\"nivel\":1,\"liberada\":true},{\"slug\":\"o\",\"regiao\":\"outland-7\",\"nivel\":1,\"liberada\":true}]"
     let saida = normalizar_ranking(std.json.Value.parse(texto)?, campos_padrao())
     assert saida.len() == 2
-    assert !eh_outland(saida.get_cloned(0)?)
-    assert eh_outland(saida.get_cloned(1)?)
+    if saida.get_cloned(0) is .Some(l0) {
+        assert !eh_outland(l0)
+    } else {
+        assert false
+    }
+    if saida.get_cloned(1) is .Some(l1) {
+        assert eh_outland(l1)
+    } else {
+        assert false
+    }
     if melhor_outland(std.json.Value.parse(texto)?, campos_padrao()) is .Some(o) {
         assert o.slug == "o"
         assert o.outland == .Some(7)
@@ -56,7 +67,10 @@ test "nivel textual com fracionaria nao zero diverge do js e descarta" {
     let texto = "[{\"regiao\":\"outland\",\"slug\":\"ok\",\"nivel\":\"1.0\",\"liberada\":true},{\"regiao\":\"outland\",\"slug\":\"diverge\",\"nivel\":\"1.00000000000000001\",\"liberada\":true}]"
     let saida = normalizar_ranking(std.json.Value.parse(texto)?, campos_padrao())
     assert saida.len() == 1
-    let l = saida.get_cloned(0)?
-    assert l.slug == "ok"
-    assert l.nivel == 1
+    if saida.get_cloned(0) is .Some(l) {
+        assert l.slug == "ok"
+        assert l.nivel == 1
+    } else {
+        assert false
+    }
 }
