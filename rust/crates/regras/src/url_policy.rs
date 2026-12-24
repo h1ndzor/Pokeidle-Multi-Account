@@ -80,3 +80,42 @@ pub fn is_twitch_url(value: &Value) -> bool {
         Err(()) => false,
     }
 }
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use crate::jsurl::testes::{variantes, CASOS_R2, OUTRAS_FAIXAS};
+
+    fn v(s: &str) -> Value {
+        Value::String(s.into())
+    }
+
+    // Regressão da r2 nas decisões de domínio: jogo, conta, login, Twitch e página inicial.
+    #[test]
+    fn idna_divergente_fica_fora_de_todas_as_listas() {
+        assert!(game_url(&v("https://ok.pokeidle.io/")));
+        assert!(is_twitch_url(&v("https://ok.twitch.tv/")));
+        for cp in CASOS_R2.iter().chain(OUTRAS_FAIXAS.iter()) {
+            for u in variantes(*cp, "pokeidle.io") {
+                assert!(!game_url(&v(&u)), "{u}");
+                assert!(!account_url(&v(&u)), "{u}");
+                let config = serde_json::json!({ "estritoSites": true, "url": u });
+                assert_eq!(game_start(&config), v("https://pokeidle.io"), "{u}");
+            }
+            for u in variantes(*cp, "twitch.tv") {
+                assert!(!is_twitch_url(&v(&u)), "{u}");
+                assert!(web_url(&u).is_err(), "{u}");
+            }
+            for u in variantes(*cp, "id.twitch.tv") {
+                assert!(!login_url(&v(&u)), "{u}");
+            }
+        }
+    }
+
+    #[test]
+    fn host_internacionalizado_fica_fora() {
+        for u in ["https://bücher.pokeidle.io/", "https://xn--bcher-kva.pokeidle.io/", "https://%C3%BC.twitch.tv/"] {
+            assert!(!game_url(&v(u)) && !account_url(&v(u)) && !is_twitch_url(&v(u)), "{u}");
+        }
+    }
+}

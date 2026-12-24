@@ -71,3 +71,32 @@ pub fn janela_nova(url: &str, locked: bool, eh_voto: &dyn Fn(&str) -> bool) -> J
     }
     JanelaNova::SoNega
 }
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use crate::jsurl::testes::{variantes, CASOS_R2, OUTRAS_FAIXAS};
+
+    // Regressão da r2 na navegação: o Node lança no new URL e o guardAccount bloqueia; aqui
+    // também, em qualquer combinação de redirecionamento, trava, estrito e externo.
+    #[test]
+    fn idna_divergente_bloqueia_a_navegacao() {
+        let nunca = |_: &str| false;
+        assert_eq!(check(None, "https://ok.pokeidle.io/", false, Some(true), false, true, true, &nunca), Navegacao::Segue);
+        for cp in CASOS_R2.iter().chain(OUTRAS_FAIXAS.iter()) {
+            for sufixo in ["pokeidle.io", "twitch.tv"] {
+                for u in variantes(*cp, sufixo) {
+                    for (redir, locked, strict, external) in [
+                        (false, false, false, false),
+                        (false, false, true, true),
+                        (true, false, true, false),
+                        (true, true, false, true),
+                    ] {
+                        let r = check(Some(&u), "https://pokeidle.io/", redir, Some(true), locked, strict, external, &nunca);
+                        assert_eq!(r, Navegacao::Bloqueia, "{u}");
+                    }
+                }
+            }
+        }
+    }
+}

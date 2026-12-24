@@ -21,35 +21,68 @@ fn numero(v: &Value) -> f64 {
     }
 }
 
+// RESTRIÇÃO DOCUMENTADA (src/jsurl.rs, revisões de 24/12): host internacionalizado (sai em
+// punycode "xn--" no WHATWG) é recusado aqui mesmo quando o JS permite. A paridade só tolera
+// essa diferença no sentido seguro: o JS concede e o Rust dá a recusa (false, bloqueia ou a
+// origem padrão). Os totais tolerados são fixos; qualquer outra diferença continua falhando.
+fn host_idn(v: &Value) -> bool {
+    let Some(s) = v.as_str() else { return false };
+    url::Url::parse(s)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.split('.').any(|l| l.starts_with("xn--"))))
+        .unwrap_or(false)
+}
+
+/// Compara um bool: igual ao JS, ou recusa documentada (JS true, Rust false, host IDN).
+fn bool_ou_recusa_idn(rust: bool, caso: &Value, url: &Value, tolerados: &mut usize) {
+    if rust != caso["saida"].as_bool().unwrap() && !rust && host_idn(url) {
+        *tolerados += 1;
+        return;
+    }
+    assert_eq!(rust, caso["saida"].as_bool().unwrap(), "{caso}");
+}
+
+const TOL_PERMISSIONS: usize = 5; // %C3%BC, bücher, BÜCHER, xn--bcher-kva e xn--80ak6aa92e
+const TOL_SITE_POLICY: [usize; 4] = [0, 3, 0, 52]; // checks: navegação e redirect com bücher/xn--
+
 // ===== permissions =====
 #[test]
 fn permissions_igual_ao_original() {
     let casos: Vec<Value> = serde_json::from_str(include_str!("fixtures/permissions.json")).unwrap();
     assert!(casos.len() >= 700, "{} casos", casos.len());
     let mut ok = 0;
+    let mut tolerados = 0;
     for caso in &casos {
         let permission = if e_undefined(&caso["permission"]) { Value::Null } else { caso["permission"].clone() };
         let url = if e_undefined(&caso["url"]) { Value::Null } else { caso["url"].clone() };
-        assert_eq!(permissions::allows_game_copy(&permission, &url), caso["saida"].as_bool().unwrap(), "{caso}");
+        bool_ou_recusa_idn(permissions::allows_game_copy(&permission, &url), caso, &url, &mut tolerados);
         ok += 1;
     }
     assert_eq!(ok, casos.len());
+    assert_eq!(tolerados, TOL_PERMISSIONS, "recusas IDN toleradas em permissions");
 }
 
 // ===== site-policy =====
 #[test]
 fn site_policy_igual_ao_original() {
     let fx: Value = serde_json::from_str(include_str!("fixtures/site_policy.json")).unwrap();
+    let mut tol = [0usize; 4]; // login, account, start, checks
     for caso in fx["login"].as_array().unwrap() {
         let url = if e_undefined(&caso["url"]) { Value::Null } else { caso["url"].clone() };
-        assert_eq!(url_policy::login_url(&url), caso["saida"].as_bool().unwrap(), "{caso}");
+        bool_ou_recusa_idn(url_policy::login_url(&url), caso, &url, &mut tol[0]);
     }
     for caso in fx["account"].as_array().unwrap() {
         let url = if e_undefined(&caso["url"]) { Value::Null } else { caso["url"].clone() };
-        assert_eq!(url_policy::account_url(&url), caso["saida"].as_bool().unwrap(), "{caso}");
+        bool_ou_recusa_idn(url_policy::account_url(&url), caso, &url, &mut tol[1]);
     }
     for caso in fx["start"].as_array().unwrap() {
-        assert_eq!(url_policy::game_start(&caso["config"]), caso["saida"], "{caso}");
+        let rust = url_policy::game_start(&caso["config"]);
+        let url = caso["config"].get("url").cloned().unwrap_or(Value::Null);
+        if rust != caso["saida"] && rust == json!("https://pokeidle.io") && host_idn(&url) {
+            tol[2] += 1;
+            continue;
+        }
+        assert_eq!(rust, caso["saida"], "{caso}");
     }
     let votos: Vec<String> = fx["votos"].as_array().unwrap().iter().map(texto).collect();
     let eh_voto = |u: &str| votos.iter().any(|v| v == u);
@@ -65,10 +98,18 @@ fn site_policy_igual_ao_original() {
                 site_policy::Navegacao::Link(u) => format!("link:{u}"),
             }
         };
+        let url_checada = Value::String(url_evento.unwrap_or(alvo).to_string());
+        let mut compara = |rust: String, js: &str, nome: &str| {
+            if rust != js && rust == "bloqueia" && host_idn(&url_checada) {
+                tol[3] += 1;
+                return;
+            }
+            assert_eq!(rust, js, "{nome} {caso}");
+        };
         let direto = site_policy::check(url_evento, alvo, false, quadro, caso["locked"].as_bool().unwrap(), caso["strict"].as_bool().unwrap(), caso["external"].as_bool().unwrap(), &eh_voto);
-        assert_eq!(mapeia(direto), caso["saida"]["navegacao"].as_str().unwrap(), "check {caso}");
+        compara(mapeia(direto), caso["saida"]["navegacao"].as_str().unwrap(), "check");
         let redirect = site_policy::check(url_evento, alvo, true, quadro, caso["locked"].as_bool().unwrap(), caso["strict"].as_bool().unwrap(), caso["external"].as_bool().unwrap(), &eh_voto);
-        assert_eq!(mapeia(redirect), caso["saida"]["redirect_saida"].as_str().unwrap(), "redirect {caso}");
+        compara(mapeia(redirect), caso["saida"]["redirect_saida"].as_str().unwrap(), "redirect");
         let janela = site_policy::janela_nova(alvo, caso["locked"].as_bool().unwrap(), &eh_voto);
         let esperado = match janela {
             site_policy::JanelaNova::SoNega => "nega".to_string(),
@@ -77,6 +118,7 @@ fn site_policy_igual_ao_original() {
         };
         assert_eq!(esperado, caso["saida"]["janela"].as_str().unwrap(), "janela {caso}");
     }
+    assert_eq!(tol, TOL_SITE_POLICY, "recusas IDN toleradas em site_policy (login, account, start, checks)");
 }
 
 // ===== pulse =====
