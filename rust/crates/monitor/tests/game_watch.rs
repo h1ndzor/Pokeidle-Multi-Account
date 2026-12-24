@@ -143,6 +143,126 @@ fn roteiros_iguais_ao_original() {
     assert!(passos_totais >= 1000, "passos: {passos_totais}");
 }
 
+fn executar_diferencial(passos: &[Value]) -> Vec<Value> {
+    let mut estado = EstadoJogo::novo();
+    let mut provas = Vec::new();
+    for passo in passos {
+        let (agora, mono) = agora_e_mono(passo);
+        let op = passo["op"].as_str().expect("op");
+        match op {
+            "socketOpened" => estado.socket_opened(),
+            "onFrame" => {
+                estado.on_frame(passo.get("arg").unwrap_or(&Value::Null), agora, mono);
+            }
+            "choiceBlocksSwap" => {
+                provas.push(json!({"op": op, "valor": estado.choice_blocks_swap()}))
+            }
+            "safeToHibernate" => {
+                provas.push(json!({"op": op, "valor": estado.safe_to_hibernate(agora)}))
+            }
+            "safeToReload" => provas.push(json!({"op": op, "valor": estado.safe_to_reload()})),
+            "place" => provas.push(json!({
+                "op": op,
+                "valor": match estado.place() {
+                    Some(p) => Value::String(p.to_string()),
+                    None => Value::Null,
+                },
+            })),
+            outra => panic!("op diferencial desconhecida: {outra}"),
+        }
+    }
+    provas
+}
+
+#[test]
+fn diferenciais_de_parser_com_strings_brutas() {
+    let dados = fixture();
+    let diferenciais = dados["diferenciais"].as_array().expect("diferenciais");
+    assert!(diferenciais.len() >= 5, "diferenciais: {}", diferenciais.len());
+    for caso in diferenciais {
+        let nome = caso["nome"].as_str().expect("nome");
+        let passos = caso["passos"].as_array().expect("passos");
+        let provas = executar_diferencial(passos);
+        assert_eq!(
+            &Value::Array(provas),
+            &caso["provas"],
+            "diferencial {nome} divergiu do JS original"
+        );
+    }
+}
+
+#[test]
+fn quadro_nao_lido_invalida_permissoes_ate_ressincronizar() {
+    for (nome, x) in [
+        ("1e400", "1e400".to_string()),
+        ("surrogate", "\"\\ud800\"".to_string()),
+        ("nested", format!("{}0{}", "[".repeat(130), "]".repeat(130))),
+    ] {
+        let mut estado = EstadoJogo::novo();
+        let t = 1000.0;
+        estado.socket_opened();
+        estado.choice_handshake(Some(&json!(500)));
+        estado.on_frame(&json!("{\"t\":\"welcome\",\"estado\":{\"noCentro\":true}}"), t, 0.0);
+        assert!(estado.safe_to_hibernate(t), "{nome}: centro antes");
+        assert!(estado.safe_to_reload(), "{nome}: recarregar antes");
+        assert!(!estado.choice_blocks_swap(), "{nome}: troca antes");
+
+        let bruto = format!(
+            "{{\"t\":\"estado\",\"estado\":{{\"noCentro\":false,\"torre\":{{\"andar\":1}}}},\"x\":{x}}}"
+        );
+        assert!(estado.on_frame(&json!(bruto), t, 0.0).is_empty(), "{nome}");
+        assert!(!estado.safe_to_hibernate(t), "{nome}: dormir após quadro não lido");
+        assert!(!estado.safe_to_reload(), "{nome}: recarregar após quadro não lido");
+        assert!(estado.choice_blocks_swap(), "{nome}: troca deve ficar bloqueada");
+        assert!(estado.choice_policy_issue(&json!(1)).is_some(), "{nome}");
+        assert_eq!(estado.choice_policy_input(&json!(1)), Value::Null, "{nome}");
+
+        // Delta parcial legível não prova que o estado perdido foi recuperado.
+        estado.on_frame(&json!("{\"t\":\"estado\",\"estado\":{\"balls\":5}}"), t, 0.0);
+        assert!(!estado.safe_to_hibernate(t), "{nome}: delta não ressincroniza");
+        assert!(!estado.safe_to_reload(), "{nome}: delta não ressincroniza reload");
+        assert!(estado.choice_blocks_swap(), "{nome}: delta não libera troca");
+
+        // Welcome completo (estado objeto) ressincroniza.
+        estado.on_frame(
+            &json!("{\"t\":\"welcome\",\"estado\":{\"noCentro\":false,\"huntSlug\":\"cave\"}}"),
+            t,
+            0.0,
+        );
+        assert!(estado.safe_to_hibernate(t), "{nome}: resync dormir");
+        assert!(estado.safe_to_reload(), "{nome}: resync recarregar");
+        assert!(!estado.choice_blocks_swap(), "{nome}: resync troca");
+
+        // Estado cheio também ressincroniza.
+        estado.on_frame(&json!(bruto), t, 0.0);
+        assert!(!estado.safe_to_hibernate(t), "{nome}: segunda leitura falha");
+        estado.on_frame(
+            &json!("{\"t\":\"estado\",\"estado\":{\"cheio\":true,\"noCentro\":false,\"huntSlug\":\"cave\"}}"),
+            t,
+            0.0,
+        );
+        assert!(estado.safe_to_hibernate(t), "{nome}: cheio ressincroniza");
+        assert!(!estado.choice_blocks_swap(), "{nome}: cheio libera troca");
+    }
+
+    // reset limpa a pendência de ressincronização.
+    let mut estado = EstadoJogo::novo();
+    estado.socket_opened();
+    estado.choice_handshake(Some(&json!(500)));
+    estado.on_frame(&json!("{\"t\":\"welcome\",\"estado\":{\"noCentro\":true}}"), 1000.0, 0.0);
+    estado.on_frame(
+        &json!("{\"t\":\"estado\",\"estado\":{},\"x\":1e400}"),
+        1000.0,
+        0.0,
+    );
+    assert!(!estado.safe_to_hibernate(1000.0));
+    estado.reset(1000.0);
+    estado.socket_opened();
+    estado.choice_handshake(Some(&json!(500)));
+    estado.on_frame(&json!("{\"t\":\"welcome\",\"estado\":{\"noCentro\":true}}"), 1000.0, 0.0);
+    assert!(estado.safe_to_hibernate(1000.0));
+}
+
 #[test]
 fn compras_iguais_ao_original() {
     let dados = fixture();

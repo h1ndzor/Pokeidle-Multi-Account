@@ -183,6 +183,7 @@ pub struct EstadoJogo {
     pace_samples: Vec<Amostra>,
     stats: Stats,
     proximo_simbolo: u64,
+    precisa_ressincronizar: bool,
     descartes: Vec<Value>,
     gravacoes: Vec<Value>,
 }
@@ -224,6 +225,7 @@ impl EstadoJogo {
             pace_samples: Vec::new(),
             stats: Stats::default(),
             proximo_simbolo: 0,
+            precisa_ressincronizar: false,
             descartes: Vec::new(),
             gravacoes: Vec::new(),
         }
@@ -394,7 +396,11 @@ impl EstadoJogo {
             }
         }
         let cheio = obj.get("cheio").map(verdadeiro).unwrap_or(false);
-        let restart = full || cheio || self.fields.is_none();
+        let plena = full || cheio;
+        if plena {
+            self.precisa_ressincronizar = false;
+        }
+        let restart = plena || self.fields.is_none();
         let pokemons_lista = obj.get("pokemons").filter(|v| v.is_array());
         if restart || pokemons_lista.is_some() {
             self.has_team = pokemons_lista.is_some();
@@ -635,6 +641,9 @@ impl EstadoJogo {
     // --- paridade de escolha da Torre -------------------------------------
 
     pub fn choice_policy_issue(&self, principal_id: &Value) -> Option<&'static str> {
+        if self.precisa_ressincronizar {
+            return Some("estado em ressincronização");
+        }
         if !self.socket_open || !matches!(self.campo("noCentro"), Some(Value::Bool(false))) {
             return Some("Torre não confirmada");
         }
@@ -675,7 +684,7 @@ impl EstadoJogo {
     }
 
     pub fn choice_blocks_swap(&self) -> bool {
-        self.reward_floor.is_some()
+        self.precisa_ressincronizar || self.reward_floor.is_some()
     }
 
     pub fn choice_window(&self) -> Value {
@@ -720,7 +729,8 @@ impl EstadoJogo {
     // --- conexão -----------------------------------------------------------
 
     pub fn safe_to_hibernate(&self, agora: f64) -> bool {
-        self.socket_open
+        !self.precisa_ressincronizar
+            && self.socket_open
             && self.welcomed
             && self.fields.is_some()
             && agora >= self.last_frame_at
@@ -764,6 +774,7 @@ impl EstadoJogo {
         self.last_place = None;
         self.place_since = agora;
         self.pace_samples.clear();
+        self.precisa_ressincronizar = false;
     }
 
     pub fn connection_id(&self) -> Value {
@@ -793,7 +804,10 @@ impl EstadoJogo {
         }
         let message: Value = match serde_json::from_str(s) {
             Ok(m) => m,
-            Err(_) => return self.descartar(Some("invalidJson"), false),
+            Err(_) => {
+                self.precisa_ressincronizar = true;
+                return self.descartar(Some("invalidJson"), false);
+            }
         };
         let tipo = match prop(&message, "t") {
             Some(Value::String(t)) if !t.is_empty() => t.clone(),
@@ -1363,6 +1377,9 @@ impl EstadoJogo {
     }
 
     pub fn safe_to_reload(&self) -> bool {
+        if self.precisa_ressincronizar {
+            return false;
+        }
         let onde = self.place();
         matches!(onde, Some("hunt") | Some("centro") | Some("casa") | Some("outro") | Some("login"))
             && !self

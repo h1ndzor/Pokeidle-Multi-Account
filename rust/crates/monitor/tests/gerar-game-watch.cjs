@@ -1074,9 +1074,52 @@ function executar(roteiro) {
   return { nome: roteiro.nome, passos };
 }
 
+// --- diferenças de parser: strings brutas comparadas com o JS original ---
+// (1) 1.000000000000000110 precisa virar 1 no parse, como no JSON.parse;
+// (2-4) o Node aceita o quadro mesmo com 1e400, surrogate solto ou 130 níveis
+// de array; o Rust não pode manter a autorização antiga.
+const opsProva = new Set(['choiceBlocksSwap', 'safeToHibernate', 'safeToReload', 'place']);
+function diferencial(nome, fn) {
+  const executado = executar(criar(nome, fn, { agora: 1000, mono: 1000 }));
+  return {
+    nome,
+    passos: executado.passos.map(({ op, agora, mono, arg }) => {
+      const passo = { op, agora, mono };
+      if (arg !== undefined) passo.arg = arg;
+      return passo;
+    }),
+    provas: executado.passos
+      .filter(passo => opsProva.has(passo.op))
+      .map(passo => ({ op: passo.op, valor: passo.saida.valor })),
+  };
+}
+
+const diferenciais = [];
+diferenciais.push(diferencial('diferencial float 1.000000000000000110', a => {
+  a.op('socketOpened');
+  a.op('onFrame', '{"t":"welcome","estado":{"noCentro":false,"torre":{"andar":1.000000000000000110,"escolha":{"ate":5000}}}}');
+  a.op('choiceBlocksSwap');
+}));
+const xEstado = x => `{"t":"estado","estado":{"noCentro":false,"torre":{"andar":1}},"x":${x}}`;
+for (const [nome, x, controle] of [
+  ['diferencial x=1e400', '1e400', false],
+  ['diferencial x=surrogate literal', '"\\ud800"', false],
+  ['diferencial x=0 em 130 arrays', '['.repeat(130) + '0' + ']'.repeat(130), false],
+  ['diferencial controle x=0', '0', true],
+]) {
+  diferenciais.push(diferencial(nome, a => {
+    a.op('socketOpened');
+    a.op('onFrame', '{"t":"welcome","estado":{"noCentro":true}}');
+    a.op('onFrame', xEstado(x));
+    a.op('safeToHibernate');
+    a.op('safeToReload');
+    if (controle) a.op('place');
+  }));
+}
+
 const executados = roteiros.map(executar);
-const fixture = { descricao: 'game-watch.js: roteiros com relógio e símbolos controlados', compras, roteiros: executados };
+const fixture = { descricao: 'game-watch.js: roteiros com relógio e símbolos controlados', compras, roteiros: executados, diferenciais };
 const destino = path.join(__dirname, 'fixtures', 'game_watch.json');
 fs.mkdirSync(path.dirname(destino), { recursive: true });
 fs.writeFileSync(destino, JSON.stringify(fixture, null, 1) + '\n');
-console.log('roteiros:', executados.length, 'passos:', executados.reduce((s, r) => s + r.passos.length, 0), 'compras:', compras.length);
+console.log('roteiros:', executados.length, 'passos:', executados.reduce((s, r) => s + r.passos.length, 0), 'compras:', compras.length, 'diferenciais:', diferenciais.length);

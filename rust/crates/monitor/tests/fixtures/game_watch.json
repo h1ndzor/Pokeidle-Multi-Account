@@ -75588,5 +75588,211 @@
     }
    ]
   }
+ ],
+ "diferenciais": [
+  {
+   "nome": "diferencial float 1.000000000000000110",
+   "passos": [
+    {
+     "op": "socketOpened",
+     "agora": 1000,
+     "mono": 1000
+    },
+    {
+     "op": "onFrame",
+     "agora": 1000,
+     "mono": 1000,
+     "arg": "{\"t\":\"welcome\",\"estado\":{\"noCentro\":false,\"torre\":{\"andar\":1.000000000000000110,\"escolha\":{\"ate\":5000}}}}"
+    },
+    {
+     "op": "choiceBlocksSwap",
+     "agora": 1000,
+     "mono": 1000
+    }
+   ],
+   "provas": [
+    {
+     "op": "choiceBlocksSwap",
+     "valor": true
+    }
+   ]
+  },
+  {
+   "nome": "diferencial x=1e400",
+   "passos": [
+    {
+     "op": "socketOpened",
+     "agora": 1000,
+     "mono": 1000
+    },
+    {
+     "op": "onFrame",
+     "agora": 1000,
+     "mono": 1000,
+     "arg": "{\"t\":\"welcome\",\"estado\":{\"noCentro\":true}}"
+    },
+    {
+     "op": "onFrame",
+     "agora": 1000,
+     "mono": 1000,
+     "arg": "{\"t\":\"estado\",\"estado\":{\"noCentro\":false,\"torre\":{\"andar\":1}},\"x\":1e400}"
+    },
+    {
+     "op": "safeToHibernate",
+     "agora": 1000,
+     "mono": 1000
+    },
+    {
+     "op": "safeToReload",
+     "agora": 1000,
+     "mono": 1000
+    }
+   ],
+   "provas": [
+    {
+     "op": "safeToHibernate",
+     "valor": false
+    },
+    {
+     "op": "safeToReload",
+     "valor": false
+    }
+   ]
+  },
+  {
+   "nome": "diferencial x=surrogate literal",
+   "passos": [
+    {
+     "op": "socketOpened",
+     "agora": 1000,
+     "mono": 1000
+    },
+    {
+     "op": "onFrame",
+     "agora": 1000,
+     "mono": 1000,
+     "arg": "{\"t\":\"welcome\",\"estado\":{\"noCentro\":true}}"
+    },
+    {
+     "op": "onFrame",
+     "agora": 1000,
+     "mono": 1000,
+     "arg": "{\"t\":\"estado\",\"estado\":{\"noCentro\":false,\"torre\":{\"andar\":1}},\"x\":\"\\ud800\"}"
+    },
+    {
+     "op": "safeToHibernate",
+     "agora": 1000,
+     "mono": 1000
+    },
+    {
+     "op": "safeToReload",
+     "agora": 1000,
+     "mono": 1000
+    }
+   ],
+   "provas": [
+    {
+     "op": "safeToHibernate",
+     "valor": false
+    },
+    {
+     "op": "safeToReload",
+     "valor": false
+    }
+   ]
+  },
+  {
+   "nome": "diferencial x=0 em 130 arrays",
+   "passos": [
+    {
+     "op": "socketOpened",
+     "agora": 1000,
+     "mono": 1000
+    },
+    {
+     "op": "onFrame",
+     "agora": 1000,
+     "mono": 1000,
+     "arg": "{\"t\":\"welcome\",\"estado\":{\"noCentro\":true}}"
+    },
+    {
+     "op": "onFrame",
+     "agora": 1000,
+     "mono": 1000,
+     "arg": "{\"t\":\"estado\",\"estado\":{\"noCentro\":false,\"torre\":{\"andar\":1}},\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}"
+    },
+    {
+     "op": "safeToHibernate",
+     "agora": 1000,
+     "mono": 1000
+    },
+    {
+     "op": "safeToReload",
+     "agora": 1000,
+     "mono": 1000
+    }
+   ],
+   "provas": [
+    {
+     "op": "safeToHibernate",
+     "valor": false
+    },
+    {
+     "op": "safeToReload",
+     "valor": false
+    }
+   ]
+  },
+  {
+   "nome": "diferencial controle x=0",
+   "passos": [
+    {
+     "op": "socketOpened",
+     "agora": 1000,
+     "mono": 1000
+    },
+    {
+     "op": "onFrame",
+     "agora": 1000,
+     "mono": 1000,
+     "arg": "{\"t\":\"welcome\",\"estado\":{\"noCentro\":true}}"
+    },
+    {
+     "op": "onFrame",
+     "agora": 1000,
+     "mono": 1000,
+     "arg": "{\"t\":\"estado\",\"estado\":{\"noCentro\":false,\"torre\":{\"andar\":1}},\"x\":0}"
+    },
+    {
+     "op": "safeToHibernate",
+     "agora": 1000,
+     "mono": 1000
+    },
+    {
+     "op": "safeToReload",
+     "agora": 1000,
+     "mono": 1000
+    },
+    {
+     "op": "place",
+     "agora": 1000,
+     "mono": 1000
+    }
+   ],
+   "provas": [
+    {
+     "op": "safeToHibernate",
+     "valor": false
+    },
+    {
+     "op": "safeToReload",
+     "valor": false
+    },
+    {
+     "op": "place",
+     "valor": "torre"
+    }
+   ]
+  }
  ]
 }

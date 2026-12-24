@@ -60,8 +60,11 @@ cd rust && cargo test --locked -p monitor
 - `gerar-game-watch.cjs`: 80 roteiros escritos à mão + 20 roteiros aleatórios
   determinísticos (semente fixa, 110 passos cada), totalizando 3.601 passos
   com relógio (`now` e `performance.now`) e `Symbol` controlados, mais 25
-  casos de `purchaseText`. Cada passo grava o retorno, `stats`, as gravações
-  e os descartes novos.
+  casos de `purchaseText` e 5 diferenciais de parser com strings brutas
+  (`1.000000000000000110`, `1e400`, `"\ud800"`, 130 arrays aninhados e o
+  controle `0`), comparando `choiceBlocksSwap`, `safeToHibernate`,
+  `safeToReload` e `place` com o JS original. Cada passo grava o retorno,
+  `stats`, as gravações e os descartes novos.
 - `gerar-monitor.cjs`: 1.107 casos de `nextDaily` (horas inteiras e
   fracionárias, viradas de dia/ano/bissexto, foras de faixa, guarda de 1 s),
   29 de `memoryLimit`, o objeto `PLACE_NAMES` e 26 de `isSlow`. O `isSlow`
@@ -91,10 +94,17 @@ exceções do JS (registradas como `erro`).
 - **JSON**: não carrega `undefined`, `NaN`, `Infinity`, funções, getters,
   `BigInt` nem símbolos. `JSON.stringify` normaliza `NaN`/`Infinity` para
   `null` e omite `undefined`; a porta faz o mesmo ao montar `Value`
-  (`numero_json`). `JSON.parse` do JS aceita `1e999` como `Infinity` e
-  inteiros gigantes; `serde_json` rejeita esses números, então esse quadro cai
-  em `invalidJson` (o JS o aceitaria). Nenhum dos dois autoriza ação a partir
-  disso.
+  (`numero_json`). O parse de decimais usa `float_roundtrip` do `serde_json`
+  para bater com o `JSON.parse` (ex.: `1.000000000000000110` → `1`, e não
+  `1.0000000000000002`). Ainda há incompatibilidades de parser: o `JSON.parse`
+  aceita `1e400` como `Infinity`, surrogate solto (`"\ud800"`) e aninhamento
+  profundo (130 arrays); `serde_json` rejeita esses quadros. Para não manter
+  autorização antiga, qualquer falha de parse do `serde_json` marca uma
+  ressincronização pendente: `safeToHibernate` e `safeToReload` ficam falsos,
+  `choiceBlocksSwap` fica verdadeiro e a política de escolha é negada até um
+  welcome (com `estado` objeto/lista) ou um estado `cheio` ser aplicado, ou
+  `reset()`. Quando o Node também rejeita o quadro, a porta apenas fica mais
+  restritiva; nunca libera o que o Node recusaria.
 - **Igualdade**: a paridade é semântica (JSON parseado). A ordem das chaves
   no JSON bruto segue o `Map` do `serde_json`; listas preservam a ordem.
   Inteiros seguros saem como inteiros e o resto como fração, como no
@@ -157,10 +167,11 @@ exceções do JS (registradas como `erro`).
 
 ## Testes
 
-- `cargo test --locked --offline -p monitor`: 14 testes (4 unitários de `js`,
-  5 de paridade de `game_watch`, 5 de `monitor`).
+- `cargo test --locked --offline -p monitor`: 16 testes (4 unitários de `js`,
+  7 de `game_watch`, 5 de `monitor`).
 - `tests/game_watch.rs`: replay dos 100 roteiros (3.601 passos), 25 compras,
-  entradas inválidas que nunca autorizam, limite de quadro em UTF-16 e
-  entrada que não é alterada.
+  diferenciais de parser com strings brutas, invalidação/ressincronização de
+  permissões, entradas inválidas que nunca autorizam, limite de quadro em
+  UTF-16 e entrada que não é alterada.
 - `tests/monitor.rs`: `nextDaily` (1.107), `memoryLimit` (29), `PLACE_NAMES`,
   `isSlow` (26) e viradas/limites de `nextDaily`.
