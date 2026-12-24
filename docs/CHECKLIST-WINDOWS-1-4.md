@@ -26,9 +26,9 @@ Yuri, quando houver o build 1.4, instale-o por cima da 1.3 (sem apagar os dados)
 
 ## 4. Resumo do estoque (a cada 6 h)
 
-- [ ] Em **Ajustes → Avisos no celular**, confira a opção **Resumo do estoque (a cada 6 h)**: ela começa desligada e mostra o aviso de que ainda não há leitura confirmada do estoque no jogo.
+- [ ] Em **Ajustes → Avisos no celular**, confira a opção **Resumo do estoque (a cada 6 h)**: ela começa desligada e mostra que o resumo usa poções e revives quando houver dados recentes, que bolas ainda estão indisponíveis e que grupos indisponíveis ficam de fora.
 - [ ] Deixe desligada e confira que nenhum resumo é enviado.
-- [ ] Se ligar, espere o período; **não estranhe se nada chegar**, porque a leitura do estoque no jogo ainda não foi confirmada. Se chegar, anote o canal, o horário e o texto. Desligue a opção e reinicie o app para confirmar que ela continua desligada.
+- [ ] Se ligar, espere o período: com poções ou revives disponíveis o resumo deve chegar; se nenhum grupo estiver disponível, nada sai. A leitura ao vivo no jogo ainda não foi confirmada neste teste. Se chegar, anote o canal, o horário e o texto. Desligue a opção e reinicie o app para confirmar que ela continua desligada.
 
 **Sobre o período:** o intervalo de 6 h conta a partir do último aceite gravado. Depois de uma tentativa que falhou, a nova tentativa espera 10 minutos contados de quando a tentativa foi **marcada, antes do envio** — não de quando o erro volta. Por isso, um resultado tardio pode consumir parte ou todo esse intervalo. Se a gravação falhar, o controle fica só na memória e o resumo pode se repetir depois de reiniciar.
 

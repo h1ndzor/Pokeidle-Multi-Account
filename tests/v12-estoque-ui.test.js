@@ -55,6 +55,18 @@ test('avisos baixo, zerado e desligado aparecem destacados sem mudar o número',
   assert.equal(view.avisoTexto(null), '');
 });
 
+test('zero exato vira zerado na tela mesmo com automação desligada, sem alerta; ausência segue indisponível', () => {
+  const v = view.viewOf(estoque(grupo({ ativo: false, duracaoMs: 0, duracaoTexto: 'menos de 1 h', aviso: null })));
+  assert.equal(v.alerta, false);
+  assert.equal(v.grupos.bolas.aviso, null);
+  assert.equal(v.grupos.bolas.texto, 'zerado');
+  assert.match(view.texto(v), /^Estoque — Bolas: zerado · /);
+  assert.doesNotMatch(view.texto(v), /automação desligada/);
+  const ausente = view.viewOf(estoque(indisponivel()));
+  assert.equal(ausente.grupos.bolas.texto, 'indisponível');
+  assert.equal(ausente.alerta, false);
+});
+
 test('alerta só com grupo disponível; valor inválido não é aceito como aviso', () => {
   const soIndisponivel = view.viewOf({ alerta: true, grupos: { bolas: indisponivel(), pocoes: indisponivel(), revives: indisponivel() } });
   assert.equal(soIndisponivel.alerta, false);
@@ -100,7 +112,10 @@ test('Painel projeta o estoque da conta e monta a linha no DOM ao lado dos demai
 test('Por conta tem o card de estoque e o renderer usa o módulo de view', () => {
   const panel = html.split('id="account-panel"')[1].split('</section>')[0];
   assert.match(panel, /id="pa-estoque"/);
-  assert.ok(panel.includes('Bolas, poções e revives'));
+  assert.ok(panel.includes('Poções e revives, quando houver dados recentes; bolas ainda indisponíveis'));
+  assert.ok(panel.includes('desligar com estoque baixo'));
+  assert.ok(panel.includes('O resumo do estoque omite grupos indisponíveis'));
+  assert.ok(!panel.includes('desligar por falta de itens'));
   assert.match(renderer, /renderEstoqueResumo\(pa\('#pa-estoque'\), a\.game\?\.estoque\)/);
   assert.match(renderer, /window\.PokeEstoqueView\.viewOf\(estoque\)/);
   assert.match(html, /<script src="estoque-view\.js"><\/script>\s*<script src="bar\.js">/);
@@ -108,11 +123,15 @@ test('Por conta tem o card de estoque e o renderer usa o módulo de view', () =>
 });
 
 test('Ajustes → Avisos oferece o aviso de estoque no Windows e no celular', () => {
-  const label = 'Estoque de bolas, poções e revives';
+  const label = 'Estoque de poções e revives';
   const notify = renderer.match(/const NOTIFY_LABELS = \{([^\n]+)\};/)?.[1] ?? '';
   const remote = renderer.match(/const REMOTE_LABELS = \{([^\n]+)\};/)?.[1] ?? '';
   assert.ok(notify.includes(`estoque: '${label}'`), 'NOTIFY_LABELS tem estoque');
   assert.ok(remote.includes(`estoque: '${label}'`), 'REMOTE_LABELS tem estoque');
+  assert.ok(!notify.includes('bolas, poções e revives'), 'não anuncia alerta de bolas');
+  assert.ok(!remote.includes('bolas, poções e revives'), 'não anuncia alerta de bolas');
+  const remoteTypes = fs.readFileSync(path.join(__dirname, '../src/remote-alerts.js'), 'utf8');
+  assert.ok(remoteTypes.includes(`estoque: '${label}'`), 'REMOTE_TYPES tem o mesmo rótulo');
   // Os dois laços genéricos continuam enviando os comandos existentes.
   assert.match(renderer, /command\('notify-options', \{ \[key\]: input\.checked \}\)/);
   assert.match(renderer, /command\('remote-options', \{ types: \{ \[key\]: input\.checked \} \}\)/);
@@ -121,10 +140,11 @@ test('Ajustes → Avisos oferece o aviso de estoque no Windows e no celular', ()
   assert.match(renderer, /input\.checked = r\.types\[input\.dataset\.key\] === true;/);
 });
 
-test('O resumo de 6 h mostra que ainda não tem fonte de dados confirmada', () => {
+test('O resumo de 6 h diz quais grupos entram e que indisponíveis ficam de fora', () => {
   // Aviso junto da opção, em texto simples; só DOM (createElement/textContent), sem innerHTML novo.
   assert.match(renderer, /key === 'estoqueResumo'/);
-  assert.match(renderer, /Ainda sem leitura confirmada do estoque no jogo/);
+  assert.match(renderer, /Poções e revives, quando houver dados recentes; bolas ainda indisponíveis\. O resumo omite grupos indisponíveis\./);
+  assert.doesNotMatch(renderer, /Ainda sem leitura confirmada do estoque no jogo/);
   assert.match(renderer, /document\.createElement\('small'\)/);
   assert.match(renderer, /nota\.textContent = /);
   assert.equal((renderer.match(/innerHTML/g) ?? []).length, 1, 'o único innerHTML continua sendo o de antes');

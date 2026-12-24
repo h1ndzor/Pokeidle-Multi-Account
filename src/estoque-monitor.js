@@ -2,17 +2,63 @@
 
 const { GRUPOS, JANELA_LONGA_MS, registrarConfirmado, calcular } = require('./estoque');
 
-// Ainda não há fixtures reais dos interruptores e listas. Habilitar um leitor
-// por grupo só após confirmar o protocolo; não aceitar leitores vindos do IPC.
-const LEITORES_CONFIRMADOS = Object.freeze({});
+// Formato confirmado pela amostra real de 23/12: `balls` e `items` são objetos
+// id->número; `automation` traz listas numéricas (ballIds, reviveIds, potionIds)
+// e os interruptores autoRevive e autoPotion (booleanos). Só poções e revives
+// têm interruptor confirmado. O nome do interruptor de lançar bolas não foi
+// confirmado, então bolas continua indisponível.
+const MAX_QTD = 1e12;
+function leitorConfirmado(campoIds, campoAtivo) {
+  return (lista, automation) => {
+    if (!lista || typeof lista !== 'object' || Array.isArray(lista)) return null;
+    if (!automation || typeof automation !== 'object' || Array.isArray(automation)) return null;
+    const ativo = Object.hasOwn(automation, campoAtivo) ? automation[campoAtivo] : undefined;
+    if (typeof ativo !== 'boolean') return null;
+    const ids = Object.hasOwn(automation, campoIds) ? automation[campoIds] : undefined;
+    if (!Array.isArray(ids) || !ids.length) return null;
+    const vistos = new Set(), itens = [];
+    for (const bruto of ids) {
+      if (typeof bruto !== 'number' || !Number.isSafeInteger(bruto) || bruto < 0 || bruto > 1e12) return null;
+      const id = String(bruto);
+      if (vistos.has(id)) continue;
+      vistos.add(id);
+      if (!Object.hasOwn(lista, id)) return null; // ausência não é zero
+      const qtd = lista[id];
+      if (typeof qtd !== 'number' || !Number.isSafeInteger(qtd) || qtd < 0 || qtd > MAX_QTD) return null;
+      itens.push({ id, qtd });
+    }
+    return { ativo, itens };
+  };
+}
+
+const LEITORES_CONFIRMADOS = Object.freeze({
+  pocoes: leitorConfirmado('potionIds', 'autoPotion'),
+  revives: leitorConfirmado('reviveIds', 'autoRevive')
+});
+// Campos que cada grupo precisa frescos para o painel mostrar o resultado da
+// última leitura. Sem eles, o resultado daquele grupo está vencido e some.
+const CAMPOS_DO_GRUPO = Object.freeze({
+  bolas: ['balls', 'automation'],
+  pocoes: ['items', 'automation'],
+  revives: ['items', 'automation']
+});
+// Versão dos campos que alimentam cada grupo: o painel só mostra a última
+// leitura enquanto os campos atuais são exatamente os que ela usou. Quadro com
+// valores novos (reposição, interruptor mudou) ou vencido não reapresenta o que
+// já foi medido: fica indisponível até a leitura seguinte.
+function carimboDoGrupo(chave, entrada) {
+  try { return JSON.stringify(CAMPOS_DO_GRUPO[chave].map(campo => entrada?.[campo] ?? null)); }
+  catch { return null; }
+}
 const nomes = { bolas: 'Bolas', pocoes: 'Poções', revives: 'Revives' };
+const grupoIndisponivel = () => ({ disponivel: false, ativo: null, duracaoMs: null, duracaoTexto: 'indisponível', aviso: null });
 function painelDe(relatorio) {
   const grupos = {};
   for (const chave of GRUPOS) {
     const g = relatorio?.grupos[chave];
     grupos[chave] = g?.itens.length
       ? { disponivel: true, ativo: g.ativo, duracaoMs: g.duracaoMs, duracaoTexto: g.duracaoTexto, aviso: g.aviso }
-      : { disponivel: false, ativo: null, duracaoMs: null, duracaoTexto: 'indisponível', aviso: null };
+      : grupoIndisponivel();
   }
   return { grupos, alerta: GRUPOS.some(k => grupos[k].aviso !== null) };
 }
@@ -20,7 +66,11 @@ function painelDe(relatorio) {
 const RESUMO_MAX = 300; // o texto do resumo nunca passa disto
 function textoResumo(painel) {
   return ('Estoque — ' + GRUPOS.filter(k => painel.grupos[k].disponivel)
-    .map(k => nomes[k] + ': ' + painel.grupos[k].duracaoTexto).join('; ')).slice(0, RESUMO_MAX);
+    .map(k => {
+      const g = painel.grupos[k];
+      const texto = g.duracaoMs === 0 || g.aviso === 'zerado' ? 'zerado' : g.duracaoTexto;
+      return nomes[k] + ': ' + texto;
+    }).join('; ')).slice(0, RESUMO_MAX);
 }
 
 // Resumo periódico (a cada 6 h). `resumo` vem do app principal, por conta (estoque-resumo.js):
@@ -53,11 +103,25 @@ function emSilencio(resumo) {
 
 function criarEstoque(leitores = LEITORES_CONFIRMADOS) {
   let sessao, estado, painel = painelDe(null);
+  let carimbos = null; // versão dos campos de cada grupo usada pela última leitura
   let resumoVivo = null; // contrato mais recente, para resultadoResumo (testes e compatibilidade)
   let tokenAtual = null; // token criado na última leitura, para quem monta a confirmação do aviso
   let tokenPendente = null, resumoDaTentativa = null;
   return {
-    painel: entrada => entrada && entrada.sessao === sessao ? painel : painelDe(null),
+    // Mostra a última leitura só com os campos frescos E iguais aos que ela usou:
+    // quadro com valores novos não reapresenta o que já foi medido. Recalcula
+    // duração e alerta no instante `agora` sem registrar amostras nem chamar leitores.
+    painel(entrada, agora) {
+      if (!entrada || entrada.sessao !== sessao) return painelDe(null);
+      const base = Number.isFinite(agora) && estado ? painelDe(calcular(estado, agora)) : painel;
+      const grupos = {};
+      for (const chave of GRUPOS) {
+        const fresco = carimbos !== null && carimbos[chave] === carimboDoGrupo(chave, entrada) &&
+          CAMPOS_DO_GRUPO[chave].every(campo => entrada[campo] != null);
+        grupos[chave] = fresco ? { ...base.grupos[chave] } : grupoIndisponivel();
+      }
+      return { grupos, alerta: GRUPOS.some(k => grupos[k].aviso !== null) };
+    },
     // Token da tentativa criada nesta leitura (ou null). O app principal usa o token para confirmar
     // mesmo depois de a instância desta conta ser esquecida (hibernação/desligamento).
     tentativaResumo: () => tokenAtual,
@@ -78,9 +142,12 @@ function criarEstoque(leitores = LEITORES_CONFIRMADOS) {
         estado = null;
         sessao = entrada?.sessao;
         painel = painelDe(null);
+        carimbos = null;
       }
       if (!entrada) return [];
       estado = registrarConfirmado(estado, entrada, agora, leitores);
+      carimbos = {};
+      for (const chave of GRUPOS) carimbos[chave] = carimboDoGrupo(chave, entrada);
       const relatorio = calcular(estado, agora);
       const anterior = painel;
       painel = painelDe(relatorio);
