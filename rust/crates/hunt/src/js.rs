@@ -101,7 +101,7 @@ pub(crate) fn numero_str_js(x: f64) -> String {
         s
     } else if 0 < n && n <= 21 {
         format!("{}.{}", &digitos[..n as usize], &digitos[n as usize..])
-    } else if (-6..=0).contains(&n) {
+    } else if (-5..=0).contains(&n) {
         format!("0.{}{}", "0".repeat((-n) as usize), digitos)
     } else {
         let mant = if k == 1 {

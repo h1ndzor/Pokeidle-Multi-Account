@@ -6,6 +6,7 @@
 //! `serde_json::Value` (JSON puro), como no app.
 
 pub mod evento;
+pub mod cotas;
 pub mod ranking;
 
 mod js;

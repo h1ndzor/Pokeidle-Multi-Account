@@ -61,3 +61,14 @@ antes do `%` ou tipo antes do número), o marcador `evento\s*!`, o limite de 500
 unidades do texto e o relógio `H:MM:SS`/`MM:SS` (máximo 32 caracteres, teto de
 7 dias) são feitos à mão, sem crate de regex. Retorna sempre o objeto
 `{ ativo, bonusXp, bonusFarm, bonusShiny, restaSegundos }`.
+
+### `cotas`
+
+Porta de `src/hunt-cotas.js`. O estado continua JSON puro; `estado_inicial`,
+`registrar`, `restante`, `escolher_objetivo`, `serializar`, `desserializar` e
+`sanear` recebem/entregam `serde_json::Value`. A virada padrão é 18:00 em
+UTC-3, com `viradaHora`/`viradaMinuto`/`fusoMinutos` limitados como no JS.
+`serializar` reproduz a ordem de chaves e a formatação de números do
+`JSON.stringify`. A fixture tem roteiros gravados (`inicial`, `registrar`,
+`restante`, `escolher`, `serializar`, `desserializar`) que encadeiam os
+estados, além dos casos diretos.
