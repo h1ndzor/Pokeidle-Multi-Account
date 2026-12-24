@@ -126,9 +126,17 @@ jobs:
         with:
           node-version: 24
 
+      # O Electron 44 não baixa o binário no npm ci (sem postinstall): rodar o instalador
+      # explicitamente e falhar cedo com mensagem clara se o electron.exe não aparecer.
       - name: Electron 44.13.2 (mesma versão e integridade do app)
         working-directory: experimentos/rust-fase0/electron-ref
-        run: npm ci --no-audit --no-fund
+        run: |
+          npm ci --no-audit --no-fund
+          node node_modules/electron/install.js
+          if (-not (Test-Path 'node_modules/electron/dist/electron.exe')) {
+            Write-Output "::error title=Fase 0 (pareado)::electron.exe não foi baixado pela instalação do Electron"
+            exit 1
+          }
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:

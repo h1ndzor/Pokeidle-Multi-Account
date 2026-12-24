@@ -23,6 +23,14 @@ param(
   [int]$Ordem = 0
 )
 $ErrorActionPreference = 'Stop'
+
+# Falha cedo e com mensagem clara se o executável do app não existir (evita que a execução
+# morra no meio com erro genérico de Start-Process).
+if (-not (Test-Path -LiteralPath $Exe)) {
+  Write-Output "::error title=Fase 0 ($Cenario)::Executável do app não encontrado: $Exe"
+  exit 1
+}
+
 $raiz = Split-Path -Parent $PSScriptRoot
 $Saida = [System.IO.Path]::GetFullPath($Saida)
 New-Item -ItemType Directory -Force -Path $Saida | Out-Null
