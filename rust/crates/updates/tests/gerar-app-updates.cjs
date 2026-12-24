@@ -552,14 +552,16 @@ await adicionar({
   ]
 });
 
-// 35. Versão não textual no canal beta não lança: entra como está (mensagem com 'undefined').
+// 35. Canal beta com oferta e conclusão textuais: baixa e fica pronta, como no JS. Manifesto
+// sem versão aqui o JS aceita e a porta recusa — divergência intencional (ver README), coberta
+// fora dos fixtures pelos testes de divergência em tests/app_updates.rs.
 await adicionar({
-  nome: 'versao ausente no beta', preferencia: 'beta', versao: '1.2.0',
+  nome: 'beta com oferta e conclusao textuais', preferencia: 'beta', versao: '1.2.0',
   passos: [
     { estado: true },
-    { acao: 'check', config: { emite: [{ tipo: 'update-available' }, { tipo: 'update-downloaded' }] } },
+    { acao: 'check', config: { emite: [{ tipo: 'update-available', versao: '1.3.0-beta.1' }, { tipo: 'update-downloaded', versao: '1.3.0-beta.1' }] } },
     { estado: true },
-    { acao: 'download', config: { emite: [{ tipo: 'update-downloaded' }] } },
+    { acao: 'download', config: { emite: [{ tipo: 'update-downloaded', versao: '1.3.0-beta.1' }] } },
     { estado: true }
   ]
 });

@@ -30,6 +30,18 @@ Rust só lê o JSON.
 - **Erros de runtime do JS:** a mensagem de `TypeError` para `info.version.split` com
   versão ausente/nula é reproduzida à mão (mensagens do V8); os eventos do updater, no
   contrato do app, carregam versão textual.
+- **Versão textual válida na oferta e na conclusão (divergência intencional do JS):** a
+  porta exige versão textual não vazia nos DOIS canais, antes de aceitar a oferta
+  (`update-available`) e antes de confirmar o download (`update-downloaded`); ausência,
+  `null`, vazio, só-espaços e tipo errado são recusados e não armam download nem
+  instalação ao fechar. No JS, o estável lança (`TypeError` do `split`), mas o beta
+  aceita manifesto sem versão (entra como `undefined`) e aceitaria texto vazio. A oferta
+  inválida recusa com erro (como o estável do JS; ausência/nula/não-texto mantêm a
+  mensagem do V8, texto vazio traz mensagem própria); a conclusão inválida é descartada
+  em silêncio, como a de outra versão. O canal estável e o beta ficam idênticos na porta.
+  Esses casos ficam FORA dos fixtures de paridade (que continuam congelados ao JS; o
+  cenário 35 usa agora versões textuais) e são cobertos pelos testes de divergência em
+  `tests/app_updates.rs`.
 - **`undefined` no snapshot:** `getState` do JS devolve `nextVersion: undefined` quando um
   manifesto sem versão chega num canal beta; o registro do teste passa por `JSON.stringify`,
   que derruba a chave — o snapshot da porta omite a chave nula pelo mesmo motivo.

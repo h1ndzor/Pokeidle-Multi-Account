@@ -159,11 +159,23 @@ fn js_arredondar(x: f64) -> f64 {
     (x + 0.5).floor()
 }
 
-/// A mensagem de TypeError do V8 para info.version.split com versão ausente ou nula.
-fn mensagem_type_error(versao: &Option<Js>) -> String {
+/// Versão textual válida: um texto com algo além de espaços. Ausência, null, não-texto,
+/// vazio e só-espaços são inválidos — na oferta e na conclusão, nos dois canais.
+fn versao_textual(versao: &Option<Js>) -> Option<&str> {
+    match versao {
+        Some(Js::Str(s)) if !js::trim(s).is_empty() => Some(s),
+        _ => None,
+    }
+}
+
+/// O erro com que uma versão inválida recusa a oferta. Ausência, null e tipo errado imitam
+/// a mensagem de TypeError do V8 para info.version.split (o estável do JS lança); texto
+/// vazio o JS aceitaria, e a mensagem própria marca a divergência intencional.
+fn mensagem_versao_invalida(versao: &Option<Js>) -> String {
     match versao {
         None => "Cannot read properties of undefined (reading 'split')".into(),
         Some(Js::Null) => "Cannot read properties of null (reading 'split')".into(),
+        Some(Js::Str(_)) => "Manifesto do canal não trouxe uma versão textual válida.".into(),
         Some(_) => "info.version.split is not a function".into(),
     }
 }
@@ -322,30 +334,29 @@ impl Atualizacoes {
                 if self.estado.fase != "checking" {
                     return Ok(());
                 }
+                // A porta só aceita a oferta com versão textual válida, nos dois canais:
+                // ausência, null, não-texto e vazio recusam antes de armar download (o
+                // estável do JS lança com essas; o beta do JS aceita — divergência
+                // intencional, ver README).
+                let Some(texto_versao) = versao_textual(&versao) else {
+                    return Err(mensagem_versao_invalida(&versao));
+                };
                 // O provedor compara SemVer; recuse também um manifesto pré-release em uma
-                // tag final mal rotulada. Versão não textual no canal estável lança, como no JS.
-                if self.estado.canal == "stable" {
-                    match &versao {
-                        Some(Js::Str(s)) => {
-                            if s.split('+').next().unwrap_or("").contains('-') {
-                                self.aplicar(Mudanca {
-                                    fase: Some("current".into()),
-                                    proxima_versao: Some(Js::Str(String::new())),
-                                    mensagem: Some("Nenhuma versão estável mais nova disponível.".into()),
-                                    ..Mudanca::default()
-                                });
-                                return Ok(());
-                            }
-                        }
-                        _ => return Err(mensagem_type_error(&versao)),
-                    }
+                // tag final mal rotulada (só no estável, como no JS).
+                if self.estado.canal == "stable" && texto_versao.split('+').next().unwrap_or("").contains('-') {
+                    self.aplicar(Mudanca {
+                        fase: Some("current".into()),
+                        proxima_versao: Some(Js::Str(String::new())),
+                        mensagem: Some("Nenhuma versão estável mais nova disponível.".into()),
+                        ..Mudanca::default()
+                    });
+                    return Ok(());
                 }
-                let versao_js = versao.clone().unwrap_or(Js::Null);
                 self.aplicar(Mudanca {
                     fase: Some("available".into()),
-                    proxima_versao: Some(versao_js.clone()),
+                    proxima_versao: Some(Js::Str(texto_versao.to_string())),
                     percento: Some(0.0),
-                    mensagem: Some(format!("Versão {} disponível para baixar.", js::texto(&versao_js))),
+                    mensagem: Some(format!("Versão {texto_versao} disponível para baixar.")),
                     ..Mudanca::default()
                 });
             }
@@ -379,34 +390,31 @@ impl Atualizacoes {
             }
             Evento::UpdateDownloaded { versao } => {
                 let cancelada = self.transferencia.as_ref().is_some_and(|t| t.cancelado);
-                // info.version !== state.nextVersion, com undefined do evento e do estado:
-                // undefined só casa com undefined; null e texto casam pelo valor.
-                let versao_undefined = versao.is_none();
-                let proxima_undefined = self.estado.proxima_versao == Js::Null;
-                let igual = match (&versao, &self.estado.proxima_versao) {
-                    (None, _) => proxima_undefined,
-                    (Some(v), p) => !proxima_undefined && v == p,
+                // A porta só confirma o download com versão textual válida, nos dois canais:
+                // ausência, null, não-texto e vazio são descartados em silêncio, como a
+                // conclusão de outra versão, sem armar a instalação ao fechar (o JS os
+                // recusaria só por não casar com a oferta; a recusa aqui vem antes).
+                let Some(texto_versao) = versao_textual(&versao) else {
+                    return Ok(());
                 };
-                if self.travado || cancelada || self.estado.fase != "downloading" || !igual {
+                // info.version !== state.nextVersion: oferta e conclusão são textuais aqui;
+                // só o valor igual confirma.
+                let versao_js = Js::Str(texto_versao.to_string());
+                if self.travado
+                    || cancelada
+                    || self.estado.fase != "downloading"
+                    || versao_js != self.estado.proxima_versao
+                {
                     return Ok(());
                 }
-                let versao_js = versao.clone().unwrap_or(Js::Null);
-                let mostrada = match &versao {
-                    None => "undefined".to_string(),
-                    Some(Js::Null) => "null".to_string(),
-                    Some(v) => js::texto(v),
-                };
                 // A desarmação vale só para a saída em que aconteceu; a MESMA versão cuja
                 // instalação já falhou não rearma a instalação ao fechar.
-                self.desarmado = match &versao {
-                    Some(Js::Str(s)) => *s == self.versao_falhada,
-                    _ => false,
-                };
+                self.desarmado = texto_versao == self.versao_falhada;
                 let falhou = self.desarmado;
                 let mensagem = if falhou {
-                    format!("Versão {mostrada} pronta, mas não instala ao fechar nesta sessão: a tentativa anterior falhou. Use \"⬆ Atualizar\" quando quiser instalar.")
+                    format!("Versão {texto_versao} pronta, mas não instala ao fechar nesta sessão: a tentativa anterior falhou. Use \"⬆ Atualizar\" quando quiser instalar.")
                 } else {
-                    format!("Versão {mostrada} pronta. Será instalada ao fechar o app desbloqueado.")
+                    format!("Versão {texto_versao} pronta. Será instalada ao fechar o app desbloqueado.")
                 };
                 self.aplicar(Mudanca {
                     fase: Some("ready".into()),
@@ -416,8 +424,7 @@ impl Atualizacoes {
                     ..Mudanca::default()
                 });
                 if self.anunciada != versao_js {
-                    let anuncio = if proxima_undefined || versao_undefined { None } else { Some(versao_js.clone()) };
-                    (self.anunciar)(anuncio.as_ref());
+                    (self.anunciar)(Some(&versao_js));
                     self.anunciada = versao_js;
                 }
             }

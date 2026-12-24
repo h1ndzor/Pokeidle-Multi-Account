@@ -290,3 +290,159 @@ fn cenarios_iguais_ao_original() {
         igual(&tido, &campo(cenario, "saida"), &nome);
     }
 }
+
+// Divergências intencionais do JS (README, "Versão textual válida"): a porta exige versão
+// textual válida na oferta e na conclusão, nos dois canais; o JS do estável lança com
+// ausente/nula/não-texto, e o do beta aceita tudo isso (e aceitaria texto vazio). Nenhuma
+// versão inválida arma download, instalação ou instalar ao fechar. Estes casos ficam fora
+// dos fixtures de paridade de propósito: o JS diverge deles.
+
+fn cenario_de(canal: &str, passos: Vec<Js>) -> Js {
+    Js::obj([
+        ("preferencia", Js::Str(canal.into())),
+        ("passos", Js::Arr(passos)),
+    ])
+}
+
+/// Passo de ação "check" que emite a oferta; sem a chave "versao" o evento chega sem
+/// versão (None na porta), como o { version: undefined } do JS.
+fn passo_oferta(versao: Option<Js>) -> Js {
+    let mut ev = vec![("tipo".to_string(), Js::Str("update-available".into()))];
+    if let Some(v) = versao {
+        ev.push(("versao".to_string(), v));
+    }
+    Js::obj([
+        ("acao", Js::Str("check".into())),
+        ("config", Js::obj([("emite", Js::Arr(vec![Js::Obj(ev)]))])),
+        ("estado", Js::Bool(true)),
+    ])
+}
+
+/// Passo de evento direto (emit de fora do updater), com estado no fim.
+fn passo_evento(tipo: &str, versao: Option<Js>) -> Js {
+    let mut ev = vec![("tipo".to_string(), Js::Str(tipo.into()))];
+    if let Some(v) = versao {
+        ev.push(("versao".to_string(), v));
+    }
+    Js::obj([("evento", Js::Obj(ev)), ("estado", Js::Bool(true))])
+}
+
+fn versoes_invalidas() -> Vec<Option<Js>> {
+    vec![
+        None,
+        Some(Js::Null),
+        Some(Js::Str(String::new())),
+        Some(Js::Str("   ".into())),
+        Some(Js::Num(42.0)),
+        Some(Js::Obj(Vec::new())),
+    ]
+}
+
+fn contexto_de(caso: &str, canal: &str, versao: &Option<Js>) -> String {
+    let versao = versao.as_ref().map_or("ausente".into(), |v| v.stringify());
+    format!("{caso} no canal {canal} com versão {versao}")
+}
+
+fn fase_final(saida: &Js) -> String {
+    let estados = lista(saida, "estados");
+    texto(estados.last().expect("cenário sem estado").get("phase").expect("estado sem fase"))
+}
+
+/// Alguma bandeira autoInstallOnAppQuit=true em toda a execução.
+fn armou_instalar_ao_fechar(saida: &Js) -> bool {
+    lista(saida, "flags").iter().any(|f| match f {
+        Js::Arr(itens) => {
+            itens.first() == Some(&Js::Str("autoInstallOnAppQuit".into()))
+                && itens.get(1) == Some(&Js::Bool(true))
+        }
+        _ => false,
+    })
+}
+
+fn chamou(saida: &Js, nome: &str) -> bool {
+    lista(saida, "chamadas").iter().any(|c| c.as_str() == Some(nome))
+}
+
+#[test]
+fn oferta_invalida_nos_dois_canais_nao_baixa_nem_instala() {
+    for canal in ["stable", "beta"] {
+        for versao in versoes_invalidas() {
+            let contexto = contexto_de("oferta inválida", canal, &versao);
+            let saida = rodar(&cenario_de(canal, vec![passo_oferta(versao)]));
+            assert_eq!(fase_final(&saida), "error", "{contexto}: oferta inválida vira erro, sem oferta");
+            let chamadas = lista(&saida, "chamadas");
+            assert_eq!(chamadas, [Js::Str("check".into())], "{contexto}: só check, sem download");
+            assert!(!chamou(&saida, "install"), "{contexto}: sem instalação");
+            assert!(!armou_instalar_ao_fechar(&saida), "{contexto}: não arma instalar ao fechar");
+            assert!(!lista(&saida, "erros").is_empty(), "{contexto}: recusa vai ao registro");
+            assert!(lista(&saida, "anuncios").is_empty(), "{contexto}: sem anúncio");
+        }
+    }
+}
+
+#[test]
+fn evento_direto_de_oferta_invalida_e_recusado() {
+    // Em fase checking, o evento direto com versão inválida não vira oferta: a porta
+    // devolve Err (o chamador decide, como no fluxo de ação) e o estado não muda.
+    let verificando = Js::obj([
+        ("acao", Js::Str("check".into())),
+        ("config", Js::obj([("emite", Js::Arr(vec![]))])),
+    ]);
+    for canal in ["stable", "beta"] {
+        for versao in versoes_invalidas() {
+            let contexto = contexto_de("evento direto inválido", canal, &versao);
+            let saida = rodar(&cenario_de(canal, vec![verificando.clone(), passo_evento("update-available", versao)]));
+            assert_eq!(fase_final(&saida), "checking", "{contexto}: sem oferta, segue verificando");
+            assert!(!armou_instalar_ao_fechar(&saida), "{contexto}: nada armado");
+            assert!(lista(&saida, "anuncios").is_empty(), "{contexto}: sem anúncio");
+            assert!(!chamou(&saida, "download"), "{contexto}: sem download");
+        }
+    }
+}
+
+#[test]
+fn conclusao_invalida_nao_confirma_nem_instala() {
+    // Oferta válida arma o download (o check encadeia o download sozinho); a conclusão com
+    // versão inválida é descartada em silêncio e nada fica pronto nem armado. A de outra
+    // versão textual ("0.9.9") continua recusada, como no JS.
+    let mut casos = versoes_invalidas();
+    casos.push(Some(Js::Str("0.9.9".into())));
+    for canal in ["stable", "beta"] {
+        for versao in &casos {
+            let contexto = contexto_de("conclusão inválida", canal, versao);
+            let saida = rodar(&cenario_de(
+                canal,
+                vec![passo_oferta(Some(Js::Str("0.5.0".into()))), passo_evento("update-downloaded", versao.clone())],
+            ));
+            assert_eq!(fase_final(&saida), "downloading", "{contexto}: sem confirmação");
+            assert!(!armou_instalar_ao_fechar(&saida), "{contexto}: não arma instalar ao fechar");
+            assert!(!chamou(&saida, "install"), "{contexto}: sem instalação");
+            assert!(lista(&saida, "anuncios").is_empty(), "{contexto}: sem anúncio");
+            assert!(lista(&saida, "erros").is_empty(), "{contexto}: recusa silenciosa, como a de outra versão");
+        }
+    }
+}
+
+#[test]
+fn conclusao_valida_continua_confirmando() {
+    // Controle das divergências: oferta e conclusão textuais seguem armando a bandeira de
+    // instalar ao fechar — que é bandeira, não chamada de instalação por conta própria.
+    for canal in ["stable", "beta"] {
+        let contexto = format!("controle de conclusão válida no canal {canal}");
+        let saida = rodar(&cenario_de(
+            canal,
+            vec![
+                passo_oferta(Some(Js::Str("0.5.0".into()))),
+                passo_evento("update-downloaded", Some(Js::Str("0.5.0".into()))),
+            ],
+        ));
+        assert_eq!(fase_final(&saida), "ready", "{contexto}");
+        assert!(armou_instalar_ao_fechar(&saida), "{contexto}: arma instalar ao fechar");
+        assert_eq!(lista(&saida, "anuncios"), [Js::Str("0.5.0".into())], "{contexto}");
+        assert_eq!(
+            lista(&saida, "chamadas"),
+            [Js::Str("check".into()), Js::Str("download".into())],
+            "{contexto}: sem install por conta própria"
+        );
+    }
+}
