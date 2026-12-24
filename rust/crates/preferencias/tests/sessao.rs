@@ -1,0 +1,234 @@
+mod comum;
+use comum::*;
+use preferencias::backup_session::{backup_file_name, Ambiente, DiscoBackup, Sessao};
+use preferencias::gravacao::{DiscoGravacao, ErroDisco};
+use registro::js::Js;
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+#[derive(Default)]
+struct Mundo {
+    arquivos: BTreeMap<String, Vec<u8>>,
+    falhas: BTreeMap<String, String>,
+    logs: Vec<Js>,
+    tempo: f64,
+    temporarios: u32,
+}
+
+/// Nos retratos e nas falhas, o temporário aparece como `<destino>.tmp`.
+fn limpo(nome: &str) -> String {
+    match nome.strip_suffix(".tmp").and_then(|r| r.rsplit_once('.')).and_then(|(r, _)| r.rsplit_once('.')) {
+        Some((destino, _)) => format!("{destino}.tmp"),
+        None => nome.to_string(),
+    }
+}
+
+#[derive(Clone)]
+struct Falso(Rc<RefCell<Mundo>>);
+
+impl Falso {
+    fn exige(&self, metodo: &str, nome: &str) -> Result<(), ErroDisco> {
+        let mundo = self.0.borrow();
+        let codigo = mundo.falhas.get(&format!("{metodo}:*")).or_else(|| mundo.falhas.get(&format!("{metodo}:{}", limpo(nome))));
+        match codigo {
+            None => Ok(()),
+            Some(c) => Err(ErroDisco { codigo: (c != "SEM").then(|| c.clone()) }),
+        }
+    }
+    fn pegar(&self, nome: &str) -> Result<Vec<u8>, ErroDisco> {
+        self.0.borrow().arquivos.get(nome).cloned().ok_or_else(|| ErroDisco::novo("ENOENT"))
+    }
+}
+
+impl DiscoGravacao for Falso {
+    type Arquivo = String;
+    fn criar_exclusivo(&mut self, p: &str) -> Result<String, ErroDisco> {
+        self.exige("criar", p)?;
+        if self.0.borrow().arquivos.contains_key(p) {
+            return Err(ErroDisco::novo("EEXIST"));
+        }
+        self.0.borrow_mut().arquivos.insert(p.into(), Vec::new());
+        Ok(p.into())
+    }
+    fn escrever(&mut self, a: &mut String, dados: &[u8]) -> Result<(), ErroDisco> {
+        self.exige("escrever", a)?;
+        self.0.borrow_mut().arquivos.insert(a.clone(), dados.to_vec());
+        Ok(())
+    }
+    fn fechar(&mut self, a: String) -> Result<(), ErroDisco> {
+        self.exige("fechar", &a)
+    }
+    fn renomear(&mut self, de: &str, para: &str) -> Result<(), ErroDisco> {
+        self.exige("renomear", para)?;
+        let t = self.pegar(de)?;
+        let mut m = self.0.borrow_mut();
+        m.arquivos.remove(de);
+        m.arquivos.insert(para.into(), t);
+        Ok(())
+    }
+    fn remover(&mut self, p: &str) -> Result<(), ErroDisco> {
+        self.exige("remover", p)?;
+        self.0.borrow_mut().arquivos.remove(p);
+        Ok(())
+    }
+}
+
+impl DiscoBackup for Falso {
+    fn existe(&mut self, p: &str) -> bool {
+        self.exige("existe", p).is_ok() && self.0.borrow().arquivos.contains_key(p)
+    }
+    fn tamanho(&mut self, p: &str) -> Result<u64, ErroDisco> {
+        self.exige("tamanho", p)?;
+        self.pegar(p).map(|t| t.len() as u64)
+    }
+    fn ler(&mut self, p: &str) -> Result<Vec<u8>, ErroDisco> {
+        self.exige("ler", p)?;
+        self.pegar(p)
+    }
+}
+
+impl Ambiente for Falso {
+    fn agora(&mut self) -> f64 {
+        self.0.borrow().tempo
+    }
+    fn temporario(&mut self, destino: &str) -> String {
+        let mut m = self.0.borrow_mut();
+        m.temporarios += 1;
+        format!("{destino}.1.{:012x}.tmp", m.temporarios)
+    }
+    fn info(&mut self, m: &str) {
+        self.0.borrow_mut().logs.push(Js::Arr(vec!["info".into(), m.into()]));
+    }
+    fn error(&mut self, m: &str) {
+        self.0.borrow_mut().logs.push(Js::Arr(vec!["error".into(), m.into()]));
+    }
+}
+
+fn fnv(dados: &[u8]) -> u32 {
+    dados.iter().fold(2_166_136_261u32, |h, b| (h ^ u32::from(*b)).wrapping_mul(16_777_619))
+}
+
+fn retrato(arquivos: &BTreeMap<String, Vec<u8>>) -> BTreeMap<String, String> {
+    arquivos
+        .iter()
+        .map(|(k, v)| {
+            let t = String::from_utf8(v.clone()).expect("utf-8");
+            let curto = if registro::js::comprimento(&t) <= 160 { t } else { format!("#{}:{}", v.len(), fnv(v)) };
+            (limpo(k), curto)
+        })
+        .collect()
+}
+
+fn conteudo(v: &Js) -> Vec<u8> {
+    match v.as_str() {
+        Some(s) => s.as_bytes().to_vec(),
+        None => texto(v, "rep").repeat(num(v, "n") as usize).into_bytes(),
+    }
+}
+
+fn erro_ou(r: Result<Js, String>, passo: &Js, onde: &str) {
+    match r {
+        Ok(v) => {
+            assert!(passo.get("erro").is_none(), "esperava erro: {onde}");
+            assert_eq!(v.stringify(), campo(passo, "ok").stringify(), "{onde}");
+        }
+        Err(e) => assert_eq!(Some(e.as_str()), passo.get("erro").and_then(Js::as_str), "{onde}"),
+    }
+}
+
+#[test]
+fn roteiros_iguais_ao_original() {
+    conferir(&fixture(include_str!("fixtures/sessao.json")));
+}
+
+/// Conferência pesada com um arquivo gerado fora do repositório (`SESSAO_CASOS=<arquivo>`).
+#[test]
+fn arquivo_extra() {
+    if let Ok(caminho) = std::env::var("SESSAO_CASOS") {
+        conferir(&fixture(&std::fs::read_to_string(caminho).expect("arquivo")));
+    }
+}
+
+fn conferir(dados: &Js) {
+    let roteiros = lista(dados, "roteiros");
+    assert!(roteiros.len() >= 150);
+    let (mut aplicados, mut recusas) = (0, 0);
+    for (i, roteiro) in roteiros.iter().enumerate() {
+        let mundo = Falso(Rc::new(RefCell::new(Mundo { tempo: 1_796_000_000_000.0, ..Mundo::default() })));
+        for (k, v) in campo(roteiro, "inicial").entradas() {
+            mundo.0.borrow_mut().arquivos.insert(k.clone(), conteudo(v));
+        }
+        let mut sessao = Sessao::new("/dados/preferences.json", mundo.clone(), mundo.clone(), "1.4.0", num(roteiro, "ttl"));
+        assert_eq!(sessao.before, texto(roteiro, "antes"));
+        let mut esperados = retrato(&mundo.0.borrow().arquivos);
+        let mut aplicado = "null".to_string();
+        for (j, passo) in lista(roteiro, "passos").iter().enumerate() {
+            let onde = format!("roteiro {i}, passo {j}: {}", passo.stringify());
+            match texto(passo, "op") {
+                "previa" => {
+                    let p = sessao.preview_from(texto(passo, "origem"));
+                    let v = Js::obj([
+                        ("ok", p.ok.into()),
+                        ("quantas", Js::Num(p.quantas as f64)),
+                        ("descartadas", Js::Num(p.descartadas as f64)),
+                        ("erro", p.erro.into()),
+                    ]);
+                    erro_ou(Ok(v), passo, &onde);
+                }
+                "aplicar" => {
+                    let r = sessao.apply(passo.get("memoria")).map(|()| Js::obj([("ok", true.into()), ("reiniciar", true.into())]));
+                    if r.is_ok() { aplicados += 1 } else { recusas += 1 }
+                    erro_ou(r, passo, &onde);
+                }
+                "fixar" => assert_eq!(sessao.pin(campo(passo, "memoria")).stringify(), texto(passo, "saida"), "{onde}"),
+                "exportar" => {
+                    let r = sessao.export_to(texto(passo, "destino")).map(|n| Js::obj([("descartadas", Js::Num(n as f64))]));
+                    erro_ou(r, passo, &onde);
+                }
+                "tempo" => mundo.0.borrow_mut().tempo += num(passo, "ms"),
+                "falha" => {
+                    mundo.0.borrow_mut().falhas.insert(texto(passo, "chave").into(), texto(passo, "codigo").into());
+                }
+                "sarar" => mundo.0.borrow_mut().falhas.clear(),
+                "gravar" => {
+                    mundo.0.borrow_mut().arquivos.insert(texto(passo, "caminho").into(), conteudo(campo(passo, "conteudo")));
+                }
+                outro => panic!("op {outro}"),
+            }
+            if let Some(a) = passo.get("arquivos") {
+                esperados = a.entradas().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect();
+            }
+            if let Some(a) = passo.get("aplicado") {
+                aplicado = a.as_str().unwrap().to_string();
+            }
+            assert_eq!(retrato(&mundo.0.borrow().arquivos), esperados, "{onde}");
+            let logs = Js::Arr(std::mem::take(&mut mundo.0.borrow_mut().logs));
+            assert_eq!(logs.stringify(), passo.get("logs").map_or("[]".into(), Js::stringify), "{onde}");
+            assert_eq!(sessao.applied().map_or("null".into(), Js::stringify), aplicado, "{onde}");
+        }
+    }
+    // A fixture precisa exercitar os dois caminhos.
+    assert!(aplicados >= 40 && recusas >= 40, "{aplicados} aplicados, {recusas} recusas");
+}
+
+#[test]
+fn nome_do_arquivo() {
+    for c in lista(&fixture(include_str!("fixtures/sessao.json")), "nomes") {
+        assert_eq!(backup_file_name(relogio(c, "ms"), num(c, "min") as i32), texto(c, "s"));
+    }
+}
+
+/// Bytes que não são UTF-8 são recusados (o Node trocaria por U+FFFD); nada é alterado.
+#[test]
+fn utf8_invalido_recusado() {
+    let mundo = Falso(Rc::new(RefCell::new(Mundo::default())));
+    let lixo = b"{\"names\":[\"\xff\"]}".to_vec();
+    mundo.0.borrow_mut().arquivos.insert("/dados/preferences.json".into(), lixo.clone());
+    mundo.0.borrow_mut().arquivos.insert("/x/b.json".into(), b"{\"app\":\"\xff\"}".to_vec());
+    let mut sessao = Sessao::new("/dados/preferences.json", mundo.clone(), mundo.clone(), "", 1000.0);
+    assert!(sessao.export_to("/x/saida.json").is_err());
+    assert!(!sessao.preview_from("/x/b.json").ok);
+    assert_eq!(mundo.0.borrow().arquivos["/dados/preferences.json"], lixo);
+    assert!(!mundo.0.borrow().arquivos.contains_key("/x/saida.json"));
+}
