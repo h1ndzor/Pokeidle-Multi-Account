@@ -170,6 +170,42 @@ fn getters_que_o_js_captura_ficam_no_padrao() {
 }
 
 #[test]
+fn json_bruto_arredonda_decimais_como_o_js() {
+    // A fixture é gerada pelo JS (JSON.parse) e guarda o texto original; o
+    // `json!`/`JSON.stringify` normalizaria 3.00000000000000023 antes da leitura.
+    let dados: Value =
+        serde_json::from_str(include_str!("fixtures/torre_escolha_bruto.json")).unwrap();
+    let casos = dados["casos"].as_array().unwrap();
+    assert!(casos.len() >= 13, "casos brutos: {}", casos.len());
+    let revisao = r#"{"tipoAndar":"comum","equipe":[{"id":3.00000000000000023,"hp":1,"hpMax":1,"caido":false}]}"#;
+    assert!(
+        casos.iter().any(|c| c["entrada"].as_str() == Some(revisao)),
+        "caso da revisão ausente"
+    );
+
+    for caso in casos {
+        let bruto = caso["entrada"].as_str().expect("entrada bruta é texto");
+        let entrada: Value = serde_json::from_str(bruto)
+            .unwrap_or_else(|e| panic!("JSON bruto inválido ({e}): {bruto}"));
+        let saida = decidir(&entrada);
+        assert_eq!(saida, caso["saida"], "JSON bruto: {bruto}");
+    }
+
+    // O caso da revisão precisa ler o double do Node, não 3.0.
+    let entrada: Value = serde_json::from_str(revisao).unwrap();
+    assert_eq!(
+        entrada["equipe"][0]["id"].as_f64(),
+        Some(3.0000000000000004),
+        "id lido: {}",
+        entrada["equipe"][0]["id"]
+    );
+    assert_eq!(
+        decidir(&entrada),
+        json!({"opcao": "padrao", "motivo": "Equipe incompleta ou inconsistente."})
+    );
+}
+
+#[test]
 fn nao_altera_a_entrada() {
     let dados = fixture();
     let casos = dados["casos"].as_array().unwrap();

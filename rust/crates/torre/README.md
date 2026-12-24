@@ -26,6 +26,18 @@ chefe; `vivosMinimosParaAoE` inteiro seguro >= 1; alvo por `poder`, depois
 `principalId` estrito, depois menor id; `politica` ausente usa o padrão, mas
 `null` explícito é inválido.
 
+## Leitura de JSON (decimais como no JS)
+
+O crate liga a feature `float_roundtrip` do `serde_json`: decimais longos são
+arredondados para o double mais próximo, como `JSON.parse`. Sem ela, o parse
+padrão de `3.00000000000000023` devolve `3.0` e o id viraria inteiro válido;
+com ela devolve `3.0000000000000004`, que `idValido` recusa. A feature é
+unificada pelo Cargo para quem depende deste crate neste workspace.
+
+A garantia vale para o texto JSON lido pelo `serde_json` com essa feature.
+Quem entrega um `Value` já parseado por outra biblioteca (ou por um build sem
+a feature) precisa garantir o mesmo arredondamento na própria leitura.
+
 ## Fixture e prova
 
 A fixture é gerada rodando o JS original com entradas sintéticas e fica
@@ -33,6 +45,7 @@ congelada no repositório:
 
 ```sh
 node rust/crates/torre/tests/gerar-torre.cjs
+node rust/crates/torre/tests/gerar-torre-bruto.cjs
 . /home/node/.openclaw/workspace/ferramentas-rust.sh
 cd rust && cargo test --locked -p torre
 ```
@@ -41,6 +54,13 @@ O gerador cobre 2.203 entradas diretas (válidas, vazias, limites, tipos
 errados, duplicadas, métricas ausentes, desempates, ids grandes, política
 inválida, `temAoE` inválido) e registra à parte as entradas com getters que o
 JS captura. A fixture não contém resultados calculados no Rust.
+
+`tests/fixtures/torre_escolha_bruto.json` (~13 casos) guarda o texto JSON
+original, que `JSON.stringify` normalizaria: id `3.00000000000000023` e
+variações perto do arredondamento (`100.00000000000001`, `12345.000000000001`),
+limites nos dois lados, expoente, `.0` em id grande, `principalId`, `hp` e
+`hpMax`. O teste `json_bruto_arredonda_decimais_como_o_js` lê cada texto com
+`serde_json::from_str` e compara a saída com a do JS.
 
 ## O que NÃO é igual
 

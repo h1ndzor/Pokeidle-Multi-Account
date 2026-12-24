@@ -1,0 +1,97 @@
+{
+  "casos": [
+    {
+      "entrada": "{\"tipoAndar\":\"comum\",\"equipe\":[{\"id\":3.00000000000000023,\"hp\":1,\"hpMax\":1,\"caido\":false}]}",
+      "saida": {
+        "opcao": "padrao",
+        "motivo": "Equipe incompleta ou inconsistente."
+      }
+    },
+    {
+      "entrada": "{\"tipoAndar\":\"comum\",\"equipe\":[{\"id\":3.00000000000000024,\"hp\":1,\"hpMax\":1,\"caido\":false}]}",
+      "saida": {
+        "opcao": "padrao",
+        "motivo": "Equipe incompleta ou inconsistente."
+      }
+    },
+    {
+      "entrada": "{\"tipoAndar\":\"comum\",\"equipe\":[{\"id\":3.00000000000000022,\"hp\":100,\"hpMax\":100,\"caido\":false}]}",
+      "saida": {
+        "opcao": "dano",
+        "motivo": "Vida média no limite ou acima."
+      }
+    },
+    {
+      "entrada": "{\"tipoAndar\":\"comum\",\"equipe\":[{\"id\":30.0000000000000023e-1,\"hp\":1,\"hpMax\":1,\"caido\":false}]}",
+      "saida": {
+        "opcao": "padrao",
+        "motivo": "Equipe incompleta ou inconsistente."
+      }
+    },
+    {
+      "entrada": "{\"tipoAndar\":\"comum\",\"equipe\":[{\"id\":100.00000000000001,\"hp\":100,\"hpMax\":100,\"caido\":false}]}",
+      "saida": {
+        "opcao": "padrao",
+        "motivo": "Equipe incompleta ou inconsistente."
+      }
+    },
+    {
+      "entrada": "{\"tipoAndar\":\"comum\",\"equipe\":[{\"id\":1000.0000000000001,\"hp\":100,\"hpMax\":100,\"caido\":false}]}",
+      "saida": {
+        "opcao": "padrao",
+        "motivo": "Equipe incompleta ou inconsistente."
+      }
+    },
+    {
+      "entrada": "{\"tipoAndar\":\"comum\",\"equipe\":[{\"id\":12345.000000000001,\"hp\":100,\"hpMax\":100,\"caido\":false}]}",
+      "saida": {
+        "opcao": "padrao",
+        "motivo": "Equipe incompleta ou inconsistente."
+      }
+    },
+    {
+      "entrada": "{\"tipoAndar\":\"comum\",\"equipe\":[{\"id\":2.99999999999999978,\"hp\":100,\"hpMax\":100,\"caido\":false}]}",
+      "saida": {
+        "opcao": "dano",
+        "motivo": "Vida média no limite ou acima."
+      }
+    },
+    {
+      "entrada": "{\"tipoAndar\":\"comum\",\"equipe\":[{\"id\":4.0,\"hp\":100,\"hpMax\":100,\"caido\":false}]}",
+      "saida": {
+        "opcao": "dano",
+        "motivo": "Vida média no limite ou acima."
+      }
+    },
+    {
+      "entrada": "{\"tipoAndar\":\"chefe\",\"principalId\":9007199254740991,\"equipe\":[{\"id\":9007199254740991.0,\"hp\":0,\"hpMax\":100,\"caido\":true,\"temAoE\":false},{\"id\":2,\"hp\":0,\"hpMax\":100,\"caido\":true,\"temAoE\":false},{\"id\":99,\"hp\":100,\"hpMax\":100,\"caido\":false,\"temAoE\":true},{\"id\":98,\"hp\":100,\"hpMax\":100,\"caido\":false,\"temAoE\":true}]}",
+      "saida": {
+        "opcao": "reviver",
+        "alvoId": 9007199254740991,
+        "motivo": "Recuperar um integrante caído."
+      }
+    },
+    {
+      "entrada": "{\"tipoAndar\":\"chefe\",\"principalId\":3.00000000000000023,\"equipe\":[{\"id\":3,\"hp\":0,\"hpMax\":100,\"caido\":true,\"temAoE\":false,\"poder\":10},{\"id\":2,\"hp\":0,\"hpMax\":100,\"caido\":true,\"temAoE\":false,\"poder\":10},{\"id\":99,\"hp\":100,\"hpMax\":100,\"caido\":false,\"temAoE\":true},{\"id\":98,\"hp\":100,\"hpMax\":100,\"caido\":false,\"temAoE\":true}]}",
+      "saida": {
+        "opcao": "reviver",
+        "alvoId": 2,
+        "motivo": "Recuperar um integrante caído."
+      }
+    },
+    {
+      "entrada": "{\"tipoAndar\":\"comum\",\"equipe\":[{\"id\":1,\"hp\":100,\"hpMax\":100.00000000000001,\"caido\":false}],\"politica\":{\"limiarDefesaPct\":100,\"vivosMinimosParaAoE\":3}}",
+      "saida": {
+        "opcao": "defesa",
+        "motivo": "Vida média abaixo do limite."
+      }
+    },
+    {
+      "entrada": "{\"tipoAndar\":\"comum\",\"equipe\":[{\"id\":1,\"hp\":100.00000000000001,\"hpMax\":100,\"caido\":false}]}",
+      "saida": {
+        "opcao": "padrao",
+        "motivo": "Equipe incompleta ou inconsistente."
+      }
+    }
+  ]
+}
