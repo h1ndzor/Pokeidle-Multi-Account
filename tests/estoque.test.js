@@ -221,7 +221,9 @@ test('grupo desligado na automação não gera aviso; desligar com estoque baixo
   const desligado = comAutomacao({ lancar: false }, { balls: { 3: 0 } });
   const rd = calcular(registrar(estadoInicial(), desligado, T0), T0);
   assert.equal(rd.grupos.bolas.ativo, false);
-  assert.equal(rd.grupos.bolas.aviso, null);
+  assert.equal(rd.grupos.bolas.aviso, null, 'sem alerta com a automação desligada');
+  assert.equal(rd.grupos.bolas.duracaoMs, 0);
+  assert.equal(rd.grupos.bolas.duracaoTexto, 'zerado');
   assert.deepEqual(rd.avisos, []);
 
   // Liga com 1200 e gasta 600/h: em 1 h sobra 600 (duração 1 h < 24 h).
@@ -255,7 +257,7 @@ test('desligar com estoque folgado não gera aviso; outros grupos seguem', () =>
 });
 
 test('formatar duração em português simples', () => {
-  assert.equal(formatarDuracao(0), 'menos de 1 h');
+  assert.equal(formatarDuracao(0), 'zerado');
   assert.equal(formatarDuracao(59 * MIN), 'menos de 1 h');
   assert.equal(formatarDuracao(HORA_MS), '1 h');
   assert.equal(formatarDuracao((5 * 60 + 20) * MIN), '5 h 20 min');

@@ -21,8 +21,8 @@ function conta(fixture) {
   game.onFrame(frame({ t: 'welcome', estado: fixture }));
   const estoque = criarEstoque();
   const avancar = ms => { t += ms; };
-  const ler = (ligado = false) => estoque.ler(game.entradaEstoque(), t, ligado);
-  const painel = () => estoque.painel(game.entradaEstoque());
+  const ler = (ligado = false, resumo = null) => estoque.ler(game.entradaEstoque(), t, ligado, resumo);
+  const painel = (agora = t) => estoque.painel(game.entradaEstoque(), agora);
   const estado = delta => game.onFrame(frame({ t: 'estado', estado: delta }));
   ler();
   return { avancar, ler, painel, estado, game };
@@ -108,6 +108,7 @@ test('zero confirmado vira aviso; ausência de quantidade ou de formato não vir
   assert.equal(p.alerta, true);
 
   const casos = [
+    ['quantidade ausente', { balls: {}, items: {}, automation: { autoPotion: true, potionIds: [10] } }],
     ['quantidade texto', { balls: {}, items: { 10: '5' }, automation: { autoPotion: true, potionIds: [10] } }],
     ['quantidade negativa', { balls: {}, items: { 10: -1 }, automation: { autoPotion: true, potionIds: [10] } }],
     ['id texto na lista', { balls: {}, items: { 10: 5 }, automation: { autoPotion: true, potionIds: ['10'] } }],
@@ -119,6 +120,111 @@ test('zero confirmado vira aviso; ausência de quantidade ou de formato não vir
   for (const [nome, fixture] of casos) {
     assert.deepEqual(conta(fixture).painel().grupos.pocoes, indisponivel, nome);
   }
+});
+
+test('painel esconde grupo com items ou automation vencido e recalcula o alerta sem chamar ler', () => {
+  const fixture = {
+    balls: { 1: 5 },
+    items: { 10: 0, 20: 2 },
+    automation: { ballIds: [1], autoPotion: true, potionIds: [10], autoRevive: true, reviveIds: [20] }
+  };
+  // Só a automação chega aos 119 s: aos 121 s items venceu, mesmo com a sessão igual.
+  const c1 = conta(fixture);
+  assert.equal(c1.painel().grupos.pocoes.aviso, 'zerado');
+  assert.equal(c1.painel().alerta, true);
+  c1.avancar(119000);
+  c1.estado({ automation: fixture.automation });
+  c1.avancar(2000);
+  const e1 = c1.game.entradaEstoque();
+  assert.notEqual(e1, null, 'automação fresca mantém a entrada');
+  assert.equal(e1.items, undefined, 'items venceu');
+  assert.notEqual(e1.automation, undefined);
+  const p1 = c1.painel();
+  assert.deepEqual(p1.grupos.pocoes, indisponivel, 'items vencido esconde poções');
+  assert.deepEqual(p1.grupos.revives, indisponivel, 'items vencido esconde revives');
+  assert.equal(p1.alerta, false, 'alerta recalculado sem o grupo vencido');
+  c1.estado({ items: fixture.items, automation: fixture.automation });
+  c1.ler(false);
+  assert.equal(c1.painel().grupos.pocoes.disponivel, true, 'quadro novo com os dois campos confirma de novo');
+
+  // Só items chega aos 119 s: aos 121 s a automação venceu.
+  const c2 = conta(fixture);
+  c2.avancar(119000);
+  c2.estado({ items: fixture.items });
+  c2.avancar(2000);
+  const e2 = c2.game.entradaEstoque();
+  assert.notEqual(e2, null, 'items fresco mantém a entrada');
+  assert.equal(e2.automation, undefined, 'automação venceu');
+  assert.notEqual(e2.items, undefined);
+  const p2 = c2.painel();
+  assert.deepEqual(p2.grupos.pocoes, indisponivel, 'automação vencida esconde poções');
+  assert.deepEqual(p2.grupos.revives, indisponivel, 'automação vencida esconde revives');
+  assert.equal(p2.alerta, false, 'alerta recalculado sem o grupo vencido');
+});
+
+test('painel recalcula no acesso sem chamar os leitores nem gravar amostra', () => {
+  let chamadas = 0;
+  const leitor = () => { chamadas++; return { ativo: true, itens: [{ id: '10', qtd: 0 }] }; };
+  const instancia = criarEstoque({ pocoes: leitor });
+  const entrada = { sessao: 's1', balls: { 1: 5 }, items: { 10: 0 }, automation: { autoPotion: true, potionIds: [10] } };
+  instancia.ler(entrada, T0, false);
+  assert.equal(chamadas, 1);
+  const p = instancia.painel({ ...entrada }, T0 + 60000);
+  assert.equal(p.grupos.pocoes.disponivel, true);
+  assert.equal(p.grupos.pocoes.duracaoTexto, 'zerado');
+  assert.equal(p.grupos.pocoes.aviso, 'zerado');
+  assert.equal(p.alerta, true);
+  assert.equal(chamadas, 1, 'painel não chama leitor nem grava amostra');
+  // Sem automação fresca, o grupo some e o alerta é recalculado sem consultar nem gravar.
+  const semAutomacao = instancia.painel({ sessao: 's1', balls: { 1: 5 }, items: { 10: 0 } }, T0 + 61000);
+  assert.deepEqual(semAutomacao.grupos.pocoes, indisponivel);
+  assert.equal(semAutomacao.alerta, false);
+  assert.equal(chamadas, 1);
+});
+
+test('zero exato vira zerado no resumo e sem alerta quando a automação está desligada', () => {
+  let tokens = 0;
+  const resumo = () => ({ ligado: true, destinoOk: true, silenciado: false, ultimo: null, pendenteEm: null, emVoo: false,
+    marcarTentativa: () => 't' + (++tokens), confirmar: () => {} });
+  // Só poções, zeradas e ligadas: o resumo diz zerado, sem grupos ausentes.
+  const c = conta({ balls: {}, items: { 10: 0 }, automation: { autoPotion: true, potionIds: [10] } });
+  const comAviso = c.ler(false, resumo());
+  assert.equal(c.painel().grupos.pocoes.aviso, 'zerado');
+  assert.ok(comAviso.includes('Estoque — Poções: zerado'), comAviso.join('|'));
+  assert.ok(comAviso.every(m => !/Bolas|Revives|menos de 1 h/.test(m)));
+  // Automação desligada com zero: continua aparece zerado, mas não vira alerta.
+  const off = conta({ balls: {}, items: { 10: 0 }, automation: { autoPotion: false, potionIds: [10] } });
+  const po = off.painel();
+  assert.equal(po.grupos.pocoes.disponivel, true);
+  assert.equal(po.grupos.pocoes.ativo, false);
+  assert.equal(po.grupos.pocoes.duracaoMs, 0);
+  assert.equal(po.grupos.pocoes.duracaoTexto, 'zerado');
+  assert.equal(po.grupos.pocoes.aviso, null, 'sem alerta com automação desligada');
+  assert.equal(po.alerta, false);
+  const semAviso = off.ler(false, resumo());
+  assert.ok(semAviso.includes('Estoque — Poções: zerado'), semAviso.join('|'));
+});
+
+test('grupo com quantidade fracionária, acima do teto ou soma excedente fica indisponível', () => {
+  const casos = [
+    ['fracionária', { 10: 1.5 }, { autoPotion: true, potionIds: [10] }],
+    ['acima do teto', { 10: 1e12 + 1 }, { autoPotion: true, potionIds: [10] }],
+    ['soma excedente', { 10: 6e11, 11: 6e11 }, { autoPotion: true, potionIds: [10, 11] }]
+  ];
+  for (const [nome, items, automation] of casos) {
+    const c = conta({ balls: {}, items, automation });
+    assert.deepEqual(c.painel().grupos.pocoes, indisponivel, nome);
+  }
+  // Soma exatamente no teto é aceita; a excedente não contamina outro grupo.
+  const noTeto = conta({ balls: {}, items: { 10: 6e11, 11: 4e11 }, automation: { autoPotion: true, potionIds: [10, 11] } });
+  assert.equal(noTeto.painel().grupos.pocoes.disponivel, true);
+  const misto = conta({
+    balls: {}, items: { 10: 6e11, 11: 6e11, 20: 2 },
+    automation: { autoPotion: true, potionIds: [10, 11], autoRevive: true, reviveIds: [20] }
+  });
+  assert.deepEqual(misto.painel().grupos.pocoes, indisponivel, 'soma excedente rejeita o grupo');
+  assert.equal(misto.painel().grupos.revives.disponivel, true);
+  assert.equal(misto.painel().alerta, false);
 });
 
 test('dado velho: sem quadro recente a entrada some e o painel fica indisponível', () => {

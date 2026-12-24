@@ -340,11 +340,12 @@ function taxaEscolhida(curta, longa) {
   return null;
 }
 
-// Duração em português simples: "menos de 1 h", "5 h 20 min", "9 dias".
+// Duração em português simples: "zerado" (zero exato), "menos de 1 h", "5 h 20 min", "9 dias".
 function formatarDuracao(ms) {
   if (ms === null || ms === undefined || typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) {
     return 'sem consumo medido';
   }
+  if (ms === 0) return 'zerado';
   if (ms < HORA_MS) return 'menos de 1 h';
   if (ms < DIA_MS) {
     const horas = Math.floor(ms / HORA_MS);
@@ -402,7 +403,9 @@ function registrarConfirmado(estado, entrada, agora, leitores = {}) {
           const itens = sanearItens(g.itens);
           if (new Set(itens.map(it => it.id)).size === g.itens.length) {
             itens.sort((a, b) => a.id.localeCompare(b.id));
-            norm[chave] = { ativo: g.ativo, estoque: Math.min(MAX_QTD, itens.reduce((n, it) => n + it.qtd, 0)), itens };
+            const total = itens.reduce((n, it) => n + it.qtd, 0);
+            // Soma acima do teto rejeita o grupo inteiro: nada de total parcial silencioso.
+            if (total <= MAX_QTD) norm[chave] = { ativo: g.ativo, estoque: total, itens };
           }
         }
       }

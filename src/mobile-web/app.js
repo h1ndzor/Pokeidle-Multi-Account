@@ -210,8 +210,9 @@
     for (const [chave, rotulo] of GRUPO_ESTOQUE) {
       const grupo = objetoOuNulo(objeto[chave]);
       if (!grupo) continue;
-      const duracao = formatarDuracao(grupo.duracaoMs);
-      const aviso = deMapa(AVISO_ESTOQUE, grupo.aviso);
+      const zerado = grupo.duracaoMs === 0 || grupo.aviso === 'zerado';
+      const duracao = zerado ? 'zerado' : formatarDuracao(grupo.duracaoMs);
+      const aviso = zerado && grupo.aviso === 'zerado' ? null : deMapa(AVISO_ESTOQUE, grupo.aviso);
       partes.push(rotulo + ': ' + duracao + (aviso ? ' (' + aviso.toLowerCase() + ')' : ''));
     }
     if (!partes.length) return { texto: 'Estoque: ainda não disponível', disponivel: false };

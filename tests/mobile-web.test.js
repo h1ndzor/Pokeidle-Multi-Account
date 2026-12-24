@@ -307,6 +307,18 @@ test('estoque: disponível formata duração e aviso; sem grupos fica indisponí
   assert.equal(textoDe(dom).includes('canario'), false);
 });
 
+test('estoque: zero exato vira zerado mesmo com automação desligada, sem alerta', () => {
+  const snap = clone(four);
+  snap.accounts[0].stock = {
+    bolas: { ativo: false, duracaoMs: 0, aviso: null },
+    pocoes: { ativo: true, duracaoMs: 0, aviso: 'zerado' },
+    revives: { ativo: true, duracaoMs: null, aviso: null }
+  };
+  const dom = montar(app.render(snap, snap.asOf));
+  const cartoes = elementos(dom, 'article');
+  assert.equal(porClasse(cartoes[0], 'estoque')[0].textContent, 'Estoque · Bolas: zerado · Poções: zerado · Revives: —');
+});
+
 test('avisos: tipo/id fora do contrato viram genéricos e o tempo relativo é limitado', () => {
   const snap = clone(four);
   snap.accounts[0].session = null;

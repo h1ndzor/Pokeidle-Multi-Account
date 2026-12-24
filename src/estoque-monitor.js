@@ -35,14 +35,22 @@ const LEITORES_CONFIRMADOS = Object.freeze({
   pocoes: leitorConfirmado('potionIds', 'autoPotion'),
   revives: leitorConfirmado('reviveIds', 'autoRevive')
 });
+// Campos que cada grupo precisa frescos para o painel mostrar o resultado da
+// última leitura. Sem eles, o resultado daquele grupo está vencido e some.
+const CAMPOS_DO_GRUPO = Object.freeze({
+  bolas: ['balls', 'automation'],
+  pocoes: ['items', 'automation'],
+  revives: ['items', 'automation']
+});
 const nomes = { bolas: 'Bolas', pocoes: 'Poções', revives: 'Revives' };
+const grupoIndisponivel = () => ({ disponivel: false, ativo: null, duracaoMs: null, duracaoTexto: 'indisponível', aviso: null });
 function painelDe(relatorio) {
   const grupos = {};
   for (const chave of GRUPOS) {
     const g = relatorio?.grupos[chave];
     grupos[chave] = g?.itens.length
       ? { disponivel: true, ativo: g.ativo, duracaoMs: g.duracaoMs, duracaoTexto: g.duracaoTexto, aviso: g.aviso }
-      : { disponivel: false, ativo: null, duracaoMs: null, duracaoTexto: 'indisponível', aviso: null };
+      : grupoIndisponivel();
   }
   return { grupos, alerta: GRUPOS.some(k => grupos[k].aviso !== null) };
 }
@@ -50,7 +58,11 @@ function painelDe(relatorio) {
 const RESUMO_MAX = 300; // o texto do resumo nunca passa disto
 function textoResumo(painel) {
   return ('Estoque — ' + GRUPOS.filter(k => painel.grupos[k].disponivel)
-    .map(k => nomes[k] + ': ' + painel.grupos[k].duracaoTexto).join('; ')).slice(0, RESUMO_MAX);
+    .map(k => {
+      const g = painel.grupos[k];
+      const texto = g.duracaoMs === 0 || g.aviso === 'zerado' ? 'zerado' : g.duracaoTexto;
+      return nomes[k] + ': ' + texto;
+    }).join('; ')).slice(0, RESUMO_MAX);
 }
 
 // Resumo periódico (a cada 6 h). `resumo` vem do app principal, por conta (estoque-resumo.js):
@@ -87,7 +99,18 @@ function criarEstoque(leitores = LEITORES_CONFIRMADOS) {
   let tokenAtual = null; // token criado na última leitura, para quem monta a confirmação do aviso
   let tokenPendente = null, resumoDaTentativa = null;
   return {
-    painel: entrada => entrada && entrada.sessao === sessao ? painel : painelDe(null),
+    // Valida no acesso os campos que cada grupo precisa: dado vencido não aparece.
+    // Recalcula duração e alerta no instante `agora` sem registrar amostras.
+    painel(entrada, agora) {
+      if (!entrada || entrada.sessao !== sessao) return painelDe(null);
+      const base = Number.isFinite(agora) && estado ? painelDe(calcular(estado, agora)) : painel;
+      const grupos = {};
+      for (const chave of GRUPOS) {
+        const fresco = CAMPOS_DO_GRUPO[chave].every(campo => entrada[campo] != null);
+        grupos[chave] = fresco ? { ...base.grupos[chave] } : grupoIndisponivel();
+      }
+      return { grupos, alerta: GRUPOS.some(k => grupos[k].aviso !== null) };
+    },
     // Token da tentativa criada nesta leitura (ou null). O app principal usa o token para confirmar
     // mesmo depois de a instância desta conta ser esquecida (hibernação/desligamento).
     tentativaResumo: () => tokenAtual,

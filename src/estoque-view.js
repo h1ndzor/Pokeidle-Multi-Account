@@ -22,11 +22,13 @@
     const disponivel = Boolean(g) && g.disponivel === true;
     const aviso = disponivel && Object.hasOwn(AVISOS, g.aviso) ? g.aviso : null;
     const duracaoTexto = typeof g?.duracaoTexto === 'string' && g.duracaoTexto.trim() ? g.duracaoTexto.trim() : 'indisponível';
+    const duracaoMs = disponivel && typeof g.duracaoMs === 'number' && Number.isFinite(g.duracaoMs) && g.duracaoMs >= 0 ? g.duracaoMs : null;
     return {
       disponivel,
       ativo: disponivel && typeof g.ativo === 'boolean' ? g.ativo : null,
-      duracaoMs: disponivel && typeof g.duracaoMs === 'number' && Number.isFinite(g.duracaoMs) && g.duracaoMs >= 0 ? g.duracaoMs : null,
-      texto: disponivel ? (aviso === 'zerado' ? 'zerado' : duracaoTexto) : 'indisponível',
+      duracaoMs,
+      // Zero exato aparece como "zerado" mesmo com a automação desligada (sem criar aviso).
+      texto: disponivel ? (duracaoMs === 0 || aviso === 'zerado' ? 'zerado' : duracaoTexto) : 'indisponível',
       aviso
     };
   }

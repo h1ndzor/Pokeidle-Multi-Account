@@ -438,7 +438,7 @@ function createMonitor({ discarded = () => {}, leitoresEstoque, estoqueResumo = 
       const g = games.get(i);
       if (!g) return null;
       const place = g.place(), settings = opt().memory;
-      const estoque = estoques.get(i)?.painel(g.entradaEstoque()) ?? painelDe(null);
+      const estoque = estoques.get(i)?.painel(g.entradaEstoque(), now()) ?? painelDe(null);
       return { estoque, nick: g.nick(), place, placeName: place ? PLACE_NAMES[place] : '', hunt: g.hunt(), summary: g.summary(), vote: g.vote(),
         slow: isSlow(g.pace?.()), problem: active.get(i)?.text ?? null, memory: lastMemory.get(i) ?? null,
         memoryLimit: settings ? memoryLimit(settings.limitMb, baseline.get(i)) : null,
