@@ -35,6 +35,11 @@ impl Corpo {
         Corpo(out)
     }
 
+    /// Os pares (chave, valor) em UTF-16, na ordem em que apareceram.
+    pub fn campos(&self) -> &[(Vec<u16>, Vec<u16>)] {
+        &self.0
+    }
+
     fn get(&self, key: &str) -> Option<&[u16]> {
         let k: Vec<u16> = key.encode_utf16().collect();
         self.0.iter().find(|(name, _)| *name == k).map(|(_, v)| v.as_slice())
