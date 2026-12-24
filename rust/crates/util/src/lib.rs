@@ -14,3 +14,4 @@ pub mod update_channel;
 pub mod hidden_economy;
 pub mod performance_profiles;
 pub mod shortcuts;
+pub mod setup;
