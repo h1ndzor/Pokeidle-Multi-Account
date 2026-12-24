@@ -48,3 +48,18 @@ fn constantes() {
     // localMinute de data inválida é nulo.
     assert_eq!(local_minute(&Value::Null), None);
 }
+
+/// Contraprova da revisão (24/12): o JSON real traz 5.0 com casa decimal, e o JS aceita
+/// como inteiro (Number.isInteger(5.0) === true). Testa o literal do JSON, não um
+/// inteiro normalizado pelo caminho.
+#[test]
+fn contraprovas_da_revisao() {
+    let caso: Value = serde_json::from_str(r#"{"start":"00:00","end":"01:00","minute":5.0}"#).unwrap();
+    assert!(in_window(&caso["start"], &caso["end"], &caso["minute"]));
+    let teto: Value = serde_json::from_str(r#"{"minute":1439.0}"#).unwrap();
+    assert!(in_window(&serde_json::json!("23:00"), &serde_json::json!("07:00"), &teto["minute"]));
+    // Continua recusando o que o JS recusa.
+    assert!(!in_window(&serde_json::json!("00:00"), &serde_json::json!("01:00"), &serde_json::json!(5.5)));
+    assert!(!in_window(&serde_json::json!("00:00"), &serde_json::json!("01:00"), &serde_json::json!("5")));
+    assert!(!in_window(&serde_json::json!("00:00"), &serde_json::json!("01:00"), &serde_json::json!(-5.0)));
+}

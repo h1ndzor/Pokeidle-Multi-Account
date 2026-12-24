@@ -32,3 +32,21 @@ fn igual_ao_original() {
         assert_eq!(full(&entrada), case["full"].as_str().unwrap(), "{case}");
     }
 }
+
+/// Contraprovas da revisão (24/12): acima de 2^53 o Intl usa os dígitos curtos do
+/// double — sem erro de divisão em f64 (1e35) e sem saturação de i128 (1e51).
+/// Valores conferidos no Node com src/format.js.
+#[test]
+fn contraprovas_da_revisao() {
+    let entrada = |v: f64| Value::Number(serde_json::Number::from_f64(v).unwrap());
+    assert_eq!(compact(&entrada(999.94)), "999,9"); // controle da revisão
+    assert_eq!(compact(&entrada(1e35)), "100.000.000.000.000.000.000.000 tri");
+    assert_eq!(compact(&entrada(9.99e35)), "999.000.000.000.000.000.000.000 tri");
+    assert_eq!(compact(&entrada(1e51)), "1.000.000.000.000.000.000.000.000.000.000.000.000.000 tri");
+    assert_eq!(
+        compact(&entrada(1e100)),
+        "10.000.000.000.000.000.000.000.000.000.000.000.000.000.000.000.000.000.000.000.000.000.000.000.000.000.000.000.000.000 tri"
+    );
+    assert_eq!(full(&entrada(1e33)), "1.000.000.000.000.000.000.000.000.000.000.000");
+    assert_eq!(full(&entrada(1e51)), "1.000.000.000.000.000.000.000.000.000.000.000.000.000.000.000.000.000");
+}

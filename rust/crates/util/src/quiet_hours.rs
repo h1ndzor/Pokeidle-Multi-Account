@@ -33,16 +33,24 @@ pub fn minutes_of(value: &Value) -> Option<i64> {
     Some(hora * 60 + 10 * (b[3] - b'0') as i64 + (b[4] - b'0') as i64)
 }
 
+/// Inteiro no alcance do relógio (0 a 1439) vindo do JSON: `Number.isInteger` aceita 5.0
+/// (igual a 5 para o JS, mesmo com casa decimal no JSON), mas não 5.5, NaN, infinito,
+/// texto ou booleano.
+fn minuto_json(value: &Value) -> Option<i64> {
+    let n = value.as_f64()?;
+    if !n.is_finite() || n.fract() != 0.0 || !(0.0..=1439.0).contains(&n) {
+        return None;
+    }
+    Some(n as i64)
+}
+
 /// O minuto está dentro da janela? Início entra, fim não; início igual ao fim não é janela.
 pub fn in_window(start: &Value, end: &Value, minute: &Value) -> bool {
     let (Some(from), Some(to)) = (minutes_of(start), minutes_of(end)) else { return false };
     if from == to {
         return false;
     }
-    let Some(min) = minute.as_i64() else { return false }; // só inteiro; 5.5/NaN não passam
-    if !(0..=1439).contains(&min) {
-        return false;
-    }
+    let Some(min) = minuto_json(minute) else { return false };
     if from < to { min >= from && min < to } else { min >= from || min < to }
 }
 

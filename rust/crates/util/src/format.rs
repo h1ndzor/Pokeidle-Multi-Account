@@ -4,7 +4,8 @@
 //! pt-BR (mil, mi, bi, tri — acima de 1e12 segue com "tri"), separador de milhar
 //! ".", decimal ",", arredondamento halfExpand para 1 (compacto) ou 3 (completo)
 //! casas, e "-" preservado para -0. Inteiros até 2^53 são arredondados por
-//! aritmética exata (igual ao Intl); os demais passam por f64, como o JS.
+//! aritmética exata (igual ao Intl); acima disso seguem os dígitos curtos do
+//! double, exatos em dígitos, como o JS usa para valores grandes.
 use serde_json::Value;
 
 const UNITS: &[(f64, &str)] = &[(1_000.0, " mil"), (1_000_000.0, " mi"), (1_000_000_000.0, " bi"), (1_000_000_000_000.0, " tri")];
@@ -35,6 +36,56 @@ fn decimos(a: f64, unidade: f64) -> f64 {
     } else {
         js_round(a / unidade * 10.0)
     }
+}
+
+/// Incrementa dígitos decimais exatos ("99" -> "100", "9" -> "10").
+fn incrementar(s: &str) -> String {
+    let mut b = s.as_bytes().to_vec();
+    let mut i = b.len();
+    while i > 0 {
+        i -= 1;
+        if b[i] == b'9' {
+            b[i] = b'0';
+        } else {
+            b[i] += 1;
+            return String::from_utf8(b).unwrap_or_default();
+        }
+    }
+    format!("1{}", String::from_utf8(b).unwrap_or_default())
+}
+
+/// Décimos de D × 10^-f na escala 10^(k-1) por halfExpand, com dígitos exatos:
+/// é o que o Intl usa quando o valor passa da aritmética exata do f64.
+fn decimos_de_digitos(digs: &str, f: i64, k: i64) -> String {
+    let shift = 1 - k - f;
+    if shift >= 0 {
+        return format!("{}{}", digs, "0".repeat(shift as usize));
+    }
+    let m = (-shift) as usize;
+    if digs.len() <= m {
+        return "0".to_string();
+    }
+    let (mantido, cortado) = digs.split_at(digs.len() - m);
+    if cortado.as_bytes()[0] >= b'5' {
+        incrementar(mantido)
+    } else {
+        mantido.to_string()
+    }
+}
+
+/// Décimos de `a` (integral, acima de 2^53) na unidade 10^k. O Display do Rust expande
+/// os dígitos curtos do double sem notação científica, igual ao String(a) do JS; nada
+/// de divisão em f64 (que errava 1e35) nem de cast para i128 (que saturava em 1e51).
+fn decimos_grande(a: f64, k: i64) -> String {
+    let texto = format!("{}", a);
+    let f = texto.split_once('.').map_or(0, |(_, frac)| frac.len()) as i64;
+    let digs: String = texto.chars().filter(|c| c.is_ascii_digit()).collect();
+    decimos_de_digitos(&digs, f, k)
+}
+
+/// dec >= 10000, com dec escrito só em dígitos ASCII.
+fn dec_ge_10000(dec: &str) -> bool {
+    dec.len() > 5 || (dec.len() == 5 && dec >= "10000")
 }
 
 /// Número JSON a partir de f64: inteiro vira inteiro, não finito vira null (como no JSON do JS).
@@ -77,21 +128,30 @@ pub fn compact(value: &Value) -> String {
     let negativo = v.is_sign_negative();
     let a = v.abs();
     let mut indice = UNITS.iter().rposition(|(u, _)| *u <= a);
-    let mut dec = decimos(a, indice.map_or(1.0, |i| UNITS[i].0));
+    // Expoente da unidade escolhida (0, 3, 6, 9, 12).
+    let escala = |i: Option<usize>| i.map_or(0, |i| 3 * (i as i64 + 1));
+    let mut dec = if a > MAX_INTEIRO_EXATO {
+        decimos_grande(a, escala(indice))
+    } else {
+        decimos(a, indice.map_or(1.0, |i| UNITS[i].0)).to_string()
+    };
     // Se o arredondamento chega a 1000x a unidade, sobe para a próxima (até "tri").
-    while dec >= 10000.0 {
+    while dec_ge_10000(&dec) {
         match indice {
             None => indice = Some(0),
             Some(i) if i < UNITS.len() - 1 => indice = Some(i + 1),
             _ => break,
         }
-        dec = decimos(a, UNITS[indice.unwrap()].0);
+        dec = if a > MAX_INTEIRO_EXATO {
+            decimos_grande(a, escala(indice))
+        } else {
+            decimos(a, UNITS[indice.unwrap()].0).to_string()
+        };
     }
-    let q = dec as i128;
-    let digitos = (q / 10).to_string();
+    let digitos = if dec.len() > 1 { dec[..dec.len() - 1].to_string() } else { "0".to_string() };
     // No último slot ("tri") até 9999 o CLDR pt-BR usa "0000 tri": sem separador de milhar.
     let inteiro = if indice == Some(UNITS.len() - 1) && digitos.len() <= 4 { digitos } else { agrupar(&digitos) };
-    let frac = decimais(q, 10);
+    let frac = dec[dec.len() - 1..].trim_end_matches('0').to_string();
     let mut texto = String::new();
     if negativo {
         texto.push('-');
@@ -112,18 +172,20 @@ pub fn full(value: &Value) -> String {
     let v = valido(value);
     let negativo = v.is_sign_negative();
     let a = v.abs();
-    // Double integral: até 2^53, milésimos exatos; acima disso, o Intl usa os dígitos curtos
-    // (como String(a) no JS), que o Display do Rust reproduz.
-    let q = if a.fract() == 0.0 && a <= MAX_INTEIRO_EXATO {
-        (a as i128) * 1000
-    } else if a.fract() == 0.0 && a < 1.0e33 {
+    // Double integral: até 2^53, milésimos exatos; acima disso o Intl usa os dígitos curtos
+    // do double (como String(a) no JS) e as casas viram zeros que não aparecem.
+    let (inteiro, frac) = if a.fract() == 0.0 && a <= MAX_INTEIRO_EXATO {
+        let q = (a as i128) * 1000;
+        (agrupar(&(q / 1000).to_string()), decimais(q, 1000))
+    } else if a.fract() == 0.0 {
+        // Integral acima de 2^53: dígitos curtos, sem limite de tamanho (sem saturar i128).
         let digitos: String = format!("{}", a).chars().filter(|c| c.is_ascii_digit()).collect();
-        digitos.parse::<i128>().unwrap_or(0) * 1000
+        (agrupar(&digitos), String::new())
     } else {
-        js_round(a * 1000.0) as i128
+        // Fracionário só existe abaixo de 2^53: a * 1000 cabe em i128.
+        let q = js_round(a * 1000.0) as i128;
+        (agrupar(&(q / 1000).to_string()), decimais(q, 1000))
     };
-    let inteiro = agrupar(&(q / 1000).to_string());
-    let frac = decimais(q, 1000);
     let mut texto = String::new();
     if negativo {
         texto.push('-');

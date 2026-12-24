@@ -6,8 +6,7 @@ pub const TORRE_RESET_HOUR: i64 = 18;
 const BRT: i64 = 3 * 3600_000;
 const HOUR: i64 = 3600_000;
 const DIA_MS: i64 = 24 * HOUR;
-const LIMITE_DIAS: i64 = 100_000_000; // intervalo do toISOString: ±100 milhões de dias.
-const LIMITE_MS: i64 = 8_640_000_000_000_000; // ±LIMITE_DIAS dias em ms
+const LIMITE_MS: i64 = 8_640_000_000_000_000; // intervalo do toISOString: ±100 milhões de dias em ms.
 
 /// Divisão inteira com piso (como a aritmética de datas do JS).
 fn piso_div(a: i64, b: i64) -> i64 {
@@ -41,10 +40,11 @@ fn dias_do_civil(y: i64, m: u32, d: u32) -> i64 {
 }
 
 fn dia_chave_dias(x: i64) -> Result<String, ()> {
-    let dias = piso_div(x, DIA_MS);
-    if dias < -LIMITE_DIAS || dias > LIMITE_DIAS {
-        return Err(()); // toISOString lança RangeError fora do intervalo.
+    // O toISOString lança RangeError pelo valor em milissegundos (±8.64e15), não pelo dia.
+    if x < -LIMITE_MS || x > LIMITE_MS {
+        return Err(());
     }
+    let dias = piso_div(x, DIA_MS);
     let (y, m, d) = civil_dos_dias(dias);
     // Anos fora de 0000-9999 levam sinal e 6 dígitos no toISOString; o JS corta 10 caracteres.
     let completo = if y >= 0 && y <= 9999 {
@@ -57,12 +57,13 @@ fn dia_chave_dias(x: i64) -> Result<String, ()> {
 
 /// Dia (AAAA-MM-DD) em Brasília: é o dia do Passe. Erro = RangeError do toISOString.
 pub fn day_key(ms: i64) -> Result<String, ()> {
-    dia_chave_dias(ms - BRT)
+    let x = ms.checked_sub(BRT).ok_or(())?;
+    dia_chave_dias(x)
 }
 
 /// Hora do dia em Brasília, com fração (16.5 = 16:30). None = NaN do JS (data fora da faixa).
 pub fn hour_of(ms: i64) -> Option<f64> {
-    let x = ms - BRT;
+    let x = ms.checked_sub(BRT)?;
     if x < -LIMITE_MS || x > LIMITE_MS {
         return None;
     }
@@ -74,18 +75,27 @@ pub fn hour_of(ms: i64) -> Option<f64> {
 
 /// "Dia da Torre": começa às 18:00 e vai até as 18:00 do dia seguinte, com o nome do dia em que começou.
 pub fn torre_day_key(ms: i64) -> Result<String, ()> {
-    dia_chave_dias(ms - TORRE_RESET_HOUR * HOUR - BRT)
+    let x = ms.checked_sub(TORRE_RESET_HOUR * HOUR).ok_or(())?.checked_sub(BRT).ok_or(())?;
+    dia_chave_dias(x)
 }
 
 /// Próxima renovação da Torre (18:00 de Brasília), em ms. None = NaN do JS (data fora da faixa).
 pub fn next_torre_reset(ms: i64) -> Option<i64> {
-    let x = ms - BRT;
+    let x = ms.checked_sub(BRT)?;
     if x < -LIMITE_MS || x > LIMITE_MS {
         return None; // getUTCFullYear dá NaN; Date.UTC segue NaN.
     }
     let dias = piso_div(x, DIA_MS);
     let (y, m, d) = civil_dos_dias(dias);
-    let mut reset = dias_do_civil(y, m, d) * DIA_MS + TORRE_RESET_HOUR * HOUR + BRT;
+    // Date.UTC trata anos 0-99 como 1900-1999.
+    let ano = if (0..=99).contains(&y) { y + 1900 } else { y };
+    let utc = dias_do_civil(ano, m, d)
+        .checked_mul(DIA_MS)?
+        .checked_add(TORRE_RESET_HOUR * HOUR)?;
+    if utc < -LIMITE_MS || utc > LIMITE_MS {
+        return None; // TimeClip do Date.UTC: fora do intervalo é NaN.
+    }
+    let mut reset = utc + BRT;
     if reset <= ms {
         reset += DIA_MS;
     }
