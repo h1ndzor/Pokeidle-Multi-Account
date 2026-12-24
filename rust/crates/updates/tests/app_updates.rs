@@ -363,6 +363,15 @@ fn chamou(saida: &Js, nome: &str) -> bool {
     lista(saida, "chamadas").iter().any(|c| c.as_str() == Some(nome))
 }
 
+/// Qualquer instalação de verdade, mesmo com argumentos no registro: o mock grava
+/// "install silent=true runAfter=true", que igualdade exata com "install" nunca pega
+/// (ressalva da revisão r2 do Omega).
+fn instalou(saida: &Js) -> bool {
+    lista(saida, "chamadas")
+        .iter()
+        .any(|c| c.as_str().is_some_and(|s| s.starts_with("install")))
+}
+
 #[test]
 fn oferta_invalida_nos_dois_canais_nao_baixa_nem_instala() {
     for canal in ["stable", "beta"] {
@@ -372,7 +381,7 @@ fn oferta_invalida_nos_dois_canais_nao_baixa_nem_instala() {
             assert_eq!(fase_final(&saida), "error", "{contexto}: oferta inválida vira erro, sem oferta");
             let chamadas = lista(&saida, "chamadas");
             assert_eq!(chamadas, [Js::Str("check".into())], "{contexto}: só check, sem download");
-            assert!(!chamou(&saida, "install"), "{contexto}: sem instalação");
+            assert!(!instalou(&saida), "{contexto}: sem instalação");
             assert!(!armou_instalar_ao_fechar(&saida), "{contexto}: não arma instalar ao fechar");
             assert!(!lista(&saida, "erros").is_empty(), "{contexto}: recusa vai ao registro");
             assert!(lista(&saida, "anuncios").is_empty(), "{contexto}: sem anúncio");
@@ -416,7 +425,7 @@ fn conclusao_invalida_nao_confirma_nem_instala() {
             ));
             assert_eq!(fase_final(&saida), "downloading", "{contexto}: sem confirmação");
             assert!(!armou_instalar_ao_fechar(&saida), "{contexto}: não arma instalar ao fechar");
-            assert!(!chamou(&saida, "install"), "{contexto}: sem instalação");
+            assert!(!instalou(&saida), "{contexto}: sem instalação");
             assert!(lista(&saida, "anuncios").is_empty(), "{contexto}: sem anúncio");
             assert!(lista(&saida, "erros").is_empty(), "{contexto}: recusa silenciosa, como a de outra versão");
         }
@@ -443,6 +452,38 @@ fn conclusao_valida_continua_confirmando() {
             lista(&saida, "chamadas"),
             [Js::Str("check".into()), Js::Str("download".into())],
             "{contexto}: sem install por conta própria"
+        );
+    }
+}
+
+/// Ação manual de instalar, permanente desde a revisão r2: o registro inteiro da chamada
+/// tem que aparecer — flush antes e a chamada de instalação com os argumentos (como na
+/// prova do revisor), não só um nome solto que a igualdade exata nunca encontraria.
+#[test]
+fn instalacao_manual_deixa_o_registro_completo_da_chamada() {
+    for canal in ["stable", "beta"] {
+        let contexto = format!("instalação manual no canal {canal}");
+        let saida = rodar(&cenario_de(
+            canal,
+            vec![
+                passo_oferta(Some(Js::Str("0.5.0".into()))),
+                passo_evento("update-downloaded", Some(Js::Str("0.5.0".into()))),
+                Js::obj([("acao", Js::Str("install".into())), ("estado", Js::Bool(true))]),
+            ],
+        ));
+        assert_eq!(fase_final(&saida), "installing", "{contexto}: saiu da tela para reiniciar e instalar");
+        assert!(armou_instalar_ao_fechar(&saida), "{contexto}: conclusão válida arma instalar ao fechar");
+        assert_eq!(lista(&saida, "anuncios"), [Js::Str("0.5.0".into())], "{contexto}");
+        assert!(lista(&saida, "erros").is_empty(), "{contexto}");
+        assert_eq!(
+            lista(&saida, "chamadas"),
+            [
+                Js::Str("check".into()),
+                Js::Str("download".into()),
+                Js::Str("flush".into()),
+                Js::Str("install silent=true runAfter=true".into()),
+            ],
+            "{contexto}: registro completo da chamada manual"
         );
     }
 }
