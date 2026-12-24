@@ -176,6 +176,8 @@ const scripts = [
     { op: 'discard' }, { op: 'settle', result: 200 }, { op: 'gap' }, { op: 'settle', result: 200 }],
   [{ op: 'settings', value: D }, q('quedas', '1', { confirmar: 1 }), q('quedas', '2', { confirmar: 2 }), { op: 'settings', value: null }, { op: 'discard' }, { op: 'settle', result: 200 }],
   [{ op: 'settings', value: D }, q('quedas', '1', { confirmar: 1 }), q('quedas', '2', { confirmar: 2 }), { op: 'settingsThrow' }, { op: 'discard' }, { op: 'settle', result: 200 }],
+  [{ op: 'settings', value: D }, fw({ text: '1', confirmar: 1 }), fw({ text: '2', confirmar: 2 }), { op: 'settings', value: null }, { op: 'discard' }, { op: 'settle', result: 200 }],
+  [{ op: 'settings', value: D }, fw({ text: '1', confirmar: 1 }), fw({ text: '2', confirmar: 2 }), { op: 'settings', value: 0 }, { op: 'discard' }, { op: 'settle', result: 200 }],
   // resumo e teste fora da fila, relógio que lança
   [{ op: 'settings', value: D }, { op: 'summary', body: 'Resumo 😀' }, { op: 'nowThrow' }, { op: 'settle', result: 200 }, { op: 'now', value: 5000 }, { op: 'test' }, { op: 'settle', result: 403 }],
   [{ op: 'settings', value: null }, { op: 'summary', body: 'x' }, { op: 'test' }],
