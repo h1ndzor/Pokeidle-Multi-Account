@@ -1,0 +1,174 @@
+//! Porta de `src/schedule.js`: hora civil para a agenda; tempo monotônico para carência e adiamentos.
+//! A data entra como campos locais (dia da semana, hora, minuto) — no JS ela vinha do relógio do computador.
+use serde_json::{json, Value};
+
+const MINUTE: f64 = 60_000.0;
+const LIMIT: usize = 8;
+
+fn js_truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().map(|f| f != 0.0).unwrap_or(false),
+        Value::String(s) => !s.is_empty(),
+        Value::Array(_) | Value::Object(_) => true,
+    }
+}
+
+/// O objeto tem exatamente essas chaves (qualquer ordem) e nada mais?
+fn chaves_exatas(v: &Value, esperadas: &[&str]) -> bool {
+    let Some(mapa) = v.as_object() else { return false };
+    mapa.len() == esperadas.len() && esperadas.iter().all(|k| mapa.contains_key(*k))
+}
+
+/// "HH:MM" com hora 00–23 e minuto 00–59.
+fn relogio(s: &Value) -> bool {
+    let Some(t) = s.as_str() else { return false };
+    let b = t.as_bytes();
+    b.len() == 5
+        && (b[0] == b'0' || b[0] == b'1' || b[0] == b'2')
+        && b[1].is_ascii_digit()
+        && (b[0] != b'2' || b[1] <= b'3')
+        && b[2] == b':'
+        && b[3].is_ascii_digit()
+        && b[3] <= b'5'
+        && b[4].is_ascii_digit()
+}
+
+/// A preferência serve para a agenda?
+pub fn valid(v: &Value) -> bool {
+    if !chaves_exatas(v, &["enabled", "ranges"]) {
+        return false;
+    }
+    if !v.get("enabled").map(js_truthy_valid_bool).unwrap_or(false) {
+        return false;
+    }
+    let Some(ranges) = v.get("ranges").and_then(Value::as_array) else { return false };
+    if ranges.len() > LIMIT || (v.get("enabled") == Some(&Value::Bool(true)) && ranges.is_empty()) {
+        return false;
+    }
+    ranges.iter().all(|r| {
+        chaves_exatas(r, &["days", "start", "end"])
+            && r.get("days").and_then(Value::as_array).map(|days| {
+                days.len() >= 1
+                    && days.len() <= 7
+                    && days.iter().all(|d| d.as_i64().map(|n| (0..=6).contains(&n)).unwrap_or(false))
+                    && {
+                        let mut vistos: Vec<i64> = Vec::new();
+                        days.iter().all(|d| {
+                            let n = d.as_i64().unwrap();
+                            if vistos.contains(&n) { false } else { vistos.push(n); true }
+                        })
+                    }
+            }).unwrap_or(false)
+            && relogio(r.get("start").unwrap_or(&Value::Null))
+            && relogio(r.get("end").unwrap_or(&Value::Null))
+            && r.get("start") != r.get("end")
+    })
+}
+
+fn js_truthy_valid_bool(v: &Value) -> bool {
+    matches!(v, Value::Bool(_))
+}
+
+fn desligado() -> Value {
+    json!({ "enabled": false, "ranges": [] })
+}
+
+/// Lista das quatro agendas: só entra a que for válida; o resto vira desligado.
+pub fn normalize(list: &Value) -> Vec<Value> {
+    let Some(items) = list.as_array() else {
+        return (0..4).map(|_| desligado()).collect();
+    };
+    (0..4)
+        .map(|i| {
+            match items.get(i) {
+                Some(item) if items.len() == 4 && valid(item) => item.clone(),
+                _ => desligado(),
+            }
+        })
+        .collect()
+}
+
+/// O instante local (dia 0=domingo, hora, minuto) está dentro de alguma faixa?
+pub fn inside(pref: &Value, wd: u32, h: u32, m: u32) -> bool {
+    let at = format!("{:02}:{:02}", h, m);
+    let day = wd as i32;
+    let Some(ranges) = pref.get("ranges").and_then(Value::as_array) else { return false };
+    ranges.iter().any(|r| {
+        let days = r.get("days").and_then(Value::as_array);
+        let start = r.get("start").and_then(Value::as_str);
+        let end = r.get("end").and_then(Value::as_str);
+        let (Some(days), (Some(start), Some(end))) = (days, (start, end)) else { return false };
+        let tem = |d: i32| days.iter().any(|x| x.as_i64() == Some(d as i64));
+        if start < end {
+            tem(day) && start <= at.as_str() && at.as_str() < end
+        } else {
+            (tem(day) && start <= at.as_str()) || (tem((day + 6) % 7) && at.as_str() < end)
+        }
+    })
+}
+
+/// Lê o marcador de número da fixture ("NaN"/"Infinity"/"-Infinity") ou o número JSON.
+fn num_de(v: &Value) -> f64 {
+    match v {
+        Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
+        Value::String(s) => match s.as_str() {
+            "NaN" => f64::NAN,
+            "Infinity" => f64::INFINITY,
+            "-Infinity" => f64::NEG_INFINITY,
+            outro => outro.parse().unwrap_or(f64::NAN),
+        },
+        _ => f64::NAN,
+    }
+}
+
+/// A decisão da agenda. Err replica o TypeError que o JS lança (data nula passa da guarda e quebra no inside).
+pub fn decision(
+    pref: &Value,
+    date: &Value,
+    mono: &Value,
+    until: &Value,
+    locked: bool,
+    manual: bool,
+    awake: bool,
+    busy: bool,
+) -> Result<Option<Value>, String> {
+    if locked || !manual {
+        return Ok(None);
+    }
+    // +date: Date vira timestamp; null vira 0 (passa da guarda e lança dentro de inside);
+    // qualquer outro não-objeto vira NaN (guarda segura).
+    match date {
+        Value::Object(mapa) if mapa.contains_key("wd") => {} // data de verdade
+        Value::Object(_) => return Ok(None), // objeto qualquer: +objeto = NaN no JS
+        Value::Null => return Err("TypeError".into()), // +null = 0 passa da guarda e lança no inside
+        _ => return Ok(None),
+    }
+    let mono_n = num_de(mono);
+    if !mono_n.is_finite() || mono_n < num_de(until) {
+        return Ok(None);
+    }
+    let wanted = !js_truthy(&pref.get("enabled").cloned().unwrap_or(Value::Null))
+        || inside(pref, date.get("wd").and_then(Value::as_u64).unwrap_or(0) as u32,
+            date.get("h").and_then(Value::as_u64).unwrap_or(0) as u32,
+            date.get("m").and_then(Value::as_u64).unwrap_or(0) as u32);
+    if awake == wanted {
+        return Ok(None);
+    }
+    if !wanted && busy {
+        return Ok(Some(json!({ "action": "defer", "until": num_json(mono_n + 15.0 * MINUTE) })));
+    }
+    Ok(Some(json!({
+        "action": if wanted { "wake" } else { "sleep" },
+        "until": num_json(mono_n + 5.0 * MINUTE)
+    })))
+}
+
+fn num_json(x: f64) -> Value {
+    if x.fract() == 0.0 && x.abs() < 9.0e15 {
+        serde_json::Number::from(x as i64).into()
+    } else {
+        serde_json::Number::from_f64(x).into()
+    }
+}
