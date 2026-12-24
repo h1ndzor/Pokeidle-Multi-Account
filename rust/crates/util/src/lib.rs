@@ -12,3 +12,4 @@ pub mod light_mode;
 pub mod appearance;
 pub mod update_channel;
 pub mod hidden_economy;
+pub mod performance_profiles;
