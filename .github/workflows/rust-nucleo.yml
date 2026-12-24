@@ -2,7 +2,6 @@
 name: Rust núcleo
 
 on:
-  workflow_dispatch:
   push:
     branches: ['exp/rust-*']
 
