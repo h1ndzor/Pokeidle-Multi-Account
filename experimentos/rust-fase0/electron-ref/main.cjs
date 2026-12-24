@@ -84,13 +84,19 @@ function registrar(cdp, conta, metodo, p) {
   if (recebido) { cdp.recebidosJogo++; if (!cdp.amostra) cdp.amostra = carga.slice(0, 60); } else cdp.enviadosJogo++;
 }
 
+// Uma WebContentsView que nunca navegou não tem renderer: no Electron 44 o debugger.sendCommand fica sem resposta para
+// sempre (o roteiro parava em Network.enable da conta 1 e só o vigia encerrava, com código 3). Por isso a view carrega
+// about:blank antes (sem rede, sem script da conta) e todo comando CDP tem prazo: se falhar, vira erro registrado na conta.
+const CDP_MS = 10000;
+const cdpComando = (dbg, metodo, p) => comPrazo(dbg.sendCommand(metodo, p), CDP_MS, `${metodo} sem resposta em ${CDP_MS / 1000} s`);
 async function preparar(wc, cdp, conta) {
+  await comPrazo(wc.loadURL('about:blank'), CDP_MS, 'about:blank não carregou');
   const dbg = wc.debugger;
   dbg.attach('1.3');
   dbg.on('message', (_e, metodo, p) => registrar(cdp, conta, metodo, p));
-  await dbg.sendCommand('Network.enable', { maxTotalBufferSize: 1048576, maxResourceBufferSize: 262144, maxPostDataSize: 0 });
-  await dbg.sendCommand('Page.enable');
-  await dbg.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: INJETADO });
+  await cdpComando(dbg, 'Network.enable', { maxTotalBufferSize: 1048576, maxResourceBufferSize: 262144, maxPostDataSize: 0 });
+  await cdpComando(dbg, 'Page.enable');
+  await cdpComando(dbg, 'Page.addScriptToEvaluateOnNewDocument', { source: INJETADO });
 }
 
 async function cockpit(i, id) {
