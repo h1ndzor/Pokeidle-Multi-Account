@@ -22,6 +22,22 @@ const urls = [
   'https://pokeidle.io%2Eio/', 'https://pokeidle.io%%2F', '', 'x', 'http://', 'https://', 'https://:443/',
   '://x', '1https://pokeidle.io', 'https;://x', 'javascript:alert(1)', 'mailto:x', 'pokeidle.io',
   'https://pokeidle.io/a b', 'HTTPS://POKEIDLE.IO', 'hTtPs://PoKeIdLe.iO/x', 'https://pokeidle.io.',
+  // Percentual malformado e residual no host (o JS lança; regressão do bloqueador de 24/12).
+  'https://%.pokeidle.io/', 'https://%01.pokeidle.io/', 'https://%z.pokeidle.io/', 'https://%0.pokeidle.io/',
+  'https://a%.pokeidle.io/', 'https://pokeidle.io%%2F', 'https://pokeidle.io%25', 'https://%2525pokeidle.io/',
+  // Controles decodificados no host (o JS lança).
+  'https://\u0001.pokeidle.io/', 'https://%1F.pokeidle.io/', 'https://%7F.pokeidle.io/', 'https://%0A.pokeidle.io/',
+  'https://%00pokeidle.io/', 'https://pokeid\u0000le.io/',
+  // Byte que não é UTF-8 no host (o JS lança).
+  'https://%FFpokeidle.io/', 'https://%80.pokeidle.io/',
+  // Percent-decode legítimo e IDNA (o JS lê; hostname igual nos dois lados).
+  'https://%2E.pokeidle.io/', 'https://%C3%BC.pokeidle.io/', 'https://bücher.pokeidle.io/',
+  'https://BÜCHER.pokeidle.io/', 'https://pokeidle。io/', 'https://｡pokeidle.io/', 'https://ⅳ.pokeidle.io/',
+  'https://xn--bcher-kva.pokeidle.io/', 'https://xn--80ak6aa92e.pokeidle.io/',
+  // IPv4/IPv6 com a mesma conta do JS.
+  'https://0x7f.1/', 'https://2130706433/', 'https://0x7f000001/', 'https://999.1/', 'https://pokeidle.io.1/',
+  // Espaço nas pontas é podado; espaço no meio do host é proibido.
+  'https:// pokeidle.io/', 'https://pokeidle.io /',
   null, 42, true, {}, [], undefined, ['https://pokeidle.io']
 ];
 const cases = [];

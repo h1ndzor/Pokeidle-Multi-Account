@@ -12,7 +12,15 @@ const urls = [
   'https://evil.twitch.tv.evil.com/', 'https://twitch.tv:443/', 'https://twitch.tv.evil.com/',
   'https://google.com/', 'https://sup pilho.com/', 'https://[::1]/', 'https://pokeidle.io.',
   '', 'x', 'http://x/', 'javascript:alert(1)', 'https://pokeidle%2Eio/', null, 42, {}, undefined,
-  ' https://twitch.tv ', 'https://twitch.tv/e', 'https://www.twitch.tv./'
+  ' https://twitch.tv ', 'https://twitch.tv/e', 'https://www.twitch.tv./',
+  // Percentual malformado/residual e controles decodificados (o JS lança; regressão de 24/12).
+  'https://%.pokeidle.io/', 'https://%01.pokeidle.io/', 'https://pokeidle.io%2F',
+  'https://\u0001.pokeidle.io/', 'https://%7F.pokeidle.io/', 'https://%FFpokeidle.io/',
+  'https://pokeid\u0000le.io/', 'https://%25pokeidle.io/',
+  // Percent-decode legítimo e IDNA (hostname igual nos dois lados).
+  'https://%2E.pokeidle.io/', 'https://%C3%BC.pokeidle.io/', 'https://bücher.pokeidle.io/',
+  'https://pokeidle。io/', 'https://xn--bcher-kva.pokeidle.io/', 'https://0x7f.1/',
+  'https://dis\uFF43ord.com/', 'https://discord。com/', 'https://twit\uFF43h.tv/'
 ];
 const loginCases = urls.map(url => ({ url: url === undefined ? NULO : url, saida: loginURL(url) }));
 const accountCases = urls.map(url => ({ url: url === undefined ? NULO : url, saida: accountURL(url) }));
@@ -67,7 +75,11 @@ const combinacoes = [
   { locked: false, strict: false, external: true }, { locked: false, strict: true, external: true },
   { locked: true, strict: false, external: true }
 ];
-const alvos = ['https://pokeidle.io/x', 'https://evil.com/x', 'https://twitch.tv/x', 'https://idlehub.com/vote', 'https://user@pokeidle.io/', 'x', 'https://pokeidle.io:443/x'];
+const alvos = ['https://pokeidle.io/x', 'https://evil.com/x', 'https://twitch.tv/x', 'https://idlehub.com/vote', 'https://user@pokeidle.io/', 'x', 'https://pokeidle.io:443/x',
+  // Percentual malformado/residual, controles decodificados e IDNA nas decisões de navegação.
+  'https://%.pokeidle.io/x', 'https://%01.pokeidle.io/x', 'https://bücher.pokeidle.io/x',
+  'https://pokeidle。io/x', 'https://%2E.pokeidle.io/x', 'https://%7F.pokeidle.io/x',
+  'https://twit\uFF43h.tv/x', 'https://dis\uFF43ord.com/x'];
 const frames = [true, false, undefined];
 for (const comb of combinacoes) for (const alvo of alvos) for (const mf of frames) {
   const urlEvento = mf === undefined ? undefined : alvo;
