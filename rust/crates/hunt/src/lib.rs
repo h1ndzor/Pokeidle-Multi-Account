@@ -5,6 +5,7 @@
 //! `src/auto-hunt.js`. O relógio entra por parâmetro e os estados são
 //! `serde_json::Value` (JSON puro), como no app.
 
+pub mod evento;
 pub mod ranking;
 
 mod js;

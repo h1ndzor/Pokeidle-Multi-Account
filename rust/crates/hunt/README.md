@@ -53,3 +53,11 @@ Porta de `src/hunt-ranking.js`. `normalizar_ranking` devolve `Vec<Value>`;
 `melhor_por`, `melhor_outland` e `eh_outland` reproduzem os apelidos, o corte
 de 500 linhas, a deduplicação por slug, os limites de número e o desempate.
 `campos()` expõe o mapa de apelidos `CAMPOS` como JSON.
+
+### `evento`
+
+Porta de `src/hunt-evento.js`. As duas expressões regulares de bônus (número
+antes do `%` ou tipo antes do número), o marcador `evento\s*!`, o limite de 500
+unidades do texto e o relógio `H:MM:SS`/`MM:SS` (máximo 32 caracteres, teto de
+7 dias) são feitos à mão, sem crate de regex. Retorna sempre o objeto
+`{ ativo, bonusXp, bonusFarm, bonusShiny, restaSegundos }`.
