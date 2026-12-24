@@ -23,22 +23,43 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Baixar Blood 0.0.21 conferindo SHA256SUMS.txt
+      - name: Baixar Blood 0.0.21 conferindo SHA-256 fixado
         shell: bash
         run: |
           set -euo pipefail
           ver=0.0.21
-          base="https://github.com/anomalyco/blood/releases/download/v${ver}"
+          # SHA-256 de blood-0.0.21-linux-x86_64.tar.gz, IGUAL ao SHA256SUMS.txt
+          # publicado no release v0.0.21 (imutável), conferido por GET público em
+          # 2026-12-24 por três vias independentes: o arquivo de somas, o campo
+          # digest da API de assets e o sha256sum de um download próprio. O tar
+          # traz os binários 'blood' e 'blood-dev' na RAIZ, sem diretório pai.
+          # O valor fixado é o que manda: somas baixadas do mesmo release não
+          # protegem contra substituição conjunta.
+          esperado=d04da5052614a835d88a8b8f8e6a49d1a0351bdb8d20b0428f71d397247ab53c
           dir="$RUNNER_TEMP/blood"
           mkdir -p "$dir"
-          curl -fsSL "$base/blood-${ver}-linux-x86_64.tar.gz" -o "$dir/blood.tar.gz"
-          curl -fsSL "$base/SHA256SUMS.txt" -o "$dir/SHA256SUMS.txt"
-          grep "  blood-${ver}-linux-x86_64.tar.gz\$" "$dir/SHA256SUMS.txt" > "$dir/conferencia.sha256"
-          (cd "$dir" && sha256sum -c conferencia.sha256)
+          curl -fsSL "https://github.com/anomalyco/blood/releases/download/v${ver}/blood-${ver}-linux-x86_64.tar.gz" -o "$dir/blood.tar.gz"
+          obtido=$(sha256sum "$dir/blood.tar.gz" | cut -d ' ' -f1)
+          if [ "$obtido" != "$esperado" ]; then
+            echo "::error::SHA-256 do blood.tar.gz difere do fixado no workflow (esperado ${esperado}, obtido ${obtido})"
+            exit 1
+          fi
           mkdir -p "$dir/instalado"
           tar -xzf "$dir/blood.tar.gz" -C "$dir/instalado"
           test -x "$dir/instalado/blood"
           echo "$dir/instalado" >> "$GITHUB_PATH"
+
+      - name: Regenerar paridade e comparar com o versionado
+        shell: bash
+        run: |
+          set -euo pipefail
+          node experimentos/blood/gerar-paridade.cjs
+          # git diff --quiet só devolve código de saída: nada do conteúdo dos
+          # gerados vai para a saída do runner.
+          if ! git diff --quiet -- experimentos/blood/fixturas.blood experimentos/blood/paridade_tests.blood; then
+            echo "::error::Paridade regenerada difere dos arquivos versionados; rode node experimentos/blood/gerar-paridade.cjs e commite o resultado."
+            exit 1
+          fi
 
       - name: blood test
         shell: bash
@@ -48,7 +69,6 @@ jobs:
           log="$RUNNER_TEMP/blood-test.log"
           status=0
           blood test > "$log" 2>&1 || status=$?
-          tail -40 "$log"
           if (( status == 0 )); then
             echo "::notice::blood test passou em experimentos/blood (piloto experimental)."
           else
@@ -66,7 +86,6 @@ jobs:
           log="$RUNNER_TEMP/blood-check.log"
           status=0
           blood check > "$log" 2>&1 || status=$?
-          tail -40 "$log"
           if (( status == 0 )); then
             echo "::notice::blood check passou em experimentos/blood (piloto experimental)."
           else

@@ -45,3 +45,18 @@ test "eh_outland reconhece outland e outland-N e recusa outras regioes" {
         assert false
     }
 }
+
+// Divergência conhecida, documentada no README (item 6): nível TEXTUAL com
+// parte fracionária não toda zero é aceito pelo JS quando Number() arredonda
+// para inteiro seguro ("1.00000000000000001" vira 1 e a linha é mantida),
+// mas a porta RECUSA (inteiro_do_corpo exige só zeros após o ponto) e
+// descarta a linha. O controle "1.0" (só zeros) passa igual nos dois lados.
+// Aqui se afirma o comportamento DA PORTA; o JS diverge nesse caso exato.
+test "nivel textual com fracionaria nao zero diverge do js e descarta" {
+    let texto = "[{\"regiao\":\"outland\",\"slug\":\"ok\",\"nivel\":\"1.0\",\"liberada\":true},{\"regiao\":\"outland\",\"slug\":\"diverge\",\"nivel\":\"1.00000000000000001\",\"liberada\":true}]"
+    let saida = normalizar_ranking(std.json.Value.parse(texto)?, campos_padrao())
+    assert saida.len() == 1
+    let l = saida.get_cloned(0)?
+    assert l.slug == "ok"
+    assert l.nivel == 1
+}

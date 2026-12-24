@@ -26,8 +26,11 @@ Rodar os testes (requer Blood 0.0.21 instalado):
     blood check
 
 No CI (`.github/workflows/blood-piloto.yml`, só em push de `exp/blood-*`) o
-Blood 0.0.21 é baixado do release oficial com `SHA256SUMS.txt` conferido e os
-dois comandos rodam no `ubuntu-24.04`; erros e resumo são publicados como
+Blood 0.0.21 é baixado do release oficial e só segue adiante se o SHA-256 do
+arquivo baixado for IGUAL ao valor fixado no workflow (validado contra o
+`SHA256SUMS.txt` do release, que é imutável). Antes dos testes, a paridade é
+REGENERADA com o JS original e comparada com os arquivos versionados. Os dois
+comandos rodam no `ubuntu-24.04`; erros e resumo são publicados como
 anotações (`::error::` / `::notice::`), porque os logs completos exigem login.
 
 ## Diferências conhecidas (fora dos casos de teste)
@@ -50,3 +53,10 @@ estas ressalvas teóricas:
    ausente e vazio — os efeitos práticos — estão cobertos.
 5. `Infinity`/`NaN` não existem em JSON; via round-trip viram nulo/ausente e
    ambos os lados concordam.
+6. **Inteiro textual com fração não toda zero**: o `Number()` do JS arredonda
+   o texto para o double mais próximo — `"1.00000000000000001"` vira `1` e a
+   linha é MANTIDA. A porta exige só zeros depois do ponto
+   (`inteiro_do_corpo`) e DESCARTA a linha nesse caso. O comportamento da
+   porta está fixado em `hunt_ranking_tests.blood`; dados reais do app não
+   passam por aqui, porque `JSON.stringify` num campo inteiro nunca produz
+   texto com ponto.

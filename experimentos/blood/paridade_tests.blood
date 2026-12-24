@@ -1307,4 +1307,3 @@ test "caso 29 - duplicadas em massa com corte" {
     assert l250.liberada
     assert !l250.inviavel
 }
-

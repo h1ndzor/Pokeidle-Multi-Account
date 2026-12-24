@@ -333,6 +333,12 @@ for (const c of CASOS) {
 
 // ---------- emissão dos arquivos ----------
 
+// Grava com exatamente um '\n' no fim do arquivo — sem linha em branco
+// extra no EOF (git diff --check reprova linha vazia nova no fim).
+function gravar(arquivo, linhas) {
+  fs.writeFileSync(path.join(__dirname, arquivo), (linhas.join('\n') + '\n').replace(/\n+$/, '\n'));
+}
+
 const cabFix = [
   '// GERADO por experimentos/blood/gerar-paridade.cjs - não editar à mão.',
   '// Entradas sintéticas (JSON) do piloto; as saídas esperadas estão nos testes',
@@ -352,7 +358,7 @@ for (const par of fixExtras) {
   const id = par[0].slice(3);
   linhasFix.push('pub const V' + id + ': str = "' + esc(par[1]) + '"');
 }
-fs.writeFileSync(path.join(__dirname, 'fixturas.blood'), linhasFix.join('\n') + '\n');
+gravar('fixturas.blood', linhasFix);
 
 const cabTest = [
   '// GERADO por experimentos/blood/gerar-paridade.cjs - não editar à mão.',
@@ -371,7 +377,7 @@ const cabTest = [
 ];
 const linhasTest = [...cabTest];
 for (const b of BLOCOS) linhasTest.push(...b.l);
-fs.writeFileSync(path.join(__dirname, 'paridade_tests.blood'), linhasTest.join('\n') + '\n');
+gravar('paridade_tests.blood', linhasTest);
 
 let totalAsserts = 0;
 for (const l of linhasTest) if (l.trim().startsWith('assert ')) totalAsserts++;
