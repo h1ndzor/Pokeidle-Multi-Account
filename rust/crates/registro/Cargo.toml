@@ -1,0 +1,10 @@
+[package]
+name = "registro"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+# `float_roundtrip` faz o serde_json ler decimais como o `JSON.parse` (sem dependência nova).
+serde_json = { workspace = true, features = ["float_roundtrip"] }

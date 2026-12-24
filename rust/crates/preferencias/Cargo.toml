@@ -1,0 +1,10 @@
+[package]
+name = "preferencias"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+kick = { path = "../kick" }
+registro = { path = "../registro" }
+serde_json.workspace = true
