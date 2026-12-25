@@ -98,6 +98,36 @@ fn manifesto_que_so_o_js_le_e_recusado() {
     }
 }
 
+fn ler_manifesto_com_chave_repetida(extra: &str) -> Result<Js, Erro> {
+    let texto = format!(r#"{{"manifest_version":3,"name":"Rotom Sniper","version":"1.0","x":{extra},"x":1}}"#);
+    let arvore = Js::Arr(vec![
+        Js::Arr(vec!["/".into(), Js::obj([("t", "d".into())])]),
+        Js::Arr(vec!["/r".into(), Js::obj([("t", "d".into())])]),
+        Js::Arr(vec!["/r/manifest.json".into(), Js::obj([("t", "f".into()), ("c", texto.as_str().into())])]),
+    ]);
+    read("/r", Posix, &mut DiscoFalso::novo(Posix, &arvore, None))
+}
+
+/// O valor inválido de uma chave repetida não pode desaparecer antes do corte estrito:
+/// a versão aprovada (leitor `serde_json`) recusa o texto inteiro, mesmo que o último
+/// valor da chave repetida seja válido. O `Js::parse` atual guarda só o último valor.
+#[test]
+fn numero_nao_finito_sob_chave_repetida_e_recusado() {
+    assert!(ler_manifesto_com_chave_repetida("1").is_ok());
+    assert_eq!(ler_manifesto_com_chave_repetida("1e400"), Err(Erro::Invalida));
+}
+
+#[test]
+fn surrogate_solto_sob_chave_repetida_e_recusado() {
+    assert_eq!(ler_manifesto_com_chave_repetida(r#""\ud800""#), Err(Erro::Invalida));
+}
+
+#[test]
+fn fundo_alem_do_limite_sob_chave_repetida_e_recusado() {
+    let fundo = "[".repeat(200) + &"]".repeat(200);
+    assert_eq!(ler_manifesto_com_chave_repetida(&fundo), Err(Erro::Invalida));
+}
+
 /// A borda do corte estrito é a do leitor antigo (recusa no 128º contêiner):
 /// objeto raiz + 126 arranjos passam; um arranjo a mais recusa. O `JSON.parse` do
 /// JS lê os dois; aqui é recusa, nunca leitura diferente.

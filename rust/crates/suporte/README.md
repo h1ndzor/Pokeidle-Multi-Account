@@ -36,8 +36,8 @@ Fixtures: `node tests/gerar-<modulo>.cjs` roda o JS original com dados inventado
   preparado) e depois dela; o original confere só ao copiar. Troca de outro arquivo que não o manifesto não é percebida.
 - **Extensões, chave pública.** O Node aceita qualquer chave que o OpenSSL leia. Aqui só RSA na forma que o Chromium gera, ou
   P-256. Ed25519, P-384, RSA-PSS e DER fora do padrão são recusados. Nunca o contrário.
-- **Extensões, manifesto.** Lido com `serde_json`: número que estoura (`1e400`), metade de par substituto e aninhamento acima de
-  128 são recusados.
+- **Extensões, manifesto.** O texto inteiro é conferido com `serde_json` antes de virar árvore: número que estoura (`1e400`),
+  metade de par substituto e aninhamento acima de 128 são recusados, inclusive valor inválido escondido por chave repetida.
 - **Erros sem caminho.** O JS repassa o texto do sistema (`ENOENT ... C:\Users\...`). Aqui a mensagem é fixa.
 - **Relatório de problema.** O original deixa passar o nome da pasta do usuário, **inclusive em `C:\Users`**, quando a linha tem duas
   pastas (`C:\Users\Public e C:\Users\Ana\x`: a primeira leva junto o começo da segunda) ou barras dobradas (texto em JSON). Fora de

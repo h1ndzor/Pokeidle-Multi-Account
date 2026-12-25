@@ -152,7 +152,9 @@ fn versao(v: &str) -> bool {
 /// o próprio leitor já recusa). O corte do leitor estrito antigo volta aqui, por
 /// cima da árvore lida: número não finito e contêiner do 128º em diante recusam
 /// (borda do serde_json 1.0.157, que o aprovado usava; só contêiner conta nível,
-/// folha nenhuma é recusada por fundura).
+/// folha nenhuma é recusada por fundura). Em `read` o texto integral já passou
+/// pelo `serde_json`, que enxerga também o valor inválido sob chave repetida
+/// antes de o `Js::parse` guardar só o último; isto defende a árvore entregue.
 fn estrito(v: &Js, nivel: usize) -> Result<(), Erro> {
     match v {
         Js::Num(n) if !n.is_finite() => Err(Erro::Invalida),
@@ -180,7 +182,13 @@ pub fn read(dir: &str, estilo: Estilo, disco: &mut dyn Disco) -> Result<Js, Erro
     let bytes = disco.ler(&caminho, MIB)?;
     check(bytes.len() as u64 <= MIB)?;
     let texto = String::from_utf8_lossy(&bytes);
-    let m = Js::parse(texto.strip_prefix('\u{feff}').unwrap_or(&texto)).map_err(|_| Erro::Invalida)?;
+    let texto = texto.strip_prefix('\u{feff}').unwrap_or(&texto);
+    // A versão aprovada lia o manifesto com o `serde_json`, que confere o texto
+    // inteiro: valor inválido sob chave repetida recusa antes de a chave ser
+    // substituída. O `Js::parse` novo guarda só o último valor da chave repetida,
+    // então a validação estrita do texto integral vem primeiro.
+    serde_json::from_str::<serde_json::Value>(texto).map_err(|_| Erro::Invalida)?;
+    let m = Js::parse(texto).map_err(|_| Erro::Invalida)?;
     estrito(&m, 1)?;
     conferir_manifesto(&m)?;
     Ok(m)
