@@ -1,0 +1,27 @@
+[package]
+name = "teste-rust-real"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "App de TESTE (experimental): PokeIdle Multi em Rust + Tauri 2, com o jogo real, para o Yuri conferir no Windows"
+
+[build-dependencies]
+tauri-build = { version = "=2.8.1", features = [] }
+
+[dependencies]
+nucleo-real = { path = "../nucleo" }
+# "unstable" libera várias webviews numa janela (Window::add_child), como as 4 contas do app.
+tauri = { version = "=2.13.1", features = ["unstable"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+# Mesmas versões que o tauri 2.13.1 usa por dentro (ver Cargo.lock), para os tipos COM baterem.
+webview2-com = "=0.39.1"
+windows = { version = "=0.62.2", features = [
+  "Win32_Foundation", "Win32_Security", "Win32_System_Com", "Win32_System_ProcessStatus",
+  "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_Shell_Common",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+codegen-units = 4

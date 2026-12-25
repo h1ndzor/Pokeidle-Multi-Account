@@ -1,0 +1,8 @@
+{
+  "productName": "teste-rust-real",
+  "version": "0.0.1",
+  "identifier": "io.pokeidle.teste-rust-real",
+  "build": { "frontendDist": "dist-vazio", "windows": { "staticVCRuntime": true } },
+  "app": { "windows": [], "withGlobalTauri": false, "security": { "csp": null, "capabilities": [] } },
+  "bundle": { "active": false, "icon": ["icons/icon.png", "icons/icon.ico"] }
+}
