@@ -633,6 +633,8 @@ impl<R: Relogio, C: Cripto, A: Auditoria> MobileAuth<R, C, A> {
     }
 }
 
+/// `crypto.timingSafeEqual` (os tamanhos já foram conferidos antes): comparação sem atalho, do `subtle`.
 fn constant_eq(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+    use subtle::ConstantTimeEq;
+    a.len() == b.len() && bool::from(a.ct_eq(b))
 }

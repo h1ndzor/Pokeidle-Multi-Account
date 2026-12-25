@@ -1,6 +1,7 @@
 mod comum;
 
 use comum::{hex, same};
+use remoto::cripto::CriptoReal;
 use remoto::mobile_auth::*;
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -37,7 +38,10 @@ impl Relogio for Relogio_ {
 }
 
 /// Repete as chamadas reais de `node:crypto` gravadas pelo gerador. Chamada que o JS não fez: pânico.
+/// Com `real`, quem decide chave, hash e assinatura é a `CriptoReal` (RustCrypto), e cada resultado
+/// tem de ser igual ao gravado do Node; só os sorteios continuam vindo da gravação.
 struct Gravada {
+    real: bool,
     pubs: Value,
     hashes: Value,
     verifies: Value,
@@ -46,22 +50,37 @@ struct Gravada {
 }
 
 impl Cripto for Gravada {
-    type Chave = String;
-    fn chave_p256(&mut self, der: &[u8]) -> Option<String> {
+    type Chave = (String, Option<p256::ecdsa::VerifyingKey>);
+    fn chave_p256(&mut self, der: &[u8]) -> Option<Self::Chave> {
         let id = hexs(der);
         let info = self.pubs.get(&id).unwrap_or_else(|| panic!("createPublicKey que o JS não fez: {id}"));
-        (info["ok"] == true && info["type"] == "ec" && info["curve"] == "prime256v1").then_some(id)
+        let node = info["ok"] == true && info["type"] == "ec" && info["curve"] == "prime256v1";
+        if !self.real {
+            return node.then_some((id, None));
+        }
+        let real = CriptoReal.chave_p256(der);
+        assert_eq!(real.is_some(), node, "chave {id}");
+        real.map(|k| (id, Some(k)))
     }
     fn sha256(&mut self, dados: &[u8]) -> [u8; 32] {
-        let h = self.hashes[hexs(dados)].as_str().expect("sha256 gravado");
-        hex(h).try_into().unwrap()
+        let h: [u8; 32] = hex(self.hashes[hexs(dados)].as_str().expect("sha256 gravado")).try_into().unwrap();
+        if !self.real {
+            return h;
+        }
+        let real = CriptoReal.sha256(dados);
+        assert_eq!(real, h);
+        real
     }
-    fn verificar(&mut self, chave: &String, mensagem: &[u8], assinatura: &[u8]) -> Result<bool, ()> {
-        let id = format!("{chave}|{}|{}", hexs(mensagem), hexs(assinatura));
-        match self.verifies.get(&id).unwrap_or_else(|| panic!("crypto.verify que o JS não fez: {id}")) {
+    fn verificar(&mut self, chave: &Self::Chave, mensagem: &[u8], assinatura: &[u8]) -> Result<bool, ()> {
+        let id = format!("{}|{}|{}", chave.0, hexs(mensagem), hexs(assinatura));
+        let node = match self.verifies.get(&id).unwrap_or_else(|| panic!("crypto.verify que o JS não fez: {id}")) {
             Value::Bool(b) => Ok(*b),
             _ => Err(()),
-        }
+        };
+        let Some(k) = &chave.1 else { return node };
+        let real = CriptoReal.verificar(k, mensagem, assinatura);
+        assert_eq!(real, node, "verify {id}");
+        real
     }
     fn inteiro_aleatorio(&mut self, limite: u32) -> u64 {
         let r = self.rints.pop_front().expect("randomInt a mais");
@@ -118,9 +137,24 @@ fn roteiros_iguais_ao_original() {
     let scenarios = f["scenarios"].as_array().unwrap();
     assert!(scenarios.len() >= 20);
     for sc in scenarios {
-        let (got, want) = rodar(&f, sc);
+        let (got, want) = rodar(&f, sc, false);
         assert!(same(&got, &want), "roteiro {}\nRust {got}\nJS   {want}", sc["script"]);
     }
+}
+
+/// Os mesmos roteiros com a cripto de produção (`CriptoReal`) decidindo chaves, hashes e assinaturas.
+#[test]
+fn roteiros_iguais_com_cripto_real() {
+    let f = fixture();
+    let scenarios = f["scenarios"].as_array().unwrap();
+    assert_eq!(scenarios.len(), 23);
+    for sc in scenarios {
+        let (got, want) = rodar(&f, sc, true);
+        assert!(same(&got, &want), "roteiro {}\nRust {got}\nJS   {want}", sc["script"]);
+    }
+    // A gravação do Node tem verificações aceitas e recusadas; todas passaram pela `CriptoReal`.
+    let v = f["verifyTable"].as_object().unwrap();
+    assert!(v.values().any(|x| x == true) && v.values().any(|x| x == false));
 }
 
 /// O sorteio pode repetir o nonce de um desafio ainda ativo (o contrato de `Cripto` não garante
@@ -132,8 +166,10 @@ fn nonce_repetido_consumido_uma_vez() {
     let sc = f["scenarios"].as_array().unwrap().iter().find(|s| s["nome"] == "nonce-repetido").expect("roteiro do nonce repetido");
     let sorteios: Vec<&Value> = sc["bytes"].as_array().unwrap().iter().filter(|b| b[0] == 32).collect();
     assert_eq!(sorteios[0], sorteios[1], "o gerador tem de repetir o nonce");
-    let (got, want) = rodar(&f, sc);
+    let (got, want) = rodar(&f, sc, false);
     assert!(same(&got, &want), "Rust {got}\nJS   {want}");
+    let (real, _) = rodar(&f, sc, true);
+    assert!(same(&real, &want), "cripto real: Rust {real}\nJS   {want}");
     let passos: Vec<(String, Value)> = got
         .as_array()
         .unwrap()
@@ -152,12 +188,13 @@ fn nonce_repetido_consumido_uma_vez() {
 }
 
 /// Roda um roteiro gravado e devolve (registro do Rust, registro esperado do JS).
-fn rodar(f: &Value, sc: &Value) -> (Value, Value) {
+fn rodar(f: &Value, sc: &Value, real: bool) -> (Value, Value) {
     let origin = f["origin"].as_str().unwrap();
     {
         let clock = Rc::new(RefCell::new(Clock { wall: 1_000_000.0, mono: 500.0, ..Default::default() }));
         let log = Rc::new(RefCell::new(Vec::new()));
         let cripto = Gravada {
+            real,
             pubs: f["pubTable"].clone(),
             hashes: f["hashTable"].clone(),
             verifies: f["verifyTable"].clone(),

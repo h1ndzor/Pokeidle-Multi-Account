@@ -1,6 +1,8 @@
 //! Alertas remotos e acesso pelo celular: as partes puras de `src/remote-alerts.js`,
 //! `src/mobile-auth.js` (com a leitura do corpo de `src/mobile-server.js`) e `src/mobile-snapshot.js`.
 //! Rede, cripto, relógio e preferências entram por trait; nada aqui abre conexão nem arquivo.
+//! A cripto de produção é [`cripto::CriptoReal`] (RustCrypto); o único acesso ao sistema é o sorteio.
+pub mod cripto;
 pub mod js;
 pub mod jsjson;
 pub mod jsurl;
