@@ -3,3 +3,4 @@
 pub mod js;
 pub mod endereco;
 pub mod twitch_farm;
+pub mod twitch_runner;
