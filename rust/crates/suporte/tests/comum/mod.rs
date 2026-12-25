@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 use registro::js::Js;
+use suporte::process_usage::Metrica;
 use suporte::Log;
 
 /// Chamadas ao registro, no formato `[nível, origem, texto]` das fixtures.
@@ -36,4 +37,13 @@ pub fn num(v: &Js, chave: &str) -> f64 {
 
 pub fn txt<'a>(v: &'a Js, chave: &str) -> &'a str {
     v.get(chave).and_then(Js::as_str).unwrap_or_else(|| panic!("falta o texto {chave}"))
+}
+
+pub fn metrica(m: &Js) -> Metrica {
+    let dentro = |a: &str, b: &str| m.get(a).and_then(|v| v.get(b)).and_then(Js::as_num);
+    Metrica { pid: num(m, "pid") as i64, criacao: num(m, "creationTime"), cpu: dentro("cpu", "percentCPUUsage").unwrap_or(0.0), memoria_kb: dentro("memory", "workingSetSize") }
+}
+
+pub fn opcional(v: Option<f64>) -> Js {
+    v.map_or(Js::Null, Js::from)
 }
