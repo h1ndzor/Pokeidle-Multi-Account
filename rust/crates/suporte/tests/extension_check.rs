@@ -1,0 +1,80 @@
+mod comum;
+#[path = "comum/disco.rs"]
+mod disco;
+use comum::*;
+use disco::DiscoFalso;
+use registro::js::Js;
+use suporte::caminho::Estilo::{Posix, Windows};
+use suporte::extension_check::*;
+
+fn fixture() -> Js {
+    Js::parse(include_str!("fixtures/extension_check.json")).unwrap()
+}
+
+fn sim(c: &Js) -> bool {
+    c.get("sai") == Some(&Js::Bool(true))
+}
+
+#[test]
+fn caminhos_e_pastas_como_no_js() {
+    let f = fixture();
+    for c in casos(&f, "locais") {
+        assert_eq!(c.get("v").unwrap().as_str().is_some_and(local), sim(c), "{c:?}");
+    }
+    for c in casos(&f, "pastas") {
+        let mut d = DiscoFalso::novo(Posix, &casos(&f, "base")[0], None);
+        assert_eq!(directory(txt(c, "p"), Posix, &mut d).is_ok(), sim(c), "{c:?}");
+    }
+    let mut d = DiscoFalso::novo(Windows, &Js::Arr(vec![]), None);
+    for p in ["relativo", "C:x", "\\x", "\\\\?\\C:\\x", "C:\\a\\..\\b", ""] {
+        assert_eq!(directory(p, Windows, &mut d), Err(Erro::Invalida), "{p}");
+    }
+}
+
+#[test]
+fn arvore_sem_links_e_dentro_dos_limites() {
+    for c in casos(&fixture(), "arvores") {
+        let mut a = c.get("a").unwrap().clone();
+        if let (Js::Arr(itens), Some(n)) = (&mut a, c.get("muitos").and_then(Js::as_num)) {
+            itens.extend((0..n as u32).map(|i| Js::Arr(vec![format!("/r/f{i}").into(), Js::obj([("t", "f".into())])])));
+        }
+        let mut d = DiscoFalso::novo(Posix, &a, c.get("falhas"));
+        assert_eq!(inspect_tree("/r", Posix, &mut d).is_ok(), sim(c), "{}", txt(c, "nome"));
+    }
+}
+
+#[test]
+fn manifesto_igual_ao_do_js() {
+    for c in casos(&fixture(), "manifestos") {
+        let mut d = DiscoFalso::novo(Posix, &Js::parse(r#"[["/",{"t":"d"}],["/r",{"t":"d"}]]"#).map(|mut a| {
+            if let Js::Arr(i) = &mut a {
+                i.push(Js::Arr(vec!["/r/manifest.json".into(), c.get("no").unwrap().clone()]));
+            }
+            a
+        }).unwrap(), None);
+        let sai = read("/r", Posix, &mut d);
+        assert_eq!(sai.as_ref().ok().map(Js::stringify).as_deref(), c.get("sai").and_then(Js::as_str), "{c:?}");
+        if let Err(e) = sai {
+            assert!(!e.to_string().contains('/'), "erro com caminho");
+        }
+    }
+}
+
+#[test]
+fn identidade_nunca_aceita_o_que_o_node_recusa() {
+    let mut a_mais = Vec::new();
+    for c in casos(&fixture(), "identidades") {
+        let t = |k: &str| c.get(k).and_then(Js::as_str);
+        let sai = identity(c.get("m").unwrap(), t("esperado"), t("navegador")).is_ok();
+        if sai != sim(c) {
+            assert!(!sai, "aceitou {}", txt(c, "nome"));
+            a_mais.push(txt(c, "nome").split(" com").next().unwrap().to_string());
+        }
+    }
+    a_mais.dedup();
+    println!("{a_mais:?}");
+    // Tipos e formas de chave que a Web Store não gera: recusados de propósito (README).
+    for nome in &a_mais {
+        assert!(["p384", "ed25519", "pss", "n_par", "n_negativo", "n_zero", "n_pequeno", "e_um", "e_par", "e_negativo", "e_zero", "e_grande", "n_zeros", "sem_nulo", "sobra_dentro", "bits_1", "sobra_fora", "byte_a_mais", "parametro_trocado"].contains(&nome.as_str()), "{nome}");
+    }
+}

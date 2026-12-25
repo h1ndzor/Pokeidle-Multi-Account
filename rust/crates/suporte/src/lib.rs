@@ -4,6 +4,7 @@
 pub mod browser_links;
 pub mod caminho;
 pub mod diagnostics;
+pub mod extension_check;
 pub mod google_login_log;
 mod letras;
 pub mod problem_report;
