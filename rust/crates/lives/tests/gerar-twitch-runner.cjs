@@ -126,6 +126,14 @@ async function dirigidos() {
     await e.passo('tique', { i: 0 });
     if (e.relogios[1]) await e.passo('tique', { i: 1 });
   }
+  // Reabrir com um resgate sem resposta: o ciclo novo espera o antigo terminar e depois os 30 s.
+  e = await abrir();
+  await e.passo('tique', { i: 0 }); await responder(e, true); await responder(e, sinais);
+  const antigo = ultimo(e);
+  await e.passo('start'); await responder(e, true);
+  await e.passo('tique', { i: 1 }); await responder(e, true); await responder(e, sinais);
+  await e.passo('responder', { n: antigo, v: true }, { mono: 100 });
+  for (const mono of [30099, 30100]) { await e.passo('tique', { i: 1 }, { mono }); await responder(e, true); await responder(e, sinais); }
   for (const c of [{ ...ligado, channel: '' }, { ...ligado, enabled: false }, {}]) { e = await novo(c); await e.passo('conectar', { v: true }); await e.passo('start'); }
   for (const v of [false, 'true', 1, null, undefined]) { e = await novo(); await e.passo('start'); await responder(e, v); }
   e = await novo(); await e.passo('start'); await e.passo('start'); await e.passo('responder', { n: 1, v: true }); await e.passo('responder', { n: 2, v: true });

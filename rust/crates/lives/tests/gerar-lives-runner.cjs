@@ -123,6 +123,24 @@ async function dirigidos() {
     await cmd(e, 'open');
     if (e.tick) for (const p of [5000, 10 * M]) await tick(e, p);
   }
+  // Painel do Daily aberto e ação desligada antes da confirmação: só tenta de novo depois do intervalo inteiro.
+  inicio(); e = await abrir(cheia, [K('ccc', 1)]);
+  await tick(e, 5000); await responder(e, 'dailyKick', 'tracker');
+  await cmd(e, 'config', { ...cheia, dailyKick: false }); await cmd(e, 'config', cheia);
+  for (const p of [5000, 10 * M - 5001, 1]) await tick(e, p);
+  // Desligar a ação zera o aviso de botão ausente e a pausa por falhas.
+  for (const v of ['missing', undefined]) {
+    inicio(); e = await abrir(cheia, [K('ccc', 1)]);
+    for (let k = 0; k < 4; k++) { await tick(e, 11 * M); for (const a of ['dailyKick', 'autoBau']) await responder(e, a, v); }
+    await cmd(e, 'config', { ...cheia, dailyKick: false, autoBau: false }); await cmd(e, 'config', cheia);
+    await tick(e, 11 * M);
+  }
+  // A primeira janela abriu e travou; a segunda nem abriu: a mensagem lembra que a live já tinha aberto.
+  for (const ready of [true, false]) {
+    e = await abrir(cheia, [K('ccc', 1)]);
+    await e.passo('fechou', { i: 0, f: { failed: true, ready, stalled: true } });
+    await e.passo('fechou', { i: 1, f: { failed: true, ready: false, stalled: false } });
+  }
   // Leituras, chamadas que lançam na hora e janela ainda carregando.
   inicio(); e = await abrir();
   for (const v of ['tocando', 'pausado', 'mudo-no-player', 'outro', 5, null, undefined]) { await tick(e, 5000); await tick(e, 5000); await responder(e, 'ler', v); }

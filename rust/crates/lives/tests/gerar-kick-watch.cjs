@@ -99,6 +99,11 @@ for (const ajustes of [{}, { autoSwitch: false }, { priorityEnabled: true, prior
   for (let i = 0; i < 3; i++) e.passo('report', { ...base, tab: abas[i], slug: 'canal' + (i + 1) }, { t: e.t() + 1000 });
   for (let i = 0; i < 3; i++) e.passo('report', { ...base, tab: abas[i], loggedIn: i !== 1, login: i === 2 ? 'outro' : 'yuri' }, { t: e.t() + 1000, vinculado: 'yuri' });
 }
+// Saldo aproximado parado não vira aviso; o exato, sim.
+for (const approx of [true, false]) {
+  const e = novo();
+  for (let m = 0; m < 14; m++) e.passo('report', { ...base, approx }, { t: T0 + m * MIN });
+}
 // Simulação de horas de uso com 1 a 4 abas.
 for (let semente = 1; semente <= 45; semente++) {
   const r = sorteio(semente), e = novo(r.um(['1.1.0', '1.2.0', '']));

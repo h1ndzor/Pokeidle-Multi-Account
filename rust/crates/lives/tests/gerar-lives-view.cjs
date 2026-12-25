@@ -142,6 +142,16 @@ async function carregar(e, alvo, mudou = false) {
     await e.passo('vencer', { n: ultima(e, 'executar') });
     await e.passo('ler'); await e.passo('recarregar');
   }
+  // Chat reexibido com a página fora do destino: a folha só sai na troca seguinte, mesmo com valor que não é booleano.
+  for (const hideChat of [1, undefined, false]) {
+    const e = novo(kick, false, { hideChat: true });
+    await carregar(e, kick);
+    await e.passo('responder', { n: ultima(e, 'inserirCss') });
+    await e.passo('url', { url: 'https://kick.com/outra' });
+    await e.passo('opcoes', { v: { hideChat: false } });
+    await e.passo('url', { url: endereco(kick) });
+    await e.passo('opcoes', { v: { hideChat } });
+  }
   // Chat escondido: trocas no meio das folhas, falhas e páginas novas.
   for (let semente = 1; semente <= 80; semente++) {
     const r = sorteio(semente), alvo = r.um([tw, kick]), e = novo(alvo, r.chance(0.3), { hideChat: r.chance(0.7), saveData: r.chance(0.5) });

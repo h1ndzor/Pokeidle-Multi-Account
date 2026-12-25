@@ -10,7 +10,7 @@ const alvos = ['https://kick.com', 'https://kick.com/', 'HTTPS://KICK.com:443/A'
   'https:kick.com/a', 'https:\\\\kick.com\\a\\..\\b', 'https:////kick.com//a//', ' https://kick.com/a b ', 'https://kick.com/a\tb\nc', 'https://kick.com/%2E%2e/a/%2e',
   'https://kick.com/a/../../b/./c/..', 'https://kick.com/%zz%', 'https://kick.com/é😀?é\'#é`', 'https://kick.com?x', 'https://kick.com#x', 'https://kick.com/?#',
   'https://kick.com/a?b?c#d#e', 'foo:/kick/status', 'foo:kick', 'foo://h/a/../b', 'foo:///x', 'foo://h', 'foo://h\\a', 'mailto:x', 'https://', 'https://%/', 'kick.com', '',
-  'https://[::1]/a', 'https://1.2/a', 'https://kick.com:99999/', 'https://kick.com/^|{}"<>', 'data:text/html,x', 'ws://a/b/..', 'https://kick.com/.../..a/a..'];
+  'https://[::1]/a', 'https://1.2/a', 'https://kick.com:99999/', 'https://kick.com/^|{}"<>', 'data:text/html,x', 'ws://a/b/..', 'https://kick.com/.../..a/a..', 'https://kick.com/a\x7fb?\x7f#\x7f~'];
 const relativos = ['/', '', '*', '/kick/status', 'kick/status', '//evil/kick/status', '///evil/kick/status', '\\\\evil\\kick\\status', '/\\evil/kick/status',
   'http:kick/status', 'http:/kick/status', 'HTTP://127.0.0.1:1/kick/status?x', 'https:kick/status', 'https://a/kick/status', 'foo:/kick/status', '/a:b/c', 'a:b', '1a:b', ':x', '//',
   '//%/x', '/kick/../kick/./status', '/kick/%73tatus', '/kick/status/', '/kick//status', '/kick/status?a#b', '?a', '#a', '/ kick/status', '/kick/status ', '/ki\tck/status', '/s/abc%20d/x', '/é'];

@@ -60,6 +60,7 @@
 {"s":"data:text/html,x","saida":{"protocol":"data:","hostname":"","pathname":"text/html,x","href":"data:text/html,x"}},
 {"s":"ws://a/b/..","saida":{"protocol":"ws:","hostname":"a","pathname":"/","href":"ws://a/"}},
 {"s":"https://kick.com/.../..a/a..","saida":{"protocol":"https:","hostname":"kick.com","pathname":"/.../..a/a..","href":"https://kick.com/.../..a/a.."}},
+{"s":"https://kick.com/ab?#~","saida":{"protocol":"https:","hostname":"kick.com","pathname":"/a%7Fb","href":"https://kick.com/a%7Fb?%7F#%7F~"}},
 {"s":"foo://","saida":{"protocol":"foo:","hostname":"","pathname":"","href":"foo://"}},
 {"s":"https://kick.com#\t%2E\"{","saida":{"protocol":"https:","hostname":"kick.com","pathname":"/","href":"https://kick.com/#%2E%22{"}},
 {"s":"https://kick.com'%2e?a'a<","saida":{"protocol":"https:","hostname":"kick.com'.","pathname":"/","href":"https://kick.com'./?a%27a%3C"}},
