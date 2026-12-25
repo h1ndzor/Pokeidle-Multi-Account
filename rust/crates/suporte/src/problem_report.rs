@@ -14,6 +14,8 @@ pub const MAX_EVENTS: usize = 50;
 const LIMITE_LINHA: usize = 2200;
 const DESCONHECIDO: &str = "desconhecido";
 const PERFIL: &str = "%USERPROFILE%";
+/// O que o registro põe no fim de uma linha que passou do limite.
+const CORTE: char = '…';
 const TITULO: &str = "Relatório de problema do PokeIdle Multi";
 const SISTEMAS: [(&str, &str); 7] =
     [("win32", "Windows"), ("darwin", "macOS"), ("linux", "Linux"), ("freebsd", "FreeBSD"), ("openbsd", "OpenBSD"), ("aix", "AIX"), ("sunos", "SunOS")];
@@ -62,9 +64,39 @@ fn de_nome(c: char) -> bool {
     !matches!(c, '\\' | '/' | '<' | '>' | '"' | '|' | '?' | '*' | '\u{0}'..='\u{1f}')
 }
 
-/// `home` como lista de pedaços, se parece uma pasta absoluta com nome.
-fn perfil(home: Option<&Js>) -> Option<Vec<Vec<char>>> {
-    let t: Vec<char> = aparado(home).chars().collect();
+/// Uma pasta em pedaços, já com as maiúsculas dobradas. Pedaço vazio é o começo de `/x` ou `\\\\x`.
+type Pasta = Vec<Vec<char>>;
+
+/// `home` nas formas em que pode aparecer no registro: como é, como o filtro a deixa (sem caractere
+/// invisível, espaços juntos) e as duas como em `file:///D:/Perfis/Ana%20Maria`. Vazio se não parece
+/// uma pasta absoluta com nome.
+fn perfil(home: Option<&Js>) -> Vec<Pasta> {
+    let home = aparado(home);
+    let limpa = achatado(home);
+    let mut formas: Vec<Pasta> = Vec::new();
+    for forma in [home.to_string(), limpa.clone(), em_endereco(home), em_endereco(&limpa)].iter().filter_map(|h| pasta(h)) {
+        if !formas.contains(&forma) {
+            formas.push(forma);
+        }
+    }
+    formas
+}
+
+/// Um caminho como o `pathToFileURL` o escreve, com as barras do original (qualquer uma casa).
+fn em_endereco(caminho: &str) -> String {
+    let mut saida = String::new();
+    for c in caminho.chars() {
+        if c.is_ascii_graphic() && !matches!(c, '"' | '#' | '%' | '<' | '>' | '?' | '`' | '{' | '}' | '^') {
+            saida.push(c);
+        } else {
+            c.encode_utf8(&mut [0; 4]).bytes().for_each(|b| saida.push_str(&format!("%{b:02X}")));
+        }
+    }
+    saida
+}
+
+fn pasta(caminho: &str) -> Option<Pasta> {
+    let t: Vec<char> = caminho.chars().collect();
     let inicio = match t.as_slice() {
         [a, ':', b, ..] if a.is_ascii_alphabetic() && barra(*b) => 3,
         ['\\', '\\', ..] => 2,
@@ -78,36 +110,32 @@ fn perfil(home: Option<&Js>) -> Option<Vec<Vec<char>>> {
     Some(t.split(|c| barra(*c)).map(|p| p.iter().map(|c| dobra(*c)).collect()).collect())
 }
 
-/// Fim da pasta do perfil que começa em `p`, com qualquer uma das barras em cada separador.
-fn casa_perfil(t: &[char], p: usize, pedacos: &[Vec<char>]) -> Option<usize> {
+/// Fim das barras seguidas a partir de `i`: um texto em JSON traz cada `\` dobrada (ou mais).
+fn barras(t: &[char], i: usize) -> usize {
+    i + t[i.min(t.len())..].iter().take_while(|c| barra(**c)).count()
+}
+
+/// Fim da pasta que começa em `p`, com qualquer uma das barras, simples ou repetidas, em cada separador.
+/// Só letra ou número colado diz que é OUTRA pasta ("ana2"). Com espaço não dá para saber ("ana ao abrir
+/// x/y", "ana Junior\x"): na dúvida, apaga.
+fn casa_pasta(t: &[char], p: usize, pedacos: &Pasta) -> Option<usize> {
     let mut i = p;
     for (n, pedaco) in pedacos.iter().enumerate() {
         if n > 0 {
             if !t.get(i).copied().is_some_and(barra) {
                 return None;
             }
-            i += 1;
+            i = if pedacos[n - 1].is_empty() { i + 1 } else { barras(t, i) };
         }
-        if t.len() - i < pedaco.len() || !pedaco.iter().zip(&t[i..]).all(|(a, b)| *a == dobra(*b)) {
-            return None;
+        let iguais = pedaco.iter().zip(&t[i..]).take_while(|(a, b)| **a == dobra(**b)).count();
+        i += iguais;
+        if iguais < pedaco.len() {
+            // O limite do registro cortou no meio do último nome: "D:\Perfis\Zac…".
+            let cortada = n + 1 == pedacos.len() && iguais > 0 && t.get(i) == Some(&CORTE);
+            return cortada.then_some(i);
         }
-        i += pedaco.len();
     }
-    (!continua_outra_pasta(&t[i..])).then_some(i)
-}
-
-/// O texto depois do perfil é o resto do nome de OUTRA pasta ("ana2", "ana Junior\x")?
-/// O original desiste em qualquer caractere que caiba num nome, até um espaço ou uma vírgula da
-/// frase, e aí o nome da pessoa ficaria no relatório.
-fn continua_outra_pasta(resto: &[char]) -> bool {
-    match resto.first() {
-        Some(c) if palavra(*c) => return true,
-        Some(c) if de_nome(*c) => {}
-        _ => return false,
-    }
-    let fim = resto.iter().position(|c| !de_nome(*c) || matches!(c, ':' | ',' | ';' | '(' | ')' | '[' | ']' | '\'' | '='));
-    // Nome de pasta não termina em espaço: "ana em /x" é frase, "ana Junior/x" é pasta.
-    fim.is_some_and(|f| barra(resto[f]) && !espaco(resto[f - 1]))
+    (!t.get(i).copied().is_some_and(palavra)).then_some(i)
 }
 
 fn trocar(t: &[char], casar: impl Fn(&[char], usize) -> Option<(usize, String)>) -> Vec<char> {
@@ -139,12 +167,12 @@ fn literal(t: &[char], p: usize, texto: &str) -> Option<usize> {
     Some(i)
 }
 
-/// `[a-z]:[\\/]users[\\/]<nome>[\\/]?`: a pasta de qualquer usuário do Windows.
+/// `[a-z]:[\\/]+users[\\/]+<nome>[\\/]?`: a pasta de qualquer usuário do Windows.
 fn pasta_de_usuario(t: &[char], p: usize) -> Option<(usize, String)> {
     if !t[p].is_ascii_alphabetic() || t.get(p + 1) != Some(&':') || !barra(*t.get(p + 2)?) {
         return None;
     }
-    let nome = literal(t, p + 3, "users").filter(|i| t.get(*i).copied().is_some_and(barra))? + 1;
+    let nome = barras(t, literal(t, barras(t, p + 2), "users").filter(|i| t.get(*i).copied().is_some_and(barra))?);
     let fim = nome + t[nome..].iter().take_while(|c| de_nome(**c)).count();
     match t.get(fim) {
         _ if fim == nome => None,
@@ -153,18 +181,11 @@ fn pasta_de_usuario(t: &[char], p: usize) -> Option<(usize, String)> {
     }
 }
 
-fn mascarar_perfil(t: &[char], perfil: Option<&[Vec<char>]>) -> Vec<char> {
-    match perfil {
-        Some(pedacos) => trocar(t, |t, p| casa_perfil(t, p, pedacos).map(|fim| (fim, PERFIL.to_string()))),
-        None => t.to_vec(),
-    }
-}
-
-fn mascarar_pastas(linha: &str, perfil: Option<&[Vec<char>]>) -> String {
+/// As pastas pessoais que se reconhecem pelo caminho: a de qualquer usuário do Windows e a do perfil.
+fn mascarar_pastas(linha: &str, perfil: &[Pasta]) -> String {
     let t: Vec<char> = linha.chars().collect();
     let t = trocar(&t, pasta_de_usuario);
-    let t = trocar(&t, |t, p| t[p..].starts_with(&['<', 'u', 's', 'u', 'a', 'r', 'i', 'o', '>']).then(|| (p + 9, PERFIL.to_string())));
-    mascarar_perfil(&t, perfil).into_iter().collect()
+    trocar(&t, |t, p| perfil.iter().find_map(|f| casa_pasta(t, p, f)).map(|fim| (fim, PERFIL.to_string()))).into_iter().collect()
 }
 
 /// `^conta\s*\d{1,2}$`: o nome padrão não diz nada de pessoal.
@@ -209,21 +230,26 @@ fn esconder(linha: &str, nomes: &[Vec<char>]) -> String {
         }
         nomes
             .iter()
-            .find(|n| t.len() - p >= n.len() && n.iter().zip(&t[p..]).all(|(a, b)| *a == dobra(*b)) && !t.get(p + n.len()).copied().is_some_and(palavra))
-            .map(|n| (p + n.len(), "<conta>".to_string()))
+            .find_map(|n| {
+                let fim = p + n.iter().zip(&t[p..]).take_while(|(a, b)| **a == dobra(**b)).count();
+                let depois = t.get(fim).copied();
+                // Inteiro, ou cortado pelo limite do registro ("Zac…").
+                let ok = if fim - p == n.len() { !depois.is_some_and(palavra) } else { fim - p >= 2 && depois == Some(CORTE) };
+                ok.then(|| (fim, "<conta>".to_string()))
+            })
     })
     .into_iter()
     .collect()
 }
 
-fn linha_de_evento(linha: &str, perfil: Option<&[Vec<char>]>, nomes: &[Vec<char>]) -> String {
-    let limpa = sanitize_ate(&mascarar_pastas(linha, perfil), LIMITE_LINHA);
+fn linha_de_evento(linha: &str, perfil: &[Pasta], nomes: &[Vec<char>]) -> String {
+    let linha = mascarar_pastas(linha, perfil).replace("<usuario>", PERFIL);
     // De novo depois do filtro: um caractere invisível no meio da pasta a esconderia da primeira passada.
-    let limpa: String = mascarar_perfil(&limpa.chars().collect::<Vec<_>>(), perfil).into_iter().collect();
+    let limpa = mascarar_pastas(&sanitize_ate(&linha, LIMITE_LINHA), perfil);
     sanitize_ate(&esconder(&limpa, nomes), LIMITE_LINHA)
 }
 
-fn eventos(log: Option<&Js>, perfil: Option<&[Vec<char>]>, nomes: &[Vec<char>]) -> Vec<String> {
+fn eventos(log: Option<&Js>, perfil: &[Pasta], nomes: &[Vec<char>]) -> Vec<String> {
     let linhas: Vec<&str> =
         log.and_then(Js::as_arr).unwrap_or(&[]).iter().filter_map(Js::as_str).filter(|l| !l.to_ascii_lowercase().contains("[bloqueio]")).collect();
     linhas[linhas.len().saturating_sub(MAX_EVENTS)..].iter().map(|l| linha_de_evento(l, perfil, nomes)).filter(|l| !l.is_empty()).collect()
@@ -358,7 +384,7 @@ pub fn build_problem_report(dados: &Js, agora: Option<f64>, deslocamento_min: i3
     let app = dados.get("app");
     let os = dados.get("os");
     let arquitetura = campo(os, "arch").and_then(Js::as_str).filter(|a| ARQUITETURAS.contains(a)).unwrap_or(DESCONHECIDO);
-    let eventos = eventos(dados.get("log"), perfil.as_deref(), &nomes);
+    let eventos = eventos(dados.get("log"), &perfil, &nomes);
 
     let mut linhas = vec![
         TITULO.to_string(),
@@ -381,7 +407,7 @@ pub fn build_problem_report(dados: &Js, agora: Option<f64>, deslocamento_min: i3
     ];
     linhas.extend(contas.iter().map(|(i, c)| linha_da_conta(c, *i)));
     linhas.push(String::new());
-    linhas.extend(diagnostico);
+    linhas.extend(diagnostico.iter().map(|l| mascarar_pastas(&sanitize_ate(l, LIMITE_LINHA), &perfil)));
     linhas.push(if eventos.is_empty() {
         "Últimos eventos do Registro de erros: nenhum evento registrado ainda.".into()
     } else {
