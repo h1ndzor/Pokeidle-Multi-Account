@@ -1,6 +1,7 @@
 //! Suporte, extensões e acesso pelo celular (lote de 25/12). Cada arquivo espelha um módulo de `src/`.
 //! Disco, processos, relógio, diálogos e rede entram por trait ou parâmetro: nada aqui abre
 //! arquivo, processo ou conexão. Diferenças para o JS no README do crate.
+pub mod browser_links;
 pub mod caminho;
 pub mod diagnostics;
 pub mod google_login_log;
