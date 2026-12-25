@@ -1,0 +1,12 @@
+[package]
+name = "jogo"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Só crates deste workspace e o serde_json. `regras` traz o leitor de endereço já aprovado (gameURL).
+hunt = { path = "../hunt" }
+regras = { path = "../regras" }
+# `float_roundtrip` faz o serde_json ler decimais como o `JSON.parse` (sem dependência nova).
+serde_json = { workspace = true, features = ["float_roundtrip"] }
