@@ -121,11 +121,24 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   // Um botão de algo que não existe explica, e nada é gravado.
   await pedir('tela-trilho', 'close-panels'); await quieto(principal);
   const antes = salvo();
+  // O mesmo texto existe em painéis fechados: vale só a faixa que a ponte.js põe por cima, e visível.
+  const faixa = p => p.locator('body > div[role=status]', { hasText: naoDisponivel });
+  const aviso = faixa(principal);
   await principal.click('#ultra', { force: true });
-  assert.ok((await principal.locator('[role=status]').allTextContents()).includes(naoDisponivel));
+  assert.equal(await aviso.isVisible(), true);
   await foto(principal, '04-ultra-indisponivel');
+  // Pela busca de comandos, a tela redesenha o botão logo antes de clicar nele: o aviso precisa sair também aí.
+  for (const nome of ['ULTRA', 'Passe']) {
+    await aviso.waitFor({ state: 'detached' }); // O anterior some sozinho.
+    await principal.keyboard.press('Control+k');
+    await principal.locator('#commands-dialog[open]').waitFor();
+    await principal.fill('#commands-input', nome);
+    assert.equal(await texto(principal, '#commands-list [aria-selected=true]'), nome);
+    await principal.keyboard.press('Enter');
+    await aviso.waitFor({ timeout: 3000 }).catch(() => assert.fail(`${nome} pela busca não mostrou o aviso`));
+  }
   await paginas['tela-trilho'].click('[data-id=report]', { force: true });
-  assert.ok((await paginas['tela-trilho'].locator('[role=status]').allTextContents()).includes(naoDisponivel));
+  assert.equal(await faixa(paginas['tela-trilho']).isVisible(), true);
   assert.deepEqual(salvo(), antes);
 
   // Modo leve e foco: os cartões recebem o conteúdo certo.

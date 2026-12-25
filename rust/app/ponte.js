@@ -40,8 +40,11 @@
       if (!b.dataset.semRust) {
         b.dataset.semRust = '1';
         b.addEventListener('click', e => { e.preventDefault(); e.stopImmediatePropagation(); avisar(NAO); }, true);
+        // A tela desabilita o botão ao se redesenhar, e a busca de comandos clica logo em seguida: um botão desabilitado
+        // ignora o clique e o aviso não sairia.
+        b.disabled = false;
+        Object.defineProperty(b, 'disabled', { get: () => false, set() {} });
       }
-      b.disabled = false;
       b.setAttribute('aria-disabled', 'true');
       b.title = NAO;
       b.setAttribute('aria-label', (b.textContent.trim() || 'Relatório') + ': ' + NAO);
