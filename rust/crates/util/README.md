@@ -5,7 +5,8 @@ Um arquivo por módulo JS; a paridade fica em `tests/fixtures/<modulo>.json`, ge
 script `tests/gerar-<modulo>.cjs` (que roda o JS original com entradas sintéticas,
 inclusive casos de borda) e congelado no repositório. O teste Rust só lê o JSON.
 
-Dependências: apenas `serde_json` (do workspace).
+Dependências: apenas `serde_json` (do workspace), com `float_roundtrip` para ler decimais
+como o `JSON.parse` (sem dependência nova; mesmo recurso já usado em `monitor`).
 
 ## Convenções de paridade
 
@@ -39,5 +40,13 @@ Dependências: apenas `serde_json` (do workspace).
   `serde_json`; os caminhos de `try/catch` desses casos viram comportamento normal.
 - `performance-profiles`/`setup`: igualdade de `alerts`/`profile` é por valor (no JS, por
   referência); as fixtures usam primitivos justamente para isso valer a mesma coisa.
+  A leitura segue a ordem do original: perfil desconhecido nem lê `memory`; `memory`
+  número/texto/lista ou sem `enabled` NÃO lança (vira "sem dado"), só `c` nulo e
+  `memory` nulo/ausente lançam `TypeError`.
+- `schedule.decision`: a guarda segue a ordem do JS (`+date` finito passa — `null` vira 0;
+  `mono`/`until` depois) e o `TypeError` do original é replicado onde ele lança:
+  `null.enabled`, `date.getDay()` com `enabled` verdadeiro e `ranges`/`days` inválidos
+  até o `some` parar. Fora desses caminhos, pref hostil não derruba (a porta devolve
+  `false`/`None` onde o JS lançaria).
 - `setup.changes`: as fixtures não exercem `names` faltando para o id (lançaria
   `TypeError` no JS; a porta devolve `Err("TypeError")` nesses caminhos).
