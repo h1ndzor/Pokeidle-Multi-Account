@@ -26,7 +26,8 @@ const horaMutada = () => mutar(String(inteiro(0, 24)).padStart(2, '0') + ':' + S
 // --- agenda ---
 const agendaValid = [];
 const prefOk = () => ({ enabled: talvez(0.5), ranges: Array.from({ length: inteiro(0, 4) }, () => ({
-  days: Array.from({ length: inteiro(0, 3) }, () => inteiro(-1, 8)), start: talvez(0.8) ? hhmm() : horaMutada(), end: talvez(0.8) ? hhmm() : horaMutada()
+  // days pode ser TEXTO no JS: "0123456".includes(dia) — não lança e decide por substring
+  days: talvez(0.08) ? escolha(['0123456', '0246', '']) : Array.from({ length: inteiro(0, 3) }, () => inteiro(-1, 8)), start: talvez(0.8) ? hhmm() : horaMutada(), end: talvez(0.8) ? hhmm() : horaMutada()
 })) });
 for (let i = 0; i < 700; i++) {
   const v = ale() < 0.55 ? prefOk() : escolha([null, 1, 'x', [], {}, { enabled: true }, { enabled: true, ranges: [] }, prefOk(), { enabled: 1, ranges: prefOk().ranges }]);
@@ -44,7 +45,10 @@ for (let i = 0; i < 500; i++) {
 const decisao = [];
 let jsFalhas = 0;
 for (let i = 0; i < 250; i++) {
-  const pref = ale() < 0.6 ? prefOk() : escolha([null, {}, { enabled: 1 }]);
+  const pref = ale() < 0.6 ? prefOk() : escolha([null, {}, { enabled: 1 },
+    // days em texto: não lança no JS (includes de substring)
+    { enabled: true, ranges: [{ days: '0123456', start: '08:00', end: '18:00' }] },
+    { enabled: 1, ranges: [{ days: '0246', start: '08:00', end: '07:00' }] }]);
   const wd = inteiro(0, 6), h = inteiro(0, 23), m = inteiro(0, 59);
   const tipo = escolha(['data', 'data', 'data', 'vazio', 'nulo']);
   const d = tipo === 'data' ? relogio(wd, h, m) : null;
@@ -136,6 +140,48 @@ for (let i = 0; i < 300; i++) {
   try { out = pp.active(c); } catch (e) { erro = e.constructor.name; out = null; }
   perfisActive.push({ config: normalizar(c), saida: normalizar(out), erro });
 }
+// apply/describe/snapshot/restore: a mutação de verdade (o pânico da pré-revisão estava aqui).
+const CONFIGS_PP = () => ale() < 0.5 ? configDoPreset(escolha(Object.keys(PRESETS)), talvez(0.2))
+  : escolha([null, {}, { lightMode: true }, { memory: {}, performanceProfile: 'Noite' },
+    { memory: 5, performanceProfile: 'Noite' }, { memory: 'x', performanceProfile: 'Máximo' },
+    { memory: true, performanceProfile: 'Economia' }, { memory: [], performanceProfile: 'Equilibrado' },
+    1, 'x', [], { lightMode: false, economy: true, keepAwake: false, memory: { enabled: true }, performanceProfile: 'Jogando' }]);
+const perfisApply = [];
+for (let i = 0; i < 220; i++) {
+  const c = CONFIGS_PP();
+  const id = escolha(['Equilibrado', 'Economia', 'Máximo', 'Noite', 'Jogando', 'Outro', null, 1]);
+  const c2 = JSON.parse(JSON.stringify(c === undefined ? null : c));
+  let ret = null, depois = null, erro = null, erroMsg = null;
+  try { ret = pp.apply(c2, id); depois = JSON.parse(JSON.stringify(c2)); } catch (e) { erro = e.constructor.name; erroMsg = e.message; }
+  perfisApply.push({ config: normalizar(c), id: normalizar(id), retorno: normalizar(ret), configDepois: erro ? null : depois, erro, erroMsg });
+}
+const perfisDescribe = [];
+const perfisSnapshot = [];
+for (let i = 0; i < 120; i++) {
+  const c = CONFIGS_PP();
+  let out = null, erro = null;
+  try { out = pp.describe(c); } catch (e) { erro = e.constructor.name; }
+  perfisDescribe.push({ config: normalizar(c), saida: normalizar(out), erro });
+  let out2 = null, erro2 = null;
+  try { out2 = pp.snapshot(c); } catch (e) { erro2 = e.constructor.name; }
+  perfisSnapshot.push({ config: normalizar(c), saida: normalizar(out2), erro: erro2 });
+}
+const perfisRestore = [];
+for (let i = 0; i < 120; i++) {
+  const c = CONFIGS_PP();
+  const snap = escolha([
+    { values: [true, false, true, false], id: 'Jogando' },
+    { values: [false, false, false, true], id: 'Equilibrado' },
+    { values: [1, 'x', true, false], id: 'Noite' },
+    { values: [null, null, null, null], id: null },
+    { values: [true, true, true, true] },
+    null
+  ]);
+  const c2 = JSON.parse(JSON.stringify(c === undefined ? null : c));
+  let erro = null, erroMsg = null;
+  try { pp.restore(c2, snap); } catch (e) { erro = e.constructor.name; erroMsg = e.message; }
+  perfisRestore.push({ config: normalizar(c), snapshot: normalizar(snap), configDepois: erro ? null : normalizar(c2), erro, erroMsg });
+}
 
 // --- economia ---
 const economiaNorm = [];
@@ -160,7 +206,7 @@ for (let i = 0; i < 500; i++) {
 }
 const pasta = path.join(__dirname, 'fixtures');
 fs.mkdirSync(pasta, { recursive: true });
-const dados = { seed: SEED, jsFalhas, agendaValid, agendaInside, decisao, silencioValid, silencioQuiet, silencioSilences, silencioOuting, perfisValid, perfisActive, economiaNorm, economiaHide, economiaApply, relogio: relogioCasos };
+const dados = { seed: SEED, jsFalhas, agendaValid, agendaInside, decisao, silencioValid, silencioQuiet, silencioSilences, silencioOuting, perfisValid, perfisActive, perfisApply, perfisDescribe, perfisSnapshot, perfisRestore, economiaNorm, economiaHide, economiaApply, relogio: relogioCasos };
 const texto = '{\n' + Object.entries(dados).map(([k, v]) => JSON.stringify(k) + ':' + (Array.isArray(v) ? '[\n' + v.map(v => JSON.stringify(v)).join(',\n') + '\n]' : JSON.stringify(v))).join(',\n') + '\n}\n';
 fs.writeFileSync(path.join(pasta, 'diferencial2_util.json'), texto);
 console.log(Object.entries(dados).map(([k, v]) => k + '=' + (Array.isArray(v) ? v.length : 1)).join(' ') + ' jsFalhas=' + jsFalhas + ' (' + Buffer.byteLength(texto) + ' bytes)');

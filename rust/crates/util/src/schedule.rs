@@ -91,22 +91,10 @@ pub fn normalize(list: &Value) -> Vec<Value> {
 }
 
 /// O instante local (dia 0=domingo, hora, minuto) está dentro de alguma faixa?
+/// Mesma avaliação do `decision` (inclusive `days` em texto); onde o JS lançaria
+/// TypeError em pref inválida, a porta devolve `false` — divergência documentada.
 pub fn inside(pref: &Value, wd: u32, h: u32, m: u32) -> bool {
-    let at = format!("{:02}:{:02}", h, m);
-    let day = wd as i32;
-    let Some(ranges) = pref.get("ranges").and_then(Value::as_array) else { return false };
-    ranges.iter().any(|r| {
-        let days = r.get("days").and_then(Value::as_array);
-        let start = r.get("start").and_then(Value::as_str);
-        let end = r.get("end").and_then(Value::as_str);
-        let (Some(days), (Some(start), Some(end))) = (days, (start, end)) else { return false };
-        let tem = |d: i32| days.iter().any(|x| x.as_i64() == Some(d as i64));
-        if start < end {
-            tem(day) && start <= at.as_str() && at.as_str() < end
-        } else {
-            (tem(day) && start <= at.as_str()) || (tem((day + 6) % 7) && at.as_str() < end)
-        }
-    })
+    dentro_lanca(pref, wd, h, m).0
 }
 
 /// Lê o marcador de número da fixture ("NaN"/"Infinity"/"-Infinity") ou o número JSON.
@@ -186,7 +174,9 @@ pub fn decision(
 
 /// O inside do JS lança TypeError em `ranges`/`days` inválidos, mas o `some` para no
 /// primeiro `true`: faixas depois de uma que decide nunca são avaliadas. Devolve
-/// `(dentro, lança)` na ordem exata do predicado.
+/// `(dentro, lança)`. `days` pode ser LISTA (includes por igualdade) ou TEXTO — o JS
+/// chama `String.includes` com o dia convertido para texto (substring); só ausente,
+/// número, nulo e objeto lançam.
 fn dentro_lanca(pref: &Value, dia: u32, h: u32, m: u32) -> (bool, bool) {
     let at = format!("{:02}:{:02}", h, m);
     let Some(ranges) = pref.get("ranges").and_then(Value::as_array) else {
@@ -194,28 +184,40 @@ fn dentro_lanca(pref: &Value, dia: u32, h: u32, m: u32) -> (bool, bool) {
     };
     let day = dia as i64;
     for r in ranges {
-        let Some(days) = r.get("days").and_then(Value::as_array) else {
-            return (false, true); // days.includes lança antes das comparações de hora
-        };
-        let tem = |d: i64| days.iter().any(|x| x.as_i64() == Some(d));
-        let horas = |a: Option<&Value>, limite: fn((&str, &str)) -> bool| {
-            a.and_then(Value::as_str).is_some_and(|s| limite((s, &at)))
-        };
-        let menor = match (r.get("start"), r.get("end")) {
-            (Some(Value::String(a)), Some(Value::String(b))) => a < b,
-            _ => false,
-        };
-        let resultado = if menor {
-            tem(day) && horas(r.get("start"), |(s, t)| s <= t) && horas(r.get("end"), |(e, t)| t < e)
-        } else {
-            (tem(day) && horas(r.get("start"), |(s, t)| s <= t))
-                || (tem((day + 6) % 7) && horas(r.get("end"), |(e, t)| t < e))
+        let resultado = match r.get("days") {
+            Some(Value::Array(itens)) => {
+                let tem = |d: i64| itens.iter().any(|x| x.as_i64() == Some(d));
+                avalia_faixa(r, &tem, day, &at)
+            }
+            Some(Value::String(texto)) => {
+                // "0123456".includes(3): String.includes com o dia convertido para texto
+                let tem = |d: i64| texto.contains(&d.to_string());
+                avalia_faixa(r, &tem, day, &at)
+            }
+            _ => return (false, true), // days.includes lança antes das comparações de hora
         };
         if resultado {
             return (true, false); // some parou: faixas seguintes nem são lidas
         }
     }
     (false, false)
+}
+
+/// O predicado do some, na ordem do JS: `start < end ? A&&B&&C : A&&B || D&&E`.
+fn avalia_faixa(r: &Value, tem: &impl Fn(i64) -> bool, day: i64, at: &str) -> bool {
+    let menor = match (r.get("start"), r.get("end")) {
+        (Some(Value::String(a)), Some(Value::String(b))) => a < b,
+        _ => false,
+    };
+    let horas = |v: Option<&Value>, limite: fn((&str, &str)) -> bool| {
+        v.and_then(Value::as_str).is_some_and(|s| limite((s, at)))
+    };
+    if menor {
+        tem(day) && horas(r.get("start"), |(s, t)| s <= t) && horas(r.get("end"), |(e, t)| t < e)
+    } else {
+        (tem(day) && horas(r.get("start"), |(s, t)| s <= t))
+            || (tem((day + 6) % 7) && horas(r.get("end"), |(e, t)| t < e))
+    }
 }
 
 fn num_json(x: f64) -> Value {

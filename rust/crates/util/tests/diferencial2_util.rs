@@ -3,7 +3,7 @@
 use serde_json::Value;
 use util::game_clock;
 use util::hidden_economy::{apply, normalize, should_hide};
-use util::performance_profiles::{active, valid as perfil_valido};
+use util::performance_profiles::{active, apply as perfil_aplicar, describe, restore, snapshot, valid as perfil_valido};
 use util::quiet_hours::{is_quiet, outing, silences, valid_options};
 use util::schedule::{decision, inside, valid as agenda_valida};
 
@@ -102,6 +102,66 @@ fn perfis_iguais_ao_original() {
         }
     }
     assert!(ativos >= 20, "perfis ativos: {ativos}");
+}
+
+/// Erro esperado na fixture: TypeError por nome; Error de mensagem ("Perfil inválido").
+fn erro_esperado(c: &Value) -> Option<String> {
+    if c["erro"].is_null() {
+        return None;
+    }
+    Some(if c["erro"] == "TypeError" {
+        "TypeError".to_string()
+    } else {
+        c["erroMsg"].as_str().unwrap_or_default().to_string()
+    })
+}
+
+#[test]
+fn perfis_mutacao_igual_ao_original() {
+    let f = f();
+    for (i, c) in f["perfisApply"].as_array().unwrap().iter().enumerate() {
+        let mut config = c["config"].clone();
+        let tido = perfil_aplicar(&mut config, &c["id"]);
+        match (&tido, erro_esperado(c)) {
+            (Err(t), Some(e)) => assert_eq!(t, &e, "apply {i}: {c}"),
+            (Ok(retorno), None) => {
+                assert!(same(retorno, &c["retorno"]), "apply {i} retorno: {c}");
+                assert!(same(&config, &c["configDepois"]), "apply {i} configDepois: {config}");
+            }
+            _ => panic!("apply {i}: {tido:?} vs {c}"),
+        }
+    }
+    for (i, c) in f["perfisDescribe"].as_array().unwrap().iter().enumerate() {
+        let tido = describe(&c["config"]);
+        match (&tido, erro_esperado(c)) {
+            (Err(t), Some(e)) => assert_eq!(t, &e, "describe {i}: {c}"),
+            (Ok(saida), None) => assert!(same(saida, &c["saida"]), "describe {i}: {c}"),
+            _ => panic!("describe {i}: {tido:?} vs {c}"),
+        }
+    }
+    for (i, c) in f["perfisSnapshot"].as_array().unwrap().iter().enumerate() {
+        let tido = snapshot(&c["config"]);
+        match (&tido, erro_esperado(c)) {
+            (Err(t), Some(e)) => assert_eq!(t, &e, "snapshot {i}: {c}"),
+            (Ok(saida), None) => assert!(same(saida, &c["saida"]), "snapshot {i}: {c}"),
+            _ => panic!("snapshot {i}: {tido:?} vs {c}"),
+        }
+    }
+    for (i, c) in f["perfisRestore"].as_array().unwrap().iter().enumerate() {
+        let mut config = c["config"].clone();
+        let tido = restore(&mut config, &c["snapshot"]);
+        match (&tido, erro_esperado(c)) {
+            (Err(t), Some(e)) => assert_eq!(t, &e, "restore {i}: {c}"),
+            (Ok(()), None) => assert!(same(&config, &c["configDepois"]), "restore {i} configDepois: {config}"),
+            _ => panic!("restore {i}: {tido:?} vs {c}"),
+        }
+    }
+    let aplicacoes = f["perfisApply"].as_array().unwrap();
+    assert!(aplicacoes.len() >= 200, "apply: {}", aplicacoes.len());
+    let com_memory_ruim = aplicacoes.iter()
+        .filter(|c| matches!(c["config"].get("memory"), Some(v) if !v.is_object() && !v.is_null()))
+        .count();
+    assert!(com_memory_ruim >= 20, "apply com memory não objeto: {com_memory_ruim}");
 }
 
 #[test]

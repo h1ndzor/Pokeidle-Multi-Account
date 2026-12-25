@@ -79,12 +79,35 @@ pub fn restore(c: &mut Value, snap: &Value) -> Result<(), String> {
     if values.len() != 4 {
         return Err("TypeError".into());
     }
+    // O módulo JS não roda em strict mode: as três atribuições em primitivo/lista
+    // ignoram ou não serializam, MAS `c.memory` então é undefined e
+    // `undefined.enabled = ...` lança TypeError. Só objeto com `memory` objeto passa;
+    // `memory` primitivo não lança (`5.enabled = x` ignora); `memory` nulo/ausente lança.
+    if !c.is_object() {
+        return Err("TypeError".into());
+    }
     c["lightMode"] = values[0].clone();
     c["economy"] = values[1].clone();
     c["keepAwake"] = values[2].clone();
-    let Some(memory) = c.get_mut("memory") else { return Err("TypeError".into()) };
-    memory["enabled"] = values[3].clone();
-    c["performanceProfile"] = snap.get("id").cloned().unwrap_or(Value::Null);
+    match c.get_mut("memory") {
+        None => return Err("TypeError".into()),
+        Some(Value::Null) => return Err("TypeError".into()), // null.enabled lança
+        Some(Value::Object(mapa)) => {
+            mapa.insert("enabled".into(), values[3].clone());
+        }
+        Some(_) => {} // número/texto/booleano: ignorado; lista: a propriedade não serializa
+    }
+    match snap.get("id") {
+        Some(idv) => {
+            c["performanceProfile"] = idv.clone();
+        }
+        None => {
+            // `id` ausente é undefined no JS: atribuir apaga a chave do JSON gravado.
+            if let Value::Object(mapa) = c {
+                mapa.remove("performanceProfile");
+            }
+        }
+    }
     Ok(())
 }
 
