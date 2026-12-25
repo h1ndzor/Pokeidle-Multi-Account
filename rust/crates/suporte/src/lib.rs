@@ -5,6 +5,7 @@ pub mod diagnostics;
 pub mod google_login_log;
 mod letras;
 pub mod problem_report;
+pub mod session_flush;
 
 /// O registro do app (`appLog.info` e `appLog.warn`). Falha de gravação não chega aqui.
 pub trait Log {
