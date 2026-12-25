@@ -41,6 +41,8 @@ pub struct Vista {
   politica: Arc<Mutex<Politica>>,
   /// As travas estão ligadas. Sem isto a página não abre.
   pub protegida: AtomicBool,
+  /// A página caiu desde a última vez que abriu.
+  caiu: AtomicBool,
   area: Mutex<Option<Area>>,
   ultimo_estado: Mutex<String>,
 }
@@ -52,6 +54,8 @@ pub struct Contexto {
   pub telas: Vec<(Tela, Vista)>,
   pub base: PathBuf,
   nucleo: Mutex<Nucleo>,
+  /// Para onde vão as respostas das consultas às páginas.
+  pedidos: Mutex<Sender<Pedido>>,
   /// Último tamanho com a janela normal (nem maximizada, nem minimizada).
   normal: Mutex<Option<[i64; 4]>>,
   fechando: AtomicBool,
@@ -77,7 +81,7 @@ fn comando(webview: Webview, fila: State<'_, Fila>, nome: String, valor: Value, 
 
 impl Vista {
   fn nova(webview: Webview, politica: Arc<Mutex<Politica>>) -> Vista {
-    Vista { webview, politica, protegida: AtomicBool::new(false), area: Mutex::default(), ultimo_estado: Mutex::default() }
+    Vista { webview, politica, protegida: AtomicBool::new(false), caiu: AtomicBool::new(false), area: Mutex::default(), ultimo_estado: Mutex::default() }
   }
 
   fn regra(&self, p: Politica) {
@@ -119,6 +123,14 @@ impl Contexto {
     &self.telas.iter().find(|(x, _)| *x == t).expect("todas as telas são criadas em abrir()").1
   }
 
+  /// Põe na fila o que a página da conta contar.
+  fn ouvinte(&self, i: usize) -> Ouvinte {
+    let fila = Mutex::new(self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone());
+    Arc::new(move |fato| {
+      let _ = fila.lock().map(|f| f.send(Pedido::Pagina(i, fato)));
+    })
+  }
+
   /// Executa o que o núcleo decidiu. Só a thread de trabalho chama.
   fn aplicar(&self) {
     let efeitos = self.nucleo().tomar_efeitos();
@@ -145,6 +157,7 @@ impl Contexto {
         Efeito::Zoom { conta, fator } => drop(self.contas[conta].webview.set_zoom(fator)),
         Efeito::FocarConta(i) => drop(self.contas[i].webview.set_focus()),
         Efeito::FocarTela(t) => drop(self.tela(t).webview.set_focus()),
+        Efeito::Consultar { conta, ficha } => navegador::consultar(&self.contas[conta].webview, ficha, self.ouvinte(conta)),
         Efeito::MostrarJanela => drop(self.mostrar()),
         Efeito::AbrirPasta(p) => sistema::abrir_no_explorador(&p),
       }
@@ -236,6 +249,11 @@ impl Contexto {
         self.publicar();
       }
       Pedido::Pagina(i, fato) => {
+        match fato {
+          Fato::Caiu => self.contas[i].caiu.store(true, Ordering::SeqCst),
+          Fato::Abriu { .. } if self.contas[i].caiu.swap(false, Ordering::SeqCst) => navegador::escutar_de_novo(&self.contas[i].webview),
+          _ => {}
+        }
         {
           let mut n = self.nucleo();
           match fato {
@@ -245,6 +263,8 @@ impl Contexto {
             Fato::Caiu => n.pagina_caiu(i),
             Fato::Bloqueou(site) => n.site_bloqueado(i, &site),
             Fato::Foco => n.conta_em_foco(i),
+            Fato::Rede { metodo, dados } => n.rede(i, metodo, &dados),
+            Fato::Consulta { ficha, texto } => n.consulta(i, ficha, texto.as_deref()),
             Fato::AbrirAqui(endereco) => {
               drop(n);
               self.contas[i].navegar(&endereco);
@@ -353,6 +373,7 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, fila: &Sender<Pedido>)
     telas,
     base: base.to_path_buf(),
     nucleo: Mutex::new(nucleo),
+    pedidos: Mutex::new(fila.clone()),
     normal: Mutex::default(),
     fechando: AtomicBool::new(false),
     janela_na_fila: AtomicBool::new(false),
@@ -372,6 +393,7 @@ impl Mostrador {
     let (titulo, mensagem) = {
       let mut n = ctx.nucleo();
       n.vencer_avisos();
+      n.bater();
       (n.titulo(TITULO), if livre { n.tomar_mensagem() } else { None })
     };
     ctx.aplicar();
@@ -409,18 +431,18 @@ fn trabalhar(ctx: Arc<Contexto>, fila: Receiver<Pedido>, pedidos: Sender<Pedido>
     ctx.nucleo().motor_conhecido(&v);
   }
   for (i, v) in ctx.contas.iter().enumerate() {
-    let fila = Mutex::new(pedidos.clone());
-    let ouvinte: Ouvinte = Arc::new(move |fato| {
-      let _ = fila.lock().map(|f| f.send(Pedido::Pagina(i, fato)));
-    });
+    let ouvinte = ctx.ouvinte(i);
     // Na conferência automática, a página sintética precisa estar no lugar ANTES de a conta poder abrir.
-    let pronta = auto.as_ref().map_or(Ok(()), |a| a.preparar_conta(&v.webview)).and_then(|_| navegador::proteger(&v.webview, v.politica.clone(), ouvinte));
+    let pronta = auto.as_ref().map_or(Ok(()), |a| a.preparar_conta(&v.webview)).and_then(|_| navegador::proteger(&v.webview, v.politica.clone(), ouvinte.clone()));
     match pronta {
       Ok(()) => {
         v.protegida.store(true, Ordering::SeqCst);
         if let Err(e) = navegador::impedir_fechamento(&v.webview) {
           ctx.nucleo().anotar("aviso", "conta", &format!("Conta {:02}: se a página pedir para fechar, ela some até reabrir o app ({e})", i + 1));
         }
+        // Antes de o jogo abrir: a leitura precisa ver a conexão nascer.
+        let leitura = navegador::escutar_rede(&v.webview, ouvinte);
+        ctx.nucleo().leitura_ligada(i, leitura);
         ctx.nucleo().conta_pronta(i);
       }
       Err(e) => ctx.nucleo().conta_sem_protecao(i, &e),

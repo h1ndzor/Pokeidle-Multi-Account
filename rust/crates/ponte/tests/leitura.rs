@@ -163,6 +163,9 @@ fn numeros_chegam_as_telas_e_somem_com_a_conta() {
 fn consulta_a_cada_20_s_sem_acumular_nem_aceitar_resposta_velha() {
     let mut app = App::novo(1_766_600_000_000);
     app.n.bater();
+    assert!(app.fichas().is_empty(), "a página ainda está abrindo");
+    app.passar(20_000);
+    app.n.bater();
     let primeira = app.fichas();
     assert_eq!(primeira.iter().map(|x| x.0).collect::<Vec<_>>(), [0, 1, 2, 3]);
     app.passar(19_999);

@@ -36,7 +36,7 @@ pub fn pedido() -> Option<Auto> {
 
 impl Auto {
   pub fn preparar_conta(&self, wv: &Webview) -> Result<(), String> {
-    let html = "<!doctype html><html><head><meta charset=\"utf-8\"><title>sintetica</title></head><body data-sintetica=\"sim\"><h1>Página sintética</h1></body></html>";
+    let html = "<!doctype html><html><head><meta charset=\"utf-8\"><title>sintetica</title></head><body data-sintetica=\"sim\"><div id=\"app\"></div><h1>Página sintética</h1></body></html>";
     let r = navegador::responder_com_pagina_sintetica(wv, html.into())?;
     self.respostas.lock().map_err(|_| "contador".to_string())?.push(r);
     Ok(())
@@ -227,6 +227,37 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     passo(format!("conta {n}: continua viva depois de window.close()"), r.and_then(|r| exigir(r == 42, r.to_string())));
     passo(format!("conta {n}: não aceita arquivo arrastado de fora"), navegador::aceita_arraste_de_fora(&v.webview).and_then(|a| exigir(!a, "AllowExternalDrop")));
   }
+  // 7. Leitura do jogo: cada conta mostra os números da própria página, e a conexão do jogo é vista abrir e cair. Aqui não há
+  // servidor: a conexão falha de propósito, e as MENSAGENS do jogo só são conferidas com o jogo de verdade.
+  let nomes = |a: &str| (1..=CONTAS).map(|n| format!("{a}{n}")).collect::<Vec<_>>();
+  for (i, v) in ctx.contas.iter().enumerate() {
+    let n = i + 1;
+    let sessao = json!({ "ms": 3_600_000, "xpTreinador": n * 1000, "gold": n * 10, "abates": n }).to_string();
+    let _ = avaliar(v, &format!("localStorage.setItem('nick', 'leitor{n}'); localStorage.setItem('sessao-hunt:leitor{n}', {}); 1", Value::from(sessao)));
+  }
+  // Pedir a seção faz uma consulta nova; a resposta aparece no estado seguinte.
+  let lidos = json!(nomes("leitor").iter().zip(1..).map(|(nick, n)| json!([nick, n * 1000, n])).collect::<Vec<_>>());
+  let mut vistos = Value::Null;
+  esperar(|| {
+    vistos = avaliar(principal, "poke.command('open-section', 'summary').then(s => s.accounts.map(a => [a.game?.nick, a.game?.summary?.xpH, a.game?.summary?.kills]))").unwrap_or_default();
+    vistos == lidos
+  });
+  for (i, v) in ctx.contas.iter().enumerate() {
+    let n = i + 1;
+    passo(format!("conta {n}: números lidos da própria página"), exigir(vistos[i] == lidos[i], format!("{} esperava {}", vistos[i], lidos[i])));
+    let abrir = "for (const u of ['wss://fora.invalid/x', 'wss://pokeidle.io/autoteste']) new WebSocket(u); 1";
+    let mut conexoes = (0, 0);
+    let r = avaliar(v, abrir).map(|_| esperar(|| {
+      conexoes = ctx.nucleo().conexoes(i);
+      conexoes == (1, 1)
+    }));
+    passo(format!("conta {n}: conexão do jogo é vista abrir e cair, e só ela"), r.and_then(|ok| exigir(ok, format!("{conexoes:?}"))));
+    // Sem o jogo na página, a queda acima não vira o aviso "sem conexão" no meio dos passos seguintes.
+    let _ = avaliar(v, "localStorage.removeItem('nick'); localStorage.removeItem('sessao-hunt:leitor' + LEITOR); document.querySelector('#app').remove(); 1".replace("LEITOR", &n.to_string()).as_str());
+    passo(format!("conta {n}: a leitura não deixa nada guardado na página"), so_o_dela(v, &valor(i)));
+  }
+  let _ = clicar(principal, "#settings-close");
+
   let registro = avaliar(principal, "poke.command('log-read')");
   passo("registro tem o nome do site e nenhum segredo".into(), registro.and_then(|r| {
     let t = r.as_str().unwrap_or_default().to_string();
@@ -234,7 +265,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
   }));
 
   if !auto.reler {
-    // 7. O painel fica por cima do jogo, e volta a ficar embaixo ao fechar. Olha quem receberia o clique.
+    // 8. O painel fica por cima do jogo, e volta a ficar embaixo ao fechar. Olha quem receberia o clique.
     let por_cima = |esperado: &str| -> Result<String, String> {
       let (conta, lugar) = navegador::quadro(&ctx.contas[0].webview)?;
       let (tela, _) = navegador::quadro(&principal.webview)?;
@@ -253,12 +284,12 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     let r = clicar(principal, "#settings-close").map(|_| String::new());
     passo("painel fechado, o jogo recebe o clique de novo".into(), r.and_then(|_| por_cima("jogo")));
 
-    // 8. O que não existe diz que não existe e não grava nada.
+    // 9. O que não existe diz que não existe e não grava nada.
     let antes = preferencias();
     let r = avaliar(principal, "poke.command('torre-auto', { id: 0, enabled: true }).then(() => 'ACEITOU', e => e.message)");
     passo("automação responde que ainda não está disponível".into(), r.and_then(|r| exigir(r == NAO_DISPONIVEL && preferencias() == antes, r.to_string())));
 
-    // 9. Desligar uma conta fecha só ela; ligar de novo traz os dados dela.
+    // 10. Desligar uma conta fecha só ela; ligar de novo traz os dados dela.
     let r = avaliar(principal, "poke.command('enabled', { id: 2, enabled: false }).then(() => true)").and_then(|_| ate(&ctx.contas[2], "location.href === 'about:blank'"));
     passo("desligar a conta 3 fecha o jogo dela".into(), r.and_then(|_| ate(&ctx.contas[3], "location.origin === 'https://pokeidle.io'")));
     // Sem as travas (aqui, só a marca delas é retirada), o jogo não abre e a pessoa vê o motivo.
@@ -273,7 +304,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     let r = avaliar(principal, "poke.command('enabled', { id: 2, enabled: true }).then(() => true)").and_then(|_| ate(&ctx.contas[2], "document.body?.dataset.sintetica === 'sim'"));
     passo("religar a conta 3 traz os dados dela".into(), r.and_then(|_| so_o_dela(&ctx.contas[2], &valor(2))));
 
-    // 10. Preferências para a segunda abertura.
+    // 11. Preferências para a segunda abertura.
     for (i, nome) in NOMES.iter().enumerate() {
       let _ = avaliar(principal, &format!("poke.command('identity', {}).then(() => true)", json!({ "id": i, "name": nome, "color": "#abcdef" })));
     }

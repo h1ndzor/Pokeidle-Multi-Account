@@ -1,5 +1,6 @@
-# Montagem do app em Rust (etapa 1): compila no Windows e confere o .exe com páginas SINTÉTICAS: a janela abre, as telas
-# atuais carregam, as 4 contas não se misturam e a página do jogo não alcança comandos. Não abre o jogo nem usa contas.
+# Montagem do app em Rust: compila no Windows e confere o .exe com páginas SINTÉTICAS: a janela abre, as telas
+# atuais carregam, as 4 contas não se misturam, a página do jogo não alcança comandos e a leitura do jogo chega às telas.
+# Não abre o jogo nem usa contas.
 # Se TUDO passar, guarda o .exe com o LEIA-ME como artefato para o Yuri baixar.
 # Só em pushes de exp/rust-montagem*. Só leitura, sem segredos, sem release.
 name: Montagem em Rust

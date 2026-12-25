@@ -57,7 +57,7 @@ function Rodar($fase) {
 # Um passo que não rodou também é "não confirmado": o que importa precisa aparecer em todas as contas.
 $porConta = 'abre no endereço do jogo com a página sintética', 'só enxerga os próprios dados', 'página do jogo não alcança comandos',
   'página do jogo não recebe a ponte das telas', 'quadro do jogo não abre as telas do app', 'site de fora bloqueado', 'site bloqueado aparece no título da janela', 'janela nova bloqueada',
-  'continua viva depois de window.close()'
+  'continua viva depois de window.close()', 'números lidos da própria página', 'conexão do jogo é vista abrir e cair, e só ela'
 $gerais = @{
   gravar = 'a janela abre', 'controle: a tela alcança o comando do app, e só ele', 'site bloqueado aparece numa mensagem na tela', 'conta sem proteção aparece no título da janela', 'conta sem proteção aparece numa mensagem na tela', 'conta sem proteção não abre o jogo', 'com painel aberto, ele fica por cima do jogo', 'automação responde que ainda não está disponível', 'mudanças nas telas vão para o arquivo'
   reler  = 'a janela abre', 'controle: a tela alcança o comando do app, e só ele', 'site bloqueado aparece numa mensagem na tela', 'preferências voltam na segunda abertura'

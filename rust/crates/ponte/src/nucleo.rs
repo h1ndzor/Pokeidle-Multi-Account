@@ -431,7 +431,8 @@ impl Nucleo {
     /// Passaram 20 s: consulta todas as contas. Chamado cerca de uma vez por segundo.
     pub fn bater(&mut self) {
         let agora = self.mundo.mono();
-        if self.ultima_consulta.is_none_or(|t| agora - t >= leitura::CONSULTA_MS) {
+        // A primeira também espera: antes disso a página ainda está abrindo e pareceria estar no login.
+        if agora - *self.ultima_consulta.get_or_insert(agora) >= leitura::CONSULTA_MS {
             self.consultar_todas();
         }
     }

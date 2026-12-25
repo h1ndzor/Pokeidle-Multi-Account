@@ -4,6 +4,7 @@
 //!
 //! As travas vão direto no WebView2, além do on_navigation do Tauri: lá, um endereço que o Tauri não
 //! consegue ler é LIBERADO (tauri-runtime-wry, `unwrap_or(true)`). Aqui o padrão é bloquear.
+use ponte::leitura::{do_jogo, AVISOS_DE_REDE, SONDA};
 use ponte::navegacao::{self, Politica};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -13,7 +14,7 @@ use tauri::webview::PlatformWebview;
 use tauri::Webview;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
-  take_pwstr, CallDevToolsProtocolMethodCompletedHandler, DownloadStartingEventHandler, FocusChangedEventHandler, LaunchingExternalUriSchemeEventHandler,
+  take_pwstr, CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler, ExecuteScriptCompletedHandler, FocusChangedEventHandler, LaunchingExternalUriSchemeEventHandler,
   NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
   ScreenCaptureStartingEventHandler, ServerCertificateErrorDetectedEventHandler, WebResourceRequestedEventHandler,
 };
@@ -36,6 +37,10 @@ pub enum Fato {
   /// A página pediu outra janela para um endereço permitido: abre nela mesma.
   AbrirAqui(String),
   Foco,
+  /// Aviso de rede do protocolo do navegador, para a leitura do jogo.
+  Rede { metodo: &'static str, dados: String },
+  /// Resposta da consulta à página; None = ela não respondeu.
+  Consulta { ficha: u64, texto: Option<String> },
 }
 
 /// Quem ouve os fatos. Chamado na thread da janela: só pode guardar e voltar.
@@ -261,6 +266,71 @@ pub fn protocolo(wv: &Webview, metodo: &'static str, parametros: &str) -> Result
     }));
     unsafe { nucleo(pw)?.CallDevToolsProtocolMethod(&HSTRING::from(metodo), &parametros, &fim) }
   })
+}
+
+/// Liga a leitura das mensagens que a página recebe do servidor. Só escuta: nada é enviado nem alterado na conexão.
+/// Chamado uma vez por conta, antes de o jogo abrir.
+pub fn escutar_rede(wv: &Webview, ouvinte: Ouvinte) -> Result<(), String> {
+  pedir(wv, move |pw, tx| {
+    let core = nucleo(pw)?;
+    for metodo in AVISOS_DE_REDE {
+      let o = ouvinte.clone();
+      let mut token = 0i64;
+      // SAFETY: como em proteger().
+      unsafe {
+        core.GetDevToolsProtocolEventReceiver(&HSTRING::from(metodo))?.add_DevToolsProtocolEventReceived(
+          &DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            o(Fato::Rede { metodo, dados: texto(|t| args.ParameterObjectAsJson(t))? });
+            Ok(())
+          })),
+          &mut token,
+        )?;
+      }
+    }
+    let _ = tx.send(Ok(()));
+    Ok(())
+  })?;
+  protocolo(wv, "Network.enable", REDE).map(drop)
+}
+
+/// Memória mínima, como no app atual: só interessam as mensagens, não o conteúdo das páginas.
+const REDE: &str = r#"{"maxTotalBufferSize":1048576,"maxResourceBufferSize":262144,"maxPostDataSize":0}"#;
+
+/// Pede de novo os avisos de rede, sem esperar: a parte do navegador que os mandava pode ter caído com a página.
+pub fn escutar_de_novo(wv: &Webview) {
+  let _ = wv.with_webview(|pw| {
+    let fim = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+    let _ = nucleo(&pw).and_then(|core| unsafe { core.CallDevToolsProtocolMethod(w!("Network.enable"), &HSTRING::from(REDE), &fim) });
+  });
+}
+
+/// Consulta a página sem esperar: a resposta chega ao ouvinte. Uma página travada não segura o app.
+/// Fora do endereço do jogo (login do Google, por exemplo) nada roda na página.
+pub fn consultar(wv: &Webview, ficha: u64, ouvinte: Ouvinte) {
+  let falhou = ouvinte.clone();
+  let r = wv.with_webview(move |pw| {
+    let o = ouvinte.clone();
+    let rodar = || -> Com<()> {
+      let core = nucleo(&pw)?;
+      if !do_jogo(&texto(|t| unsafe { core.Source(t) })?) {
+        ouvinte(Fato::Consulta { ficha, texto: Some(r#"{"inGame":false}"#.into()) });
+        return Ok(());
+      }
+      let o = ouvinte.clone();
+      let fim = ExecuteScriptCompletedHandler::create(Box::new(move |r, json| {
+        o(Fato::Consulta { ficha, texto: r.is_ok().then_some(json) });
+        Ok(())
+      }));
+      unsafe { core.ExecuteScript(&HSTRING::from(SONDA), &fim) }
+    };
+    if rodar().is_err() {
+      o(Fato::Consulta { ficha, texto: None });
+    }
+  });
+  if r.is_err() {
+    falhou(Fato::Consulta { ficha, texto: None });
+  }
 }
 
 pub fn versao_do_motor(wv: &Webview) -> Result<String, String> {

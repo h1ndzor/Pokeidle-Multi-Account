@@ -485,6 +485,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dados"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "darling"
 version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2297,6 +2305,7 @@ dependencies = [
 name = "ponte"
 version = "0.1.0"
 dependencies = [
+ "dados",
  "hunt",
  "jogo",
  "kick",
