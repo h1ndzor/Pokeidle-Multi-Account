@@ -84,5 +84,5 @@ fn pasta_do_perfil_some_em_qualquer_contexto() {
             }
         }
     }
-    assert!(vazou.is_empty(), "{} de {casos}: {:#?}", vazou.len(), &vazou.iter().step_by(vazou.len() / 25 + 1).collect::<Vec<_>>());
+    assert!(vazou.is_empty(), "{} de {casos}: {:#?}", vazou.len(), vazou.iter().step_by(vazou.len() / 25 + 1).collect::<Vec<_>>());
 }

@@ -93,6 +93,8 @@ h('perfil no diagnóstico', 'ok', ['acarias'], { ...joao, diagnostics: ['D:\\Per
 h('perfil cortado pelo limite do registro', 'x em D:\\Perfis\\Zacar…', ['Zacar'], joao);
 h('nick cortado pelo limite do registro', 'perfil de Zacar…', ['Zacar'], { private: ['Zacarias'] });
 h('perfil em endereço de arquivo', 'at file:///D:/Perfis/Zac%C3%A1%20Rias/app/x.js:1:2', ['Zac', 'Rias'], { home: 'D:\\Perfis\\Zacá Rias' });
+h('perfil informado com barra no fim', 'em D:\\Perfis\\Zacarias\\x', ['acarias'], { home: 'D:\\Perfis\\Zacarias\\' });
+h('perfil do Linux com barra no fim', 'em /home/zacarias/x', ['acarias'], { home: '/home/zacarias/' });
 const vazam = hostis.filter(c => c.segredos.some(s => c.js.includes(s))).map(c => c.nome);
 console.log('o original deixa passar: ' + vazam.join('; '));
 gravar(path.join(__dirname, 'fixtures'), 'problem_report', { fuso: -180, casos, rotulos, hostis });

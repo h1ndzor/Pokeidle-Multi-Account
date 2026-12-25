@@ -103,6 +103,12 @@ fn pasta(caminho: &str) -> Option<Pasta> {
         ['/', ..] => 1,
         _ => return None,
     };
+    // `D:\Perfis\Ana\` vale como `D:\Perfis\Ana`; `/home/` sozinho não é a pasta de ninguém.
+    let fim = t.len() - t.iter().rev().take_while(|c| barra(**c)).count();
+    if fim <= inicio || (fim < t.len() && inicio == 1 && !t[1..fim].iter().any(|c| barra(*c))) {
+        return None;
+    }
+    let t = &t[..fim];
     let nomes: Vec<&[char]> = t[inicio..].split(|c| barra(*c)).collect();
     if nomes.iter().any(|n| n.is_empty() || !n.iter().all(|c| de_nome(*c))) {
         return None;
