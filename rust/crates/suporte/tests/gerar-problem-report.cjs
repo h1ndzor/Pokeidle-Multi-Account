@@ -38,11 +38,19 @@ const dados = () => {
   if (r.chance(0.4)) d.diagnostics = r.um([['Opções', '', 'Conta 1: x'], null, [], [null, 0, 'a  b', 7, true, ['p', null], {}], 'ab', 5, {}, true]);
   return d;
 };
+// Onde o Rust difere de propósito nas linhas do registro, decidido só pela entrada: uma pasta de usuário seguida
+// de outro caminho na mesma linha, ou o nome da pasta do perfil depois de uma barra, em qualquer lugar.
+const ENGOLE = /[a-z]:[\\/]+users[\\/]+[^\\/<>"|?*\u0000-\u001f]*?(?:[a-z]:[\\/]|[a-z][a-z0-9+.-]*:\/\/)/i;
+const maisFechado = d => {
+  const nome = typeof d?.home === 'string' ? d.home.trim().split(/[\\/]/).filter(Boolean).at(-1) : undefined;
+  const pasta = nome && nome.length > 1 ? new RegExp('[\\\\/]' + nome.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}])', 'iu') : null;
+  return Array.isArray(d?.log) && d.log.some(l => typeof l === 'string' && (ENGOLE.test(l) || pasta?.test(l.replace(/\u200b/g, ''))));
+};
 const casos = [];
 for (const d of [null, {}, [], 'x', 5]) casos.push({ d, agora: AGORA, js: buildProblemReport(d === null ? { now: () => AGORA } : { ...d, now: () => AGORA }) });
 for (let i = 0; i < 900; i++) {
   const d = dados(), agora = r.chance(0.05) ? null : AGORA;
-  casos.push({ d, agora, js: buildProblemReport({ ...d, now: () => { if (agora === null) throw Error(); return agora; } }) });
+  casos.push({ d, agora, js: buildProblemReport({ ...d, now: () => { if (agora === null) throw Error(); return agora; } }), ...(maisFechado(d) ? { fechado: true } : {}) });
 }
 const rotulos = [];
 for (let i = 0; i < 80; i++) { const c = conta(i % 4); let js; try { js = pulseLabel(c); } catch { continue; } if (c && typeof c === 'object') rotulos.push({ c, js }); }
@@ -95,6 +103,22 @@ h('nick cortado pelo limite do registro', 'perfil de Zacar…', ['Zacar'], { pri
 h('perfil em endereço de arquivo', 'at file:///D:/Perfis/Zac%C3%A1%20Rias/app/x.js:1:2', ['Zac', 'Rias'], { home: 'D:\\Perfis\\Zacá Rias' });
 h('perfil informado com barra no fim', 'em D:\\Perfis\\Zacarias\\x', ['acarias'], { home: 'D:\\Perfis\\Zacarias\\' });
 h('perfil do Linux com barra no fim', 'em /home/zacarias/x', ['acarias'], { home: '/home/zacarias/' });
+// Revisão do Omega de 25/12: a primeira pasta levava junto a unidade da segunda.
+const zac = { home: 'C:\\Users\\Zacarias' };
+h('duas pastas', 'erro C:\\Users\\Public e C:\\Users\\Zacarias\\x', ['Zacarias'], zac);
+h('duas pastas sem home', 'erro C:\\Users\\Public e C:\\Users\\Zacarias\\x', ['Zacarias']);
+h('duas pastas, a segunda fora de C:\\Users', 'erro C:\\Users\\Public e D:\\Perfis\\Zacarias\\x', ['Zacarias'], joao);
+h('uma pasta', 'erro C:\\Users\\Zacarias\\x', ['Zacarias'], zac);
+h('já filtrada', 'erro <usuario>\\Users\\Zacarias\\x', ['Zacarias'], zac);
+h('já filtrada, de outra pessoa', 'erro <usuario>\\Users\\Zacarias\\x', ['Zacarias']);
+h('já filtrada, fora de C:\\Users', 'erro <usuario>\\Perfis\\Zacarias\\x', ['Zacarias'], joao);
+h('perfil de rede em endereço', 'erro file://server/Perfis/Zacarias/x', ['Zacarias'], { home: '\\\\server\\Perfis\\Zacarias' });
+h('endereço depois da pasta', 'erro C:\\Users\\Public e https://site.example/conta/Zacarias?token=q1w2e3', ['Zacarias', 'q1w2e3'], zac);
+h('endereço de arquivo com espaço, já filtrado', 'erro file:// Rias/x', ['Rias'], { home: 'D:\\Perfis\\Zaca Rias' });
+h('nick de um emoji', 'nick 😀 caiu', ['😀'], { private: ['😀'] });
+h('nick no diagnóstico', 'ok', ['Zacarias'], { private: ['Zacarias'], diagnostics: ['Conta Zacarias caiu'] });
+h('outra pasta com o nome e sublinhado', 'erro D:\\Perfis\\Zacarias_bak\\x', ['Zacarias'], joao);
 const vazam = hostis.filter(c => c.segredos.some(s => c.js.includes(s))).map(c => c.nome);
+console.log('mais fechados: ' + casos.filter(c => c.fechado).length);
 console.log('o original deixa passar: ' + vazam.join('; '));
 gravar(path.join(__dirname, 'fixtures'), 'problem_report', { fuso: -180, casos, rotulos, hostis });

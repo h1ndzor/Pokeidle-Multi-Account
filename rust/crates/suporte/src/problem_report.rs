@@ -14,6 +14,8 @@ pub const MAX_EVENTS: usize = 50;
 const LIMITE_LINHA: usize = 2200;
 const DESCONHECIDO: &str = "desconhecido";
 const PERFIL: &str = "%USERPROFILE%";
+/// Como o registro grava a pasta de um usuário do Windows.
+const USUARIO: &str = "<usuario>";
 /// O que o registro põe no fim de uma linha que passou do limite.
 const CORTE: char = '…';
 const TITULO: &str = "Relatório de problema do PokeIdle Multi";
@@ -173,15 +175,37 @@ fn literal(t: &[char], p: usize, texto: &str) -> Option<usize> {
     Some(i)
 }
 
+/// Aqui começa outro caminho: uma unidade (`D:\`, mesmo colada no texto) ou um endereço (`https://`)?
+fn outro_caminho(t: &[char], i: usize) -> bool {
+    let em = |i: usize| t.get(i).copied().unwrap_or(' ');
+    let solto = !palavra(t[i - 1]);
+    let fim = i + t[i..].iter().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')).count();
+    let endereco = |fim: usize| em(fim) == ':' && em(fim + 1) == '/' && em(fim + 2) == '/';
+    t[i].is_ascii_alphabetic() && ((solto && endereco(fim)) || (em(i + 1) == ':' && barra(em(i + 2)) && (solto || !endereco(i + 1))))
+}
+
+/// Fim do nome de pasta que começa em `p`. O nome pode ter espaço, então "C:\Users\Ana e D:\x" só se
+/// separa pelo caminho seguinte: ele fica de fora, senão sobraria sem o começo e ninguém o reconheceria.
+fn fim_do_nome(t: &[char], p: usize) -> usize {
+    let Some(fim) = (p..t.len()).find(|i| !de_nome(t[*i]) || (*i > p && outro_caminho(t, *i))) else { return t.len() };
+    // O espaço antes do outro caminho é da frase.
+    if de_nome(t[fim]) { fim - t[p..fim].iter().rev().take_while(|c| espaco(**c)).count() } else { fim }
+}
+
+/// `users[\\/]+<nome>` a partir de `p`: onde o nome começa e acaba.
+fn nome_em_users(t: &[char], p: usize) -> Option<(usize, usize)> {
+    let nome = barras(t, literal(t, p, "users").filter(|i| t.get(*i).copied().is_some_and(barra))?);
+    let fim = fim_do_nome(t, nome);
+    (fim > nome).then_some((nome, fim))
+}
+
 /// `[a-z]:[\\/]+users[\\/]+<nome>[\\/]?`: a pasta de qualquer usuário do Windows.
 fn pasta_de_usuario(t: &[char], p: usize) -> Option<(usize, String)> {
     if !t[p].is_ascii_alphabetic() || t.get(p + 1) != Some(&':') || !barra(*t.get(p + 2)?) {
         return None;
     }
-    let nome = barras(t, literal(t, barras(t, p + 2), "users").filter(|i| t.get(*i).copied().is_some_and(barra))?);
-    let fim = nome + t[nome..].iter().take_while(|c| de_nome(**c)).count();
+    let (_, fim) = nome_em_users(t, barras(t, p + 2))?;
     match t.get(fim) {
-        _ if fim == nome => None,
         Some(c) if barra(*c) => Some((fim + 1, format!("{PERFIL}{c}"))),
         _ => Some((fim, PERFIL.into())),
     }
@@ -192,6 +216,42 @@ fn mascarar_pastas(linha: &str, perfil: &[Pasta]) -> String {
     let t: Vec<char> = linha.chars().collect();
     let t = trocar(&t, pasta_de_usuario);
     trocar(&t, |t, p| perfil.iter().find_map(|f| casa_pasta(t, p, f)).map(|fim| (fim, PERFIL.to_string()))).into_iter().collect()
+}
+
+/// O que sobra quando o caminho perdeu o começo (o registro grava "C:\Users\A e C:\Users\B\x" como
+/// "<usuario>\Users\B\x") ou está noutra unidade: depois de uma barra, `Users\<nome>` e o último nome
+/// da pasta do perfil. Só depois do filtro, que já tirou o caminho dos endereços da internet.
+fn mascarar_restos(linha: &str, perfil: &[Pasta]) -> String {
+    let t: Vec<char> = linha.chars().collect();
+    let depois_de_barra = |t: &[char], p: usize| p > 0 && barra(t[p - 1]);
+    let t = trocar(&t, |t, p| {
+        let (nome, fim) = nome_em_users(t, p).filter(|_| depois_de_barra(t, p))?;
+        Some((fim, t[p..nome].iter().collect::<String>() + USUARIO))
+    });
+    trocar(&t, |t, p| {
+        // "file:///D:/Ana Maria/x" com espaço de verdade: o filtro corta no espaço e deixa "file:// Maria/x".
+        let resto_de_endereco = p >= 8 && t[p - 8..p].iter().copied().eq("file:// ".chars());
+        if !resto_de_endereco && !depois_de_barra(t, p) {
+            return None;
+        }
+        let nomes = perfil.iter().filter_map(|f| f.last()).filter(|n| comprimento(&n.iter().collect::<String>()) >= 2);
+        let fim = nomes.flat_map(|n| {
+            let cortes = (0..n.len()).filter(|i| if resto_de_endereco { *i > 0 && n[i - 1] == ' ' } else { *i == 0 });
+            cortes.map(|i| &n[i..])
+        });
+        fim.into_iter().find_map(|n| fim_do_texto(t, p, n, |c| c != '_' && palavra(c))).map(|fim| (fim, USUARIO.to_string()))
+    })
+    .into_iter()
+    .collect()
+}
+
+/// Fim de `nome` (já dobrado) em `p`: inteiro, sem `colado` depois, ou cortado pelo limite do registro
+/// ("Zac…", com pelo menos duas letras).
+fn fim_do_texto(t: &[char], p: usize, nome: &[char], colado: impl Fn(char) -> bool) -> Option<usize> {
+    let iguais = nome.iter().zip(&t[p..]).take_while(|(a, b)| **a == dobra(**b)).count();
+    let depois = t.get(p + iguais).copied();
+    let ok = if iguais == nome.len() { !depois.is_some_and(colado) } else { iguais >= 2 && depois == Some(CORTE) };
+    ok.then_some(p + iguais)
 }
 
 /// `^conta\s*\d{1,2}$`: o nome padrão não diz nada de pessoal.
@@ -234,31 +294,24 @@ fn esconder(linha: &str, nomes: &[Vec<char>]) -> String {
         if p > 0 && palavra(t[p - 1]) {
             return None;
         }
-        nomes
-            .iter()
-            .find_map(|n| {
-                let fim = p + n.iter().zip(&t[p..]).take_while(|(a, b)| **a == dobra(**b)).count();
-                let depois = t.get(fim).copied();
-                // Inteiro, ou cortado pelo limite do registro ("Zac…").
-                let ok = if fim - p == n.len() { !depois.is_some_and(palavra) } else { fim - p >= 2 && depois == Some(CORTE) };
-                ok.then(|| (fim, "<conta>".to_string()))
-            })
+        nomes.iter().find_map(|n| fim_do_texto(t, p, n, palavra)).map(|fim| (fim, "<conta>".to_string()))
     })
     .into_iter()
     .collect()
 }
 
-fn linha_de_evento(linha: &str, perfil: &[Pasta], nomes: &[Vec<char>]) -> String {
-    let linha = mascarar_pastas(linha, perfil).replace("<usuario>", PERFIL);
+/// Uma linha do registro ou do diagnóstico, sem pasta pessoal, nome de conta ou nick.
+fn linha_limpa(linha: &str, perfil: &[Pasta], nomes: &[Vec<char>]) -> String {
+    let linha = mascarar_pastas(linha, perfil).replace(USUARIO, PERFIL);
     // De novo depois do filtro: um caractere invisível no meio da pasta a esconderia da primeira passada.
-    let limpa = mascarar_pastas(&sanitize_ate(&linha, LIMITE_LINHA), perfil);
+    let limpa = mascarar_restos(&mascarar_pastas(&sanitize_ate(&linha, LIMITE_LINHA), perfil), perfil);
     sanitize_ate(&esconder(&limpa, nomes), LIMITE_LINHA)
 }
 
 fn eventos(log: Option<&Js>, perfil: &[Pasta], nomes: &[Vec<char>]) -> Vec<String> {
     let linhas: Vec<&str> =
         log.and_then(Js::as_arr).unwrap_or(&[]).iter().filter_map(Js::as_str).filter(|l| !l.to_ascii_lowercase().contains("[bloqueio]")).collect();
-    linhas[linhas.len().saturating_sub(MAX_EVENTS)..].iter().map(|l| linha_de_evento(l, perfil, nomes)).filter(|l| !l.is_empty()).collect()
+    linhas[linhas.len().saturating_sub(MAX_EVENTS)..].iter().map(|l| linha_limpa(l, perfil, nomes)).filter(|l| !l.is_empty()).collect()
 }
 
 // ---- estado do app ----
@@ -413,7 +466,7 @@ pub fn build_problem_report(dados: &Js, agora: Option<f64>, deslocamento_min: i3
     ];
     linhas.extend(contas.iter().map(|(i, c)| linha_da_conta(c, *i)));
     linhas.push(String::new());
-    linhas.extend(diagnostico.iter().map(|l| mascarar_pastas(&sanitize_ate(l, LIMITE_LINHA), &perfil)));
+    linhas.extend(diagnostico.iter().map(|l| linha_limpa(l, &perfil, &nomes)));
     linhas.push(if eventos.is_empty() {
         "Últimos eventos do Registro de erros: nenhum evento registrado ainda.".into()
     } else {

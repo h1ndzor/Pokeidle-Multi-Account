@@ -11,11 +11,18 @@ fn fixture() -> Js {
 fn relatorio_igual_ao_do_js() {
     let f = fixture();
     let fuso = num(&f, "fuso") as i32;
+    let mut fechados = 0;
     for (n, c) in casos(&f, "casos").iter().enumerate() {
         let sai = build_problem_report(c.get("d").unwrap(), c.get("agora").and_then(Js::as_num), fuso);
-        assert_eq!(sai, txt(c, "js"), "caso {n}");
+        // Nos marcados pelo gerador, as linhas do registro saem mais fechadas que no JS; o resto é igual.
+        let fechado = c.get("fechado") == Some(&Js::Bool(true));
+        let ate = |t: &str| if fechado { t.split("\nÚltimos eventos").next().unwrap().to_string() } else { t.to_string() };
+        assert_eq!(ate(&sai), ate(txt(c, "js")), "caso {n}");
+        assert_eq!(sai.lines().count(), txt(c, "js").lines().count(), "caso {n}");
+        fechados += usize::from(fechado);
         assert!(!sai.contains("NAO-SAI"), "caso {n}: campo fora do contrato");
     }
+    assert!(fechados * 5 < casos(&f, "casos").len(), "marcados demais: {fechados}");
     for c in casos(&f, "rotulos") {
         assert_eq!(pulse_label(c.get("c").unwrap()), txt(c, "js"));
     }
@@ -48,7 +55,10 @@ fn so_letra_colada_diz_que_e_outra_pasta() {
     };
     assert!(d("em D:\\Perfis\\João da Silva Junior\\x").contains("em %USERPROFILE% Junior\\x"));
     assert!(d("em D:\\Perfis\\João da Silva2").contains("Silva2"));
-    assert!(d("em E:\\Perfis\\João da Silva\\x").contains("em E:\\Perfis\\João da Silva\\x"));
+    // Noutra unidade o caminho fica, sem o nome.
+    assert!(d("em E:\\Perfis\\João da Silva\\x").contains("em E:\\Perfis\\<usuario>\\x"));
+    // Fora de caminho, a palavra fica: a pasta pode se chamar "app" ou "erro".
+    assert!(d("oi João da Silva").contains("oi João da Silva"));
 }
 
 /// Nome × jeito de escrever as barras × o que vem antes × o que vem depois.
@@ -79,6 +89,56 @@ fn pasta_do_perfil_some_em_qualquer_contexto() {
                     let sai = sai.lines().find(|l| l.contains("[erro]")).unwrap_or("").to_lowercase();
                     if pedacos.iter().any(|p| sai.contains(p)) {
                         vazou.push(format!("{linha:?} => {sai}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(vazou.is_empty(), "{} de {casos}: {:#?}", vazou.len(), vazou.iter().step_by(vazou.len() / 25 + 1).collect::<Vec<_>>());
+}
+
+/// Duas pastas na mesma linha, crua e como o registro de verdade a grava. Com `home` e sem.
+#[test]
+fn segunda_pasta_na_linha_tambem_some() {
+    let primeiras = ["C:\\Users\\Public", "C:\\Users\\Public\\a b", "c:/users/Public", "C:\\\\Users\\\\Public", "file:///C:/Users/Public", "D:\\Dados", "\\\\srv\\x", "/opt/x", "C:\\Users\\Beto Lima", "C:\\Us\u{200b}ers\\Public"];
+    let ligacoes = [" e ", " ", ", ", ": ", " -> ", ";", "=", "' '", "\" \"", "|", "\n", " para ", "", "(", "_"];
+    let (mut vazou, mut casos) = (Vec::new(), 0);
+    for (home, pedacos) in [
+        ("C:\\Users\\Zacarias", vec!["zacarias"]),
+        ("C:\\Users\\Zaca  Rias", vec!["zaca", "rias"]),
+        ("D:\\Perfis\\Zacarias", vec!["zacarias"]),
+        ("D:\\Zaca Rias", vec!["zaca", "rias"]),
+        ("\\\\srv\\perfis\\Zacarias", vec!["zacarias"]),
+    ] {
+        let junto = home.split_whitespace().collect::<Vec<_>>().join(" ");
+        let formas = [home.to_string(), junto.replace('\\', "/"), home.replace('\\', "\\\\"), format!("file:///{}", junto.replace('\\', "/").replace(' ', "%20"))];
+        for (um, meio) in primeiras.iter().flat_map(|p| ligacoes.iter().map(move |l| (p, l))) {
+            if meio.is_empty() && !home.contains(':') {
+                continue; // "PublicD:\x" ainda se separa; "Public\\srv\x" sem nada no meio, não.
+            }
+            for (forma, fim) in formas.iter().flat_map(|f| ["\\x", " fim a/b"].map(|x| (f, x))) {
+                let crua = format!("2026 [erro] [app] {um}{meio}{forma}{fim}{meio}{forma}{fim}");
+                // Uma vez no registro, a linha já perdeu o que o filtro dele tirou.
+                for linha in [crua.clone(), registro::app_log::sanitize(&crua)] {
+                    for com_home in [true, false] {
+                        // Sem `home` só se reconhece `Users\<nome>`, e não o que o filtro já cortou no espaço.
+                        if !com_home && (!home.starts_with("C:\\Users") || linha.contains("file:// ")) {
+                            continue;
+                        }
+                        // "Zacariasfile:" colado não se separa: pode ser o nome de outra pasta.
+                        if meio.is_empty() && forma.starts_with("file") {
+                            continue;
+                        }
+                        casos += 1;
+                        let mut d = Js::obj([("log", Js::Arr(vec![linha.as_str().into()]))]);
+                        if com_home {
+                            d.set("home", home.into());
+                        }
+                        let sai = build_problem_report(&d, Some(0.0), 0);
+                        let sai = sai.lines().find(|l| l.contains("[erro]")).unwrap_or("").to_lowercase();
+                        if pedacos.iter().chain(&["beto"]).any(|p| sai.contains(p)) {
+                            vazou.push(format!("home {com_home}: {linha:?} => {sai}"));
+                        }
                     }
                 }
             }
