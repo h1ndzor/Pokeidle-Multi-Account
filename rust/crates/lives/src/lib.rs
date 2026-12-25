@@ -7,3 +7,4 @@ pub mod twitch_runner;
 pub mod twitch_view;
 pub mod lives_recompensas;
 pub mod lives_memory;
+pub mod lives_runner;
