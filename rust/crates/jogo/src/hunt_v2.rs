@@ -179,25 +179,34 @@ struct Resultado {
 struct Vaga {
     avisos: HashSet<String>,
     rev: u64,
+    /// Muda quando a preferência muda ou a troca é retirada: invalida caixa aberta antes disso.
+    permissao: u64,
     nulas: u64,
     pendente: Option<Inicio>,
     resultado: Option<Resultado>,
     anterior: Option<Anterior>,
 }
 
-/// Prova de que a pessoa confirmou a troca automática **desta** conta, agora, na caixa de aviso.
-/// Quem cria este valor é só o código da caixa, depois do clique em "Permitir trocas" e de conferir
-/// que conta e preferência não mudaram enquanto ela estava aberta.
+/// A caixa de aviso da troca automática aberta para uma conta, com a preferência daquele instante.
 #[derive(Debug)]
-pub struct Consentimento {
+pub struct Caixa {
     id: usize,
+    permissao: u64,
 }
 
-impl Consentimento {
-    pub fn confirmado_na_caixa(id: usize) -> Self {
-        Consentimento { id }
+impl Caixa {
+    /// A pessoa clicou em "Permitir trocas". Só o código da caixa chama isto, depois de conferir que
+    /// a conta é a mesma, o Auto-hunt segue ligado e o app não está bloqueado nem fechando.
+    /// Cancelar é largar a caixa.
+    pub fn permitir(self) -> Consentimento {
+        Consentimento(self)
     }
 }
+
+/// Prova de que a pessoa confirmou a troca automática **desta** conta. Vale uma vez, e só enquanto
+/// a preferência da conta for a mesma de quando a caixa abriu.
+#[derive(Debug)]
+pub struct Consentimento(Caixa);
 
 pub struct Motor {
     linhas: Vec<Value>,
@@ -278,6 +287,17 @@ impl Motor {
         self.linhas[id]["cotas"]["ultimaAmostra"] = Value::Null;
     }
 
+    /// Abre a pergunta da troca automática. `None` = conta inexistente.
+    pub fn abrir_caixa(&self, id: usize) -> Option<Caixa> {
+        self.vagas.get(id).map(|s| Caixa { id, permissao: s.permissao })
+    }
+
+    /// A preferência mudou: descarta o que estava em curso e as caixas abertas.
+    fn preferencia_mudou(&mut self, id: usize) {
+        self.vagas[id].permissao += 1;
+        self.interromper(id);
+    }
+
     /// Muda a preferência e grava. O modo "trocar" exige o consentimento da própria conta, a cada
     /// vez; sem ele nada muda. Falha ao gravar devolve erro e a preferência antiga, menos no que a
     /// pessoa desligou: isso vale já, na memória. (O JS religava e seguia trocando de hunt.)
@@ -298,7 +318,8 @@ impl Motor {
             pref["modo"] = "sugerir".into();
         }
         let trocar = texto(&pref, "modo") == Some("trocar");
-        if trocar && consentimento.map(|c| c.id) != Some(id) {
+        let vale = |c: Consentimento| c.0.id == id && c.0.permissao == self.vagas[id].permissao;
+        if trocar && !consentimento.is_some_and(vale) {
             return Err("Confirme a troca automática nesta conta.".into());
         }
         let antiga = std::mem::replace(&mut self.linhas[id]["pref"], pref.clone());
@@ -315,10 +336,10 @@ impl Motor {
             if !desligou {
                 return Err("Falha ao salvar a preferência.".into());
             }
-            self.interromper(id);
+            self.preferencia_mudou(id);
             return Err("Desligado até fechar o app, mas a preferência não foi salva.".into());
         }
-        self.interromper(id);
+        self.preferencia_mudou(id);
         Ok(())
     }
 
@@ -327,7 +348,7 @@ impl Motor {
     pub fn revogar_troca(&mut self, id: usize) {
         if let Some(l) = self.linhas.get_mut(id) {
             l["pref"]["modo"] = "sugerir".into();
-            self.interromper(id);
+            self.preferencia_mudou(id);
         }
     }
 

@@ -36,7 +36,7 @@ fn trocar_sem_consentimento_da_propria_conta_e_recusado() {
     trocar["sugerirHunt"] = true.into();
     let sugerir = trocar.clone();
     trocar["modo"] = "trocar".into();
-    let da_outra = Some(Consentimento::confirmado_na_caixa(1));
+    let da_outra = a.motor.abrir_caixa(1).map(Caixa::permitir);
     for prova in [None, da_outra] {
         assert!(a.motor.configurar(&mut a.m, 0, &trocar, prova).is_err());
         assert_eq!(a.motor.preferencia(0).unwrap()["modo"], "sugerir");
@@ -44,7 +44,8 @@ fn trocar_sem_consentimento_da_propria_conta_e_recusado() {
         assert!(a.m.log.is_empty(), "nada pode ser gravado");
     }
     assert!(a.motor.configurar(&mut a.m, 0, &sugerir, None).is_ok(), "sugerir não troca de hunt");
-    assert!(a.motor.configurar(&mut a.m, 0, &trocar, Some(Consentimento::confirmado_na_caixa(0))).is_ok());
+    let prova = a.motor.abrir_caixa(0).map(Caixa::permitir);
+    assert!(a.motor.configurar(&mut a.m, 0, &trocar, prova).is_ok());
     // O que foi gravado volta sem consentimento depois de reabrir.
     assert_eq!(a.m.log.last().unwrap()[1][0]["pref"]["modo"], "trocar");
     assert_eq!(carregar(&a.m.log.last().unwrap()[1])[0]["pref"]["modo"], "sugerir");
@@ -150,4 +151,42 @@ fn desligar_as_sugestoes_retira_a_troca_sem_pedir_consentimento() {
         ler(&mut a);
     }
     assert!(!navegou(&a));
+}
+
+/// O consentimento vale para a preferência que estava na tela quando a caixa abriu.
+#[test]
+fn consentimento_velho_nao_vale() {
+    let trocar = pref(true, "trocar");
+    let mudancas: [fn(&mut Caca); 4] = [
+        |a| a.motor.revogar_troca(0),
+        |a| a.motor.configurar(&mut a.m, 0, &pref(true, "sugerir"), None).unwrap(),
+        // Outra caixa confirmada antes: a primeira perde a validade.
+        |a| {
+            let c = a.motor.abrir_caixa(0).map(Caixa::permitir);
+            a.motor.configurar(&mut a.m, 0, &pref(true, "trocar"), c).unwrap();
+            a.motor.revogar_troca(0);
+        },
+        // Desligou e o disco falhou.
+        |a| {
+            let c = a.motor.abrir_caixa(0).map(Caixa::permitir);
+            a.motor.configurar(&mut a.m, 0, &pref(true, "trocar"), c).unwrap();
+            passo(a, &json!({ "op": "disco", "ok": false }));
+            a.motor.configurar(&mut a.m, 0, &pref(true, "sugerir"), None).unwrap_err();
+            passo(a, &json!({ "op": "disco", "ok": true }));
+        },
+    ];
+    for mudar in mudancas {
+        let mut a = na_hunt();
+        a.motor.configurar(&mut a.m, 0, &pref(true, "sugerir"), None).unwrap();
+        let velho = a.motor.abrir_caixa(0).map(Caixa::permitir);
+        mudar(&mut a);
+        assert!(a.motor.configurar(&mut a.m, 0, &trocar, velho).is_err());
+        assert_eq!(a.motor.preferencia(0).unwrap()["modo"], "sugerir");
+    }
+    // Leitura interrompida com a caixa aberta (a cada 30 s fora da hunt) não derruba a resposta da pessoa.
+    let mut a = na_hunt();
+    let caixa = a.motor.abrir_caixa(0);
+    a.motor.interromper(0);
+    assert!(a.motor.configurar(&mut a.m, 0, &trocar, caixa.map(Caixa::permitir)).is_ok());
+    assert!(a.motor.abrir_caixa(9).is_none());
 }

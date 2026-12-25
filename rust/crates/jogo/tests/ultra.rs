@@ -113,3 +113,35 @@ fn resposta_de_pagina_antiga_nao_vale_para_a_conta_nova() {
         assert!(!a.1.ocupado(), "{}", r["nome"]);
     }
 }
+
+/// No original, sem resposta da página fechada o ULTRA fica ocupado e recusa até desligar.
+#[test]
+fn conta_fechada_sem_resposta_nao_prende_as_outras() {
+    for saida in [json!({ "op": "fechar", "id": 0 }), json!({ "op": "abrir", "id": 0, "wc": "w9" })] {
+        let mut a = criar(&json!({ "contas": 2 }));
+        passo(&mut a, &json!({ "op": "aplicar", "quer": true, "nome": "x" }));
+        let antigo = a.0.p.scripts.remove(0);
+        passo(&mut a, &saida);
+        passo(&mut a, &json!({ "op": "esquecer", "id": 0 }));
+        assert_eq!(a.0.p.log.last().unwrap(), &json!(["script", "w1", "ligar"]), "a fila segue");
+        passo(&mut a, &json!({ "op": "responder", "valor": "on" }));
+        assert!(!a.1.ocupado());
+        a.1.respondeu(&mut a.0, antigo, Ok("on".into()));
+        assert_eq!(a.1.estado_de(0), "unknown", "resposta atrasada não vale");
+        assert!(a.1.aplicar(&mut a.0, false).is_ok());
+    }
+}
+
+/// O contrato de `abertas` ao fechar o app: vazia, e a aplicação começada não clica em mais ninguém.
+#[test]
+fn fechamento_para_a_aplicacao() {
+    let mut a = criar(&json!({ "contas": 3 }));
+    passo(&mut a, &json!({ "op": "aplicar", "quer": true, "nome": "x" }));
+    for id in 0..3 {
+        passo(&mut a, &json!({ "op": "fechar", "id": id }));
+    }
+    a.0.p.log.clear();
+    passo(&mut a, &json!({ "op": "responder", "valor": "on" }));
+    assert!(!a.0.p.log.iter().any(|x| x[0] == "script"));
+    assert!(!a.1.ocupado());
+}

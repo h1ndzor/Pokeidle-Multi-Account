@@ -21,7 +21,8 @@ pub enum RoteiroUltra {
 }
 
 pub trait MundoUltra {
-    /// Contas com página viva, na ordem da tela.
+    /// Contas com página viva, na ordem da tela. Com o app fechando, devolver vazio: é o único veto
+    /// que para uma aplicação já começada. O bloqueio do app não para (decisão de produto, como hoje).
     fn abertas(&self) -> Vec<ContaAberta>;
     fn viva(&self, wc: &str) -> bool;
     /// Pede o script. A resposta volta depois, uma única vez, por `Ultra::respondeu`; página
@@ -233,9 +234,16 @@ impl Ultra {
         }
     }
 
-    /// A conta foi fechada ou trocada.
+    /// A conta foi fechada ou trocada. Chamar **depois** de ela sair de `abertas`: o que ainda
+    /// esperava resposta da página antiga termina aqui, para não prender as outras contas.
     pub fn esquecer(&mut self, m: &mut dyn MundoUltra, id: usize) {
         self.estados.remove(&id);
         m.mudou();
+        let abertas = m.abertas();
+        let orfaos = self.pedidos.iter().filter(|(_, p)| p.conta.id == id && !abertas.contains(&p.conta));
+        let mut orfaos: Vec<u64> = orfaos.map(|(n, _)| *n).collect();
+        orfaos.sort_unstable();
+        self.nulos.extend(orfaos);
+        self.escoar(m);
     }
 }

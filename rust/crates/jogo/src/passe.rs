@@ -28,7 +28,7 @@ pub enum RoteiroPasse {
 
 pub trait MundoPasse {
     fn agora(&self) -> i64;
-    /// Contas com página viva, na ordem da tela.
+    /// Contas com página viva, na ordem da tela. Com o app fechando, devolver vazio.
     fn abertas(&self) -> Vec<ContaAberta>;
     fn viva(&self, wc: &str) -> bool;
     /// Pede o script. A resposta volta depois, uma única vez, por `Passe::respondeu`; página
@@ -36,7 +36,8 @@ pub trait MundoPasse {
     fn executar(&mut self, wc: &str, roteiro: RoteiroPasse, pedido: u64) -> Result<(), Falha>;
     /// Pegar sozinho está ligado nesta conta?
     fn sozinho(&self, id: usize) -> bool;
-    /// Não mexer agora (conta ampliada, navegando pela caça ou entrando na Torre).
+    /// Não mexer agora: conta ampliada, navegando pela caça, entrando na Torre ou **app fechando**.
+    /// O original não olha o fechamento. Bloqueio do app não veta (decisão de produto, como hoje).
     fn pular(&self, id: usize) -> bool;
     /// Atualizar a tela.
     fn mudou(&mut self);
@@ -139,10 +140,17 @@ impl Passe {
         json!({ "total": abertas.len(), "ready": prontas, "busy": self.ocupado() })
     }
 
-    /// A conta foi fechada ou trocada.
-    pub fn esquecer(&mut self, id: usize) {
+    /// A conta foi fechada ou trocada. Chamar **depois** de ela sair de `abertas`: o que ainda
+    /// esperava resposta da página antiga termina aqui, para não prender as outras contas.
+    pub fn esquecer(&mut self, m: &mut dyn MundoPasse, id: usize) {
         self.estados.remove(&id);
         self.ultima.remove(&id);
+        let abertas = m.abertas();
+        let orfaos = self.pedidos.iter().filter(|(_, p)| p.conta.id == id && !abertas.contains(&p.conta));
+        let mut orfaos: Vec<u64> = orfaos.map(|(n, _)| *n).collect();
+        orfaos.sort_unstable();
+        self.nulos.extend(orfaos);
+        self.escoar(m);
     }
 
     fn proximo(&mut self) -> u64 {

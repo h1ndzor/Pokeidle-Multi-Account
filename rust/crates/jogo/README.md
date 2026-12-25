@@ -75,6 +75,8 @@ Diferenças, todas para o lado de recusar:
 - `Limpar` só confirma com `true`; o JS aceitava qualquer valor verdadeiro (o script nunca manda outro).
 - Horário ou XP que não sejam números finitos contam como "sem dado"; o JS converteria texto ou nulo.
 - Se o sorteio do carimbo falhar, nada é reservado nem gravado e `observar` devolve erro.
+- `documento_trocado` numa página já destruída, durante a recarga protegida: o JS lança erro, aqui segue
+  como documento comum. Sem efeito prático, porque página destruída não navega.
 
 ## `hunt_leitor`
 
@@ -95,9 +97,14 @@ destino, mesmo evento e relógio do evento andando; o executor confere tudo de n
 
 **Diferença de segurança (versão que recusa):** no JS, `configurar` aceita `modo: "trocar"` de quem
 chamar; a pergunta à pessoa fica só no `main.js`. Aqui `configurar` exige um `Consentimento` daquela
-conta, usado uma vez só. Sem ele nada muda e nada é gravado. Isso protege contra quem chama esquecer a
-caixa; não prova que a caixa apareceu. Quem cria o `Consentimento` tem de ser só o código da caixa,
-depois do clique e de conferir que conta e preferência não mudaram enquanto ela estava aberta.
+conta, usado uma vez só. Sem ele nada muda e nada é gravado. O caminho é `abrir_caixa(id)` ao mostrar o
+aviso e `Caixa::permitir` depois do clique. Se a preferência mudou ou a troca foi retirada com a caixa
+aberta, o consentimento não vale mais.
+
+Isso protege contra quem chama esquecer a caixa; não prova que ela apareceu. O motor também não sabe se a
+conta trocou de página, se o Auto-hunt dela foi desligado sem `revogar_troca`, se o app está bloqueado ou
+fechando, nem há quanto tempo a caixa está aberta: a casca confere isso antes de `permitir`, como o
+`main.js` faz hoje.
 
 Outras recusas do mesmo tipo:
 
@@ -131,8 +138,18 @@ A seção `divergencias` da fixture guarda a prova de que o original fazia isso;
 não faça. Estranhezas mantidas iguais: sem nenhuma conta aberta, o lembrete das 21h já conta como dado
 naquele dia.
 
-A casca precisa responder **toda** consulta, inclusive com erro quando a página morre ou não responde. Se
-uma resposta nunca chegar, o Passe fica ocupado, como no original, que também não tem prazo aqui.
+Mais duas estranhezas iguais ao original: se outra leitura disser "nada" enquanto a conta espera na fila,
+ela ainda recebe o script de pegar (o próprio script confere o prêmio antes de clicar); e o bloqueio do
+app não veta o Passe.
+
+O que a casca precisa garantir:
+
+- **Fechamento:** com o app fechando, `pular` responde `true` e `abertas` vem vazia. O original não olha o
+  fechamento.
+- **Conta fechada ou trocada:** tirar de `abertas` e **depois** chamar `esquecer`. Ele encerra os pedidos da
+  página antiga e a fila segue. No original, sem essa resposta o Passe ficaria ocupado para todas.
+- **Resposta sempre:** toda consulta de página ainda aberta precisa voltar, inclusive com erro. Não há prazo
+  aqui, como no original: sem resposta, o Passe fica ocupado.
 
 ## `ultra`
 
@@ -144,7 +161,8 @@ viva. Aqui, se a conta fechou ou trocou de página enquanto as anteriores eram a
 não recebe clique, e a resposta de uma página antiga não vira estado da conta nova. A prova de que o
 original fazia isso está em `divergencias` e `trocadas` da fixture.
 
-Vale o mesmo aviso do Passe: consulta sem resposta deixa o ULTRA ocupado, como no original.
+Valem as três garantias do Passe. O ULTRA não tem `pular`: com o app fechando, `abertas` vazia é o que para
+uma aplicação já começada. O bloqueio do app não para, como no original; se deve parar, é decisão de produto.
 
 ## O que esta porta não prova
 

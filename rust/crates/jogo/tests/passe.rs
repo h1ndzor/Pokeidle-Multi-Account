@@ -72,7 +72,7 @@ fn passo((m, passe): &mut A, p: &Value) -> Value {
             let r = passe.pegar_uma(m, id);
             m.p.comecou(&p["nome"], r);
         }
-        "esquecer" => passe.esquecer(id),
+        "esquecer" => passe.esquecer(m, id),
         "auto" | "pular" => {
             let lista = if s(p, "op") == "auto" { &mut m.auto } else { &mut m.pular };
             if p["on"] == true { lista.insert(id) } else { lista.remove(&id) };
@@ -135,4 +135,63 @@ fn textos_iguais_ao_js() {
     for c in f()["textos"].as_array().unwrap() {
         assert_eq!(descrever(&c["v"]), c["texto"], "{}", c["v"]);
     }
+}
+
+/// No original, sem resposta da página fechada o Passe fica ocupado e recusa as outras contas.
+#[test]
+fn conta_fechada_sem_resposta_nao_prende_as_outras() {
+    let abrir_outra = json!({ "op": "abrir", "id": 0, "wc": "w9" });
+    for saida in [json!({ "op": "fechar", "id": 0 }), abrir_outra] {
+        for op in ["uma", "tudo", "atualizar"] {
+            let mut a = criar(&json!({ "contas": 2, "auto": [0, 1] }));
+            passo(&mut a, &json!({ "op": op, "id": 0, "nome": "x" }));
+            if op == "atualizar" {
+                // As duas prontas: a conta 0 está sendo pega sozinha e a 1 espera na fila.
+                for _ in 0..2 {
+                    passo(&mut a, &json!({ "op": "responder", "valor": "pronto" }));
+                }
+                assert_eq!(a.0.p.scripts.len(), 1);
+            }
+            let antigo = a.0.p.scripts.remove(0);
+            passo(&mut a, &saida);
+            a.0.p.log.clear();
+            passo(&mut a, &json!({ "op": "esquecer", "id": 0 }));
+            let log = Value::Array(a.0.p.log.clone()).to_string();
+            assert!(!log.contains("relato") && !log.contains("historico"), "{op}: {log}");
+            match op {
+                "atualizar" => assert!(log.contains(r#"["script","w1","pegar"]"#), "a fila segue: {log}"),
+                "uma" => assert!(!a.1.ocupado()),
+                _ => assert!(a.1.ocupado(), "a outra conta ainda está sendo atendida"),
+            }
+            while !a.0.p.scripts.is_empty() {
+                passo(&mut a, &json!({ "op": "responder", "falha": true }));
+            }
+            assert!(!a.1.ocupado(), "{op}");
+            // A resposta atrasada não faz mais nada.
+            a.0.p.log.clear();
+            a.1.respondeu(&mut a.0, antigo, Ok(json!({ "status": "ok", "title": "Dia 9" })));
+            assert!(a.0.p.log.is_empty());
+            passo(&mut a, &json!({ "op": "uma", "id": 1, "nome": "y" }));
+            assert!(a.0.p.log.iter().any(|x| *x == json!(["script", "w1", "pegar"])), "{op}: recusou a conta 1");
+        }
+    }
+}
+
+/// O contrato de `pular` inclui o fechamento do app: a fila para na conta seguinte.
+#[test]
+fn veto_de_fechamento_para_a_fila() {
+    let mut a = criar(&json!({ "contas": 3, "auto": [0, 1, 2] }));
+    passo(&mut a, &json!({ "op": "atualizar", "nome": "x" }));
+    for _ in 0..3 {
+        passo(&mut a, &json!({ "op": "responder", "valor": "pronto" }));
+    }
+    for id in 0..3 {
+        passo(&mut a, &json!({ "op": "pular", "id": id, "on": true }));
+    }
+    a.0.p.log.clear();
+    while !a.0.p.scripts.is_empty() {
+        passo(&mut a, &json!({ "op": "responder", "falha": true }));
+    }
+    assert!(!a.0.p.log.iter().any(|x| x[2] == "pegar"));
+    assert!(!a.1.ocupado());
 }

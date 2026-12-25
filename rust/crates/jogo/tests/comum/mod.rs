@@ -1,7 +1,7 @@
 //! O mesmo mundo simulado de `gerar-comum.cjs`, agora repetindo os passos congelados em Rust.
 #![allow(dead_code)]
 use jogo::hunt_executor::*;
-use jogo::hunt_v2::{self, Consentimento, Motor};
+use jogo::hunt_v2::{self, Caixa, Motor};
 use jogo::mundo::*;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -350,7 +350,7 @@ pub fn passo(a: &mut Caca, p: &Value) -> Value {
         }
         "configurar" => {
             // No JS a confirmação acontece antes, no main.js; aqui ela é exigida pelo motor.
-            let sim = Some(Consentimento::confirmado_na_caixa(id));
+            let sim = motor.abrir_caixa(id).map(Caixa::permitir);
             return motor.configurar(m, id, &p["pref"], sim).map_or("ERRO".into(), |()| Value::Null);
         }
         "revogar" => motor.revogar_troca(id),
