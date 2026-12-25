@@ -60,6 +60,7 @@ jobs:
           name: conferencia-automatica
           path: |
             ${{ runner.temp }}/autoteste/autoteste.json
+            ${{ runner.temp }}/autoteste/autoteste-parcial.json
             ${{ runner.temp }}/autoteste/relatorio-exemplo.txt
           if-no-files-found: warn
           retention-days: 14

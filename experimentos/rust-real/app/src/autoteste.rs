@@ -8,7 +8,7 @@ use nucleo_real::prova::{self, Leituras};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-use tauri::Manager;
+use tauri::{Manager, PhysicalPosition, PhysicalSize};
 
 const EXTENSAO: &str = "PokeIdle Teste Real Sintetica";
 /// Trava só do autoteste: não disputa com um programa de uso real aberto na mesma máquina.
@@ -114,9 +114,11 @@ fn provar_arraste(wv: &impl navegador::Nativa, arquivo: &Path) -> Result<String,
     avaliar(wv, "lerArraste()")
   };
   let externo = ler(&|| arraste::arquivo_de_fora(arquivo, lugar))?;
-  navegador::trocar_arraste_de_fora_no_autoteste(wv, true)?;
+  // A troca passa para o processo do navegador: um instante para valer antes do arraste seguinte.
+  let trocar = |aceitar| navegador::trocar_arraste_de_fora_no_autoteste(wv, aceitar).map(|_| std::thread::sleep(Duration::from_millis(500)));
+  trocar(true)?;
   let controle = ler(&|| arraste::arquivo_de_fora(arquivo, lugar));
-  navegador::trocar_arraste_de_fora_no_autoteste(wv, false)?;
+  trocar(false)?;
   let controle = controle?;
   let interno = ler(&|| arraste::dentro_da_pagina(lugar))?;
   if navegador::aceita_arraste_de_fora(wv)? {
@@ -133,6 +135,8 @@ pub fn rodar(ctx: &Contexto, auto: &Auto, preparar: impl Fn(usize) -> Vec<String
       Err(e) => (false, e),
     };
     passos.push(json!({ "passo": nome, "ok": ok, "detalhe": detalhe }));
+    // Se o programa parar no meio, a CI ainda mostra até onde ele chegou.
+    let _ = std::fs::write(auto.saida.join("autoteste-parcial.json"), json!({ "ok": false, "passos": passos }).to_string());
     ok
   };
   let exigir = |ok: bool, d: String| if ok { Ok(d) } else { Err(d) };
@@ -177,7 +181,10 @@ pub fn rodar(ctx: &Contexto, auto: &Auto, preparar: impl Fn(usize) -> Vec<String
         let provou = tauri::Url::parse(&format!("chrome-extension://{id}/arraste.html?painel")).map_err(|e| e.to_string())
           .and_then(|u| j.navigate(u).map_err(|e| e.to_string()))
           .and_then(|_| exigir(na_extensao(&j, "?painel"), "página de arraste".into()))
-          .and_then(|_| j.set_always_on_top(true).map_err(|e| e.to_string()))
+          // Inteiro dentro da tela da CI (1024x768) e longe da barra de tarefas, para o mouse alcançar as duas metades.
+          .and_then(|_| j.set_size(PhysicalSize::new(800, 560)).and_then(|_| j.set_position(PhysicalPosition::new(40, 40)))
+            .and_then(|_| j.set_always_on_top(true)).map_err(|e| e.to_string()))
+          .map(|_| std::thread::sleep(Duration::from_millis(500)))
           .and_then(|_| provar_arraste(&j, &arquivo));
         passo(format!("conta {n}: painel recusa arquivo de fora e mantém o arraste interno"), provou);
         let _ = avaliar(&j, "window.close(); 1");
@@ -205,7 +212,12 @@ pub fn rodar(ctx: &Contexto, auto: &Auto, preparar: impl Fn(usize) -> Vec<String
     let provou = abrir("arraste.html", "?conta").and_then(|_| provar_arraste(wv, &arquivo));
     passo(format!("conta {n}: conta recusa arquivo de fora e mantém o arraste interno"), provou);
     let _ = ctx.janela.set_always_on_top(false);
+    // Sai da página da extensão antes do resto: tirar uma extensão pode fechar as páginas dela que estejam abertas.
+    politica(Politica::Preparando);
+    let voltou = tauri::Url::parse("about:blank").map_err(|e| e.to_string()).and_then(|u| wv.navigate(u).map_err(|e| e.to_string()))
+      .and_then(|_| exigir(esperar(|| avaliar(wv, "location.href").is_ok_and(|r| r == "about:blank")), "about:blank".into()));
     politica(Politica::Conta);
+    passo(format!("conta {n}: volta à página vazia"), voltou);
   }
   let t = teste::executar(ctx, 1);
   let medidas: Vec<_> = std::iter::once(&t.memoria_aberta).chain(&t.memoria_escondida).collect();
