@@ -1,0 +1,791 @@
+//! Estado do app e atendimento dos pedidos das telas (`ipcMain.handle('command')` de `src/main.js`).
+//! O que mexe em janela ou página sai como [`Efeito`], para `rust/app` executar na ordem.
+use crate::catalogo::{self, NAO_DISPONIVEL};
+use crate::config;
+use crate::disco::Disco;
+use crate::js::{conta, numero, sim};
+use crate::preferencias_app::Preferencias;
+use crate::telas::Tela;
+use registro::app_log::{local_stamp, Opcoes, Registro};
+use registro::js::{comprimento, trim, Js};
+use regras::account_health::{Ctx, Saude, TimerAcao};
+use regras::{command_guard, objectives, url_policy};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use util::{appearance, ui_layout};
+
+pub const CONTAS: usize = 4;
+const LINHAS_DO_REGISTRO: f64 = 150.0;
+const INVALIDO: &str = "Comando inválido";
+
+/// O que a janela deve fazer depois de um pedido ou aviso.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Efeito {
+    /// Recolocar as webviews conforme [`crate::desenho`].
+    Organizar,
+    /// Mandar o estado novo para as telas.
+    Publicar,
+    /// Abrir o endereço inicial do jogo na conta.
+    Abrir(usize),
+    /// Fechar o jogo da conta (página vazia).
+    Fechar(usize),
+    Recarregar { conta: usize, sem_cache: bool },
+    Som { conta: usize, mudo: bool },
+    Zoom { conta: usize, fator: f64 },
+    FocarConta(usize),
+    FocarTela(Tela),
+    /// Trazer a janela para a frente.
+    MostrarJanela,
+    AbrirPasta(PathBuf),
+}
+
+/// Relógio e sorteio, para os testes poderem fixá-los.
+pub trait Mundo: Send {
+    /// Milissegundos desde 1970.
+    fn agora(&self) -> f64;
+    /// Minutos a leste de UTC (Brasília: -180).
+    fn fuso(&self) -> i32;
+    /// `n` bytes sorteados, em hexadecimal.
+    fn sorteio(&mut self, n: usize) -> String;
+}
+
+#[derive(Default)]
+pub struct Conta {
+    /// O jogo está aberto nesta conta.
+    pub aberta: bool,
+    pub situacao: String,
+    /// Aviso curto que passa na frente da situação (site bloqueado, por exemplo).
+    pub aviso: String,
+    pub saude: Saude,
+}
+
+/// Pedido de seção para a tela: ela só abre a seção quando o número cresce.
+pub struct PedidoDeSecao {
+    pub secao: String,
+    pub serie: u64,
+}
+
+pub struct Nucleo {
+    pub(crate) config: Value,
+    pub(crate) contas: [Conta; CONTAS],
+    pub(crate) selecionada: Option<usize>,
+    pub(crate) ultima: usize,
+    pub(crate) pagina: &'static str,
+    pub(crate) menu: Option<usize>,
+    pub(crate) assistente: bool,
+    pub(crate) paleta: bool,
+    pub(crate) barra_oculta: bool,
+    pub(crate) pedido_secao: Option<PedidoDeSecao>,
+    pub(crate) atividade: u64,
+    pub(crate) motor: String,
+    pub(crate) tamanho: (f64, f64),
+    pub(crate) mundo: Box<dyn Mundo>,
+    preferencias: Preferencias,
+    registro: Registro<Disco>,
+    efeitos: Vec<Efeito>,
+}
+
+/// A saúde da página sem recarga automática nem notificação: as duas são de etapas seguintes.
+struct SaudeSimples {
+    agora: i64,
+    linhas: Vec<(bool, String)>,
+}
+
+impl Ctx for SaudeSimples {
+    fn alertas(&self) -> bool {
+        false
+    }
+    fn auto_recuperar(&self) -> bool {
+        false
+    }
+    fn online(&self) -> bool {
+        true
+    }
+    fn recarregar(&mut self) {}
+    fn notificar(&mut self, _: &str) {}
+    fn mudou(&mut self) {}
+    fn registrar(&mut self, tipo: &str, mensagem: &str, detalhe: Option<&str>) {
+        let detalhe = detalhe.filter(|d| !d.is_empty()).map(|d| format!(" ({d})")).unwrap_or_default();
+        self.linhas.push(if tipo == "falha" { (true, format!(": {mensagem}{detalhe}")) } else { (false, format!(" voltou: {mensagem}")) });
+    }
+    fn agora(&self) -> i64 {
+        self.agora
+    }
+    fn agendar(&mut self, _: TimerAcao, _: i64) -> u64 {
+        0
+    }
+    fn cancelar(&mut self, _: u64) {}
+}
+
+/// Seção pedida → página (`src/pages.js`).
+fn pagina_da_secao(secao: &str) -> &'static str {
+    match secao {
+        "summary" => "painel",
+        "objectives" => "objetivos",
+        "activity" => "atividade",
+        "twitch" | "kick" | "lives" => "farming",
+        "dailies" => "automacao",
+        _ => "ajustes",
+    }
+}
+
+fn invalido<T>(texto: &str) -> Result<T, String> {
+    Err(texto.into())
+}
+
+impl Nucleo {
+    /// Abre as preferências e o registro da `pasta` desta versão. Nunca é a pasta do app atual.
+    pub fn abrir(pasta: &Path, versao: &str, mundo: Box<dyn Mundo>) -> Nucleo {
+        let agora = mundo.agora();
+        let carimbo = local_stamp(agora, mundo.fuso());
+        let registro = Registro::abrir(pasta.join("logs"), Disco, Opcoes::default());
+        let aberta = Preferencias::abrir(pasta, &carimbo, agora);
+        let mut n = Nucleo {
+            assistente: !sim(&aberta.config["setupDone"]),
+            config: aberta.config,
+            contas: Default::default(),
+            selecionada: None,
+            ultima: 0,
+            pagina: "contas",
+            menu: None,
+            paleta: false,
+            barra_oculta: false,
+            pedido_secao: None,
+            atividade: 0,
+            motor: String::new(),
+            tamanho: (0.0, 0.0),
+            mundo,
+            preferencias: aberta.preferencias,
+            registro,
+            efeitos: Vec::new(),
+        };
+        n.anotar("info", "app", &format!("Início do PokeIdle Multi em Rust {versao}"));
+        if let Some(aviso) = aberta.aviso {
+            n.anotar("erro", "preferencias", &aviso);
+        }
+        for i in 0..CONTAS {
+            let ligada = sim(&n.config["enabled"][i]);
+            n.contas[i].aberta = ligada;
+            n.contas[i].situacao = if ligada { "Carregando…" } else { "Desativada" }.into();
+        }
+        n
+    }
+
+    pub fn config(&self) -> &Value {
+        &self.config
+    }
+
+    pub fn conta_aberta(&self, i: usize) -> bool {
+        self.contas[i].aberta
+    }
+
+    /// Os efeitos pendentes, na ordem em que surgiram.
+    pub fn tomar_efeitos(&mut self) -> Vec<Efeito> {
+        std::mem::take(&mut self.efeitos)
+    }
+
+    fn pedir(&mut self, e: Efeito) {
+        // Organizar e publicar valem pelo estado final: um de cada basta, e por último.
+        if matches!(e, Efeito::Organizar | Efeito::Publicar) {
+            self.efeitos.retain(|x| *x != e);
+        }
+        self.efeitos.push(e);
+    }
+
+    pub fn anotar(&mut self, nivel: &str, origem: &str, texto: &str) {
+        let carimbo = local_stamp(self.mundo.agora(), self.mundo.fuso());
+        let texto = Js::Str(texto.into());
+        match nivel {
+            "erro" => self.registro.error(Some(&carimbo), origem, &texto),
+            "aviso" => self.registro.warn(Some(&carimbo), origem, &texto),
+            _ => self.registro.info(Some(&carimbo), origem, &texto),
+        }
+    }
+
+    /// Muda as preferências e grava; se a gravação falhar, volta ao que estava e devolve o erro.
+    fn mudar(&mut self, f: impl FnOnce(&mut Value)) -> Result<(), String> {
+        let antes = self.config.clone();
+        f(&mut self.config);
+        self.salvar().inspect_err(|_| self.config = antes)
+    }
+
+    fn salvar(&mut self) -> Result<(), String> {
+        let sorteio = self.mundo.sorteio(6);
+        let r = self.preferencias.salvar(&self.config, &sorteio);
+        if let Err(e) = &r {
+            self.anotar("erro", "preferencias", &e.clone());
+        }
+        r
+    }
+
+    /// As preferências não puderam ser lidas e nada está sendo gravado.
+    pub fn preferencias_suspensas(&self) -> bool {
+        self.preferencias.suspensas()
+    }
+
+    /// Só depois de a pessoa confirmar que quer começar com os padrões.
+    pub fn recriar_preferencias(&mut self) -> Result<(), String> {
+        let sorteio = self.mundo.sorteio(6);
+        match self.preferencias.recriar(&sorteio) {
+            Ok(config) => {
+                self.config = config;
+                self.anotar("info", "preferencias", "Preferências recriadas com os valores padrão; gravações liberadas.");
+                self.pedir(Efeito::Organizar);
+                self.pedir(Efeito::Publicar);
+                Ok(())
+            }
+            Err(e) => {
+                self.anotar("erro", "preferencias", &format!("Não foi possível recriar as preferências ({e}). Nada mudou."));
+                Err(e)
+            }
+        }
+    }
+
+    // ---- avisos vindos da janela e das páginas ----
+
+    pub fn motor_conhecido(&mut self, versao: &str) {
+        self.motor = versao.into();
+        self.pedir(Efeito::Publicar);
+    }
+
+    /// Área útil da janela, em pixels independentes da escala da tela.
+    pub fn janela_medida(&mut self, largura: f64, altura: f64) {
+        if self.tamanho != (largura, altura) {
+            self.tamanho = (largura, altura);
+            self.pedir(Efeito::Organizar);
+            self.pedir(Efeito::Publicar);
+        }
+    }
+
+    /// Tamanho e posição ao fechar, para reabrir igual. Falha aqui não impede o fechamento.
+    pub fn guardar_janela(&mut self, limites: Option<[i64; 4]>, maximizada: bool) {
+        let Some([x, y, l, a]) = limites else { return };
+        let _ = self.mudar(|c| c["window"] = json!({ "bounds": { "x": x, "y": y, "width": l, "height": a }, "maximized": maximizada }));
+    }
+
+    pub fn encerrar(&mut self) {
+        self.anotar("info", "app", "Fim");
+    }
+
+    fn cuidar(&mut self, i: usize, f: impl FnOnce(&mut Saude, &mut SaudeSimples)) {
+        let mut ctx = SaudeSimples { agora: self.mundo.agora() as i64, linhas: Vec::new() };
+        f(&mut self.contas[i].saude, &mut ctx);
+        for (falha, texto) in ctx.linhas {
+            // No registro a conta aparece pelo número, nunca pelo nome.
+            self.anotar(if falha { "erro" } else { "info" }, "conta", &format!("Conta {:02}{texto}", i + 1));
+        }
+        self.pedir(Efeito::Publicar);
+    }
+
+    pub fn pagina_comecou(&mut self, i: usize) {
+        if self.contas[i].aberta {
+            self.contas[i].situacao = "Carregando…".into();
+            self.pedir(Efeito::Publicar);
+        }
+    }
+
+    pub fn pagina_abriu(&mut self, i: usize, http: i32) {
+        if !self.contas[i].aberta {
+            return;
+        }
+        if http >= 400 {
+            self.contas[i].situacao = format!("Erro: o servidor respondeu {http}");
+            return self.cuidar(i, |s, ctx| s.falha(ctx, &format!("Servidor respondeu HTTP {http}"), http >= 500, None));
+        }
+        self.contas[i].situacao = "Pronta".into();
+        self.cuidar(i, |s, ctx| s.carregada(ctx));
+        self.pedir(Efeito::Zoom { conta: i, fator: self.zoom_de(i) });
+    }
+
+    pub fn pagina_falhou(&mut self, i: usize, codigo: i32) {
+        if self.contas[i].aberta {
+            self.contas[i].situacao = "A página não abriu. Use ↻ para tentar novamente.".into();
+            self.cuidar(i, |s, ctx| s.falha(ctx, "A página não abriu", true, Some(&format!("código {codigo}"))));
+        }
+    }
+
+    pub fn pagina_caiu(&mut self, i: usize) {
+        if self.contas[i].aberta {
+            self.contas[i].situacao = "Página interrompida. Use ↻.".into();
+            self.cuidar(i, |s, ctx| s.falha(ctx, "Página interrompida", true, None));
+        }
+    }
+
+    /// Uma trava barrou um site. Só o nome dele chega aqui.
+    pub fn site_bloqueado(&mut self, i: usize, site: &str) {
+        self.contas[i].aviso = format!("Site bloqueado nesta versão: {site}");
+        self.anotar("aviso", "sites", &format!("Conta {:02}: site bloqueado ({site})", i + 1));
+        self.pedir(Efeito::Publicar);
+    }
+
+    pub fn conta_em_foco(&mut self, i: usize) {
+        if self.contas[i].aberta && self.ultima != i {
+            self.ultima = i;
+            self.pedir(Efeito::Organizar);
+            self.pedir(Efeito::Publicar);
+        }
+    }
+
+    /// Abre as contas ligadas. Chamado quando as travas de cada uma já estão no lugar.
+    pub fn conta_pronta(&mut self, i: usize) {
+        if self.contas[i].aberta {
+            self.pedir(Efeito::Som { conta: i, mudo: sim(&self.config["muted"][i]) });
+            self.pedir(Efeito::Abrir(i));
+        }
+    }
+
+    /// As proteções não ligaram: o jogo não abre nesta conta.
+    pub fn conta_sem_protecao(&mut self, i: usize, motivo: &str) {
+        self.contas[i].aberta = false;
+        self.contas[i].situacao = "Não abri o jogo: as proteções não ligaram.".into();
+        self.anotar("erro", "conta", &format!("Conta {:02}: as proteções não ligaram ({motivo}); o jogo não foi aberto.", i + 1));
+        self.pedir(Efeito::Publicar);
+    }
+
+    // ---- pedidos das telas ----
+
+    pub(crate) fn quantas(&self) -> usize {
+        if self.config["accountCount"] == 3 { 3 } else { 4 }
+    }
+
+    /// Contas na ordem em que aparecem na grade.
+    pub(crate) fn ordem(&self) -> Vec<usize> {
+        self.config["order"].as_array().into_iter().flatten().filter_map(conta).filter(|&i| i < self.quantas()).collect()
+    }
+
+    pub(crate) fn zoom_de(&self, i: usize) -> f64 {
+        let qual = if self.selecionada.is_none() { "zoom" } else { "zoomFull" };
+        self.config[qual][i].as_f64().unwrap_or(1.0)
+    }
+
+    /// Conta que existe, está no modo atual e com o jogo aberto.
+    fn no_ar(&self, v: Option<&Value>) -> Option<usize> {
+        v.and_then(conta).filter(|&i| i < self.quantas() && self.contas[i].aberta)
+    }
+
+    /// Atende um pedido. `valor` é None quando a tela não mandou nada (`undefined`).
+    pub fn comando(&mut self, tela: Tela, nome: &str, valor: Option<&Value>) -> Result<Value, String> {
+        if catalogo::falta(nome) {
+            return invalido(NAO_DISPONIVEL);
+        }
+        if !catalogo::funciona(nome) {
+            return invalido(INVALIDO);
+        }
+        match tela {
+            Tela::Principal => self.da_principal(nome, valor),
+            Tela::Trilho => self.do_trilho(nome, valor),
+            Tela::Controles => self.dos_controles(nome),
+            Tela::VoltarAoGrid if nome == "back-grid" => {
+                if self.barra_oculta && self.selecionada.is_some() {
+                    self.selecionar(None);
+                }
+                Ok(json!({ "selected": self.selecionada }))
+            }
+            Tela::Cartao(i) => self.do_cartao(i, nome, valor),
+            Tela::Rodape | Tela::VoltarAoGrid => invalido(INVALIDO),
+        }
+    }
+
+    fn mudou_a_tela(&mut self) {
+        self.pedir(Efeito::Organizar);
+        self.pedir(Efeito::Publicar);
+    }
+
+    fn fechar_paineis(&mut self) {
+        self.menu = None;
+        self.pagina = "contas";
+    }
+
+    fn abrir_secao(&mut self, secao: &str) {
+        self.menu = None;
+        self.pagina = pagina_da_secao(secao);
+        let serie = self.pedido_secao.as_ref().map_or(0, |p| p.serie) + 1;
+        self.pedido_secao = Some(PedidoDeSecao { secao: secao.into(), serie });
+    }
+
+    /// Muda a conta ampliada (None = grade). O zoom muda junto: cada modo tem o seu.
+    fn selecionar(&mut self, alvo: Option<usize>) {
+        self.selecionada = alvo;
+        for i in (0..CONTAS).filter(|&i| self.contas[i].aberta).collect::<Vec<_>>() {
+            self.pedir(Efeito::Zoom { conta: i, fator: self.zoom_de(i) });
+        }
+        if let Some(i) = alvo {
+            self.ultima = i;
+        }
+        self.mudou_a_tela();
+        if let Some(i) = alvo {
+            self.pedir(Efeito::FocarConta(i));
+        }
+    }
+
+    /// `focusAccount`: mostra a janela e amplia a conta.
+    fn mostrar_conta(&mut self, i: usize) {
+        self.pedir(Efeito::MostrarJanela);
+        self.fechar_paineis();
+        self.selecionar(Some(i));
+    }
+
+    fn recolher(&mut self, qual: &str, valor: Option<&Value>) -> Result<(), String> {
+        let novo = ui_layout::normalize_rail(&json!({ "collapsed": valor }));
+        self.mudar(|c| c[qual] = novo)?;
+        self.mudou_a_tela();
+        Ok(())
+    }
+
+    fn recarregar(&mut self, i: usize, sem_cache: bool) {
+        self.contas[i].aviso.clear();
+        self.contas[i].situacao = if sem_cache { "Buscando versão nova…" } else { "Recarregando…" }.into();
+        self.cuidar(i, |s, ctx| s.manual(ctx));
+        self.pedir(Efeito::Recarregar { conta: i, sem_cache });
+    }
+
+    fn do_trilho(&mut self, nome: &str, valor: Option<&Value>) -> Result<Value, String> {
+        if !command_guard::allowed("rail", &nome.into(), valor, false) {
+            return invalido(INVALIDO);
+        }
+        match nome {
+            "report-focus" => match self.no_ar(valor) {
+                Some(i) => self.mostrar_conta(i),
+                None => return invalido("Conta indisponível"),
+            },
+            "rail-collapse" => self.recolher("rail", valor)?,
+            "close-panels" => {
+                self.fechar_paineis();
+                self.mudou_a_tela();
+            }
+            _ => {
+                self.abrir_secao(valor.and_then(Value::as_str).unwrap_or_default());
+                self.mudou_a_tela();
+                self.pedir(Efeito::FocarTela(Tela::Principal));
+            }
+        }
+        Ok(Value::Null)
+    }
+
+    fn dos_controles(&mut self, nome: &str) -> Result<Value, String> {
+        match nome {
+            "state" => {}
+            // Esconder a barra também fecha as configurações, que ficam nela.
+            "toggle-header" => {
+                self.barra_oculta = !self.barra_oculta;
+                if self.barra_oculta {
+                    self.fechar_paineis();
+                }
+                self.mudou_a_tela();
+            }
+            _ => return invalido(INVALIDO),
+        }
+        Ok(json!({ "appearance": self.config["appearance"], "headerHidden": self.barra_oculta }))
+    }
+
+    fn do_cartao(&mut self, dele: usize, nome: &str, valor: Option<&Value>) -> Result<Value, String> {
+        if self.pagina != "contas" || self.menu.is_some() {
+            return invalido("Cartão inativo");
+        }
+        if self.selecionada == Some(dele) && !self.barra_oculta && command_guard::allowed("focus-column", &nome.into(), valor, false) {
+            if nome == "focus-collapse" {
+                self.recolher("focusColumn", valor)?;
+                return Ok(Value::Null);
+            }
+            return match self.no_ar(valor) {
+                Some(i) if i != dele && !sim(&self.config["focusColumn"]["collapsed"]) => {
+                    self.mostrar_conta(i);
+                    Ok(Value::Null)
+                }
+                _ => invalido("Conta inválida"),
+            };
+        }
+        let vale = nome == "light-focus" && self.selecionada.is_none() && self.no_ar(valor) == Some(dele) && self.plano_leve().1.contains(&dele);
+        if !vale {
+            return invalido(INVALIDO);
+        }
+        self.ultima = dele;
+        self.mudou_a_tela();
+        self.pedir(Efeito::FocarConta(dele));
+        Ok(Value::Null)
+    }
+
+    fn da_principal(&mut self, nome: &str, valor: Option<&Value>) -> Result<Value, String> {
+        let nada = Value::Null;
+        let v = valor.unwrap_or(&nada);
+        // `src/command-guard.js` só cobre parte dos pedidos; os outros são conferidos aqui, como em `src/main.js`.
+        let permitido = |origem: &str| command_guard::allowed(origem, &nome.into(), valor, false);
+        match nome {
+            "state" => return Ok(self.estado()),
+            "setup-open" | "setup-finish" => {
+                if !permitido("ui") {
+                    return invalido(INVALIDO);
+                }
+                if nome == "setup-finish" && !sim(&self.config["setupDone"]) {
+                    self.mudar(|c| c["setupDone"] = true.into())?;
+                }
+                self.assistente = nome == "setup-open";
+                self.mudou_a_tela();
+            }
+            "command-overlay" | "rail-collapse" | "focus-collapse" | "report-focus" => {
+                if !permitido("ui") {
+                    return invalido("Valor inválido");
+                }
+                match nome {
+                    "command-overlay" => {
+                        self.paleta = sim(v);
+                        self.mudou_a_tela();
+                    }
+                    "report-focus" => match self.no_ar(valor) {
+                        Some(i) => self.mostrar_conta(i),
+                        None => return invalido("Conta indisponível"),
+                    },
+                    "focus-collapse" => self.recolher("focusColumn", valor)?,
+                    _ => self.recolher("rail", valor)?,
+                }
+            }
+            "account-menu" => {
+                let alvo = conta(v);
+                if !permitido("ui") || alvo.is_some_and(|i| i >= self.quantas()) {
+                    return invalido("Conta inválida");
+                }
+                self.menu = alvo;
+                self.pagina = "contas";
+                self.mudou_a_tela();
+            }
+            "refresh-active" => {
+                if !permitido("ui") {
+                    return invalido(INVALIDO);
+                }
+                let ativa = self.selecionada.or(Some(self.ultima)).filter(|&i| self.contas[i].aberta);
+                if let Some(i) = ativa.or_else(|| self.ordem().into_iter().find(|&i| self.contas[i].aberta)) {
+                    self.recarregar(i, sim(v));
+                }
+            }
+            "set-palette" | "set-density" | "set-text" | "set-motion" => {
+                if !permitido("ui") {
+                    return invalido("Aparência inválida");
+                }
+                let mut nova = self.config.clone();
+                appearance::set_appearance(&mut nova, &nome[4..], v, || Ok(()))?;
+                self.mudar(|c| c["appearance"] = nova["appearance"].take())?;
+            }
+            "open-section" => {
+                if !permitido("rail") {
+                    return invalido("Seção inválida");
+                }
+                self.abrir_secao(v.as_str().unwrap_or_default());
+                self.mudou_a_tela();
+            }
+            "rail-indicators" => {
+                let Some(n) = v["activity"].as_f64().filter(|n| n.fract() == 0.0 && (0.0..=registro::js::MAX_SEGURO).contains(n)) else {
+                    return invalido("Valor inválido");
+                };
+                self.atividade = n as u64;
+                self.pedir(Efeito::Publicar);
+                return Ok(Value::Null);
+            }
+            "log-read" | "log-clear" | "log-open-folder" => {
+                if !permitido("ui") {
+                    return invalido(INVALIDO);
+                }
+                if nome == "log-open-folder" {
+                    self.pedir(Efeito::AbrirPasta(self.registro.pasta().to_path_buf()));
+                    return Ok(true.into());
+                }
+                if nome == "log-clear" && !self.registro.clear() {
+                    return invalido("Não foi possível limpar o registro. Feche o arquivo de log aberto em outro programa e tente de novo.");
+                }
+                return Ok(self.registro.read(Some(LINHAS_DO_REGISTRO)).join("\n").into());
+            }
+            // A captura só importa para o atalho global, que ainda não existe.
+            "shortcut-capture" => return if permitido("ui") { Ok(Value::Null) } else { invalido("Valor inválido.") },
+            "shortcuts-save" => {
+                if !permitido("ui") {
+                    return invalido("Combinação inválida ou reservada.");
+                }
+                if sim(&v["enabled"]) {
+                    return Err(format!("Atalho global: {}", NAO_DISPONIVEL.to_lowercase()));
+                }
+                self.mudar(|c| c["shortcuts"] = v.clone())?;
+            }
+            "identity" => {
+                let (id, texto) = (conta(&v["id"]), v["name"].as_str().map(trim).unwrap_or_default().to_string());
+                let Some(i) = id.filter(|_| !texto.is_empty() && comprimento(&texto) <= 24 && config::cor_valida(&v["color"])) else {
+                    return invalido("Informe nome (até 24 caracteres) e cor válidos.");
+                };
+                self.mudar(|c| {
+                    c["names"][i] = texto.into();
+                    c["colors"][i] = v["color"].clone();
+                })?;
+            }
+            "view-mode" => match v.as_str() {
+                Some("foco") => {
+                    let ordem = self.ordem();
+                    let alvo = Some(self.ultima).filter(|i| ordem.contains(i) && self.contas[*i].aberta);
+                    let Some(i) = alvo.or_else(|| ordem.into_iter().find(|&i| self.contas[i].aberta)) else {
+                        return invalido("Nenhuma conta ligada.");
+                    };
+                    self.fechar_paineis();
+                    self.selecionar(Some(i));
+                }
+                Some(modo @ ("grid" | "colunas")) => {
+                    self.mudar(|c| c["viewMode"] = modo.into())?;
+                    self.fechar_paineis();
+                    self.selecionar(None);
+                }
+                _ => return invalido("Valor inválido"),
+            },
+            "grid" => {
+                self.fechar_paineis();
+                self.selecionar(None);
+            }
+            "address" => {
+                if !v.is_null() && !v.is_boolean() {
+                    return invalido("Valor inválido");
+                }
+                if v.as_bool().unwrap_or(self.pagina == "contas") {
+                    self.abrir_secao("settings");
+                } else {
+                    self.pagina = "contas";
+                    self.pedir(Efeito::FocarTela(Tela::Trilho));
+                }
+                self.mudou_a_tela();
+            }
+            "light-mode" => {
+                if !v.is_boolean() {
+                    return invalido("Valor inválido");
+                }
+                self.mudar(|c| c["lightMode"] = v.clone())?;
+                self.mudou_a_tela();
+            }
+            "light-pin" => {
+                let Some(i) = conta(&v["id"]).filter(|&i| i < self.quantas() && v["pinned"].is_boolean()) else { return invalido("Opção inválida.") };
+                self.mudar(|c| c["lightPinned"][i] = v["pinned"].clone())?;
+                self.mudou_a_tela();
+            }
+            "order" => self.trocar_lugar(v)?,
+            "account-count" => {
+                let Some(n) = v.as_f64().filter(|n| [3.0, 4.0].contains(n)) else { return invalido("Escolha 3 ou 4 contas.") };
+                if n as usize != self.quantas() {
+                    self.ligar(3, n == 4.0, n as usize)?;
+                }
+            }
+            "enabled" => {
+                let Some((i, liga)) = conta(&v["id"]).zip(v["enabled"].as_bool()) else { return invalido("Conta inválida") };
+                if i >= self.quantas() {
+                    return invalido("Escolha o modo de 4 contas primeiro.");
+                }
+                self.ligar(i, liga, self.quantas())?;
+            }
+            "url" => {
+                if !url_policy::game_url(v) {
+                    return invalido("Informe o endereço do jogo (https://pokeidle.io). Outros sites não abrem nesta versão.");
+                }
+                self.mudar(|c| c["url"] = v.clone())?;
+                for i in (0..CONTAS).filter(|&i| self.contas[i].aberta).collect::<Vec<_>>() {
+                    self.pedir(Efeito::Abrir(i));
+                }
+            }
+            "objective-add" | "objective-toggle" | "objective-remove" => self.objetivo(nome, v)?,
+            "focus" | "refresh" | "mute" | "zoom" => {
+                let Some(i) = conta(&v["id"]) else { return invalido("Conta inválida") };
+                if !self.contas[i].aberta {
+                    return invalido("Ative esta conta em Configurações.");
+                }
+                self.na_conta(nome, i, v)?;
+            }
+            _ => return invalido(INVALIDO),
+        }
+        self.pedir(Efeito::Publicar);
+        Ok(self.estado())
+    }
+
+    fn na_conta(&mut self, nome: &str, i: usize, v: &Value) -> Result<(), String> {
+        match nome {
+            "focus" => {
+                let alvo = if self.selecionada == Some(i) { None } else { Some(i) };
+                self.fechar_paineis();
+                self.selecionar(alvo);
+                if alvo.is_none() {
+                    self.pedir(Efeito::FocarConta(i));
+                }
+            }
+            "refresh" => self.recarregar(i, sim(&v["ignoreCache"])),
+            "mute" => {
+                let mudo = !sim(&self.config["muted"][i]);
+                self.mudar(|c| c["muted"][i] = mudo.into())?;
+                self.pedir(Efeito::Som { conta: i, mudo });
+            }
+            _ => {
+                let Some(passo) = v["step"].as_f64().filter(|p| [0.0, -1.0, 1.0].contains(p)) else { return invalido("Zoom inválido") };
+                let novo = if passo == 0.0 { 1.0 } else { ((self.zoom_de(i) + passo * 0.1) * 10.0 + 0.5).floor() / 10.0 };
+                let novo = novo.clamp(0.5, 2.0);
+                let qual = if self.selecionada.is_none() { "zoom" } else { "zoomFull" };
+                self.mudar(|c| c[qual][i] = numero(novo))?;
+                self.pedir(Efeito::Zoom { conta: i, fator: novo });
+            }
+        }
+        Ok(())
+    }
+
+    /// Põe a conta na posição escolhida; quem estava lá vai para a posição antiga dela.
+    fn trocar_lugar(&mut self, v: &Value) -> Result<(), String> {
+        let posicao = v["position"].as_f64().filter(|p| p.fract() == 0.0 && *p >= 0.0 && *p < self.quantas() as f64);
+        let (Some(i), Some(p)) = (conta(&v["id"]), posicao) else { return invalido("Posição inválida.") };
+        if i >= self.quantas() {
+            return invalido("Escolha o modo de 4 contas primeiro.");
+        }
+        let outra = self.ordem()[p as usize];
+        if outra != i {
+            let mut ordem: Vec<usize> = self.config["order"].as_array().into_iter().flatten().filter_map(conta).collect();
+            for x in &mut ordem {
+                *x = if *x == i { outra } else if *x == outra { i } else { *x };
+            }
+            self.mudar(|c| c["order"] = ordem.into())?;
+            self.mudou_a_tela();
+        }
+        Ok(())
+    }
+
+    fn ligar(&mut self, i: usize, liga: bool, quantas: usize) -> Result<(), String> {
+        if sim(&self.config["enabled"][i]) == liga && quantas == self.quantas() {
+            return Ok(());
+        }
+        self.mudar(|c| {
+            c["enabled"][i] = liga.into();
+            c["accountCount"] = quantas.into();
+        })?;
+        if self.contas[i].aberta != liga {
+            self.contas[i] = Conta { aberta: liga, situacao: if liga { "Carregando…" } else { "Desativada" }.into(), ..Conta::default() };
+            if liga {
+                self.conta_pronta(i);
+            } else {
+                self.pedir(Efeito::Fechar(i));
+            }
+        }
+        if !liga && self.selecionada == Some(i) {
+            self.selecionar(None);
+        }
+        self.mudou_a_tela();
+        Ok(())
+    }
+
+    fn objetivo(&mut self, nome: &str, v: &Value) -> Result<(), String> {
+        let id_ok = v["id"].as_str().is_some_and(|s| (1..=40).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'));
+        let ok = match nome {
+            "objective-add" => v["text"].is_string() && v["period"].is_string(),
+            "objective-toggle" => id_ok && v["done"].is_boolean(),
+            _ => id_ok,
+        };
+        if !v.is_object() || !ok {
+            return invalido("Opção inválida.");
+        }
+        let agora = self.mundo.agora() as i64;
+        let atuais = self.config["objectives"]["tasks"].clone();
+        let novas = match nome {
+            "objective-add" => {
+                let id = self.mundo.sorteio(16);
+                objectives::add_task(&atuais, v, &mut || id.clone())?
+            }
+            "objective-toggle" => objectives::toggle_task(&atuais, &v["id"], sim(&v["done"]), agora)?,
+            _ => objectives::remove_task(&atuais, &v["id"])?,
+        };
+        self.mudar(|c| c["objectives"]["tasks"] = novas.into())
+    }
+}

@@ -1,0 +1,624 @@
+{
+ "agora": 1766600000000,
+ "estado": {
+  "mobileAccess": {
+   "available": false,
+   "enabled": false
+  },
+  "estritoSites": false,
+  "setupOpen": false,
+  "shortcuts": {
+   "palette": "Ctrl+K",
+   "grid": "Ctrl+Alt+G",
+   "columns": "Ctrl+Alt+C",
+   "focus": "Ctrl+Alt+F",
+   "collapse": "Ctrl+Alt+J",
+   "painel": "Ctrl+Alt+H",
+   "contas": "Ctrl+Alt+N",
+   "atividade": "Ctrl+Alt+A",
+   "ajustes": "Ctrl+Alt+T",
+   "ultra": "Ctrl+Alt+U",
+   "global": "Ctrl+Alt+M",
+   "enabled": false
+  },
+  "shortcutWarning": "",
+  "schedules": [
+   {
+    "enabled": false,
+    "ranges": []
+   },
+   {
+    "enabled": false,
+    "ranges": []
+   },
+   {
+    "enabled": false,
+    "ranges": []
+   },
+   {
+    "enabled": false,
+    "ranges": []
+   }
+  ],
+  "passwordLock": {
+   "enabled": false,
+   "minutes": 0
+  },
+  "performanceProfiles": [
+   {
+    "id": "Equilibrado",
+    "changes": []
+   },
+   {
+    "id": "Economia",
+    "changes": [
+     "Ligar: Modo leve",
+     "Ligar: Modo econômico"
+    ]
+   },
+   {
+    "id": "Máximo",
+    "changes": [
+     "Desligar: Recarga por memória"
+    ]
+   },
+   {
+    "id": "Noite",
+    "changes": [
+     "Ligar: Modo leve",
+     "Ligar: Modo econômico",
+     "Ligar: Impedir suspensão"
+    ]
+   },
+   {
+    "id": "Jogando",
+    "changes": [
+     "Ligar: Modo leve",
+     "Desligar: Recarga por memória"
+    ]
+   }
+  ],
+  "profile": "Equilibrado",
+  "canUndoProfile": false,
+  "focusColumn": {
+   "collapsed": false
+  },
+  "accountMenu": null,
+  "activeAccount": 0,
+  "appearance": {
+   "palette": "gelo",
+   "density": "comfortable",
+   "text": "standard",
+   "motion": "system"
+  },
+  "rail": {
+   "collapsed": false
+  },
+  "sectionRequest": null,
+  "about": {
+   "appVersion": "1.4.0",
+   "electron": "44.0.0",
+   "chrome": "150.0.0.0",
+   "node": "24.0.0"
+  },
+  "appVersion": "1.4.0",
+  "releaseNotes": null,
+  "twitch": {
+   "enabled": false,
+   "acceptedRisk": false,
+   "autoClaim": false,
+   "channel": "",
+   "connected": false,
+   "watching": false,
+   "claims": 0,
+   "lastClaimAt": null,
+   "playing": false,
+   "points": null,
+   "claimable": false,
+   "lastReadAt": null,
+   "error": ""
+  },
+  "livesApp": {
+   "acceptedRisk": false,
+   "enabled": false,
+   "autoBau": false,
+   "mostrarPontos": false,
+   "dailyKick": false,
+   "maxTwitch": 1,
+   "maxKick": 1,
+   "quality160": false,
+   "saveData": false,
+   "hideChat": false,
+   "memoryGuard": false,
+   "logoutStatus": "idle",
+   "error": "",
+   "memoryWarning": false,
+   "lives": []
+  },
+  "kick": {
+   "priorityEnabled": false,
+   "priority": [],
+   "enabled": false,
+   "account": 3,
+   "autoSwitch": true,
+   "autoReload": true,
+   "dailyReward": true,
+   "bridge": {
+    "listening": false,
+    "error": "",
+    "port": 38617
+   },
+   "watch": {
+    "connected": false,
+    "lastAt": 0,
+    "version": "",
+    "mode": "",
+    "outdated": false,
+    "tabs": [],
+    "login": null,
+    "loggedIn": null,
+    "linked": null,
+    "maxLives": 2,
+    "daily": {
+     "status": null,
+     "checkedAt": 0,
+     "claimedAt": 0
+    },
+    "problem": null,
+    "problems": [],
+    "lives": []
+   },
+   "bonus": null,
+   "firefox": false
+  },
+  "reportOpen": false,
+  "miniReport": false,
+  "order": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "viewMode": "grid",
+  "accountCount": 4,
+  "alerts": true,
+  "autoRecover": false,
+  "economy": false,
+  "trayMode": false,
+  "startWithWindows": false,
+  "startWithWindowsSupported": false,
+  "lightMode": false,
+  "lightPinned": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "keepAwake": false,
+  "sniper": {
+   "installed": false,
+   "version": "",
+   "cockpit": false,
+   "busy": false,
+   "message": "",
+   "autoUpdate": true,
+   "enabled": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "loaded": [
+    false,
+    false,
+    false,
+    false
+   ]
+  },
+  "hunt": {
+   "installed": false,
+   "version": "",
+   "cockpit": false,
+   "busy": false,
+   "message": "",
+   "autoUpdate": true,
+   "enabled": [
+    true,
+    true,
+    true,
+    true
+   ],
+   "loaded": [
+    false,
+    false,
+    false,
+    false
+   ]
+  },
+  "ultra": {
+   "total": 0,
+   "on": 0,
+   "saved": 0,
+   "busy": false
+  },
+  "passe": {
+   "total": 0,
+   "ready": 0,
+   "busy": false
+  },
+  "notify": {
+   "quedas": true,
+   "lenta": true,
+   "shiny": true,
+   "p5": true,
+   "drop": true,
+   "sniper": true,
+   "reminders": true,
+   "lives": false,
+   "liveEnded": false,
+   "estoque": false,
+   "kick": true,
+   "objetivos": true
+  },
+  "quietHours": {
+   "enabled": false,
+   "start": "23:00",
+   "end": "07:00",
+   "active": false
+  },
+  "privateAlerts": false,
+  "hiddenEconomy": false,
+  "objectives": {
+   "resets": [
+    {
+     "id": "torre",
+     "label": "Torre e prêmio do Boss",
+     "at": 1766610000000
+    },
+    {
+     "id": "passe",
+     "label": "Passe de Batalha",
+     "at": 1766631600000
+    },
+    {
+     "id": "semana",
+     "label": "Virada semanal",
+     "at": 1766890800000
+    }
+   ],
+   "diaria": {
+    "items": [],
+    "done": 0,
+    "total": 0
+   },
+   "semanal": {
+    "items": [],
+    "done": 0,
+    "total": 0
+   }
+  },
+  "alertRules": [],
+  "periodSummary": {
+   "daily": false,
+   "weekly": false,
+   "hour": 22
+  },
+  "remote": {
+   "channel": "off",
+   "hasSecret": false,
+   "chat": "",
+   "types": {
+    "quedas": true,
+    "lenta": true,
+    "shiny": true,
+    "p5": true,
+    "drop": true,
+    "reminders": true,
+    "torre-dia": true,
+    "sniper": false,
+    "lives": false,
+    "liveEnded": false,
+    "estoque": false,
+    "kick": true,
+    "objetivos": true,
+    "estoqueResumo": false
+   },
+   "status": {
+    "ok": null,
+    "text": "",
+    "at": 0
+   }
+  },
+  "rareLines": [],
+  "memory": {
+   "enabled": true,
+   "limitMb": 500,
+   "hours": 0
+  },
+  "game": {
+   "lives": [],
+   "livesKnown": false,
+   "recent": [],
+   "recentKick": [],
+   "nextDaily": 1766610000000
+  },
+  "usage": null,
+  "update": {
+   "phase": "disabled",
+   "version": "1.4.0",
+   "channel": "stable",
+   "nextVersion": "",
+   "percent": 0,
+   "message": "",
+   "waiting": false
+  },
+  "url": "https://pokeidle.io",
+  "selected": null,
+  "page": "contas",
+  "addressOpen": false,
+  "headerHidden": false,
+  "browsers": [],
+  "accounts": [
+   {
+    "id": 0,
+    "manualEnabled": true,
+    "hibernated": false,
+    "name": "Conta 1",
+    "color": "#6ee7b7",
+    "recovery": null,
+    "health": {
+     "problem": false,
+     "message": "Página carregada",
+     "attempts": 0,
+     "nextRetry": null
+    },
+    "enabled": true,
+    "muted": false,
+    "zoom": 1,
+    "zoomMode": "grid",
+    "status": "Pronta",
+    "linkStatus": "",
+    "browser": "default",
+    "sniper": {
+     "enabled": true,
+     "loaded": false
+    },
+    "hunt": {
+     "enabled": true,
+     "loaded": false
+    },
+    "autoHunt": {
+     "enabled": false
+    },
+    "autoHuntV2": null,
+    "ultra": "unknown",
+    "passe": "unknown",
+    "passeAuto": false,
+    "passeRemind": true,
+    "daily": {
+     "vote": "desconhecido",
+     "votedAt": 0,
+     "passe": "desconhecido",
+     "torre": "desconhecida"
+    },
+    "game": null,
+    "torreAuto": {
+     "enabled": false,
+     "alvo": 10,
+     "hour": 18,
+     "remind": true,
+     "remindHour": 16,
+     "status": ""
+    },
+    "alerts": {
+     "windows": true,
+     "remote": true
+    },
+    "position": 0,
+    "torreEscolha": {
+     "enabled": false,
+     "status": ""
+    },
+    "torre": {
+     "enabled": false,
+     "status": ""
+    }
+   },
+   {
+    "id": 1,
+    "manualEnabled": true,
+    "hibernated": false,
+    "name": "Conta 2",
+    "color": "#60a5fa",
+    "recovery": null,
+    "health": {
+     "problem": false,
+     "message": "Página carregada",
+     "attempts": 0,
+     "nextRetry": null
+    },
+    "enabled": true,
+    "muted": false,
+    "zoom": 1,
+    "zoomMode": "grid",
+    "status": "Pronta",
+    "linkStatus": "",
+    "browser": "default",
+    "sniper": {
+     "enabled": true,
+     "loaded": false
+    },
+    "hunt": {
+     "enabled": true,
+     "loaded": false
+    },
+    "autoHunt": {
+     "enabled": false
+    },
+    "autoHuntV2": null,
+    "ultra": "unknown",
+    "passe": "unknown",
+    "passeAuto": false,
+    "passeRemind": true,
+    "daily": {
+     "vote": "desconhecido",
+     "votedAt": 0,
+     "passe": "desconhecido",
+     "torre": "desconhecida"
+    },
+    "game": null,
+    "torreAuto": {
+     "enabled": false,
+     "alvo": 10,
+     "hour": 18,
+     "remind": true,
+     "remindHour": 16,
+     "status": ""
+    },
+    "alerts": {
+     "windows": true,
+     "remote": true
+    },
+    "position": 1,
+    "torreEscolha": {
+     "enabled": false,
+     "status": ""
+    },
+    "torre": {
+     "enabled": false,
+     "status": ""
+    }
+   },
+   {
+    "id": 2,
+    "manualEnabled": true,
+    "hibernated": false,
+    "name": "Conta 3",
+    "color": "#fbbf24",
+    "recovery": null,
+    "health": {
+     "problem": false,
+     "message": "Página carregada",
+     "attempts": 0,
+     "nextRetry": null
+    },
+    "enabled": true,
+    "muted": false,
+    "zoom": 1,
+    "zoomMode": "grid",
+    "status": "Pronta",
+    "linkStatus": "",
+    "browser": "default",
+    "sniper": {
+     "enabled": true,
+     "loaded": false
+    },
+    "hunt": {
+     "enabled": true,
+     "loaded": false
+    },
+    "autoHunt": {
+     "enabled": false
+    },
+    "autoHuntV2": null,
+    "ultra": "unknown",
+    "passe": "unknown",
+    "passeAuto": false,
+    "passeRemind": true,
+    "daily": {
+     "vote": "desconhecido",
+     "votedAt": 0,
+     "passe": "desconhecido",
+     "torre": "desconhecida"
+    },
+    "game": null,
+    "torreAuto": {
+     "enabled": false,
+     "alvo": 10,
+     "hour": 18,
+     "remind": true,
+     "remindHour": 16,
+     "status": ""
+    },
+    "alerts": {
+     "windows": true,
+     "remote": true
+    },
+    "position": 2,
+    "torreEscolha": {
+     "enabled": false,
+     "status": ""
+    },
+    "torre": {
+     "enabled": false,
+     "status": ""
+    }
+   },
+   {
+    "id": 3,
+    "manualEnabled": true,
+    "hibernated": false,
+    "name": "Conta 4",
+    "color": "#c084fc",
+    "recovery": null,
+    "health": {
+     "problem": false,
+     "message": "Página carregada",
+     "attempts": 0,
+     "nextRetry": null
+    },
+    "enabled": true,
+    "muted": false,
+    "zoom": 1,
+    "zoomMode": "grid",
+    "status": "Pronta",
+    "linkStatus": "",
+    "browser": "default",
+    "sniper": {
+     "enabled": true,
+     "loaded": false
+    },
+    "hunt": {
+     "enabled": true,
+     "loaded": false
+    },
+    "autoHunt": {
+     "enabled": false
+    },
+    "autoHuntV2": null,
+    "ultra": "unknown",
+    "passe": "unknown",
+    "passeAuto": false,
+    "passeRemind": true,
+    "daily": {
+     "vote": "desconhecido",
+     "votedAt": 0,
+     "passe": "desconhecido",
+     "torre": "desconhecida"
+    },
+    "game": null,
+    "torreAuto": {
+     "enabled": false,
+     "alvo": 10,
+     "hour": 18,
+     "remind": true,
+     "remindHour": 16,
+     "status": ""
+    },
+    "alerts": {
+     "windows": true,
+     "remote": true
+    },
+    "position": 3,
+    "torreEscolha": {
+     "enabled": false,
+     "status": ""
+    },
+    "torre": {
+     "enabled": false,
+     "status": ""
+    }
+   }
+  ]
+ }
+}

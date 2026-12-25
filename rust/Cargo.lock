@@ -437,6 +437,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "ponte"
+version = "0.1.0"
+dependencies = [
+ "hunt",
+ "jogo",
+ "kick",
+ "lives",
+ "monitor",
+ "preferencias",
+ "registro",
+ "regras",
+ "remoto",
+ "serde_json",
+ "updates",
+ "util",
+]
+
+[[package]]
 name = "potential_utf"
 version = "0.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"

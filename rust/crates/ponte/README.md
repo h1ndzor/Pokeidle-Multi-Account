@@ -1,0 +1,24 @@
+# ponte
+
+Junta os crates e atende às telas de `src/*.html`. Não abre janela, página nem rede: devolve `Efeito`s, e `rust/app` executa.
+
+| Módulo | O que faz | Origem |
+| --- | --- | --- |
+| `telas` | As 9 telas, o nome de cada webview e o único endereço que cada uma pode ter | conferência de origem do `main.js` |
+| `catalogo` | Os 131 pedidos: 42 funcionam, 89 respondem "ainda não disponível" | `main.js`, `command-guard.js` |
+| `nucleo` | Atende os pedidos e guarda o estado | `ipcMain.handle('command')` |
+| `estado` | O que as telas recebem | `state()`, `publishRail`, `publishCards` |
+| `desenho` | Onde fica cada webview | `layout()` |
+| `config` | Padrões e carga campo a campo das preferências | `let config` até `config = loaded` |
+| `preferencias_app`, `disco` | Abrir, preservar, gravar e recriar o arquivo | `save()`, `offerPreferencesReset()` |
+| `navegacao` | O que cada webview pode abrir | app de teste revisado (`9b39f8c`) |
+
+Fixtures: `node tests/gerar-config.cjs` e depois `node tests/gerar-estado.cjs`. Os dois executam trechos reais do `main.js`.
+
+## Diferenças conhecidas
+
+- Preferências com tipos impossíveis pela tela (uma lista no lugar de uma cor, por exemplo) são recusadas; o JavaScript às
+  vezes as converte em texto e aceita.
+- O endereço salvo passa pelo leitor de `regras`, que recusa servidores com letras fora do ASCII.
+- As chaves do arquivo saem em ordem alfabética.
+- O que ainda não existe aparece desligado, mesmo que o arquivo diga "ligado". O valor do arquivo é preservado.

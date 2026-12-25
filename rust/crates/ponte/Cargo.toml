@@ -1,0 +1,20 @@
+[package]
+name = "ponte"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Só crates deste workspace e o serde_json: a ponte junta as regras já aprovadas, sem dependência nova.
+hunt = { path = "../hunt" }
+jogo = { path = "../jogo" }
+kick = { path = "../kick" }
+lives = { path = "../lives" }
+monitor = { path = "../monitor" }
+preferencias = { path = "../preferencias" }
+registro = { path = "../registro" }
+regras = { path = "../regras" }
+remoto = { path = "../remoto" }
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+updates = { path = "../updates" }
+util = { path = "../util" }

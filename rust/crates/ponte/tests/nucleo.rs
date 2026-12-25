@@ -1,0 +1,410 @@
+//! Pedidos das telas, estado e desenho, com disco de verdade numa pasta temporária.
+use ponte::catalogo::{FALTAM, FUNCIONAM, NAO_DISPONIVEL};
+use ponte::desenho::Area;
+use ponte::nucleo::{Efeito, Mundo, Nucleo};
+use ponte::telas::Tela;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+const AGORA: f64 = 1_766_600_000_000.0;
+static PASTAS: AtomicU32 = AtomicU32::new(0);
+
+struct Fixo(u32);
+impl Mundo for Fixo {
+    fn agora(&self) -> f64 {
+        AGORA
+    }
+    fn fuso(&self) -> i32 {
+        -180
+    }
+    fn sorteio(&mut self, n: usize) -> String {
+        self.0 += 1;
+        format!("{:0>1$}", self.0, n * 2)
+    }
+}
+
+struct Pasta(PathBuf);
+impl Pasta {
+    fn nova() -> Pasta {
+        let p = std::env::temp_dir().join(format!("ponte-{}-{}", std::process::id(), PASTAS.fetch_add(1, Ordering::SeqCst)));
+        std::fs::create_dir_all(&p).unwrap();
+        Pasta(p)
+    }
+    fn arquivo(&self) -> PathBuf {
+        self.0.join("preferences.json")
+    }
+    fn salvo(&self) -> Value {
+        serde_json::from_str(&std::fs::read_to_string(self.arquivo()).unwrap()).unwrap()
+    }
+    fn nomes(&self) -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(&self.0).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        v.sort();
+        v
+    }
+}
+impl Drop for Pasta {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn abrir(p: &Path) -> Nucleo {
+    let mut n = Nucleo::abrir(p, "0.1.0", Box::new(Fixo(0)));
+    n.janela_medida(1360.0, 900.0);
+    for i in 0..4 {
+        n.conta_pronta(i);
+    }
+    n
+}
+
+/// App aberto com o assistente inicial já concluído e nenhum efeito pendente.
+fn pronto(p: &Path) -> Nucleo {
+    let mut n = abrir(p);
+    ui(&mut n, "setup-finish", None).unwrap();
+    n.tomar_efeitos();
+    n
+}
+
+fn ui(n: &mut Nucleo, nome: &str, valor: Option<Value>) -> Result<Value, String> {
+    n.comando(Tela::Principal, nome, valor.as_ref())
+}
+
+/// Mesmas chaves e mesmos tipos. Onde o JS tem nulo, o Rust pode ter qualquer coisa, e vice-versa: nulo é "sem dado".
+fn contrato(caminho: &str, js: &Value, rust: &Value, erros: &mut Vec<String>) {
+    match (js, rust) {
+        (Value::Null, _) | (_, Value::Null) => {}
+        (Value::Object(a), Value::Object(b)) => {
+            for k in a.keys().filter(|k| !b.contains_key(*k)) {
+                erros.push(format!("falta {caminho}.{k}"));
+            }
+            for (k, v) in b {
+                match a.get(k) {
+                    Some(x) => contrato(&format!("{caminho}.{k}"), x, v, erros),
+                    None => erros.push(format!("sobra {caminho}.{k}")),
+                }
+            }
+        }
+        (Value::Array(a), Value::Array(b)) => {
+            for (i, (x, y)) in a.iter().zip(b).enumerate() {
+                contrato(&format!("{caminho}[{i}]"), x, y, erros);
+            }
+        }
+        _ if std::mem::discriminant(js) == std::mem::discriminant(rust) => {}
+        _ => erros.push(format!("tipo {caminho}: JS {js} Rust {rust}")),
+    }
+}
+
+#[test]
+fn estado_tem_o_formato_do_main_js() {
+    let f: Value = serde_json::from_str(include_str!("fixtures/estado.json")).unwrap();
+    let p = Pasta::nova();
+    let estado = pronto(&p.0).estado();
+    let mut erros = Vec::new();
+    contrato("", &f["estado"], &estado, &mut erros);
+    assert!(erros.is_empty(), "{}", erros.join("\n"));
+    assert_eq!(estado["game"]["nextDaily"], f["estado"]["game"]["nextDaily"]);
+    assert_eq!(estado["accounts"].as_array().unwrap().len(), 4);
+}
+
+/// O catálogo cobre tudo que `src/main.js` atende e o plano cita cada pedido.
+#[test]
+fn catalogo_cobre_o_main_js_e_o_plano() {
+    let main = include_str!("../../../../src/main.js");
+    let plano = include_str!("../../../montagem-plano.md");
+    let todos: Vec<&str> = FUNCIONAM.iter().copied().chain(FALTAM.iter().flat_map(|(_, l)| l.iter().copied())).collect();
+    let mut unicos = todos.clone();
+    unicos.sort();
+    unicos.dedup();
+    assert_eq!((unicos.len(), todos.len()), (131, 131));
+    for t in &todos {
+        assert!(plano.contains(&format!("`{t}`")), "{t} não está no plano");
+    }
+    for pedaco in main.split("command === '").skip(1).chain(main.split("command !== '").skip(1)) {
+        let nome = pedaco.split('\'').next().unwrap();
+        assert!(nome == "string" || todos.contains(&nome), "{nome} não está no catálogo");
+    }
+}
+
+/// Um pedido que não existe é recusado com o aviso, não muda o estado e não grava nada.
+#[test]
+fn o_que_nao_existe_diz_que_nao_existe() {
+    let p = Pasta::nova();
+    let mut n = pronto(&p.0);
+    let (antes, arquivo) = (n.estado(), p.salvo());
+    for nome in FALTAM.iter().flat_map(|(_, l)| l.iter()) {
+        for valor in [None, Some(json!(true)), Some(json!({ "id": 0, "enabled": true })), Some(json!("download"))] {
+            for tela in Tela::TODAS {
+                assert_eq!(n.comando(tela, nome, valor.as_ref()), Err(NAO_DISPONIVEL.into()), "{tela:?} {nome}");
+            }
+        }
+    }
+    assert!(n.tomar_efeitos().is_empty());
+    assert_eq!((n.estado(), p.salvo()), (antes, arquivo));
+}
+
+/// Mesmo que o arquivo diga "ligado", a tela mostra desligado, e o valor do arquivo é preservado ao salvar.
+#[test]
+fn automacao_ligada_no_arquivo_aparece_desligada_e_nao_se_perde() {
+    let p = Pasta::nova();
+    let ligado = [true, true, true, true];
+    std::fs::write(p.arquivo(), json!({
+        "torreAuto": { "enabled": ligado }, "torreSwap": { "enabled": ligado }, "torreEscolha": ligado, "passeAuto": ligado, "autoHunt": ligado,
+        "autoRecover": true, "alerts": true, "economy": true, "keepAwake": true, "trayMode": true, "startWithWindows": true, "hiddenEconomy": true,
+        "privateAlerts": true, "quietHours": { "enabled": true, "start": "22:00", "end": "07:00" }, "remote": { "channel": "ntfy", "secret": "enc:QUJD", "chat": "123" },
+        "kick": { "enabled": true }, "twitch": { "enabled": true, "acceptedRisk": true, "channel": "canal" }, "estritoSites": false, "opcaoNova": { "a": 1 },
+        "schedules": [{ "enabled": true, "ranges": [{ "days": [1], "start": "08:00", "end": "09:00" }] }, { "enabled": false, "ranges": [] }, { "enabled": false, "ranges": [] }, { "enabled": false, "ranges": [] }],
+    }).to_string()).unwrap();
+    let mut n = abrir(&p.0);
+    let e = n.estado();
+    for a in e["accounts"].as_array().unwrap() {
+        for campo in ["/torreAuto/enabled", "/torre/enabled", "/torreEscolha/enabled", "/passeAuto", "/autoHunt/enabled", "/alerts/windows", "/alerts/remote"] {
+            assert_eq!(a.pointer(campo), Some(&json!(false)), "{campo}");
+        }
+    }
+    for campo in ["/autoRecover", "/alerts", "/economy", "/keepAwake", "/trayMode", "/startWithWindows", "/hiddenEconomy", "/privateAlerts", "/quietHours/enabled",
+        "/quietHours/active", "/remote/hasSecret", "/kick/enabled", "/twitch/enabled", "/livesApp/enabled", "/memory/enabled", "/schedules/0/enabled", "/mobileAccess/available"] {
+        assert_eq!(e.pointer(campo), Some(&json!(false)), "{campo}");
+    }
+    assert_eq!((&e["remote"]["channel"], &e["estritoSites"]), (&json!("off"), &json!(true)));
+    assert!(!e.to_string().contains("QUJD") && e["profile"].is_null());
+
+    ui(&mut n, "set-palette", Some(json!("brasa"))).unwrap();
+    let s = p.salvo();
+    assert_eq!(s["appearance"]["palette"], "brasa");
+    for (campo, valor) in [("/torreAuto/enabled/0", json!(true)), ("/passeAuto/3", json!(true)), ("/remote/secret", json!("enc:QUJD")), ("/kick/enabled", json!(true)),
+        ("/estritoSites", json!(false)), ("/quietHours/enabled", json!(true)), ("/opcaoNova/a", json!(1)), ("/schedules/0/enabled", json!(true))] {
+        assert_eq!(s.pointer(campo), Some(&valor), "{campo}");
+    }
+    assert!(s.get("autoHunt").is_none());
+}
+
+#[test]
+fn preferencias_sao_gravadas_e_voltam_na_abertura_seguinte() {
+    let p = Pasta::nova();
+    let mut n = abrir(&p.0);
+    assert_eq!(n.estado()["setupOpen"], true);
+    ui(&mut n, "setup-finish", None).unwrap();
+    ui(&mut n, "identity", Some(json!({ "id": 1, "name": "  Ana Çã ", "color": "#ABCDEF" }))).unwrap();
+    ui(&mut n, "view-mode", Some(json!("colunas"))).unwrap();
+    ui(&mut n, "mute", Some(json!({ "id": 2 }))).unwrap();
+    ui(&mut n, "zoom", Some(json!({ "id": 0, "step": 1 }))).unwrap();
+    ui(&mut n, "order", Some(json!({ "id": 3, "position": 0 }))).unwrap();
+    ui(&mut n, "enabled", Some(json!({ "id": 0, "enabled": false }))).unwrap();
+    ui(&mut n, "objective-add", Some(json!({ "text": "Votar", "period": "diaria" }))).unwrap();
+    n.guardar_janela(Some([10, 20, 1200, 800]), true);
+    drop(n);
+
+    let n = abrir(&p.0);
+    let e = n.estado();
+    assert_eq!((&e["setupOpen"], &e["viewMode"], &e["order"]), (&json!(false), &json!("colunas"), &json!([3, 1, 2, 0])));
+    assert_eq!((&e["accounts"][1]["name"], &e["accounts"][1]["color"]), (&json!("Ana Çã"), &json!("#ABCDEF")));
+    assert_eq!((&e["accounts"][2]["muted"], &e["accounts"][0]["zoom"], &e["accounts"][0]["enabled"]), (&json!(true), &json!(1.1), &json!(false)));
+    assert_eq!(e["objectives"]["diaria"]["items"][0]["text"], "Votar");
+    let j = n.janela_salva(&[[0.0, 0.0, 1920.0, 1040.0]]);
+    assert_eq!((j.posicao, j.tamanho, j.maximizada), (Some((10.0, 20.0)), Some((1200.0, 800.0)), true));
+    // O monitor de antes foi desligado: vale só o tamanho.
+    assert_eq!(n.janela_salva(&[[5000.0, 0.0, 1920.0, 1040.0]]).posicao, None);
+    assert_eq!(p.nomes(), ["logs", "preferences.json"], "não pode sobrar temporário");
+    #[cfg(unix)]
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(p.arquivo()).unwrap().permissions()) & 0o777, 0o600);
+}
+
+#[test]
+fn arquivo_quebrado_e_preservado_e_nada_e_gravado_ate_a_pessoa_decidir() {
+    for quebrado in ["{\"names\":[\"Ana\"", "[]", ""] {
+        let p = Pasta::nova();
+        std::fs::write(p.arquivo(), quebrado).unwrap();
+        let mut n = abrir(&p.0);
+        assert!(n.preferencias_suspensas());
+        let copia = p.nomes().into_iter().find(|x| x.starts_with("preferences.quebrado-")).expect("cópia");
+        assert_eq!(std::fs::read_to_string(p.0.join(&copia)).unwrap(), quebrado);
+        let antes = n.estado();
+        assert!(ui(&mut n, "set-palette", Some(json!("brasa"))).unwrap_err().contains("suspensas"));
+        n.guardar_janela(Some([0, 0, 800, 600]), false);
+        assert_eq!(n.estado()["appearance"], antes["appearance"], "a mudança recusada não fica na tela");
+        assert_eq!(std::fs::read_to_string(p.arquivo()).unwrap(), quebrado);
+
+        n.recriar_preferencias().unwrap();
+        assert!(!n.preferencias_suspensas());
+        assert_eq!(p.salvo()["names"][0], "Conta 1");
+        assert!(p.nomes().iter().filter(|x| x.contains("quebrado")).count() == 2, "{:?}", p.nomes());
+        ui(&mut n, "set-palette", Some(json!("brasa"))).unwrap();
+        assert!(ui(&mut n, "log-read", None).unwrap().as_str().unwrap().contains("Preferências recriadas"));
+    }
+}
+
+/// Uma pasta no lugar do arquivo não é "primeira execução" nem pode ser trocada.
+#[test]
+fn objeto_estranho_no_lugar_das_preferencias_nao_e_mexido() {
+    let p = Pasta::nova();
+    std::fs::create_dir(p.arquivo()).unwrap();
+    let mut n = abrir(&p.0);
+    assert!(n.preferencias_suspensas() && n.recriar_preferencias().is_err() && n.preferencias_suspensas());
+    assert!(p.arquivo().is_dir());
+}
+
+#[test]
+fn falha_ao_gravar_desfaz_a_mudanca() {
+    let p = Pasta::nova();
+    let mut n = pronto(&p.0);
+    // O destino vira uma pasta com conteúdo: o temporário é escrito, mas a troca falha.
+    std::fs::remove_file(p.arquivo()).unwrap();
+    std::fs::create_dir(p.arquivo()).unwrap();
+    std::fs::write(p.arquivo().join("x"), "").unwrap();
+    let antes = n.estado();
+    for (nome, valor) in [("mute", json!({ "id": 0 })), ("view-mode", json!("colunas")), ("enabled", json!({ "id": 1, "enabled": false })), ("account-count", json!(3)),
+        ("order", json!({ "id": 0, "position": 2 })), ("light-mode", json!(true)), ("rail-collapse", json!(true)), ("url", json!("https://beta.pokeidle.io/"))] {
+        assert!(ui(&mut n, nome, Some(valor)).unwrap_err().starts_with("Não foi possível salvar"), "{nome}");
+        assert_eq!(n.estado(), antes, "{nome}");
+    }
+    assert!(n.tomar_efeitos().is_empty(), "nada acontece na janela se não gravou");
+    assert_eq!(p.nomes(), ["logs", "preferences.json"], "o temporário é apagado");
+}
+
+#[test]
+fn contas_abrem_fecham_e_recarregam_so_a_pedida() {
+    let p = Pasta::nova();
+    let mut n = abrir(&p.0);
+    let abertas: Vec<Efeito> = n.tomar_efeitos().into_iter().filter(|e| matches!(e, Efeito::Abrir(_))).collect();
+    assert_eq!(abertas, (0..4).map(Efeito::Abrir).collect::<Vec<_>>());
+    ui(&mut n, "enabled", Some(json!({ "id": 2, "enabled": false }))).unwrap();
+    let e = n.tomar_efeitos();
+    assert!(e.contains(&Efeito::Fechar(2)) && !e.iter().any(|x| matches!(x, Efeito::Abrir(_) | Efeito::Recarregar { .. })), "{e:?}");
+    assert_eq!(ui(&mut n, "refresh", Some(json!({ "id": 2 }))), Err("Ative esta conta em Configurações.".into()));
+    ui(&mut n, "refresh", Some(json!({ "id": 1, "ignoreCache": true }))).unwrap();
+    assert!(n.tomar_efeitos().contains(&Efeito::Recarregar { conta: 1, sem_cache: true }));
+    ui(&mut n, "enabled", Some(json!({ "id": 2, "enabled": true }))).unwrap();
+    assert!(n.tomar_efeitos().contains(&Efeito::Abrir(2)));
+    ui(&mut n, "account-count", Some(json!(3))).unwrap();
+    assert!(n.tomar_efeitos().contains(&Efeito::Fechar(3)));
+    assert_eq!((n.estado()["order"].clone(), p.salvo()["enabled"].clone()), (json!([0, 1, 2]), json!([true, true, true, false])));
+    assert!(ui(&mut n, "enabled", Some(json!({ "id": 3, "enabled": true }))).is_err());
+    ui(&mut n, "url", Some(json!("https://beta.pokeidle.io/"))).unwrap();
+    assert_eq!(n.tomar_efeitos().iter().filter(|e| matches!(e, Efeito::Abrir(_))).count(), 3);
+    for ruim in ["https://google.com/", "http://pokeidle.io/", "javascript:1", "https://pokeidle.io.evil.com/"] {
+        assert!(ui(&mut n, "url", Some(json!(ruim))).is_err(), "{ruim}");
+    }
+}
+
+#[test]
+fn valores_ruins_sao_recusados() {
+    let p = Pasta::nova();
+    let mut n = pronto(&p.0);
+    let antes = n.estado();
+    for (nome, valores) in [
+        ("identity", vec![json!(null), json!({ "id": 4, "name": "a", "color": "#ffffff" }), json!({ "id": 0, "name": " ", "color": "#ffffff" }), json!({ "id": 0, "name": "a", "color": "red" }), json!({ "id": 0, "name": "a".repeat(25), "color": "#ffffff" }), json!({ "id": 0.5, "name": "a", "color": "#ffffff" })]),
+        ("zoom", vec![json!({ "id": 0, "step": 2 }), json!({ "id": 0 }), json!({ "id": "0", "step": 1 })]),
+        ("order", vec![json!({ "id": 0, "position": 4 }), json!({ "id": -1, "position": 0 }), json!({ "id": 0, "position": 1.5 })]),
+        ("account-count", vec![json!(2), json!("3"), json!(null)]), ("light-mode", vec![json!(1), json!(null)]), ("view-mode", vec![json!("x"), json!(1)]),
+        ("open-section", vec![json!("x"), json!(null)]), ("set-palette", vec![json!("rosa")]), ("rail-indicators", vec![json!({ "activity": -1 }), json!({ "activity": 1.5 }), json!(3)]),
+        ("objective-add", vec![json!({ "text": "", "period": "diaria" }), json!({ "text": "a", "period": "anual" }), json!([])]), ("objective-remove", vec![json!({ "id": "../x" }), json!({ "id": "naoexiste" })]),
+        ("command-overlay", vec![json!("true")]), ("account-menu", vec![json!(4), json!("0")]), ("shortcuts-save", vec![json!({}), json!(null)]), ("log-read", vec![json!(1)]),
+        ("report-focus", vec![json!(9)]), ("address", vec![json!(1)]), ("light-pin", vec![json!({ "id": 0, "pinned": 1 })]), ("inventado", vec![json!(1)]), ("", vec![json!(1)]),
+    ] {
+        for v in valores {
+            assert!(ui(&mut n, nome, Some(v.clone())).is_err(), "{nome} {v}");
+        }
+    }
+    let mut global = antes["shortcuts"].clone();
+    global["enabled"] = true.into();
+    assert!(ui(&mut n, "shortcuts-save", Some(global)).unwrap_err().contains("ainda não disponível"));
+    assert_eq!(n.estado(), antes);
+}
+
+/// Cada tela só faz o que é dela: as auxiliares não alcançam os pedidos da principal.
+#[test]
+fn telas_auxiliares_nao_fazem_o_que_e_da_principal() {
+    let p = Pasta::nova();
+    let mut n = pronto(&p.0);
+    let dela: &[(Tela, &[&str])] = &[(Tela::Trilho, &["open-section", "close-panels", "report-focus", "rail-collapse"]), (Tela::Rodape, &[]),
+        (Tela::Controles, &["state", "toggle-header"]), (Tela::VoltarAoGrid, &["back-grid"]), (Tela::Cartao(0), &["focus-collapse", "focus-switch", "light-focus"])];
+    let valores = [None, Some(json!(true)), Some(json!(0)), Some(json!("settings")), Some(json!({ "id": 0, "enabled": false }))];
+    for (tela, pode) in dela {
+        for nome in FUNCIONAM.iter().filter(|n| !pode.contains(n)) {
+            for v in &valores {
+                assert!(n.comando(*tela, nome, v.as_ref()).is_err(), "{tela:?} {nome} {v:?}");
+            }
+        }
+    }
+    // O cartão só vale quando está na tela.
+    for v in &valores {
+        assert!(n.comando(Tela::Cartao(0), "light-focus", v.as_ref()).is_err());
+    }
+}
+
+fn areas(n: &Nucleo) -> [Option<Area>; 4] {
+    n.desenho().contas
+}
+fn onde(n: &Nucleo, t: Tela) -> Option<Area> {
+    n.desenho().telas.into_iter().find(|(x, _)| *x == t).unwrap().1
+}
+fn area(x: f64, y: f64, largura: f64, altura: f64) -> Option<Area> {
+    Some(Area { x, y, largura, altura })
+}
+
+#[test]
+fn desenho_da_grade_do_foco_do_painel_e_do_modo_leve() {
+    let p = Pasta::nova();
+    let mut n = pronto(&p.0);
+    // 1360x900: trilho de 208, barra de 49, rodapé de 26; sobram 1152x825 para as contas.
+    assert_eq!(areas(&n), [area(208.0, 49.0, 576.0, 412.0), area(784.0, 49.0, 576.0, 412.0), area(208.0, 461.0, 576.0, 413.0), area(784.0, 461.0, 576.0, 413.0)]);
+    assert_eq!((onde(&n, Tela::Trilho), onde(&n, Tela::Rodape)), (area(0.0, 0.0, 208.0, 900.0), area(208.0, 874.0, 1152.0, 26.0)));
+    assert_eq!((onde(&n, Tela::Principal), onde(&n, Tela::Controles)), (area(208.0, 0.0, 1152.0, 49.0), area(1324.0, 7.0, 30.0, 28.0)));
+    assert_eq!((onde(&n, Tela::VoltarAoGrid), onde(&n, Tela::Cartao(0))), (None, None));
+
+    // Abrir um painel não muda o tamanho do jogo: a tela principal cresce por cima.
+    let antes = areas(&n);
+    n.comando(Tela::Trilho, "open-section", Some(&json!("settings"))).unwrap();
+    assert_eq!((areas(&n), onde(&n, Tela::Principal)), (antes, area(208.0, 0.0, 1152.0, 874.0)));
+    assert_eq!(n.estado()["sectionRequest"], json!({ "section": "settings", "serial": 1 }));
+    n.comando(Tela::Trilho, "close-panels", None).unwrap();
+    assert_eq!(areas(&n), antes);
+
+    // Foco: a conta ampliada com a coluna das outras ao lado.
+    ui(&mut n, "focus", Some(json!({ "id": 1 }))).unwrap();
+    let a = areas(&n);
+    assert!(a[0].is_none() && a[2].is_none() && a[3].is_none());
+    assert_eq!((a[1], onde(&n, Tela::Cartao(1))), (area(208.0, 49.0, 922.0, 825.0), area(1130.0, 49.0, 230.0, 825.0)));
+    assert_eq!(n.publicacao(Tela::Cartao(1))["column"]["rows"].as_array().unwrap().len(), 3);
+    n.comando(Tela::Cartao(1), "focus-switch", Some(&json!(2))).unwrap();
+    assert_eq!(n.estado()["selected"], 2);
+    // Sem os controles, a conta ocupa a janela inteira e aparece o botão de voltar.
+    n.comando(Tela::Controles, "toggle-header", None).unwrap();
+    assert_eq!((areas(&n)[2], onde(&n, Tela::VoltarAoGrid), onde(&n, Tela::Principal)), (area(0.0, 0.0, 1360.0, 900.0), area(0.0, 0.0, 36.0, 36.0), None));
+    n.comando(Tela::VoltarAoGrid, "back-grid", None).unwrap();
+    n.comando(Tela::Controles, "toggle-header", None).unwrap();
+    assert_eq!(areas(&n), antes);
+
+    // Modo leve: só a conta em foco mostra o jogo; as outras viram cartão no mesmo lugar.
+    ui(&mut n, "light-mode", Some(json!(true))).unwrap();
+    let a = areas(&n);
+    assert_eq!((a[2], a[0], onde(&n, Tela::Cartao(0))), (antes[2], None, antes[0]));
+    assert_eq!(n.publicacao(Tela::Cartao(0))["cards"][0]["name"], "Conta 1");
+    n.comando(Tela::Cartao(0), "light-focus", Some(&json!(0))).unwrap();
+    assert_eq!((areas(&n)[0], areas(&n)[2]), (antes[0], None));
+    assert!(n.comando(Tela::Cartao(1), "light-focus", Some(&json!(0))).is_err(), "um cartão não fala por outro");
+}
+
+#[test]
+fn problema_na_pagina_e_site_bloqueado_aparecem() {
+    let p = Pasta::nova();
+    let mut n = pronto(&p.0);
+    n.pagina_abriu(0, 200);
+    n.pagina_abriu(1, 503);
+    n.pagina_falhou(2, 12);
+    n.site_bloqueado(3, "exemplo.com");
+    let e = n.estado();
+    assert_eq!((&e["accounts"][0]["status"], &e["accounts"][0]["health"]["problem"]), (&json!("Pronta"), &json!(false)));
+    assert_eq!((&e["accounts"][1]["health"]["problem"], &e["accounts"][2]["health"]["message"]), (&json!(true), &json!("A página não abriu")));
+    assert_eq!(e["accounts"][3]["linkStatus"], "Site bloqueado nesta versão: exemplo.com");
+    assert_eq!(e["accounts"][1]["health"]["nextRetry"], Value::Null, "nenhuma recarga automática é marcada");
+    assert_eq!(n.publicacao(Tela::Trilho)["accounts"][1]["pulse"], "problem");
+    let log = ui(&mut n, "log-read", None).unwrap();
+    for t in ["Conta 02: Servidor respondeu HTTP 503", "Conta 03: A página não abriu (código 12)", "Conta 04: site bloqueado (exemplo.com)"] {
+        assert!(log.as_str().unwrap().contains(t), "{t}\n{log}");
+    }
+    assert!(!n.tomar_efeitos().iter().any(|e| matches!(e, Efeito::Recarregar { .. } | Efeito::Abrir(_))));
+    ui(&mut n, "log-clear", None).unwrap();
+    assert_eq!(ui(&mut n, "log-read", None).unwrap(), "");
+}
