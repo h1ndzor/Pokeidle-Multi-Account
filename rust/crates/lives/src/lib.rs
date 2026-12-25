@@ -1,0 +1,4 @@
+//! Lives da Twitch e da Kick: um arquivo por módulo de `src/`, mais dois de apoio (`js`, `endereco`).
+//! Lógica pura: relógio, janelas, sessão e avisos entram por traits ou parâmetros. Ver `README.md`.
+pub mod js;
+pub mod endereco;
