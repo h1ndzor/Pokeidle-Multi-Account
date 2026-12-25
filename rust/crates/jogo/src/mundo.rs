@@ -82,3 +82,10 @@ pub trait Mundo {
     /// `Coletar` para `Motor::leitura_respondeu`; os outros para `Executor::script_respondeu`.
     fn executar(&mut self, wc: &str, roteiro: Roteiro, pedido: u64) -> Result<(), Falha>;
 }
+
+/// Uma conta aberta e a página dela, para o Passe e o ULTRA. `wc` é opaco e novo a cada página.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContaAberta {
+    pub id: usize,
+    pub wc: String,
+}

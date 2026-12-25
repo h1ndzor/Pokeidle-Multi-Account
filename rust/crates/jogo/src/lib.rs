@@ -9,5 +9,6 @@ pub mod hunt_executor;
 pub mod hunt_leitor;
 pub mod hunt_v2;
 pub mod mundo;
+pub mod passe;
 
 mod js;

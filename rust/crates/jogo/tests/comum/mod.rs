@@ -408,3 +408,113 @@ pub fn repetir<A>(
     }
     total
 }
+
+/// Contas abertas e páginas do Passe e do ULTRA (o mesmo mundo de `gerar-paginas.cjs`).
+pub struct Paginas {
+    pub at: i64,
+    pub log: Vec<Value>,
+    pub abertas: Vec<ContaAberta>,
+    pub scripts: Vec<u64>,
+    pub nomes: HashMap<u64, Value>,
+    destruidas: Vec<String>,
+    lancam: Vec<String>,
+}
+
+impl Paginas {
+    pub fn novo(def: &Value) -> Self {
+        let abertas = (0..n(def, "contas") as usize).map(|id| ContaAberta { id, wc: format!("w{id}") }).collect();
+        Paginas {
+            at: def["inicio"].as_i64().unwrap_or(INICIO),
+            log: vec![],
+            abertas,
+            scripts: vec![],
+            nomes: HashMap::new(),
+            destruidas: vec![],
+            lancam: vec![],
+        }
+    }
+    pub fn viva(&self, wc: &str) -> bool {
+        !self.destruidas.iter().any(|x| x == wc)
+    }
+    pub fn executar(&mut self, wc: &str, tipo: &str, pedido: u64) -> Result<(), Falha> {
+        self.log.push(json!(["script", wc, tipo]));
+        if self.lancam.iter().any(|x| x == wc) {
+            return Err(Falha);
+        }
+        self.scripts.push(pedido);
+        Ok(())
+    }
+    /// O fim pode chegar antes de o teste saber o número da tarefa: guarda e batiza depois.
+    pub fn concluiu(&mut self, tarefa: u64, r: Value) {
+        self.log.push(json!(["fim", { "tarefa": tarefa }, r]));
+    }
+    pub fn comecou(&mut self, nome: &Value, r: Result<u64, String>) {
+        match r {
+            Ok(tarefa) => drop(self.nomes.insert(tarefa, nome.clone())),
+            Err(e) => self.log.push(json!(["recusado", nome, e])),
+        }
+    }
+    pub fn colher(&mut self) -> Vec<Value> {
+        let mut log = std::mem::take(&mut self.log);
+        for x in &mut log {
+            if let Some(t) = x[1]["tarefa"].as_u64() {
+                x[1] = self.nomes[&t].clone();
+            }
+        }
+        log
+    }
+    pub fn passo(&mut self, p: &Value) -> bool {
+        let (id, wc) = (n(p, "id") as usize, s(p, "wc").to_string());
+        match s(p, "op") {
+            "abrir" => {
+                self.abertas.retain(|c| c.id != id);
+                self.abertas.push(ContaAberta { id, wc });
+                self.abertas.sort_by_key(|c| c.id);
+            }
+            "fechar" => self.abertas.retain(|c| c.id != id),
+            "wc" => {
+                for (campo, lista) in [("destruida", &mut self.destruidas), ("lanca", &mut self.lancam)] {
+                    if let Some(v) = p["campos"][campo].as_bool() {
+                        lista.retain(|x| *x != wc);
+                        if v {
+                            lista.push(wc.clone());
+                        }
+                    }
+                }
+            }
+            "tempo" => self.at += n(p, "ms"),
+            _ => return false,
+        }
+        true
+    }
+    pub fn resposta(&mut self, p: &Value) -> Option<(u64, Result<Value, Falha>)> {
+        let i = n(p, "indice") as usize;
+        (i < self.scripts.len())
+            .then(|| (self.scripts.remove(i), if p["falha"] == true { Err(Falha) } else { Ok(p["valor"].clone()) }))
+    }
+}
+
+/// Roteiros em que o original faz `proibido` e a porta tem de recusar. Tudo antes disso é igual.
+pub fn recusar<A>(
+    lista: &Value,
+    mut criar: impl FnMut(&Value) -> A,
+    mut passo: impl FnMut(&mut A, &Value) -> Value,
+    mut colher: impl FnMut(&mut A) -> Vec<Value>,
+) -> usize {
+    let lista = lista.as_array().unwrap();
+    for r in lista {
+        let (mut a, proibido, mut achou) = (criar(&r["def"]), &r["proibido"], false);
+        for linha in r["passos"].as_array().unwrap() {
+            passo(&mut a, &linha["p"]);
+            let log = colher(&mut a);
+            let js = linha.get("log").cloned().unwrap_or(json!([]));
+            achou |= js.as_array().unwrap().iter().any(|x| igual(x, proibido));
+            assert!(!log.iter().any(|x| igual(x, proibido)), "{}: fez {proibido}", r["nome"]);
+            if !achou {
+                assert!(igual(&Value::Array(log.clone()), &js), "{}\nrust {log:?}\njs   {js}", r["nome"]);
+            }
+        }
+        assert!(achou, "{}: a fixture precisa provar que o original fez", r["nome"]);
+    }
+    lista.len()
+}

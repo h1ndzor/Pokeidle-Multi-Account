@@ -10,6 +10,7 @@ não está ligado a nenhum app: o app em uso continua sendo o Electron.
 | `hunt_executor` | `src/hunt-executor.js` | `tests/fixtures/hunt_executor.json` |
 | `hunt_leitor` | `src/hunt-leitor.js` | `tests/fixtures/hunt_leitor.json` |
 | `hunt_v2` | `src/hunt-v2.js` | `tests/fixtures/hunt_v2.json` (com executor e leitor originais juntos) |
+| `passe` | `src/passe.js` | `tests/fixtures/passe.json` |
 
 As regras puras (ranking, evento, cotas, intervalo, decisão, auto-hunt) vêm do crate `hunt`, e o
 leitor de endereço (`gameURL`, origem) vem do crate `regras`. Dependência direta de fora: só
@@ -27,6 +28,7 @@ e sequências sorteadas com semente fixa. O teste só lê o JSON; não precisa d
 node rust/crates/jogo/tests/gerar-hunt-executor.cjs
 node rust/crates/jogo/tests/gerar-hunt-leitor.cjs
 node rust/crates/jogo/tests/gerar-hunt-v2.cjs
+node rust/crates/jogo/tests/gerar-passe.cjs
 cd rust && cargo test --locked --offline -p jogo
 ```
 
@@ -52,6 +54,8 @@ O Rust diz qual script e com quais dados; o texto continua no JS.
 | `Coletar` | `hunt-leitor.js`, `coletar(CAMPOS)` | isolado 1 | `{evento, ranking}` ou nulo | não: só lê |
 | `Marcar` | `hunt-executor.js`, `clean` | isolado 1 | ignorada (só importa não falhar) | grava `__huntDoc` no mundo isolado |
 | `Limpar` | `hunt-executor.js`, `clean` + `STRIP_HUNT_PARAM` de `torre-auto.js` | isolado 1 | `true` só se tirou o `?hunt=` | `history.replaceState`, e só se carimbo e `href` conferirem |
+| `RoteiroPasse::Consultar` | `passe.js`, `QUERY` | da página, com gesto | 'pronto', 'nada' ou 'fora' | não: só lê |
+| `RoteiroPasse::Pegar` | `passe.js`, `(${pageClaim})()` | da página, com gesto | `{status: ok, nada, fora, ocupada ou falhou, title, prizes, note}` | sim: abre o Passe, clica em Resgatar (até 2 vezes) e fecha o que abriu |
 
 O carimbo e o `href` precisam entrar no texto do script por `JSON.stringify`, como hoje, e a
 conferência `__huntDoc === carimbo && location.href === href` tem de ficar **dentro** do script.
@@ -93,3 +97,24 @@ depois do clique e de conferir que conta e preferência não mudaram enquanto el
 
 `revogar_troca` é o que o `main.js` faz por fora ao desligar o Auto-hunt da conta. Conta inexistente
 devolve erro ou nulo; o JS lançaria `TypeError`.
+
+## `passe`
+
+Pega o prêmio do dia em todas as contas, em uma, ou sozinho nas contas que pediram (uma por vez, nova
+tentativa só depois de 5 min), e lembra às 21h de Brasília. O prêmio é grátis: nenhum caminho aqui
+compra nada. Mesmo assim o clique acontece na conta da pessoa, por isso a porta recusa em dois casos em
+que o original seguia:
+
+1. **Clique sozinho sem reconferir.** O JS monta a fila uma vez e só depois atende as contas, uma a uma,
+   e cada uma pode levar dezenas de segundos. Se nesse meio-tempo a pessoa ampliasse a conta, desligasse
+   a opção ou a conta trocasse de página, o clique saía do mesmo jeito. Aqui cada conta é conferida de
+   novo na vez dela. A conta pulada não gasta a espera de 5 min.
+2. **Resultado de conta trocada.** O JS gravava estado, aviso e histórico pelo número da conta, mesmo se
+   a página já fosse outra. Aqui a resposta é descartada e, no "pegar", volta como `erro`.
+
+A seção `divergencias` da fixture guarda a prova de que o original fazia isso; o teste exige que a porta
+não faça. Estranhezas mantidas iguais: sem nenhuma conta aberta, o lembrete das 21h já conta como dado
+naquele dia.
+
+A casca precisa responder **toda** consulta, inclusive com erro quando a página morre ou não responde. Se
+uma resposta nunca chegar, o Passe fica ocupado, como no original, que também não tem prazo aqui.
