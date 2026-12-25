@@ -99,7 +99,8 @@ pub struct Membro {
     pub poder: Option<f64>,
     pub nivel: Option<f64>,
     pub tem_aoe: Option<bool>,
-    /// Resumo de tudo o mais que entra na nota (espécie, tipos, TM).
+    /// Resumo de tudo o mais que entra na nota: espécie, tipos, TM e o que vale
+    /// para a equipe toda (nível do treinador, rotação do dia, ampliação).
     pub perfil: String,
 }
 

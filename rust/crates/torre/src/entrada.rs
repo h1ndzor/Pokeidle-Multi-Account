@@ -818,7 +818,7 @@ impl Entrada {
             self.ir(Fase::NaTorre, agora);
             return Passo::Mudou;
         }
-        if c.r.outra_automacao || restaurando {
+        if c.r.outra_automacao {
             return Passo::Espera;
         }
         let Some(p) = c.pagina().filter(|p| !mandado || p.em > self.desde) else { return Passo::Espera };
@@ -880,6 +880,11 @@ impl Entrada {
                 }
             }
             Etapa::Recarregar => {
+                if restaurando {
+                    // Já curada; a devolução tem prazo próprio e vem antes.
+                    v.inicio = agora;
+                    return Passo::Espera;
+                }
                 if c.r.ampliada {
                     return Passo::Espera;
                 }

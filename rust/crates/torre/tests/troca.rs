@@ -119,7 +119,16 @@ fn a06_bloqueio_e_sinal_antigo_nao_trocam() {
 #[test]
 fn a07_equipe_em_duvida_nao_e_avaliada() {
     type Muda = fn(&mut Jogo);
-    let casos: [Muda; 4] = [
+    let casos: [Muda; 7] = [
+        // A nota é feita com poder e nível: sem eles, não há nota confiável.
+        |j| j.r.equipe.as_mut().unwrap().membros[1].poder = None,
+        |j| j.r.equipe.as_mut().unwrap().membros[0].nivel = None,
+        // Andar dito há mais de um minuto não serve para trocar.
+        |j| {
+            j.pagina().modal = Some(Modal::Outra);
+            j.rodar(61_000);
+            j.pagina().modal = Some(Modal::Nenhuma);
+        },
         |j| j.hp(11, None),
         |j| j.r.equipe = None,
         |j| j.r.ativo = None,

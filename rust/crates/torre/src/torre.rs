@@ -32,6 +32,8 @@ pub struct Torre {
     conta: u32,
     versoes: Vec<String>,
     vigia: Vigia,
+    /// De quem são os avisos na tela.
+    jogador: String,
     serie: u64,
     viva: Option<(Dono, Intencao)>,
     escolha: EscolhaAndar,
@@ -64,6 +66,7 @@ impl Torre {
             conta,
             versoes: versoes.iter().map(|v| (*v).to_owned()).collect(),
             vigia: Vigia::default(),
+            jogador: String::new(),
             serie: 0,
             viva: None,
             escolha: EscolhaAndar::default(),
@@ -83,6 +86,12 @@ impl Torre {
             self.entrada.zerar(valido.err().unwrap_or("a conta, a conexão ou uma opção mudou"));
         }
         valido?;
+        if let Some(s) = self.vigia.sessao.as_ref().filter(|s| s.jogador != self.jogador) {
+            self.jogador.clone_from(&s.jogador);
+            self.entrada.aviso = "";
+            self.troca.aviso = "";
+            self.escolha.aviso = "";
+        }
         if let Some(r) = r {
             let c = ctx!(self, r, reg);
             self.escolha.observar(&c);

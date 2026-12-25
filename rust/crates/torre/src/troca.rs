@@ -11,6 +11,8 @@ const GANHO: f64 = 1.5;
 const INTERVALO: Ms = 45_000;
 const ASSENTAR: Ms = 3_000;
 const NOTA_MAX: Ms = 30_000;
+/// Andar dito há mais que isso não serve para trocar.
+const ANDAR_FRESCO: Ms = 60_000;
 const CONFIRMAR: Ms = 12_000;
 const DEVOLVER_MAX: Ms = 3 * MINUTO;
 
@@ -91,8 +93,11 @@ pub(crate) struct Troca {
 }
 
 fn impressao(c: &Ctx) -> Option<Impressao> {
-    let Some((Local::Torre { subida, andar: Some(andar) }, _)) = c.local() else { return None };
+    let Some((Local::Torre { subida, andar: Some(andar) }, em)) = c.local() else { return None };
     let (app, Some(pagina)) = toques(c.r) else { return None };
+    if c.agora() - em > ANDAR_FRESCO || c.equipe()?.iter().any(|m| m.poder.is_none() || m.nivel.is_none()) {
+        return None;
+    }
     Some(Impressao {
         subida: *subida,
         andar: *andar,

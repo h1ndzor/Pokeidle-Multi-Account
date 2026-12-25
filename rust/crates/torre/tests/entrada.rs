@@ -260,9 +260,17 @@ fn a02_desligar_reduzir_ampliar_ou_passar_da_hora_interrompe() {
     }
     // Reduzir o alvo: a tentativa de 30 morre; a próxima, dez minutos depois, é de 10.
     let mut j = Jogo::novo();
-    j.antes = quando("ApertarSim", |j| j.pref(|p| p.alvo = 10));
+    j.antes = quando("IrAoCentro", |j| j.pref(|p| p.alvo = 10));
     j.rodar(120_000);
     assert_eq!(j.sim(), 0);
+    j.rodar(10 * MINUTO);
+    assert_eq!((j.sim(), j.conta("sim 10")), (1, 1), "{:?}", j.log);
+    // Já com a marca do dia gravada, a automática não volta: só a pessoa decide.
+    let mut j = Jogo::novo();
+    j.antes = quando("ApertarSim", |j| j.pref(|p| p.alvo = 10));
+    j.rodar(HORA);
+    assert_eq!(j.sim(), 0);
+    assert!(matches!(j.reg.consultar("ana", DIA), Situacao::Tentada(_)));
     // 17h29min59 → 17h30.
     let mut j = Jogo::em(INICIO - HORA + DIA_MS - 30 * MINUTO - 61_000);
     j.rodar(60_500);
@@ -433,6 +441,26 @@ fn a11_recompensa_nunca_recebe_clique_e_impede_a_recarga() {
 }
 
 // ---- Revisões G8 ----
+
+#[test]
+fn g1_aviso_de_ana_nao_aparece_para_bia() {
+    let mut j = Jogo::novo();
+    j.entra = false;
+    j.rodar(90_000);
+    let aviso = j.torre.aviso_entrada();
+    assert!(aviso.contains("confira a conta"));
+    j.pref(|p| p.entrada = false);
+    j.r.conectado = false;
+    j.rodar(1_000);
+    j.reconectar("Ana");
+    j.rodar(1_000);
+    assert_eq!(j.torre.aviso_entrada(), aviso, "a mesma pessoa continua vendo");
+    j.r.conectado = false;
+    j.rodar(1_000);
+    j.reconectar("Bia");
+    j.rodar(1_000);
+    assert_eq!(j.torre.aviso_entrada(), "");
+}
 
 #[test]
 fn g1_toque_em_qualquer_ponto_desde_antes_do_primeiro_efeito() {
@@ -915,7 +943,8 @@ fn o2_a2_quantia_estranha_na_caixa_para_qualquer_saldo() {
 
 #[test]
 fn o2_a2_andar_preco_ou_saldo_da_caixa_divergente() {
-    let casos: [(usize, &str); 8] = [
+    let casos: [(usize, &str); 9] = [
+        (0, "Vender tudo?"), // D2 N1: mesmos nós, outra pergunta
         (2, "Subir até: Andar 100"),
         (2, "Subir até: Torre inteira"),
         (1, "−9"),
@@ -1041,4 +1070,19 @@ fn volta_espera_a_conta_ampliada_ou_ocupada_e_desiste() {
         j.rodar(5 * MINUTO);
         assert_eq!((j.log.len(), j.fase()), (0, Fase::Ociosa));
     }
+}
+
+#[test]
+fn escolhido_desmaiado_no_fim_cura_devolve_e_so_entao_volta() {
+    let mut j = Jogo::novo();
+    j.pref(|p| p.troca = true);
+    j.notas = vec![(11, 100.0), (12, 200.0)];
+    j.rodar(80_000);
+    assert_eq!((j.fase(), j.conta("troca 12")), (Fase::NaTorre, 1), "{:?}", j.log);
+    j.log.clear();
+    j.hp(11, Some(0.0));
+    j.hp(12, Some(0.0));
+    j.centro();
+    j.rodar(2 * MINUTO);
+    assert_eq!(j.log, ["curar", "troca 11", "recarga rota-1"]);
 }
