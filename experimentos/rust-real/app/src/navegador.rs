@@ -111,6 +111,7 @@ pub fn proteger(wv: &impl Nativa, politica: Arc<Mutex<Politica>>, avisos: Arc<dy
       let ajustes = core.Settings()?;
       ajustes.SetAreDevToolsEnabled(false)?;
       ajustes.SetAreDefaultScriptDialogsEnabled(false)?; // Como o disableDialogs do app atual.
+      ajustes.cast::<ICoreWebView2Settings8>()?.SetIsReputationCheckingRequired(true)?; // SmartScreen.
       let ajustes4 = ajustes.cast::<ICoreWebView2Settings4>()?;
       ajustes4.SetIsPasswordAutosaveEnabled(false)?;
       ajustes4.SetIsGeneralAutofillEnabled(false)?;

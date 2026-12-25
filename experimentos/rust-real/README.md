@@ -16,16 +16,25 @@ Este é um programa **só para testar**. Ele não substitui o PokeIdle Multi. Se
 
 ## Onde baixar
 
-1. Entre no GitHub com a sua conta e abra o repositório do projeto.
-2. Clique em **Actions** (no alto) e depois em **App de teste em Rust** (na lista da esquerda).
-3. Abra a execução mais recente com o sinal verde.
-4. No fim da página, em **Artifacts**, clique em **teste-rust-real**. O download fica disponível por 14 dias.
-5. Clique com o botão direito no arquivo baixado e escolha **Extrair tudo**.
-6. Abra **teste-rust-real.exe**.
+Use **só o link da execução que eu te mandar**. Não escolha outra na lista do GitHub, nem a mais recente: ela pode ser de uma versão que ninguém revisou. Se você não recebeu o link, me peça antes de baixar.
+
+1. Entre no GitHub com a sua conta e abra o link.
+2. Confira o título no alto, **App de teste em Rust**, e o sinal verde.
+3. No fim da página, em **Artifacts**, clique em **teste-rust-real**. O download fica disponível por 14 dias.
+4. Clique com o botão direito no arquivo baixado e escolha **Extrair tudo**.
+
+**Antes de abrir, confira se o arquivo é o certo:**
+
+1. Abra a pasta extraída, clique na barra de endereço dela, escreva `powershell` e aperte Enter.
+2. Na janela que abriu, cole `Get-FileHash teste-rust-real.exe` e aperte Enter.
+3. Compare o código da coluna **Hash** com o SHA-256 que eu te mandei e com o que aparece na página da execução. Os três precisam ser iguais.
+4. Se algum for diferente, **não abra** o programa e me conte.
+
+Tudo igual? Abra **teste-rust-real.exe**.
 
 O Windows pode mostrar "O Windows protegeu o computador", porque o programa não tem assinatura paga. Só continue se você baixou pelo caminho acima: clique em **Mais informações** e em **Executar assim mesmo**.
 
-Não apareceu "Executar assim mesmo"? No Windows 11, o **Controle Inteligente de Aplicativos** pode barrar o programa de vez. Nesse caso, pare aqui e me conte. **Não desligue essa proteção**: em muitos computadores ela não volta a ligar sem reinstalar o Windows. Se quiser conferir o arquivo, a página da execução mostra o código SHA-256 dele.
+Não apareceu "Executar assim mesmo"? No Windows 11, o **Controle Inteligente de Aplicativos** pode barrar o programa de vez. Nesse caso, pare aqui e me conte. **Não desligue essa proteção**: em muitos computadores ela não volta a ligar sem reinstalar o Windows.
 
 ## Passo a passo
 
@@ -36,16 +45,16 @@ Não apareceu "Executar assim mesmo"? No Windows 11, o **Controle Inteligente de
 4. Confira se cada quadro mostra a conta certa.
 5. Feche o programa no X, **espere uns 10 segundos**, abra de novo e veja se as 4 continuam dentro do jogo. Ele ainda está gravando os logins depois que a janela some. Se você abrir antes, a janela pode demorar uns 20 segundos para aparecer.
 
-**A página do login não andou?** O programa só abre o jogo e as páginas de login que conhece. Se o login passar por outro site, ele bloqueia e avisa: aparece uma mensagem com o nome do site, e o nome fica no alto da janela por uns 2 minutos. Me mande **só esse nome** (por exemplo, `id.kick.com`). Não é erro seu, e não há como liberar por aí. A lista completa fica em **Ajuda > Ver sites bloqueados**.
+**A página do login não andou?** O programa só abre o jogo e as páginas de login que conhece. Se o login passar por outro site, ele bloqueia e avisa: aparece uma mensagem com o nome do site, e o nome fica no alto da janela por uns 2 minutos. Me mande **só esse nome** (por exemplo, `id.kick.com`). Se ele tiver o seu nome ou apelido no meio, troque essa parte por "xxx". Não é erro seu, e não há como liberar por aí. A lista completa fica em **Ajuda > Ver sites bloqueados**.
 
 **Apareceu uma mensagem de erro na página?** O Google pode recusar o login dentro de programas. Isso também é uma resposta: anote a mensagem.
 
 ### 2. Carregar as extensões
-Escolha **só a pasta do seu navegador, nunca uma baixada da internet**. O programa confere o nome da extensão, mas um nome pode ser copiado.
+O programa só aceita extensão **instalada pela loja** no Chrome, Edge, Brave, Vivaldi ou Opera. Pasta baixada da internet é recusada.
 
 1. Vá em **Extensões > Escolher a pasta do Rotom Sniper**.
 2. A janela já abre na pasta de extensões do navegador, se ela existir. Clique em **Selecionar pasta**. O programa procura a extensão certa ali dentro.
-3. O programa mostra o nome, a versão, os sites e as permissões da extensão. Leia e clique em **OK** para instalar. Se algo parecer estranho, clique em **Cancelar** e me mande uma foto da tela.
+3. O programa mostra o nome, a versão, os sites e as permissões da extensão. Leia e clique em **OK** para instalar. Se algo parecer estranho, clique em **Cancelar** e me mande uma foto da tela. Antes de enviar, **corte a linha "Pasta"**: ela pode mostrar o seu nome de usuário do Windows.
 4. Faça o mesmo em **Escolher a pasta da /hunt**.
 5. Veja se as duas aparecem dentro do jogo, como no navegador.
 6. Abra **Contas > Conta 1 > Abrir o painel do Rotom Sniper**.
@@ -79,7 +88,9 @@ Os dois números são parecidos no jeito de medir, mas não idênticos. Diferen�
 
 **Envie só o arquivo do teste, nunca a pasta inteira.** A pasta **PokeIdleMultiTesteRust** guarda os seus logins: quem tiver uma cópia dela pode conseguir entrar nas suas contas.
 
-O relatório tem só números, versões e nomes de site. Não tem senha, cookie, nome de conta, conversa nem endereço completo.
+**Leia o arquivo antes de enviar.** Ele é curto e abre no Bloco de Notas. Alguns sites põem o nome da pessoa no próprio endereço (como `seunome.site.com`), e nomes de site bloqueado aparecem ali. Se vir o seu, apague essa linha.
+
+O relatório tem só números, versões e nomes de site. O programa não põe ali senha, cookie, conversa nem endereço completo.
 
 ## Como apagar tudo depois
 
@@ -100,6 +111,7 @@ Cuidado para não apagar outra pasta: a do app de verdade se chama **PokeIdleMul
 - Não aceita arquivos arrastados de fora para dentro das contas ou dos painéis. Arrastar itens dentro do jogo continua valendo.
 - **Não controla o que as extensões fazem.** Elas têm aqui os mesmos poderes que têm no navegador, inclusive sobre a conta logada, e podem falar com outros sites.
 - Não guarda senha e não anota cookies nem endereços completos.
+- Usa a proteção da Microsoft contra sites falsos (SmartScreen), ligada como no Edge. Para isso, o Windows pode consultar a Microsoft sobre os endereços abertos.
 - Não tem as funções do PokeIdle Multi: avisos, Torre, estoque, modo leve, atualizações e acesso pelo celular.
 
 ---
@@ -110,7 +122,7 @@ Cuidado para não apagar outra pasta: a do app de verdade se chama **PokeIdleMul
 - `app/`: Tauri 2.13.1 + WebView2, só Windows. Um perfil do WebView2 por conta. Não há página própria nem comandos do Tauri; tudo é menu nativo.
 - `ci/autoteste.ps1`: roda `teste-rust-real.exe --autoteste <saída> <extensão sintética>`. Nesse modo o jogo nunca abre e os dados ficam na pasta de saída. `--autoteste-segunda <saída>` faz só a parte da trava de uma segunda abertura.
 - `.github/workflows/rust-real.yml`: só em push de `exp/rust-real*`. O `.exe` só vira artefato se a conferência passar.
-- Diferenças para o app atual: navegação sempre no modo estrito; votação bloqueada; **todas** as permissões negadas (o WebView2 não tem um pedido separado para "copiar texto do jogo"); endereço com alguns caracteres raros é recusado mesmo quando o JS aceita.
+- Diferenças para o app atual: extensão só da pasta de um navegador conhecido; SmartScreen ligado; navegação sempre no modo estrito; votação bloqueada; **todas** as permissões negadas (o WebView2 não tem um pedido separado para "copiar texto do jogo"); endereço com alguns caracteres raros é recusado mesmo quando o JS aceita.
 - As contas usam o protocolo DevTools por chamada interna, sem porta. O app pede só os avisos de mensagem de WebSocket e soma quantas passaram, sem ler o conteúdo.
 - `window.close()`: o wry destrói o quadro da conta ao receber esse pedido. `sistema::proteger_quadro` faz o Windows recusar a destruição (gancho `WH_CBT` só na thread da janela).
 - Arrastar e soltar: o tratador do Tauri fica desligado para a página poder arrastar os próprios itens. O que vem de fora do programa é recusado pelo WebView2 (`AllowExternalDrop` desligado nas contas e nos painéis; sem isso a conta não abre). As travas de navegação **não** cobririam esse caso: uma página pode ler um arquivo solto nela sem mudar de endereço.

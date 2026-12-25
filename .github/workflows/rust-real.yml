@@ -71,6 +71,8 @@ jobs:
           Copy-Item experimentos/rust-real/app/target/release/teste-rust-real.exe $pasta
           Copy-Item experimentos/rust-real/README.md (Join-Path $pasta 'LEIA-ME.txt')
           $hash = (Get-FileHash (Join-Path $pasta 'teste-rust-real.exe') -Algorithm SHA256).Hash
+          "Commit: ``$env:GITHUB_SHA``" >> $env:GITHUB_STEP_SUMMARY
+          "" >> $env:GITHUB_STEP_SUMMARY
           "SHA-256 de teste-rust-real.exe: ``$hash``" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Guardar o .exe para baixar

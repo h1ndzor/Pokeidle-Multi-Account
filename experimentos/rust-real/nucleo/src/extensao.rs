@@ -1,5 +1,6 @@
 //! Importação das extensões reais: mesmas conferências de src/extension-check.js e a mesma cópia limpa de
 //! src/rotom-sniper.js. Consistência, não prova de autoria.
+//! Só aceita extensão instalada num navegador conhecido (mais fechado que o app atual, que aceita qualquer pasta).
 //! Diferenças: a chave do manifesto não passa por createPublicKey (só o ID derivado é conferido) e a pasta
 //! de dados do app atual é recusada como origem.
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -160,7 +161,7 @@ fn icones(v: &Value) -> Result<(), String> {
 }
 
 /// Permissões que merecem aviso, em palavras simples. Aparecem sempre primeiro.
-const SENSIVEIS: [(&str, &str); 14] = [
+const SENSIVEIS: [(&str, &str); 31] = [
     ("debugger", "controlar as páginas por completo"),
     ("nativeMessaging", "conversar com outros programas do computador"),
     ("cookies", "ler os cookies, que guardam os seus logins"),
@@ -175,7 +176,26 @@ const SENSIVEIS: [(&str, &str); 14] = [
     ("downloads", "baixar arquivos"),
     ("clipboardRead", "ler o que você copiou"),
     ("desktopCapture", "gravar a tela"),
+    ("tabCapture", "gravar a aba"),
+    ("pageCapture", "salvar páginas inteiras"),
+    ("userScripts", "rodar códigos avulsos nas páginas"),
+    ("declarativeNetRequestWithHostAccess", "bloquear ou desviar endereços"),
+    ("webNavigation", "ver por onde você navega"),
+    ("webRequestAuthProvider", "responder pedidos de senha das páginas"),
+    ("browsingData", "apagar dados do navegador"),
+    ("privacy", "mudar opções de privacidade"),
+    ("contentSettings", "mudar permissões dos sites"),
+    ("identity", "pedir acesso à sua conta do navegador"),
+    ("identity.email", "ver o seu e-mail"),
+    ("bookmarks", "ler os favoritos"),
+    ("topSites", "ver os sites mais visitados"),
+    ("sessions", "ver abas fechadas há pouco"),
+    ("geolocation", "saber onde você está"),
+    ("clipboardWrite", "trocar o que você copiou"),
+    ("activeTab", "agir na aba aberta quando você clicar nela"),
 ];
+/// Acima disto a pergunta não caberia na tela: recusa em vez de esconder parte da lista.
+const MAX_PEDIDOS: usize = 60;
 
 fn limpo(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).take(60).collect()
@@ -188,8 +208,8 @@ fn cortar(itens: &[String]) -> String {
 }
 
 impl Manifesto {
-    /// O que mostrar antes de instalar: nome, versão, sites e permissões (inclusive as opcionais).
-    pub fn resumo(&self) -> String {
+    /// Tudo que ela pede: permissões, sites e os sites dos content scripts, inclusive o opcional.
+    fn pedidos(&self) -> BTreeSet<String> {
         let lista = |v: &Value| -> Vec<String> { v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect() };
         let mut tudo = BTreeSet::new();
         for k in ["permissions", "optional_permissions", "host_permissions", "optional_host_permissions"] {
@@ -198,7 +218,19 @@ impl Manifesto {
         for s in self.json["content_scripts"].as_array().into_iter().flatten() {
             tudo.extend(lista(&s["matches"]));
         }
-        let (sites, permissoes): (Vec<String>, Vec<String>) = tudo.into_iter().partition(|p| p == "<all_urls>" || p.contains("://"));
+        tudo
+    }
+
+    fn conferir_quantidade(&self) -> Result<(), String> {
+        if self.pedidos().len() > MAX_PEDIDOS {
+            return Err("Esta extensão pede permissões demais para mostrar na tela. Não instale; me conte qual é.".into());
+        }
+        Ok(())
+    }
+
+    /// O que mostrar antes de instalar: nome, versão, sites e permissões (inclusive as opcionais).
+    pub fn resumo(&self) -> String {
+        let (sites, permissoes): (Vec<String>, Vec<String>) = self.pedidos().into_iter().partition(|p| p == "<all_urls>" || p.contains("://"));
         let todos = |s: &String| s == "<all_urls>" || s.split_once("://").is_some_and(|(_, r)| r.starts_with("*/") || r == "*");
         let sites = if sites.iter().any(todos) {
             "\n  - ATENÇÃO: TODOS os sites".into()
@@ -207,9 +239,13 @@ impl Manifesto {
         } else {
             cortar(&sites.iter().map(|s| limpo(s)).collect::<Vec<_>>())
         };
+        // Todas aparecem: as sensíveis, uma por linha; as outras, juntas numa linha só.
         let mut linhas: Vec<String> = SENSIVEIS.iter().filter(|(p, _)| permissoes.iter().any(|x| x == p)).map(|(p, d)| format!("ATENÇÃO: {d} ({p})")).collect();
-        linhas.extend(permissoes.iter().filter(|p| !SENSIVEIS.iter().any(|(s, _)| s == p)).map(|p| limpo(p)));
-        let permissoes = if linhas.is_empty() { "\n  - nenhuma".into() } else { cortar(&linhas) };
+        let outras: Vec<String> = permissoes.iter().filter(|p| !SENSIVEIS.iter().any(|(s, _)| s == p)).map(|p| limpo(p)).collect();
+        if !outras.is_empty() {
+            linhas.push(format!("outras: {}", outras.join(", ")));
+        }
+        let permissoes: String = if linhas.is_empty() { "\n  - nenhuma".into() } else { linhas.iter().map(|l| format!("\n  - {l}")).collect() };
         format!("Nome: {}\nVersão: {}\n\nSites que ela pode ler e mudar:{sites}\n\nPermissões:{permissoes}", limpo(&self.nome), self.versao)
     }
 }
@@ -287,50 +323,70 @@ fn id_da_chave(der: &[u8]) -> String {
     Sha256::digest(der)[..16].iter().flat_map(|b| [b >> 4, b & 15]).map(|n| (b'a' + n) as char).collect()
 }
 
-fn conferir_identidade(m: &Manifesto, esperado: Option<&str>, da_pasta: Option<&str>) -> Result<(), String> {
-    if let Some(id) = da_pasta {
-        checar(crate::navegacao::id_valido(id) && esperado.is_none_or(|e| e == id))?;
-    }
-    let id = esperado.or(da_pasta);
+fn conferir_identidade(m: &Manifesto, esperado: Option<&str>, id: &str) -> Result<(), String> {
+    checar(crate::navegacao::id_valido(id) && esperado.is_none_or(|e| e == id))?;
     let declarado = match m.json.get("id") {
         Some(v) => Some(v.as_str().filter(|s| crate::navegacao::id_valido(s)).ok_or(INVALIDA)?),
         None => None,
     };
-    checar(declarado.is_none() || id.is_none() || declarado == id)?;
+    checar(declarado.is_none_or(|d| d == id))?;
     if let Some(chave) = m.json.get("key") {
         let chave = chave.as_str().filter(|c| c.len() <= 8192).ok_or(INVALIDA)?;
         let derivado = id_da_chave(&STANDARD.decode(chave).map_err(|_| INVALIDA)?);
-        checar(id.is_none_or(|i| i == derivado) && declarado.is_none_or(|i| i == derivado))?;
+        checar(id == derivado)?;
     }
     Ok(())
 }
 
-fn conferir_origem(dir: &Path, m: &Manifesto, qual: Qual) -> Result<(), String> {
+/// Pastas de dados dos navegadores aceitos (as mesmas de src/rotom-sniper.js).
+pub fn raizes_dos_navegadores(local: Option<&Path>, roaming: Option<&Path>) -> Vec<PathBuf> {
+    let com = |base: Option<&Path>, nomes: &[&str]| -> Vec<PathBuf> {
+        base.map(|b| nomes.iter().map(|n| n.split('/').fold(b.to_path_buf(), |p, x| p.join(x))).collect()).unwrap_or_default()
+    };
+    let mut r = com(local, &["Google/Chrome/User Data", "Microsoft/Edge/User Data", "BraveSoftware/Brave-Browser/User Data", "Vivaldi/User Data"]);
+    r.extend(com(roaming, &["Opera Software/Opera Stable", "Opera Software/Opera GX Stable"]));
+    r
+}
+
+/// Caminho verdadeiro da pasta, se ela estiver dentro de um navegador conhecido. Só localiza; não lê o conteúdo.
+fn dentro_do_navegador(p: &Path, raizes: &[PathBuf]) -> Result<PathBuf, String> {
+    let partes = |p: &Path| -> Vec<String> { p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect() };
+    let real = fs::canonicalize(p).map_err(|_| INVALIDA)?;
+    let minhas = partes(&real);
+    if raizes.iter().filter_map(|r| fs::canonicalize(r).ok()).any(|r| minhas.starts_with(&partes(&r))) {
+        return Ok(real);
+    }
+    Err("Este teste só aceita extensão instalada pela loja no Chrome, Edge, Brave, Vivaldi ou Opera. Instale lá e escolha a pasta Extensions do navegador. Pasta baixada da internet não serve.".into())
+}
+
+fn conferir_origem(dir: &Path, m: &Manifesto, qual: Qual, raizes: &[PathBuf]) -> Result<(), String> {
+    let real = dentro_do_navegador(dir, raizes)?;
+    let dir = real.as_path();
     if !qual.nome_confere(&m.nome) {
         return Err(format!("A pasta escolhida não parece ser a extensão {}.", qual.titulo()));
     }
     // Pasta do navegador: …/Extensions/<ID>/<versão>_0
     let nome = |p: Option<&Path>| p.and_then(Path::file_name).and_then(|n| n.to_str()).unwrap_or("").to_string();
     let pai = dir.parent();
-    let do_navegador = nome(pai.and_then(Path::parent)).eq_ignore_ascii_case("extensions");
+    checar(nome(pai.and_then(Path::parent)).eq_ignore_ascii_case("extensions"))?;
     let id = nome(pai);
-    if do_navegador {
-        let base = nome(Some(dir));
-        let versao = match base.rsplit_once('_') {
-            Some((v, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => v,
-            _ => &base,
-        };
-        if versao != m.versao {
-            return Err("A versão da extensão não bate com o nome da pasta.".into());
-        }
+    let base = nome(Some(dir));
+    let versao = match base.rsplit_once('_') {
+        Some((v, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => v,
+        _ => &base,
+    };
+    if versao != m.versao {
+        return Err("A versão da extensão não bate com o nome da pasta.".into());
     }
-    conferir_identidade(m, qual.id_loja(), do_navegador.then_some(id.as_str()))
+    conferir_identidade(m, qual.id_loja(), &id)
 }
 
 /// Procura a extensão na pasta que a pessoa escolheu e até dois níveis abaixo (a pasta "Extensions" do
 /// navegador é …/<ID>/<versão>). Lê só os manifest.json e fica com a versão mais nova de nome certo.
-pub fn achar(escolhida: &Path, qual: Qual) -> Result<PathBuf, String> {
-    recusar_app_atual(escolhida)?; // Antes de listar ou ler qualquer coisa.
+pub fn achar(escolhida: &Path, qual: Qual, raizes: &[PathBuf]) -> Result<PathBuf, String> {
+    // As duas recusas vêm antes de listar ou ler qualquer coisa.
+    recusar_app_atual(escolhida)?;
+    dentro_do_navegador(escolhida, raizes)?;
     fn filhas(p: &Path) -> Vec<PathBuf> {
         fs::read_dir(p).into_iter().flatten().flatten()
             .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && !e.file_name().to_str().is_some_and(nome_do_app_atual))
@@ -344,7 +400,7 @@ pub fn achar(escolhida: &Path, qual: Qual) -> Result<PathBuf, String> {
     }
     let numeros = |v: &str| -> Vec<u32> { v.split('.').map(|n| n.parse().unwrap_or(0)).collect() };
     pastas.into_iter()
-        .filter_map(|p| ler(&p).ok().filter(|m| conferir_origem(&p, m, qual).is_ok()).map(|m| (numeros(&m.versao), p)))
+        .filter_map(|p| ler(&p).ok().filter(|m| conferir_origem(&p, m, qual, raizes).is_ok()).map(|m| (numeros(&m.versao), p)))
         .max()
         .map(|(_, p)| p)
         .ok_or_else(|| format!("Não achei a extensão {} nesta pasta. Confira a pasta e tente de novo.", qual.titulo()))
@@ -386,7 +442,7 @@ pub struct Preparada {
 
 /// Confere a origem e copia para "<destino>.novo". Nada do que está em uso muda ainda.
 /// Itens da raiz que começam com "_" (como _metadata) ficam de fora: o Chromium os recusa, exceto _locales.
-pub fn preparar(origem: &Path, destino: &Path, qual: Qual) -> Result<Preparada, String> {
+pub fn preparar(origem: &Path, destino: &Path, qual: Qual, raizes: &[PathBuf]) -> Result<Preparada, String> {
     recusar_app_atual(origem)?;
     let partes = |p: &Path| -> Vec<String> { p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect() };
     let o = partes(origem);
@@ -395,7 +451,8 @@ pub fn preparar(origem: &Path, destino: &Path, qual: Qual) -> Result<Preparada, 
         return Err("Escolha uma pasta fora deste app de teste.".into());
     }
     let manifesto = ler(origem)?;
-    conferir_origem(origem, &manifesto, qual)?;
+    conferir_origem(origem, &manifesto, qual, raizes)?;
+    manifesto.conferir_quantidade()?;
     conferir_arvore(origem)?;
     let novo = com_sufixo(destino, ".novo");
     apagar(&novo)?;
@@ -509,16 +566,27 @@ mod testes {
         assert!(!Qual::Hunt.nome_confere("//hunt for pokeidle") && !Qual::Hunt.nome_confere("hunt for pokeidle pro"));
     }
 
+    /// Pasta de extensões de um Chrome de mentira, e a raiz dele.
+    fn chrome(p: &Pasta) -> (PathBuf, Vec<PathBuf>) {
+        let raizes = raizes_dos_navegadores(Some(&p.0), None);
+        (raizes[0].join("Default/Extensions"), raizes)
+    }
+    fn instalada(p: &Pasta, versao: &str, manifesto: &str) -> PathBuf {
+        let dir = chrome(p).0.join(ID_ROTOM).join(format!("{versao}_0"));
+        extensao(&dir, manifesto);
+        dir
+    }
+
     #[test]
     fn copia_limpa_e_troca() {
         let p = Pasta::nova();
-        let (origem, destino) = (p.0.join("baixada"), p.0.join("app/extensoes/rotom-sniper"));
-        extensao(&origem, &manifesto("Rotom Sniper", "1.2.3", ""));
-        preparar(&origem, &destino, Qual::Rotom).unwrap().trocar().unwrap();
+        let (destino, raizes) = (p.0.join("app/extensoes/rotom-sniper"), chrome(&p).1);
+        let origem = instalada(&p, "1.2.3", &manifesto("Rotom Sniper", "1.2.3", ""));
+        preparar(&origem, &destino, Qual::Rotom, &raizes).unwrap().trocar().unwrap();
         assert!(destino.join("c.js").is_file() && destino.join("_locales/pt/messages.json").is_file());
         assert!(!destino.join("_metadata").exists());
-        extensao(&origem, &manifesto("Rotom Sniper", "1.2.4", ""));
-        assert_eq!(preparar(&origem, &destino, Qual::Rotom).unwrap().trocar().unwrap().versao, "1.2.4");
+        let origem = instalada(&p, "1.2.4", &manifesto("Rotom Sniper", "1.2.4", ""));
+        assert_eq!(preparar(&origem, &destino, Qual::Rotom, &raizes).unwrap().trocar().unwrap().versao, "1.2.4");
         assert_eq!(ler(&destino).unwrap().versao, "1.2.4");
         assert!(!com_sufixo(&destino, ".antigo").exists() && !com_sufixo(&destino, ".novo").exists());
     }
@@ -526,98 +594,131 @@ mod testes {
     #[test]
     fn origem_ruim_nao_mexe_na_copia_em_uso() {
         let p = Pasta::nova();
-        let (origem, destino) = (p.0.join("baixada"), p.0.join("app/extensoes/rotom-sniper"));
-        extensao(&origem, &manifesto("Rotom Sniper", "1.0", ""));
-        preparar(&origem, &destino, Qual::Rotom).unwrap().trocar().unwrap();
-        for ruim in [manifesto("Outra coisa", "2.0", ""), manifesto("Rotom Sniper", "0", ""), manifesto("Rotom Sniper", "01.2", ""),
-            manifesto("Rotom Sniper", "2.0", r#","options_page":"../x.html""#), manifesto("Rotom Sniper", "2.0", r#","key":"AAAA""#),
-            manifesto("Rotom Sniper", "2.0", &format!(r#","id":"{}""#, "a".repeat(32))), "{".into(), "[]".into()] {
-            extensao(&origem, &ruim);
-            assert!(preparar(&origem, &destino, Qual::Rotom).is_err(), "{ruim}");
+        let (destino, raizes) = (p.0.join("app/extensoes/rotom-sniper"), chrome(&p).1);
+        let origem = instalada(&p, "1.0", &manifesto("Rotom Sniper", "1.0", ""));
+        preparar(&origem, &destino, Qual::Rotom, &raizes).unwrap().trocar().unwrap();
+        let demais: Vec<String> = (0..61).map(|n| format!("\"p{n}\"")).collect();
+        for (versao, ruim) in [("2.0", manifesto("Outra coisa", "2.0", "")), ("0", manifesto("Rotom Sniper", "0", "")), ("01.2", manifesto("Rotom Sniper", "01.2", "")),
+            ("2.0", manifesto("Rotom Sniper", "2.0", r#","options_page":"../x.html""#)), ("2.0", manifesto("Rotom Sniper", "2.0", r#","key":"AAAA""#)),
+            ("2.0", manifesto("Rotom Sniper", "2.0", &format!(r#","id":"{}""#, "a".repeat(32)))), ("2.0", "{".into()), ("2.0", "[]".into()),
+            ("2.0", manifesto("Rotom Sniper", "2.1", "")), ("2.0", manifesto("Rotom Sniper", "2.0", &format!(r#","permissions":[{}]"#, demais.join(","))))] {
+            let origem = instalada(&p, versao, &ruim);
+            assert!(preparar(&origem, &destino, Qual::Rotom, &raizes).is_err(), "{ruim}");
             assert_eq!(ler(&destino).unwrap().versao, "1.0");
         }
+        let boa = instalada(&p, "2.0", &manifesto("Rotom Sniper", "2.0", ""));
+        assert!(preparar(&boa, &destino, Qual::Rotom, &raizes).is_ok());
+    }
+
+    /// Baixo da revisão: nome certo fora do navegador não basta, nem imitando as pastas dele.
+    #[test]
+    fn so_aceita_extensao_de_navegador_conhecido() {
+        let p = Pasta::nova();
+        let (destino, (extensoes, raizes)) = (p.0.join("app/extensoes/rotom-sniper"), chrome(&p));
+        let certa = instalada(&p, "1.0", &manifesto("Rotom Sniper", "1.0", ""));
+        for fora in [p.0.join("Downloads/rotom"), p.0.join("Downloads/Extensions").join(ID_ROTOM).join("1.0_0"), p.0.join("Google/Chrome/User Data2/Extensions").join(ID_ROTOM).join("1.0_0")] {
+            extensao(&fora, &manifesto("Rotom Sniper", "1.0", ""));
+            assert!(achar(&fora, Qual::Rotom, &raizes).unwrap_err().contains("só aceita extensão instalada"), "{fora:?}");
+            assert!(preparar(&fora, &destino, Qual::Rotom, &raizes).unwrap_err().contains("só aceita extensão instalada"));
+        }
+        // Dentro do navegador, mas fora de Extensions/<ID>/<versão>.
+        let solta = extensoes.parent().unwrap().join("solta");
+        extensao(&solta, &manifesto("Rotom Sniper", "1.0", ""));
+        assert!(preparar(&solta, &destino, Qual::Rotom, &raizes).is_err());
+        assert!(preparar(&certa, &destino, Qual::Rotom, &[]).is_err());
+        assert!(preparar(&certa, &destino, Qual::Rotom, &raizes).is_ok());
+        assert_eq!(raizes_dos_navegadores(Some(&p.0), Some(&p.0)).len(), 6);
     }
 
     #[test]
     fn recusa_pasta_do_app_atual_e_a_propria_pasta() {
         let p = Pasta::nova();
-        let destino = p.0.join("app/extensoes/rotom-sniper");
+        let (destino, raizes) = (p.0.join("app/extensoes/rotom-sniper"), chrome(&p).1);
         let atual = p.0.join("PokeIdleMulti/extensions/rotom-sniper");
         extensao(&atual, &manifesto("Rotom Sniper", "1.0", ""));
-        assert!(preparar(&atual, &destino, Qual::Rotom).unwrap_err().contains("app atual"));
+        assert!(preparar(&atual, &destino, Qual::Rotom, &raizes).unwrap_err().contains("app atual"));
         let dentro = p.0.join("app/extensoes/copia");
         extensao(&dentro, &manifesto("Rotom Sniper", "1.0", ""));
-        assert!(preparar(&dentro, &destino, Qual::Rotom).unwrap_err().contains("fora deste app"));
-        assert!(preparar(&p.0, &destino, Qual::Rotom).is_err());
+        assert!(preparar(&dentro, &destino, Qual::Rotom, &raizes).unwrap_err().contains("fora deste app"));
+        assert!(preparar(&p.0, &destino, Qual::Rotom, &raizes).is_err());
     }
 
     #[test]
     fn pasta_do_navegador_confere_id_e_versao() {
         let p = Pasta::nova();
-        let destino = p.0.join("app/extensoes/rotom-sniper");
-        let certa = p.0.join("Extensions").join(ID_ROTOM);
-        extensao(&certa.join("1.9.0_0"), &manifesto("Rotom Sniper", "1.9.0", ""));
-        extensao(&certa.join("1.10.0_0"), &manifesto("Rotom Sniper", "1.10.0", ""));
-        for escolhida in [certa.clone(), certa.join("1.10.0_0"), p.0.join("Extensions")] {
-            assert_eq!(achar(&escolhida, Qual::Rotom).unwrap(), certa.join("1.10.0_0"));
+        let (destino, (extensoes, raizes)) = (p.0.join("app/extensoes/rotom-sniper"), chrome(&p));
+        let certa = extensoes.join(ID_ROTOM);
+        instalada(&p, "1.9.0", &manifesto("Rotom Sniper", "1.9.0", ""));
+        let nova = instalada(&p, "1.10.0", &manifesto("Rotom Sniper", "1.10.0", ""));
+        for escolhida in [certa.clone(), nova.clone(), extensoes.clone()] {
+            assert_eq!(achar(&escolhida, Qual::Rotom, &raizes).unwrap(), nova);
         }
-        assert!(achar(&p.0.join("Extensions"), Qual::Hunt).is_err());
-        assert!(preparar(&certa.join("1.10.0_0"), &destino, Qual::Rotom).is_ok());
-        extensao(&certa.join("3.0_0"), &manifesto("Rotom Sniper", "3.1", ""));
-        assert!(preparar(&certa.join("3.0_0"), &destino, Qual::Rotom).is_err());
-        let falsa = p.0.join("Extensions").join("a".repeat(32)).join("1.0_0");
+        assert!(achar(&extensoes, Qual::Hunt, &raizes).unwrap_err().contains("Não achei"));
+        assert!(preparar(&nova, &destino, Qual::Rotom, &raizes).is_ok());
+        assert!(preparar(&instalada(&p, "3.0", &manifesto("Rotom Sniper", "3.1", "")), &destino, Qual::Rotom, &raizes).is_err());
+        let falsa = extensoes.join("a".repeat(32)).join("1.0_0");
         extensao(&falsa, &manifesto("Rotom Sniper", "1.0", ""));
-        assert!(preparar(&falsa, &destino, Qual::Rotom).is_err());
+        assert!(preparar(&falsa, &destino, Qual::Rotom, &raizes).is_err());
         extensao(&falsa, &manifesto("/hunt for PokeIdle", "1.0", ""));
-        assert!(preparar(&falsa, &p.0.join("app/extensoes/hunt"), Qual::Hunt).is_ok());
+        assert!(preparar(&falsa, &p.0.join("app/extensoes/hunt"), Qual::Hunt, &raizes).is_ok());
     }
 
     /// B6: antes, achar() lia os manifest.json do app atual e só depois preparar() recusava.
     #[test]
     fn procura_nao_entra_na_pasta_do_app_atual() {
         let p = Pasta::nova();
+        // Pior caso: a raiz aceita contém a pasta do app atual.
+        let raizes = [p.0.clone()];
         let atual = p.0.join("Roaming/PokeIdleMulti");
-        extensao(&atual, &manifesto("Rotom Sniper", "9.0", ""));
-        extensao(&atual.join("extensions/rotom-sniper"), &manifesto("Rotom Sniper", "9.0", ""));
-        for escolhida in [atual.clone(), atual.join("extensions"), atual.join("extensions/rotom-sniper"), p.0.join("Roaming/pokeidlemulti-dev")] {
-            assert!(achar(&escolhida, Qual::Rotom).unwrap_err().contains("app atual"), "{escolhida:?}");
+        extensao(&atual.join("Extensions").join(ID_ROTOM).join("9.0_0"), &manifesto("Rotom Sniper", "9.0", ""));
+        for escolhida in [atual.clone(), atual.join("Extensions"), p.0.join("Roaming/pokeidlemulti-dev")] {
+            assert!(achar(&escolhida, Qual::Rotom, &raizes).unwrap_err().contains("app atual"), "{escolhida:?}");
         }
         // Escolhendo a pasta de cima, a do app atual é pulada.
-        assert!(achar(&p.0.join("Roaming"), Qual::Rotom).unwrap_err().contains("Não achei"));
-        assert!(achar(&p.0, Qual::Rotom).unwrap_err().contains("Não achei"));
+        assert!(achar(&p.0.join("Roaming"), Qual::Rotom, &raizes).unwrap_err().contains("Não achei"));
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink(&atual, p.0.join("disfarce")).unwrap();
-            assert!(achar(&p.0.join("disfarce"), Qual::Rotom).unwrap_err().contains("app atual"));
+            assert!(achar(&p.0.join("disfarce"), Qual::Rotom, &raizes).unwrap_err().contains("app atual"));
         }
     }
 
-    /// B4: o caso da pré-revisão (pasta baixada com o nome certo e poderes demais) agora aparece antes de instalar.
     #[test]
     fn resumo_mostra_os_poderes_da_extensao() {
         let p = Pasta::nova();
-        let (origem, destino) = (p.0.join("Downloads/rotom"), p.0.join("app/extensoes/rotom-sniper"));
-        extensao(&origem, &manifesto("Rotom Sniper", "1.0", r#","permissions":["storage","cookies","debugger"],"optional_permissions":["nativeMessaging"],"host_permissions":["<all_urls>"]"#));
-        let pronta = preparar(&achar(&origem, Qual::Rotom).unwrap(), &destino, Qual::Rotom).unwrap();
+        let (destino, raizes) = (p.0.join("app/extensoes/rotom-sniper"), chrome(&p).1);
+        let origem = instalada(&p, "1.0", &manifesto("Rotom Sniper", "1.0", r#","permissions":["storage","cookies","debugger"],"optional_permissions":["nativeMessaging"],"host_permissions":["<all_urls>"]"#));
+        let pronta = preparar(&origem, &destino, Qual::Rotom, &raizes).unwrap();
         let r = pronta.manifesto.resumo();
-        for t in ["Nome: Rotom Sniper", "Versão: 1.0", "ATENÇÃO: TODOS os sites", "(cookies)", "(debugger)", "(nativeMessaging)", "- storage"] {
+        for t in ["Nome: Rotom Sniper", "Versão: 1.0", "ATENÇÃO: TODOS os sites", "(cookies)", "(debugger)", "(nativeMessaging)", "- outras: storage"] {
             assert!(r.contains(t), "{t}\n{r}");
         }
         pronta.desistir();
         assert!(!destino.exists() && !com_sufixo(&destino, ".novo").exists());
 
-        extensao(&origem, &manifesto("Rotom Sniper", "1.0", ""));
+        let origem = instalada(&p, "1.0", &manifesto("Rotom Sniper", "1.0", ""));
         let r = ler(&origem).unwrap().resumo();
         assert!(r.contains("- https://pokeidle.io/*") && r.contains("Permissões:\n  - nenhuma") && !r.contains("ATENÇÃO"), "{r}");
     }
 
+    /// Baixo da revisão: com muitas permissões, as últimas sensíveis ficavam em "e mais 2".
     #[test]
-    fn resumo_nao_esconde_o_perigoso_nem_aceita_texto_forjado() {
+    fn resumo_mostra_todas_as_permissoes_e_nao_aceita_texto_forjado() {
         let p = Pasta::nova();
-        let muitas: Vec<String> = (0..40).map(|n| format!("\"a{n}\"")).collect();
-        extensao(&p.0, &manifesto("Rotom Sniper", "1.0", &format!(r#","permissions":[{},"x\nVersão: 9","debugger","*://*/*"]"#, muitas.join(","))));
-        let r = ler(&p.0).unwrap().resumo();
-        assert!(r.contains("(debugger)") && r.contains("TODOS os sites") && r.contains("- e mais ") && !r.contains("\nVersão: 9"), "{r}");
+        let mut todas: Vec<String> = SENSIVEIS.iter().map(|(s, _)| s.to_string()).collect();
+        todas.extend((0..20).map(|n| format!("outra{n}")));
+        let lista: Vec<String> = todas.iter().map(|t| format!("\"{t}\"")).collect();
+        extensao(&p.0, &manifesto("Rotom Sniper", "1.0", &format!(r#","permissions":[{},"x\nVersão: 9","*://*/*"]"#, lista.join(","))));
+        let m = ler(&p.0).unwrap();
+        assert!(m.conferir_quantidade().is_ok());
+        let r = m.resumo();
+        for (s, d) in SENSIVEIS {
+            assert!(r.contains(&format!("ATENÇÃO: {d} ({s})")), "{s}\n{r}");
+        }
+        for n in 0..20 {
+            assert!(r.contains(&format!("outra{n}")), "{r}");
+        }
+        assert!(r.contains("TODOS os sites") && !r.contains("e mais") && !r.contains("\nVersão: 9"), "{r}");
     }
 
     #[test]
@@ -631,17 +732,17 @@ mod testes {
     #[test]
     fn atalhos_e_hard_links_sao_recusados() {
         let p = Pasta::nova();
-        let (origem, destino) = (p.0.join("baixada"), p.0.join("app/extensoes/rotom-sniper"));
-        extensao(&origem, &manifesto("Rotom Sniper", "1.0", ""));
+        let (destino, raizes) = (p.0.join("app/extensoes/rotom-sniper"), chrome(&p).1);
+        let origem = instalada(&p, "1.0", &manifesto("Rotom Sniper", "1.0", ""));
         std::os::unix::fs::symlink("/etc/hostname", origem.join("a.txt")).unwrap();
-        assert!(preparar(&origem, &destino, Qual::Rotom).is_err());
+        assert!(preparar(&origem, &destino, Qual::Rotom, &raizes).is_err());
         fs::remove_file(origem.join("a.txt")).unwrap();
         fs::hard_link(origem.join("c.js"), origem.join("d.js")).unwrap();
-        assert!(preparar(&origem, &destino, Qual::Rotom).is_err());
+        assert!(preparar(&origem, &destino, Qual::Rotom, &raizes).is_err());
         fs::remove_file(origem.join("d.js")).unwrap();
         std::os::unix::fs::symlink(&origem, p.0.join("atalho")).unwrap();
-        assert!(preparar(&p.0.join("atalho"), &destino, Qual::Rotom).is_err());
-        assert!(preparar(&origem, &destino, Qual::Rotom).is_ok());
+        assert!(preparar(&p.0.join("atalho"), &destino, Qual::Rotom, &raizes).is_err());
+        assert!(preparar(&origem, &destino, Qual::Rotom, &raizes).is_ok());
     }
 
     #[test]

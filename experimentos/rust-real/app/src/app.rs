@@ -103,9 +103,9 @@ impl Avisos for AvisosDaConta {
   }
 }
 
-// Os mesmos argumentos confirmados na prova sintética (cenário perfil-oculta). Os três primeiros recursos são
-// os que o wry já desliga por padrão. Todas as webviews precisam de argumentos iguais para usar um só navegador.
-const ARGUMENTOS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion,IntensiveWakeUpThrottling \
+// Os argumentos confirmados na prova sintética (cenário perfil-oculta), menos um: o wry também desliga por padrão o
+// SmartScreen (msSmartScreenProtection), e aqui ele fica LIGADO porque há login de verdade. Todas as webviews precisam de argumentos iguais para usar um só navegador.
+const ARGUMENTOS: &str = "--disable-features=msWebOOUI,msPdfOOUI,CalculateNativeWinOcclusion,IntensiveWakeUpThrottling \
   --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
 
 macro_rules! configurar {
@@ -243,26 +243,27 @@ fn abrir_endereco(wv: &Webview, endereco: &str) {
   }
 }
 
-/// Onde a janela de escolha começa: a pasta de extensões do Chrome ou do Edge, se existir.
-fn comeco_da_escolha() -> Option<PathBuf> {
-  let local = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
-  ["Google\\Chrome", "Microsoft\\Edge", "BraveSoftware\\Brave-Browser"]
-    .iter()
-    .map(|n| local.join(n).join("User Data\\Default\\Extensions"))
-    .find(|p| p.is_dir())
+fn raizes_dos_navegadores() -> Vec<PathBuf> {
+  let pasta = |v: &str| std::env::var_os(v).map(PathBuf::from);
+  extensao::raizes_dos_navegadores(pasta("LOCALAPPDATA").as_deref(), pasta("APPDATA").as_deref())
+}
+
+/// Onde a janela de escolha começa: a pasta de extensões do primeiro navegador encontrado.
+fn comeco_da_escolha(raizes: &[PathBuf]) -> Option<PathBuf> {
+  raizes.iter().flat_map(|r| [r.join("Default").join("Extensions"), r.join("Extensions")]).find(|p| p.is_dir())
 }
 
 fn importar_extensao(ctx: &Contexto, q: Qual) -> Result<Option<String>, String> {
-  let titulo = format!("Escolha a pasta da extensão {} (ou a pasta Extensions do navegador)", q.titulo());
-  let Some(escolhida) = sistema::escolher_pasta(ctx.dona(), &titulo, comeco_da_escolha().as_deref())? else { return Ok(None) };
-  let origem = extensao::achar(&escolhida, q)?;
-  let preparada = extensao::preparar(&origem, &ctx.pasta_extensao(q), q)?;
+  let raizes = raizes_dos_navegadores();
+  let titulo = format!("Escolha a pasta Extensions do navegador onde está a extensão {}", q.titulo());
+  let Some(escolhida) = sistema::escolher_pasta(ctx.dona(), &titulo, comeco_da_escolha(&raizes).as_deref())? else { return Ok(None) };
+  let origem = extensao::achar(&escolhida, q, &raizes)?;
+  let preparada = extensao::preparar(&origem, &ctx.pasta_extensao(q), q, &raizes)?;
   let versao = preparada.manifesto.versao.clone();
   // O que aparece aqui é lido da cópia já conferida, a mesma que será instalada.
   let pergunta = format!(
     "Confira antes de instalar nas 4 contas deste teste.\n\n{}\n\nPasta: {}\n\n\
-     A extensão terá esses poderes sobre as contas logadas aqui. Só continue se esta é a pasta do SEU navegador, \
-     nunca uma baixada da internet.\n\nInstalar?",
+     A extensão terá esses poderes sobre as contas logadas aqui.\n\nInstalar?",
     preparada.manifesto.resumo(),
     origem.display()
   );
