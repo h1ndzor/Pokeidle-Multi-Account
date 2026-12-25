@@ -549,7 +549,13 @@ impl<R: Relogio, C: Cripto, A: Auditoria> MobileAuth<R, C, A> {
         let nonce = base64url(&self.cripto.bytes_aleatorios(32));
         if admit {
             let d = self.devices.iter_mut().find(|d| d.id == id).expect("conferido");
-            d.nonces.push((nonce.clone(), Nonce { start: start.expect("conferido"), epoch, op }));
+            let entry = Nonce { start: start.expect("conferido"), epoch, op };
+            // `Map.set`: o sorteio pode repetir um nonce ativo; a mesma chave troca a entrada no lugar
+            // (sem segunda cópia), para o `verify` consumir uma vez só. Cota e capacidade já foram contadas acima.
+            match d.nonces.iter_mut().find(|(n, _)| *n == nonce) {
+                Some((_, e)) => *e = entry,
+                None => d.nonces.push((nonce.clone(), entry)),
+            }
         }
         Resposta::Desafio { nonce, expires_in: 30 }
     }

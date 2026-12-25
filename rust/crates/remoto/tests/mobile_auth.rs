@@ -115,10 +115,46 @@ fn thrown_as_400(v: &Value) -> Value {
 #[test]
 fn roteiros_iguais_ao_original() {
     let f = fixture();
-    let origin = f["origin"].as_str().unwrap();
     let scenarios = f["scenarios"].as_array().unwrap();
     assert!(scenarios.len() >= 20);
     for sc in scenarios {
+        let (got, want) = rodar(&f, sc);
+        assert!(same(&got, &want), "roteiro {}\nRust {got}\nJS   {want}", sc["script"]);
+    }
+}
+
+/// O sorteio pode repetir o nonce de um desafio ainda ativo (o contrato de `Cripto` não garante
+/// unicidade). No JS o `Map.set` troca a entrada pela mesma chave: sobra uma só, cabe mais um
+/// desafio, e a mesma verificação só passa uma vez.
+#[test]
+fn nonce_repetido_consumido_uma_vez() {
+    let f = fixture();
+    let sc = f["scenarios"].as_array().unwrap().iter().find(|s| s["nome"] == "nonce-repetido").expect("roteiro do nonce repetido");
+    let sorteios: Vec<&Value> = sc["bytes"].as_array().unwrap().iter().filter(|b| b[0] == 32).collect();
+    assert_eq!(sorteios[0], sorteios[1], "o gerador tem de repetir o nonce");
+    let (got, want) = rodar(&f, sc);
+    assert!(same(&got, &want), "Rust {got}\nJS   {want}");
+    let passos: Vec<(String, Value)> = got
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e[0] == "step" && (e[1] == "challenge" || e[1] == "verify"))
+        .map(|e| (e[1].as_str().unwrap().to_owned(), e[3]["status"].clone()))
+        .collect();
+    let st = |i: usize| passos[i].1.as_u64().unwrap();
+    let verificacoes: Vec<&Value> = got.as_array().unwrap().iter().filter(|e| e[0] == "step" && e[1] == "verify").collect();
+    // As duas primeiras verificações são idênticas (mesmo aparelho, nonce e assinatura).
+    assert_eq!(verificacoes[0][2], verificacoes[1][2]);
+    assert_eq!(passos.iter().map(|p| p.0.as_str()).collect::<Vec<_>>(), ["challenge", "challenge", "challenge", "verify", "verify", "challenge", "verify", "verify"]);
+    assert_eq!((st(3), st(4)), (200, 401), "só a 1ª verificação do nonce repetido passa");
+    // O terceiro desafio coube (havia uma entrada só) e vale; o quarto também.
+    assert_eq!((st(6), st(7)), (200, 200));
+}
+
+/// Roda um roteiro gravado e devolve (registro do Rust, registro esperado do JS).
+fn rodar(f: &Value, sc: &Value) -> (Value, Value) {
+    let origin = f["origin"].as_str().unwrap();
+    {
         let clock = Rc::new(RefCell::new(Clock { wall: 1_000_000.0, mono: 500.0, ..Default::default() }));
         let log = Rc::new(RefCell::new(Vec::new()));
         let cripto = Gravada {
@@ -226,8 +262,8 @@ fn roteiros_iguais_ao_original() {
         }
         let got = Value::Array(log.borrow().clone());
         let want = Value::Array(expected_log);
-        assert!(same(&got, &want), "roteiro {}\nRust {got}\nJS   {want}", sc["script"]);
         assert!(auth.cripto().rints.is_empty() && auth.cripto().bytes.is_empty(), "sorteios a menos no Rust");
+        (got, want)
     }
 }
 

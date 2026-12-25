@@ -182,6 +182,11 @@ function run(index, script) {
 
 const ok = [{ op: 'open' }, { op: 'pair', key: 0 }, { op: 'decide' }];
 const okWith = key => [{ op: 'open' }, { op: 'pair', key }, { op: 'decide' }];
+// Sorteio que repete o nonce de um desafio ainda ativo: o Map.set troca a entrada pela mesma chave,
+// então sobra uma só (e cabe um terceiro desafio); a mesma verificação só passa uma vez.
+const REPETIDO = '5a'.repeat(32);
+const repetido = [...ok, { op: 'bytes', values: [REPETIDO, REPETIDO] }, { op: 'challenge' }, { op: 'challenge' }, { op: 'challenge' },
+  { op: 'verify', nonce: 0 }, { op: 'verify', nonce: 1 }, { op: 'challenge' }, { op: 'verify', nonce: 2 }, { op: 'verify', nonce: 3 }];
 const scripts = [
   // caminho feliz e provas
   [{ op: 'open' }, { op: 'local' }, { op: 'pair', key: 0 }, { op: 'local' }, { op: 'approval' }, { op: 'decide' }, { op: 'list' }, { op: 'challenge' }, { op: 'verify' },
@@ -244,7 +249,9 @@ const scripts = [
     { op: 'verify', signature: 'A'.repeat(86) }, { op: 'verify', nonce: 1 }, { op: 'challenge' },
     { op: 'verify', body: { deviceId: 'AAAAAAAAAAAAAAAAAAAAAA', nonce: 'x', signature: 'y' } }, { op: 'verify', body: { deviceId: 'AAAAAAAAAAAAAAAAAAAAAA', nonce: 'A'.repeat(43) } }],
   // código com 9 dígitos (sorteio fora da faixa): o JS lança no timingSafeEqual
-  [{ op: 'rint', values: [123_456_789] }, { op: 'open' }, { op: 'pair', code: '12345678' }, { op: 'local' }, { op: 'rint', values: [7] }, { op: 'open' }, { op: 'pair' }]
+  [{ op: 'rint', values: [123_456_789] }, { op: 'open' }, { op: 'pair', code: '12345678' }, { op: 'local' }, { op: 'rint', values: [7] }, { op: 'open' }, { op: 'pair' }],
+  // nonce repetido com desafio ativo (sempre por último: não muda o sorteio dos roteiros anteriores)
+  repetido
 ];
 
 (function main() {
@@ -255,7 +262,9 @@ const scripts = [
       const probe = run(i, ok);
       script[script.findIndex(s => s.op === 'bytes')] = { op: 'bytes', values: [probe.bytes[0][1]] };
     }
-    out.push(run(i, script));
+    const r = run(i, script);
+    if (script === repetido) r.nome = 'nonce-repetido';
+    out.push(r);
   });
   const fixture = { origin: ORIGIN, originCases, parsed, keys: keys.map(k => k.der.toString('hex')), pubTable, hashTable, verifyTable, scenarios: out };
   fs.mkdirSync(FIX, { recursive: true });
