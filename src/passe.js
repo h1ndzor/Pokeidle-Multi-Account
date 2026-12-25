@@ -112,6 +112,9 @@ function createPasse({ pages, changed, report = () => {}, history = () => {}, au
     try {
       for (const page of due) {
         if (busy) break;
+        // A fila foi montada antes da conta anterior ser atendida (cada espera pode durar segundos): na vez de
+        // cada conta, confere de novo a página aberta, o pegar sozinho e o veto, junto ao clique.
+        if (!pages().some(p => p.id === page.id && p.wc === page.wc) || !auto(page.id) || skip(page.id)) continue;
         lastAuto.set(page.id, now());
         const result = await run(page.wc, `(${pageClaim})()`);
         if (result?.status === 'ok') { const text = describe(result); report(page.id, text); history(page.id, `${text} (sozinho).`); }

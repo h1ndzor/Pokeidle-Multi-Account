@@ -711,7 +711,8 @@ function toggleUltra() {
 }
 // Passe de Batalha: o resultado de cada conta aparece na linha de status dela por um minuto.
 const passe = createPasse({
-  pages: () => accounts.map((a, i) => ({ id: i, wc: a.view?.webContents })).filter(p => p.wc && !p.wc.isDestroyed()),
+  // Fechando o app, a fila esvazia: o clique automático não pode sair depois de o fechamento começar.
+  pages: () => closing ? [] : accounts.map((a, i) => ({ id: i, wc: a.view?.webContents })).filter(p => p.wc && !p.wc.isDestroyed()),
   changed: () => publish(),
   report: (id, text) => showAccountNote(id, text),
   history: (id, text) => monitor.note(id, 'reminders', text),

@@ -214,3 +214,96 @@ test('pega o Passe de uma conta só (lista de diárias)', async () => {
   assert.deepEqual(history, [[1, '🎟 Dia 2: 200 coins.']]);
   await assert.rejects(passe.claimOne(7), /Conta fechada/);
 });
+
+// Duas contas com o prêmio do dia ficando pronto; a conta 0 demora para ser atendida (porta controlada
+// pelo teste) e a 1 só seria clicada depois — é nessa espera que a pessoa muda as opções ou o app fecha.
+function slowPair() {
+  const replies = { 0: 'nada', 1: 'nada' };
+  const claimed = [];
+  let release, reachedResolve;
+  const reached = new Promise(resolve => { reachedResolve = resolve; });
+  const gate = new Promise(resolve => { release = resolve; });
+  const pages = [0, 1].map(id => ({ id, wc: {
+    isDestroyed: () => false,
+    executeJavaScript: async code => {
+      if (code === QUERY) return replies[id];
+      claimed.push(id);
+      if (id === 0) { reachedResolve(); await gate; }
+      const result = { status: 'ok', title: 'Dia 2!', prizes: ['200 coins'] };
+      replies[id] = 'nada';
+      return result;
+    }
+  } }));
+  return { replies, pages, claimed, reached, release };
+}
+
+test('desiste da conta que ficou com o pegar sozinho desligado enquanto a anterior era atendida', async () => {
+  const { replies, pages, claimed, reached, release } = slowPair();
+  const autoOn = new Set([0, 1]);
+  const reports = [], history = [];
+  const passe = createPasse({ pages: () => pages, changed: () => {}, report: (id, text) => reports.push([id, text]),
+    history: (id, text) => history.push([id, text]), auto: id => autoOn.has(id), skip: () => false });
+  await passe.refreshAll();
+  replies[0] = 'pronto'; replies[1] = 'pronto'; // o prêmio do dia aparece nas duas
+  const running = passe.refreshAll(); // a fila sai com as duas; a 0 trava na espera
+  await reached;
+  autoOn.delete(1); // a pessoa desliga o pegar sozinho da 1 durante a espera
+  release();
+  await running;
+  assert.deepEqual(claimed, [0]);
+  assert.deepEqual(reports, [[0, '🎟 Dia 2: 200 coins']]);
+  assert.deepEqual(history, [[0, '🎟 Dia 2: 200 coins (sozinho).']]);
+  assert.equal(passe.stateOf(0), 'nada');
+  assert.equal(passe.stateOf(1), 'pronto'); // ficou de fora e continua pendente
+});
+
+test('desiste da conta que ficou ampliada na hora da vez dela', async () => {
+  const { replies, pages, claimed, reached, release } = slowPair();
+  let zoomed = null;
+  const passe = createPasse({ pages: () => pages, changed: () => {}, auto: () => true, skip: id => id === zoomed });
+  await passe.refreshAll();
+  replies[0] = 'pronto'; replies[1] = 'pronto';
+  const running = passe.refreshAll();
+  await reached;
+  zoomed = 1; // a pessoa amplia a conta 1 durante a espera
+  release();
+  await running;
+  assert.deepEqual(claimed, [0]);
+  assert.equal(passe.stateOf(1), 'pronto');
+});
+
+test('desiste da conta desativada na hora da vez dela', async () => {
+  const { replies, pages, claimed, reached, release } = slowPair();
+  const alive = new Set([0, 1]);
+  const reports = [], history = [];
+  const passe = createPasse({ pages: () => pages.filter(p => alive.has(p.id)), changed: () => {},
+    report: (id, text) => reports.push([id, text]), history: (id, text) => history.push([id, text]),
+    auto: id => alive.has(id), skip: () => false });
+  await passe.refreshAll();
+  replies[0] = 'pronto'; replies[1] = 'pronto';
+  const running = passe.refreshAll();
+  await reached;
+  alive.delete(1); // a conta 1 é desativada durante a espera: opção desliga e a página sai da lista
+  release();
+  await running;
+  assert.deepEqual(claimed, [0]);
+  assert.deepEqual(reports, [[0, '🎟 Dia 2: 200 coins']]);
+  assert.deepEqual(history, [[0, '🎟 Dia 2: 200 coins (sozinho).']]);
+});
+
+test('desiste da conta quando o app começa a fechar na hora da vez dela', async () => {
+  const { replies, pages, claimed, reached, release } = slowPair();
+  let closing = false;
+  const reports = [];
+  const passe = createPasse({ pages: () => (closing ? [] : pages), changed: () => {}, report: (id, text) => reports.push([id, text]),
+    history: () => {}, auto: () => true, skip: () => false });
+  await passe.refreshAll();
+  replies[0] = 'pronto'; replies[1] = 'pronto';
+  const running = passe.refreshAll();
+  await reached;
+  closing = true; // o fechamento esvazia a fila de páginas durante a espera
+  release();
+  await running;
+  assert.deepEqual(claimed, [0]);
+  assert.deepEqual(reports, [[0, '🎟 Dia 2: 200 coins']]);
+});
