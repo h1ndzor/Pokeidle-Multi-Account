@@ -2,6 +2,7 @@
 //! Disco, processos, relógio, diálogos e rede entram por trait ou parâmetro: nada aqui abre
 //! arquivo, processo ou conexão. Diferenças para o JS no README do crate.
 pub mod diagnostics;
+pub mod google_login_log;
 mod letras;
 pub mod problem_report;
 
