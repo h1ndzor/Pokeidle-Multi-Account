@@ -2,6 +2,8 @@
 //! Disco, processos, relógio, diálogos e rede entram por trait ou parâmetro: nada aqui abre
 //! arquivo, processo ou conexão. Diferenças para o JS no README do crate.
 pub mod diagnostics;
+mod letras;
+pub mod problem_report;
 
 /// O registro do app (`appLog.info` e `appLog.warn`). Falha de gravação não chega aqui.
 pub trait Log {
