@@ -6,6 +6,7 @@
 //! depois. Nada aqui clica, navega ou lê sozinho. Contratos e diferenças no README do crate.
 
 pub mod hunt_executor;
+pub mod hunt_leitor;
 pub mod mundo;
 
 mod js;

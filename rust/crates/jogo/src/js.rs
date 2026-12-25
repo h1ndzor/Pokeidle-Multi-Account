@@ -2,7 +2,7 @@
 use serde_json::Value;
 
 pub(crate) use regras::activity::js_truthy as verdade;
-pub(crate) use regras::jsval::{as_f64, safe_integer};
+pub(crate) use regras::jsval::{as_f64, js_trim, regex_s, safe_integer};
 
 const NULO: Value = Value::Null;
 

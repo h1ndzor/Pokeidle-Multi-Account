@@ -8,6 +8,7 @@ não está ligado a nenhum app: o app em uso continua sendo o Electron.
 | Módulo Rust | JS original | Fixture |
 | --- | --- | --- |
 | `hunt_executor` | `src/hunt-executor.js` | `tests/fixtures/hunt_executor.json` |
+| `hunt_leitor` | `src/hunt-leitor.js` | `tests/fixtures/hunt_leitor.json` |
 
 As regras puras (ranking, evento, cotas, intervalo, decisão, auto-hunt) vêm do crate `hunt`, e o
 leitor de endereço (`gameURL`, origem) vem do crate `regras`. Dependência direta de fora: só
@@ -23,6 +24,7 @@ e sequências sorteadas com semente fixa. O teste só lê o JSON; não precisa d
 
 ```sh
 node rust/crates/jogo/tests/gerar-hunt-executor.cjs
+node rust/crates/jogo/tests/gerar-hunt-leitor.cjs
 cd rust && cargo test --locked --offline -p jogo
 ```
 
@@ -45,6 +47,7 @@ O Rust diz qual script e com quais dados; o texto continua no JS.
 
 | `Roteiro` | Onde está | Mundo | Resposta | Mexe na página? |
 | --- | --- | --- | --- | --- |
+| `Coletar` | `hunt-leitor.js`, `coletar(CAMPOS)` | isolado 1 | `{evento, ranking}` ou nulo | não: só lê |
 | `Marcar` | `hunt-executor.js`, `clean` | isolado 1 | ignorada (só importa não falhar) | grava `__huntDoc` no mundo isolado |
 | `Limpar` | `hunt-executor.js`, `clean` + `STRIP_HUNT_PARAM` de `torre-auto.js` | isolado 1 | `true` só se tirou o `?hunt=` | `history.replaceState`, e só se carimbo e `href` conferirem |
 
@@ -62,3 +65,14 @@ Diferenças, todas para o lado de recusar:
 - `Limpar` só confirma com `true`; o JS aceitava qualquer valor verdadeiro (o script nunca manda outro).
 - Horário ou XP que não sejam números finitos contam como "sem dado"; o JS converteria texto ou nulo.
 - Se o sorteio do carimbo falhar, nada é reservado nem gravado e `observar` devolve erro.
+
+## `hunt_leitor`
+
+Pede uma leitura por documento, espera 10 s e só aceita a resposta se página, quadro, endereço e
+origem forem os mesmos do pedido. `interpretar` separa **legível** (dá para sugerir) de **confiável**
+(dá para trocar): bônus negativo, truncado ou repetido, "id" no lugar do slug, slug repetido, campo
+em dobro ou número de Outland que não bate derrubam a confiança. Os seletores e campos de `coletar`
+continuam sendo hipótese no original; esta porta não os confirma.
+
+Diferenças, para o lado de recusar: `texto` do evento e número de Outland só valem como texto ou
+número. O JS converteria uma lista (`["sem evento"]`) em texto; `coletar` nunca manda lista ali.

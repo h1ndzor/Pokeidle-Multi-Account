@@ -33,6 +33,7 @@ function relogio(h) {
 function mundoCaca(def) {
   const { createExecutor } = require('../../../../src/hunt-executor');
   const v2 = require('../../../../src/hunt-v2');
+  const { ler: ler1 } = require('../../../../src/hunt-leitor');
   const h = { at: INICIO, log: [], leituras: 0, sobre: [], scripts: [], navs: [], carimbos: 0, disco: true };
   relogio(h);
   crypto.randomUUID = () => 'carimbo-' + ++h.carimbos;
@@ -119,6 +120,7 @@ function mundoCaca(def) {
     parou: p => h.ex.stopped(nova(p.wc)),
     recarregar: p => h.ex.refresh(p.id, nova(p.wc)),
     responder: p => { const s = h.scripts.splice(p.indice ?? 0, 1)[0]; if (s) p.falha ? s.reject(Error('segredo')) : s.resolve(clonar(p.valor)); },
+    ler: p => { ler1({ wc: p.wc && nova(p.wc), base: p.base ?? 'https://pokeidle.io/', document: p.documento }).then(v => h.log.push(['lido', p.nome, v])); },
     tique: p => { motor.tick(p.id).catch(() => h.log.push(['tiqueFalhou', p.id])); },
     configurar: p => motor.configurar(p.id, clonar(p.pref)),
     // O que o main.js faz ao desligar o Auto-hunt da conta.
