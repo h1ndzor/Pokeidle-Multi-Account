@@ -34,6 +34,14 @@ inventados. Conferência pesada (fora do repositório): os geradores de `backup`
 - **Guarda**: desde 25/12, `suspend` aceita também os nomes herdados de `Object.prototype`
   (`constructor`, `toString`, …), porque no JS a consulta `REASONS[next]` os encontra e guarda o
   nome como motivo. Era listado aqui como divergência; agora é paridade.
+- **Arquivo local muito fundo** (mais de `LIMITE_NIVEIS` = 1000 níveis, no `lib.rs`): na sessão de
+  backup conta como ilegível ("Nada foi alterado"), na abertura suspende e preserva o original,
+  no bloqueio trava — recusa segura ANTES dos consumidores recursivos (clone, comparação e
+  gravação indentada nunca veem o valor fundo; o processo não pode abortar ao aplicar um backup
+  válido). O original aceita (o `JSON.parse` não tem limite e o `cloneOf` do Node estoura com
+  RangeError tratado) — divergência consciente de profundidade, na direção "o Rust recusa a
+  mais", registrada na revisão de 25/12. Decisão própria de profundidade, separada da de números
+  (que segue o `JSON.parse` do Node).
 
 ## Outras diferenças
 

@@ -163,3 +163,15 @@ fn casos_adversarios_da_prerevisao() {
         "{\"outcome\":\"normal\",\"reason\":\"\",\"preserve\":false,\"exists\":true,\"saved\":{\"a\":1}}"
     );
 }
+
+/// Preferências locais muito fundas não viram valores salvos na abertura: a
+/// guarda suspende e preserva (recusa segura antes dos consumidores recursivos;
+/// o original aceita — divergência consciente de profundidade, LIMITE_NIVEIS).
+#[test]
+fn local_muito_fundo_suspende_e_preserva() {
+    let cru = format!("{{\"x\":{}0{}}}", "[".repeat(20_000), "]".repeat(20_000));
+    let saida = start_read(Ok(cru.as_bytes()));
+    assert_eq!((saida.decisao.outcome, saida.decisao.preserve), ("suspended", true));
+    assert_eq!(saida.saved, None);
+    assert_eq!(saida.exists, true);
+}

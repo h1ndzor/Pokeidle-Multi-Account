@@ -10,6 +10,7 @@
 //! de 25/12): o `Js::parse` precisava do mesmo comportamento e o marcador
 //! provisório que existia aqui aceitava JSON inválido e alterava texto. O remoto
 //! reexporta este módulo, então o caminho `remoto::jsjson` continua válido.
+use std::collections::HashMap;
 
 /// Valor do JavaScript vindo do `JSON.parse`. Texto em UTF-16, como no JS.
 #[derive(Clone, Debug, PartialEq)]
@@ -119,7 +120,9 @@ impl From<&serde_json::Value> for Js {
 
 enum Frame {
     Arr(Vec<Js>),
-    Obj(Vec<(Vec<u16>, Js)>, Vec<u16>),
+    /// Índice de chave → posição: inserir em objeto largo não vira busca linear
+    /// por chave (custo quadrático em objetos largos de chaves distintas).
+    Obj { campos: Vec<(Vec<u16>, Js)>, indice: HashMap<Vec<u16>, usize>, chave: Vec<u16> },
 }
 
 struct Parser<'a> {
@@ -247,10 +250,13 @@ impl Parser<'_> {
     }
 }
 
-fn insert(fields: &mut Vec<(Vec<u16>, Js)>, key: Vec<u16>, value: Js) {
-    match fields.iter_mut().find(|(k, _)| *k == key) {
-        Some(slot) => slot.1 = value,
-        None => fields.push((key, value)),
+fn insert(campos: &mut Vec<(Vec<u16>, Js)>, indice: &mut HashMap<Vec<u16>, usize>, key: Vec<u16>, value: Js) {
+    match indice.get(&key) {
+        Some(&i) => campos[i].1 = value,
+        None => {
+            indice.insert(key.clone(), campos.len());
+            campos.push((key, value));
+        }
     }
 }
 
@@ -269,7 +275,7 @@ pub fn parse(text: &str) -> Option<Js> {
                     Js::Obj(Vec::new())
                 } else {
                     let k = p.key()?;
-                    stack.push(Frame::Obj(Vec::new(), k));
+                    stack.push(Frame::Obj { campos: Vec::new(), indice: HashMap::new(), chave: k });
                     continue 'value;
                 }
             }
@@ -319,8 +325,8 @@ pub fn parse(text: &str) -> Option<Js> {
                         _ => return None,
                     }
                 }
-                Some(Frame::Obj(fields, key)) => {
-                    insert(fields, std::mem::take(key), v);
+                Some(Frame::Obj { campos, indice, chave: key }) => {
+                    insert(campos, indice, std::mem::take(key), v);
                     match p.b.get(p.i) {
                         Some(b',') => {
                             p.i += 1;
@@ -329,8 +335,8 @@ pub fn parse(text: &str) -> Option<Js> {
                         }
                         Some(b'}') => {
                             p.i += 1;
-                            let Some(Frame::Obj(fields, _)) = stack.pop() else { unreachable!() };
-                            v = Js::Obj(fields);
+                            let Some(Frame::Obj { campos, .. }) = stack.pop() else { unreachable!() };
+                            v = Js::Obj(campos);
                         }
                         _ => return None,
                     }

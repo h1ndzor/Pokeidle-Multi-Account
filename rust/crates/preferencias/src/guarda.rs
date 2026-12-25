@@ -66,7 +66,15 @@ pub fn start_read(leitura: Result<&[u8], Option<&str>>) -> Abertura {
         Err(codigo) if is_absent(codigo) => Abertura { decisao: classify_start(false, false, false), exists: false, saved: None },
         Err(_) => Abertura { decisao: classify_start(true, false, false), exists: true, saved: None },
         Ok(cru) => {
-            let salvo = std::str::from_utf8(cru).ok().and_then(|t| Js::parse(t).ok()).filter(valid_root);
+            let salvo = std::str::from_utf8(cru)
+                .ok()
+                .and_then(|t| Js::parse(t).ok())
+                // Muito funda não vira valores salvos: quem consome (clone,
+                // comparação, gravação indentada) é recursivo — recusa segura.
+                // (ver LIMITE_NIVEIS no lib.rs; o original aceita e é divergência
+                // consciente, na mesma direção de "recusa a mais" do remoto.)
+                .filter(|salvo| salvo.profundidade() <= crate::LIMITE_NIVEIS)
+                .filter(valid_root);
             Abertura { decisao: classify_start(true, true, salvo.is_some()), exists: true, saved: salvo }
         }
     }

@@ -65,6 +65,31 @@ impl fmt::Display for ErroJson {
 impl std::error::Error for ErroJson {}
 
 impl Js {
+    /// Maior aninhamento de listas/objetos, sem recursão (acompanha o [`Drop`](Drop)
+    /// iterativo: quem mede também não estoura a pilha).
+    pub fn profundidade(&self) -> usize {
+        #[derive(Default)]
+        struct Medidor<'a> {
+            valor: Option<&'a Js>,
+            nivel: usize,
+        }
+        let mut maior = 0usize;
+        let mut pilha = vec![Medidor { valor: Some(self), nivel: 1 }];
+        while let Some(medidor) = pilha.pop() {
+            maior = maior.max(medidor.nivel);
+            let mut filhos: Vec<&Js> = Vec::new();
+            match medidor.valor {
+                Some(Js::Arr(itens)) => filhos.extend(itens.iter()),
+                Some(Js::Obj(campos)) => filhos.extend(campos.iter().map(|(_, valor)| valor)),
+                _ => {}
+            }
+            for filho in filhos.into_iter().rev() {
+                pilha.push(Medidor { valor: Some(filho), nivel: medidor.nivel + 1 });
+            }
+        }
+        maior
+    }
+
     /// `JSON.parse` do JS, pelo leitor [`crate::jsjson`] — o mesmo das fronteiras
     /// de texto do remoto, movido para cá na revisão do diferencial. É iterativo
     /// (aninhamento fundo não estoura a pilha), lê número que estoura como
