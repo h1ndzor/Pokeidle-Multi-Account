@@ -30,11 +30,28 @@ fn numero_fora_da_faixa_vira_infinity() {
     assert_eq!(js.stringify(), "{\"a\":null,\"b\":null,\"c\":0,\"d\":1e+308}");
 }
 
-/// Profundidade acima do limite próprio de segurança falha; dentro dele, lê.
+/// Aninhamento fundo lê sem estourar a pilha (leitor iterativo, como o `JSON.parse`,
+/// que o pré-revisor viu ler 5 milhões de níveis no Node 24).
 #[test]
-fn profundidade_acima_do_limite_falha() {
-    let fundo = format!("{}1{}", "[".repeat(1001), "]".repeat(1001));
-    assert!(Js::parse(&fundo).is_err());
-    let borda = format!("{}1{}", "[".repeat(1000), "]".repeat(1000));
-    assert!(Js::parse(&borda).is_ok());
+fn aninhamento_fundo_nao_estoura_a_pilha() {
+    let fundo = format!("{}1{}", "[".repeat(100_000), "]".repeat(100_000));
+    let js = Js::parse(&fundo).unwrap();
+    assert!(matches!(js, registro::js::Js::Arr(_)));
+}
+
+/// Os três casos adversários da pré-revisão de 25/12: JSON inválido continua
+/// inválido (número como chave), texto igual ao marcador que houve não vira
+/// `null` e chave repetida fica com o último valor.
+#[test]
+fn casos_adversarios_da_prerevisao() {
+    use registro::js::ErroJson;
+    let marcador = "\\u00070:0\\u0007"; // texto escapado no JSON, como no JS
+    assert_eq!(
+        Js::parse(&format!("{{1e999:\"{marcador}\"}}")),
+        Err(ErroJson::Sintaxe)
+    );
+    let js = Js::parse(&format!("{{\"a\":1e999,\"a\":1,\"b\":\"{marcador}\"}}")).unwrap();
+    assert_eq!(js.stringify(), "{\"a\":1,\"b\":\"\\u00070:0\\u0007\"}");
+    let js = Js::parse("{\"a\":1e999,\"a\":1}").unwrap();
+    assert_eq!(js.stringify(), "{\"a\":1}");
 }

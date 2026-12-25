@@ -7,6 +7,4 @@ publish.workspace = true
 [dependencies]
 serde.workspace = true
 # `float_roundtrip` faz o serde_json ler decimais como o `JSON.parse` (sem dependência nova).
-# `unbounded_depth` só liga o método `disable_recursion_limit` (sem dependência nova):
-# o limite de profundidade passa a ser o nosso scanner, igualado ao do motor do JS.
-serde_json = { workspace = true, features = ["float_roundtrip", "unbounded_depth"] }
+serde_json = { workspace = true, features = ["float_roundtrip"] }

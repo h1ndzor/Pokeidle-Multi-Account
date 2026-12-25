@@ -1,10 +1,15 @@
 //! Leitor de JSON que aceita exatamente o que o `JSON.parse` do JavaScript aceita.
 //!
 //! O `serde_json` recusa três coisas que o `JSON.parse` aceita: número que estoura (`1e400` vira
-//! `Infinity`), metade de par substituto escapada (`"\ud800"`) e aninhamento acima de 128. Um texto
-//! que o Rust não lê e o JS lê poderia manter uma decisão antiga; por isso as fronteiras de texto
-//! (corpo dos pedidos do celular, resposta do Telegram) passam por aqui. O leitor é iterativo:
-//! aninhamento fundo não estoura a pilha.
+//! `Infinity`), metade de par substituto escapada (`"\ud800"`) e aninhamento fundo. Um texto que o
+//! Rust não lê e o JS lê poderia manter uma decisão antiga; por isso as fronteiras de texto do
+//! remoto (corpo dos pedidos do celular, resposta do Telegram) e o `Js::parse` do registro passam
+//! por aqui. O leitor é iterativo: aninhamento fundo não estoura a pilha.
+//!
+//! Nasceu no remoto e foi movido para cá na revisão do diferencial (pré-revisão
+//! de 25/12): o `Js::parse` precisava do mesmo comportamento e o marcador
+//! provisório que existia aqui aceitava JSON inválido e alterava texto. O remoto
+//! reexporta este módulo, então o caminho `remoto::jsjson` continua válido.
 
 /// Valor do JavaScript vindo do `JSON.parse`. Texto em UTF-16, como no JS.
 #[derive(Clone, Debug, PartialEq)]
@@ -53,7 +58,7 @@ impl Js {
         match self {
             Js::Null => "null".encode_utf16().collect(),
             Js::Bool(b) => b.to_string().encode_utf16().collect(),
-            Js::Num(n) => crate::js::num_to_string(*n).encode_utf16().collect(),
+            Js::Num(n) => crate::js::numero(*n).encode_utf16().collect(),
             Js::Str(s) => s.clone(),
             Js::Obj(_) => "[object Object]".encode_utf16().collect(),
             Js::Arr(items) => {
@@ -333,6 +338,88 @@ pub fn parse(text: &str) -> Option<Js> {
             }
         }
     }
+}
+
+/// Converte para o [`crate::js::Js`] do registro (texto em `String` do Rust).
+///
+/// Erro `SurrogateSolitario` quando há metade de par solta em valor ou chave: o
+/// JS guarda esse texto e o `String` do Rust não representa — divergência
+/// consciente registrada da porta, a única restante aqui.
+///
+/// Iterativo, como o leitor: um valor aninhado fundo não estoura a pilha na
+/// conversão. O `Js` daqui tem `Drop` próprio, então os compostos saem com
+/// `mem::take` em vez de movimento.
+pub fn converter(raiz: Js) -> Result<crate::js::Js, crate::js::ErroJson> {
+    use crate::js::ErroJson;
+    // `JsRust`: o valor de saída, para não sombrear o `Js` deste módulo.
+    use crate::js::Js as JsRust;
+
+    fn texto(u: &[u16]) -> Result<String, ErroJson> {
+        String::from_utf16(u).map_err(|_| ErroJson::SurrogateSolitario)
+    }
+
+    enum Quadro {
+        Entrar(Js),
+        /// Lista: filhos prontos acumulam aqui; `restantes` diz quantos faltam.
+        ArrPai { acc: Vec<JsRust>, restantes: usize },
+        /// Objeto: pares prontos acumulam; chaves ainda por converter.
+        ObjPai { acc: Vec<(String, JsRust)>, chaves: Vec<Vec<u16>>, restantes: usize },
+    }
+
+    let mut pilha: Vec<Quadro> = vec![Quadro::Entrar(raiz)];
+    let mut pronto: Vec<JsRust> = Vec::new();
+    while let Some(quadro) = pilha.pop() {
+        match quadro {
+            Quadro::Entrar(mut v) => match &mut v {
+                Js::Null => pronto.push(JsRust::Null),
+                Js::Bool(b) => pronto.push(JsRust::Bool(*b)),
+                Js::Num(n) => pronto.push(JsRust::Num(*n)),
+                Js::Str(s) => pronto.push(JsRust::Str(texto(s)?)),
+                Js::Arr(itens) => {
+                    let itens = std::mem::take(itens);
+                    if itens.is_empty() {
+                        pronto.push(JsRust::Arr(Vec::new()));
+                    } else {
+                        let n = itens.len();
+                        pilha.push(Quadro::ArrPai { acc: Vec::with_capacity(n), restantes: n });
+                        for item in itens.into_iter().rev() {
+                            pilha.push(Quadro::Entrar(item));
+                        }
+                    }
+                }
+                Js::Obj(campos) => {
+                    let campos = std::mem::take(campos);
+                    if campos.is_empty() {
+                        pronto.push(JsRust::Obj(Vec::new()));
+                    } else {
+                        let n = campos.len();
+                        let chaves: Vec<Vec<u16>> = campos.iter().map(|(k, _)| k.clone()).collect();
+                        pilha.push(Quadro::ObjPai { acc: Vec::with_capacity(n), chaves, restantes: n });
+                        for (_, valor) in campos.into_iter().rev() {
+                            pilha.push(Quadro::Entrar(valor));
+                        }
+                    }
+                }
+            },
+            Quadro::ArrPai { mut acc, restantes } => {
+                let inicio = pronto.len() - restantes;
+                acc.extend(pronto.drain(inicio..));
+                pronto.push(JsRust::Arr(acc));
+            }
+            Quadro::ObjPai { mut acc, chaves, restantes } => {
+                let inicio = pronto.len() - restantes;
+                let valores: Vec<JsRust> = pronto.drain(inicio..).collect();
+                for (k, valor) in chaves.into_iter().zip(valores) {
+                    acc.push((texto(&k)?, valor));
+                }
+                // Chaves canônicas (índices inteiros) primeiro, em ordem numérica,
+                // como o `Object.keys` e como o leitor serde de `js.rs` já fazia.
+                acc.sort_by_key(|(k, _)| crate::js::indice(k).map_or((1, 0), |n| (0, n)));
+                pronto.push(JsRust::Obj(acc));
+            }
+        }
+    }
+    pronto.pop().ok_or(ErroJson::Sintaxe)
 }
 
 #[cfg(test)]
