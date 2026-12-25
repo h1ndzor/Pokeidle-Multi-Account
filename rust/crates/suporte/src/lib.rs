@@ -1,12 +1,14 @@
 //! Suporte, extensões e acesso pelo celular (lote de 25/12). Cada arquivo espelha um módulo de `src/`.
 //! Disco, processos, relógio, diálogos e rede entram por trait ou parâmetro: nada aqui abre
 //! arquivo, processo ou conexão. Diferenças para o JS no README do crate.
+pub mod caminho;
 pub mod diagnostics;
 pub mod google_login_log;
 mod letras;
 pub mod problem_report;
 pub mod process_usage;
 pub mod session_flush;
+pub mod windows_memory;
 
 /// O registro do app (`appLog.info` e `appLog.warn`). Falha de gravação não chega aqui.
 pub trait Log {
