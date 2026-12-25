@@ -11,7 +11,7 @@ use ponte::telas::Tela;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use tauri::webview::{Color, PageLoadEvent, WebviewBuilder};
@@ -39,7 +39,8 @@ pub enum Pedido {
 pub struct Vista {
   pub webview: Webview,
   politica: Arc<Mutex<Politica>>,
-  protegida: AtomicBool,
+  /// As travas estão ligadas. Sem isto a página não abre.
+  pub protegida: AtomicBool,
   area: Mutex<Option<Area>>,
   ultimo_estado: Mutex<String>,
 }
@@ -354,6 +355,36 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, fila: &Sender<Pedido>)
   })
 }
 
+/// Mostra o que o núcleo tem para a pessoa ver: o título da janela e uma mensagem por vez (as outras esperam).
+#[derive(Default)]
+struct Mostrador {
+  titulo: String,
+  na_tela: Arc<AtomicBool>,
+}
+
+impl Mostrador {
+  fn olhar(&mut self, ctx: &Contexto) {
+    let livre = !self.na_tela.load(Ordering::SeqCst);
+    let (titulo, mensagem) = {
+      let mut n = ctx.nucleo();
+      n.vencer_avisos();
+      (n.titulo(TITULO), if livre { n.tomar_mensagem() } else { None })
+    };
+    ctx.aplicar();
+    if titulo != self.titulo && ctx.janela.set_title(&titulo).is_ok() {
+      self.titulo = titulo;
+    }
+    if let Some(texto) = mensagem {
+      self.na_tela.store(true, Ordering::SeqCst);
+      let (dona, na_tela) = (ctx.dona(), self.na_tela.clone());
+      std::thread::spawn(move || {
+        sistema::alertar(dona, &texto);
+        na_tela.store(false, Ordering::SeqCst);
+      });
+    }
+  }
+}
+
 /// Travas de cada webview, contas e depois a fila. Tudo que espera o navegador roda aqui, nunca na thread da janela.
 fn trabalhar(ctx: Arc<Contexto>, fila: Receiver<Pedido>, pedidos: Sender<Pedido>, auto: Option<Arc<autoteste::Auto>>) {
   ctx.janela_mudou();
@@ -402,8 +433,15 @@ fn trabalhar(ctx: Arc<Contexto>, fila: Receiver<Pedido>, pedidos: Sender<Pedido>
       }
     });
   }
-  for pedido in fila {
-    ctx.atender(pedido);
+  let mut mostrador = Mostrador::default();
+  loop {
+    // Sem pedidos, olha uma vez por segundo: os avisos vencem e a mensagem seguinte espera a anterior fechar.
+    match fila.recv_timeout(Duration::from_secs(1)) {
+      Ok(pedido) => ctx.atender(pedido),
+      Err(RecvTimeoutError::Timeout) => {}
+      Err(RecvTimeoutError::Disconnected) => return,
+    }
+    mostrador.olhar(&ctx);
   }
 }
 

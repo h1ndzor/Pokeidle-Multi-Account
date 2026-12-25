@@ -118,6 +118,29 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     let _ = std::fs::write(&arquivo, json!({ "terminou": false, "passos": passos }).to_string());
     ok
   };
+  // Faz o papel da pessoa: lê cada mensagem que aparece na tela e a fecha.
+  let mensagens: Arc<Mutex<Vec<String>>> = Arc::default();
+  let lidas = mensagens.clone();
+  std::thread::spawn(move || loop {
+    if let (Some(texto), Ok(mut l)) = (sistema::ler_e_fechar_mensagem(), lidas.lock()) {
+      l.push(texto);
+    }
+    std::thread::sleep(Duration::from_millis(200));
+  });
+  let mensagem = |trecho: &str| {
+    let todas = || mensagens.lock().map(|l| l.join("\n---\n")).unwrap_or_default();
+    let ok = esperar(|| todas().contains(trecho));
+    exigir(ok && !todas().contains("SEGREDO"), format!("esperava {trecho}; na tela: {}", todas()))
+  };
+  // O título que o Windows mostra na barra da janela, e não o que o programa pediu.
+  let titulo = |trecho: &str| {
+    let mut atual = String::new();
+    let ok = esperar(|| {
+      atual = ctx.janela.title().unwrap_or_default();
+      atual.contains(trecho)
+    });
+    exigir(ok && !atual.contains("SEGREDO"), format!("esperava {trecho}; título: {atual}"))
+  };
   let _ = ctx.janela.set_always_on_top(true).and_then(|_| ctx.janela.set_focus());
   let principal = ctx.tela(Tela::Principal);
   let trilho = ctx.tela(Tela::Trilho);
@@ -191,7 +214,12 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     // 6. Travas de navegação. Endereços .invalid não existem; o "SEGREDO" confere que só o nome do site é guardado.
     let aviso = |site: &str| format!("document.querySelectorAll('#accounts .status')[{i}].textContent === 'Site bloqueado nesta versão: {site}'");
     let tentar = |js: &str, site: &str| avaliar(v, js).and_then(|_| ate(principal, &aviso(site))).and_then(|_| ate(v, "location.origin === 'https://pokeidle.io'"));
-    passo(format!("conta {n}: site de fora bloqueado e mostrado"), tentar("location.href = 'https://fora.invalid/a?t=SEGREDO'; 1", "fora.invalid"));
+    passo(format!("conta {n}: site de fora bloqueado"), tentar("location.href = 'https://fora.invalid/a?t=SEGREDO'; 1", "fora.invalid"));
+    // A dica da barra é invisível sem o mouse: o que conta é o título e a mensagem.
+    passo(format!("conta {n}: site bloqueado aparece no título da janela"), titulo(&format!("SITE BLOQUEADO na Conta {n}: fora.invalid | ")));
+    if i == 0 {
+      passo("site bloqueado aparece numa mensagem na tela".into(), mensagem("Conta 1: fora.invalid"));
+    }
     passo(format!("conta {n}: janela nova bloqueada"), tentar("window.open('https://janela.invalid/a?t=SEGREDO'); 1", "janela.invalid"));
     let quadro = "const q = document.createElement('iframe'); q.src = 'http://tauri.localhost/index.html'; document.body.append(q); 1";
     passo(format!("conta {n}: quadro do jogo não abre as telas do app"), tentar(quadro, "tauri.localhost"));
@@ -233,6 +261,15 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     // 9. Desligar uma conta fecha só ela; ligar de novo traz os dados dela.
     let r = avaliar(principal, "poke.command('enabled', { id: 2, enabled: false }).then(() => true)").and_then(|_| ate(&ctx.contas[2], "location.href === 'about:blank'"));
     passo("desligar a conta 3 fecha o jogo dela".into(), r.and_then(|_| ate(&ctx.contas[3], "location.origin === 'https://pokeidle.io'")));
+    // Sem as travas (aqui, só a marca delas é retirada), o jogo não abre e a pessoa vê o motivo.
+    let travas = &ctx.contas[2].protegida;
+    travas.store(false, Ordering::SeqCst);
+    let r = avaliar(principal, "poke.command('enabled', { id: 2, enabled: true }).then(() => true)").and_then(|_| titulo("JOGO NÃO ABERTO por falta de proteção: Conta 3 | "));
+    passo("conta sem proteção aparece no título da janela".into(), r);
+    passo("conta sem proteção aparece numa mensagem na tela".into(), mensagem("Conta 3: o jogo não foi aberto"));
+    passo("conta sem proteção não abre o jogo".into(), avaliar(&ctx.contas[2], "location.href").and_then(|r| exigir(r == "about:blank", r.to_string())));
+    travas.store(true, Ordering::SeqCst);
+    let _ = avaliar(principal, "poke.command('enabled', { id: 2, enabled: false }).then(() => true)");
     let r = avaliar(principal, "poke.command('enabled', { id: 2, enabled: true }).then(() => true)").and_then(|_| ate(&ctx.contas[2], "document.body?.dataset.sintetica === 'sim'"));
     passo("religar a conta 3 traz os dados dela".into(), r.and_then(|_| so_o_dela(&ctx.contas[2], &valor(2))));
 

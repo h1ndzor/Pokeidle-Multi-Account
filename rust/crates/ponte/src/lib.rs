@@ -1,6 +1,7 @@
 //! Ponte entre as telas atuais (`src/*.html`) e os crates: recebe os pedidos de `window.poke`, guarda o estado e
 #![recursion_limit = "512"] // Os objetos grandes de `json!` (preferências e estado das telas).
 //! diz o que a janela deve fazer. Não abre janela, página nem rede; quem faz isso é `rust/app`.
+mod avisos;
 pub mod catalogo;
 pub mod config;
 pub mod desenho;

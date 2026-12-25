@@ -22,7 +22,7 @@ const gerais = fase => [...new RegExp(`^  ${fase}\\s*= (.+)$`, 'm').exec(script)
 const passos = fase => [...gerais(fase), ...TELAS.map(t => `tela ${t}: carrega e recebe o estado`), ...[1, 2, 3, 4].flatMap(n => PORCONTA.map(p => `conta ${n}: ${p}`))].map(passo => ({ passo, ok: true, detalhe: 'd' }));
 
 test('todo passo exigido pelo script existe no autoteste.rs', () => {
-  assert.deepEqual([PORCONTA.length, TELAS.length, gerais('gravar').length, gerais('reler').length], [8, 6, 5, 3]);
+  assert.deepEqual([PORCONTA.length, TELAS.length, gerais('gravar').length, gerais('reler').length], [9, 6, 9, 4]);
   for (const p of [...PORCONTA, ...gerais('gravar'), ...gerais('reler'), 'carrega e recebe o estado']) assert.ok(fonte.includes(p), p);
 });
 

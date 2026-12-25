@@ -5,13 +5,13 @@ use std::hash::{BuildHasher, Hasher, RandomState};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use windows::core::HSTRING;
+use windows::core::{w, HSTRING};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::System::Threading::{CreateMutexW, GetCurrentThreadId, OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
 use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
 use windows::Win32::UI::WindowsAndMessaging::{
-  CallNextHookEx, GetAncestor, MessageBoxW, SetWindowsHookExW, WindowFromPoint, GA_PARENT, HCBT_DESTROYWND, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK,
-  MB_OKCANCEL, MB_SETFOREGROUND, WH_CBT,
+  CallNextHookEx, FindWindowExW, FindWindowW, GetAncestor, GetWindowTextW, IsWindowVisible, MessageBoxW, PostMessageW, SetWindowsHookExW, WindowFromPoint,
+  GA_PARENT, HCBT_DESTROYWND, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, WH_CBT, WM_CLOSE,
 };
 
 const TITULO: &str = "PokeIdle Multi em Rust";
@@ -137,6 +137,24 @@ impl Espera {
 
 pub fn abrir_no_explorador(pasta: &Path) {
   let _ = std::process::Command::new("explorer.exe").arg(pasta).spawn();
+}
+
+/// Só para a conferência automática: se há uma mensagem do programa VISÍVEL na tela, lê o texto dela e a fecha.
+pub fn ler_e_fechar_mensagem() -> Option<String> {
+  // "#32770" é a classe das caixas de mensagem do Windows; o texto fica num controle "Static" dentro dela.
+  let caixa = unsafe { FindWindowW(w!("#32770"), &HSTRING::from(TITULO)) }.ok()?;
+  if !unsafe { IsWindowVisible(caixa) }.as_bool() {
+    return None;
+  }
+  let (mut texto, mut anterior) = (String::new(), None);
+  while let Ok(parte) = unsafe { FindWindowExW(Some(caixa), anterior, w!("Static"), None) } {
+    let mut letras = [0u16; 4096];
+    let n = unsafe { GetWindowTextW(parte, &mut letras) }.max(0) as usize;
+    texto += &String::from_utf16_lossy(&letras[..n]);
+    anterior = Some(parte);
+  }
+  let _ = unsafe { PostMessageW(Some(caixa), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+  Some(texto)
 }
 
 /// Qual destes quadros está por cima neste ponto da tela? É quem receberia o clique.

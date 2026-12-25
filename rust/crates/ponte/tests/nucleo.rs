@@ -5,7 +5,8 @@ use ponte::nucleo::{Efeito, Mundo, Nucleo};
 use ponte::telas::Tela;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::Arc;
 
 const AGORA: f64 = 1_766_600_000_000.0;
 static PASTAS: AtomicU32 = AtomicU32::new(0);
@@ -420,6 +421,133 @@ fn problema_na_pagina_e_site_bloqueado_aparecem() {
     assert!(!n.tomar_efeitos().iter().any(|e| matches!(e, Efeito::Recarregar { .. } | Efeito::Abrir(_))));
     ui(&mut n, "log-clear", None).unwrap();
     assert_eq!(ui(&mut n, "log-read", None).unwrap(), "");
+}
+
+/// Relógio que o teste adianta.
+struct Andando(Arc<AtomicU64>);
+impl Mundo for Andando {
+    fn agora(&self) -> f64 {
+        AGORA + self.0.load(Ordering::SeqCst) as f64
+    }
+    fn fuso(&self) -> i32 {
+        -180
+    }
+    fn sorteio(&mut self, n: usize) -> String {
+        "0".repeat(n * 2)
+    }
+}
+fn com_relogio(p: &Path) -> (Nucleo, Arc<AtomicU64>) {
+    let passou = Arc::new(AtomicU64::new(0));
+    let mut n = Nucleo::abrir(p, "0.1.0", Box::new(Andando(passou.clone())));
+    for i in 0..4 {
+        n.conta_pronta(i);
+        n.pagina_abriu(i, 200);
+    }
+    n.tomar_efeitos();
+    (n, passou)
+}
+const APP: &str = "Nome do programa";
+
+/// Os sites que a pré-revisão viu travar sem explicação: continuam bloqueados e aparecem no título e na mensagem.
+#[test]
+fn site_bloqueado_aparece_no_titulo_e_na_mensagem_so_com_o_nome() {
+    use ponte::navegacao::{nome_do_site, permite, Politica};
+    let p = Pasta::nova();
+    let (mut n, _) = com_relogio(&p.0);
+    assert_eq!((n.titulo(APP), n.tomar_mensagem()), (APP.to_string(), None));
+    for u in ["https://id.kick.com/oauth/authorize?code=SEGREDO", "https://accounts.youtube.com/accounts/SetSID?ssdc=SEGREDO", "https://accounts.google.com.br/x?a=SEGREDO",
+        "https://myaccount.google.com/?SEGREDO", "https://ptb.discord.com/SEGREDO"] {
+        assert!(!permite(Politica::Conta, u), "{u}");
+        let site = nome_do_site(u);
+        n.site_bloqueado(1, &site);
+        let (titulo, mensagem) = (n.titulo(APP), n.tomar_mensagem().expect("mensagem"));
+        assert_eq!(titulo, format!("SITE BLOQUEADO na Conta 2: {site} | {APP}"));
+        assert!(mensagem.contains(&format!("\n\nConta 2: {site}\n\n")) && !mensagem.contains("SEGREDO"), "{mensagem}");
+        // O mesmo site em outra conta volta ao título, sem repetir a mensagem.
+        n.site_bloqueado(3, &site);
+        assert_eq!((n.titulo(APP), n.tomar_mensagem()), (format!("SITE BLOQUEADO na Conta 4: {site} | {APP}"), None));
+    }
+}
+
+#[test]
+fn aviso_de_site_some_com_o_tempo_ou_quando_outra_pagina_abre() {
+    let p = Pasta::nova();
+    let (mut n, passou) = com_relogio(&p.0);
+    let dica = |n: &Nucleo, i: usize| n.estado()["accounts"][i]["linkStatus"].clone();
+    n.site_bloqueado(0, "a.com");
+    n.site_bloqueado(1, "b.com");
+    n.pagina_comecou(0);
+    n.pagina_abriu(0, 503);
+    assert_eq!(dica(&n, 0), "Site bloqueado nesta versão: a.com", "página com erro não apaga o aviso");
+    n.pagina_abriu(0, 200);
+    assert_eq!((dica(&n, 0), dica(&n, 1)), (json!(""), json!("Site bloqueado nesta versão: b.com")));
+    n.tomar_efeitos();
+    passou.store(119_999, Ordering::SeqCst);
+    n.vencer_avisos();
+    assert!(n.titulo(APP).starts_with("SITE BLOQUEADO na Conta 2: b.com") && dica(&n, 1) != "" && n.tomar_efeitos().is_empty());
+    passou.store(120_000, Ordering::SeqCst);
+    n.vencer_avisos();
+    assert_eq!((n.titulo(APP), dica(&n, 1), n.tomar_efeitos()), (APP.to_string(), json!(""), vec![Efeito::Publicar]));
+    n.vencer_avisos();
+    assert!(n.tomar_efeitos().is_empty(), "não publica à toa");
+    assert!(n.tomar_mensagem().unwrap().contains("Conta 2: b.com"), "a mensagem que faltava mostrar não vence");
+}
+
+/// Um login que redireciona para um site bloqueado não fica "Carregando…" para sempre.
+#[test]
+fn pagina_barrada_no_caminho_nao_fica_carregando() {
+    let p = Pasta::nova();
+    let (mut n, _) = com_relogio(&p.0);
+    let situacao = |n: &Nucleo| n.estado()["accounts"][0]["status"].as_str().unwrap().to_string();
+    n.site_bloqueado(0, "a.com");
+    assert_eq!(situacao(&n), "Pronta");
+    n.pagina_comecou(0);
+    n.site_bloqueado(0, "a.com");
+    assert!(situacao(&n).starts_with("A página parou num site bloqueado"));
+    n.pagina_abriu(0, 200);
+    assert_eq!(situacao(&n), "Pronta");
+}
+
+#[test]
+fn pagina_que_pede_sites_sem_parar_nao_abre_mensagens_sem_parar() {
+    let p = Pasta::nova();
+    let (mut n, _) = com_relogio(&p.0);
+    for s in 0..60 {
+        n.site_bloqueado(0, &format!("s{s}.com"));
+    }
+    let m = n.tomar_mensagem().unwrap();
+    assert!(m.contains("Conta 1: s9.com\ne mais 41\n") && !m.contains("s10.com"), "{m}");
+    for s in 60..200 {
+        n.site_bloqueado(0, &format!("s{s}.com"));
+        assert_eq!(n.tomar_mensagem(), None);
+    }
+    assert!(n.titulo(APP).contains("s199.com"), "o título continua mostrando o último");
+}
+
+#[test]
+fn conta_sem_protecao_aparece_ate_a_pessoa_desligar() {
+    let p = Pasta::nova();
+    let (mut n, passou) = com_relogio(&p.0);
+    n.conta_sem_protecao(1, "código 0x1");
+    n.conta_sem_protecao(2, "código 0x1");
+    let m = n.tomar_mensagem().unwrap();
+    assert!(m.starts_with("Conta 2: o jogo não foi aberto\nConta 3: o jogo não foi aberto\n") && !m.contains("0x1"), "{m}");
+    passou.store(9_000_000, Ordering::SeqCst);
+    n.vencer_avisos();
+    assert_eq!(n.titulo(APP), format!("JOGO NÃO ABERTO por falta de proteção: Conta 2, 3 | {APP}"));
+    n.site_bloqueado(0, "a.com");
+    assert_eq!(n.titulo(APP), format!("SITE BLOQUEADO na Conta 1: a.com | JOGO NÃO ABERTO por falta de proteção: Conta 2, 3 | {APP}"));
+    n.tomar_mensagem();
+
+    ui(&mut n, "enabled", Some(json!({ "id": 1, "enabled": false }))).unwrap();
+    assert_eq!(n.estado()["accounts"][1]["status"], "Desativada");
+    assert!(n.titulo(APP).ends_with(&format!("Conta 3 | {APP}")));
+    // Desligada, a falha fica só no registro. Ao ligar, o pedido de abrir falha de novo e a mensagem volta.
+    n.conta_sem_protecao(1, "código 0x1");
+    assert_eq!((n.tomar_mensagem(), n.estado()["accounts"][1]["status"].clone()), (None, json!("Desativada")));
+    ui(&mut n, "enabled", Some(json!({ "id": 1, "enabled": true }))).unwrap();
+    n.conta_sem_protecao(1, "código 0x1");
+    assert!(n.tomar_mensagem().unwrap().starts_with("Conta 2: o jogo não foi aberto\n\n"));
 }
 
 /// No Tauri a permissão casa pela webview OU pela janela, e as contas moram na mesma janela das telas.

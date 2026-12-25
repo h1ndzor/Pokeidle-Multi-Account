@@ -1,5 +1,6 @@
 //! Estado do app e atendimento dos pedidos das telas (`ipcMain.handle('command')` de `src/main.js`).
 //! O que mexe em janela ou página sai como [`Efeito`], para `rust/app` executar na ordem.
+use crate::avisos::{venceu, Avisos};
 use crate::catalogo::{self, NAO_DISPONIVEL};
 use crate::config;
 use crate::disco::Disco;
@@ -17,6 +18,7 @@ use util::{appearance, ui_layout};
 pub const CONTAS: usize = 4;
 const LINHAS_DO_REGISTRO: f64 = 150.0;
 const INVALIDO: &str = "Comando inválido";
+const CARREGANDO: &str = "Carregando…";
 
 /// O que a janela deve fazer depois de um pedido ou aviso.
 #[derive(Debug, Clone, PartialEq)]
@@ -54,8 +56,11 @@ pub struct Conta {
     /// O jogo está aberto nesta conta.
     pub aberta: bool,
     pub situacao: String,
-    /// Aviso curto que passa na frente da situação (site bloqueado, por exemplo).
+    /// Site bloqueado: passa na frente da situação por um tempo.
     pub aviso: String,
+    aviso_desde: f64,
+    /// As travas não ligaram e o jogo não foi aberto.
+    sem_protecao: bool,
     pub saude: Saude,
 }
 
@@ -82,6 +87,7 @@ pub struct Nucleo {
     pub(crate) mundo: Box<dyn Mundo>,
     preferencias: Preferencias,
     registro: Registro<Disco>,
+    avisos: Avisos,
     efeitos: Vec<Efeito>,
 }
 
@@ -157,6 +163,7 @@ impl Nucleo {
             mundo,
             preferencias: aberta.preferencias,
             registro,
+            avisos: Avisos::default(),
             efeitos: Vec::new(),
         };
         n.anotar("info", "app", &format!("Início do PokeIdle Multi em Rust {versao}"));
@@ -166,7 +173,7 @@ impl Nucleo {
         for i in 0..CONTAS {
             let ligada = sim(&n.config["enabled"][i]);
             n.contas[i].aberta = ligada;
-            n.contas[i].situacao = if ligada { "Carregando…" } else { "Desativada" }.into();
+            n.contas[i].situacao = if ligada { CARREGANDO } else { "Desativada" }.into();
         }
         n
     }
@@ -279,7 +286,7 @@ impl Nucleo {
 
     pub fn pagina_comecou(&mut self, i: usize) {
         if self.contas[i].aberta {
-            self.contas[i].situacao = "Carregando…".into();
+            self.contas[i].situacao = CARREGANDO.into();
             self.pedir(Efeito::Publicar);
         }
     }
@@ -293,6 +300,7 @@ impl Nucleo {
             return self.cuidar(i, |s, ctx| s.falha(ctx, &format!("Servidor respondeu HTTP {http}"), http >= 500, None));
         }
         self.contas[i].situacao = "Pronta".into();
+        self.contas[i].aviso.clear();
         self.cuidar(i, |s, ctx| s.carregada(ctx));
         self.pedir(Efeito::Zoom { conta: i, fator: self.zoom_de(i) });
     }
@@ -313,9 +321,40 @@ impl Nucleo {
 
     /// Uma trava barrou um site. Só o nome dele chega aqui.
     pub fn site_bloqueado(&mut self, i: usize, site: &str) {
-        self.contas[i].aviso = format!("Site bloqueado nesta versão: {site}");
+        let agora = self.mundo.agora();
+        let c = &mut self.contas[i];
+        c.aviso = format!("Site bloqueado nesta versão: {site}");
+        c.aviso_desde = agora;
+        // A página barrada não termina de carregar. Se foi só um pedaço dela, "Pronta" chega em seguida.
+        if c.situacao == CARREGANDO {
+            c.situacao = "A página parou num site bloqueado. Use ↻ para tentar de novo.".into();
+        }
+        self.avisos.site(i, site, agora);
         self.anotar("aviso", "sites", &format!("Conta {:02}: site bloqueado ({site})", i + 1));
         self.pedir(Efeito::Publicar);
+    }
+
+    /// Apaga os avisos de site que passaram do prazo.
+    pub fn vencer_avisos(&mut self) {
+        let agora = self.mundo.agora();
+        self.avisos.vencer(agora);
+        for i in 0..CONTAS {
+            if !self.contas[i].aviso.is_empty() && venceu(self.contas[i].aviso_desde, agora) {
+                self.contas[i].aviso.clear();
+                self.pedir(Efeito::Publicar);
+            }
+        }
+    }
+
+    /// Título da janela: o que a pessoa precisa saber agora e, no fim, o nome do programa.
+    pub fn titulo(&self, programa: &str) -> String {
+        let sem_protecao: Vec<usize> = (0..CONTAS).filter(|&i| self.contas[i].sem_protecao).collect();
+        self.avisos.titulo(programa, &sem_protecao)
+    }
+
+    /// Mensagem que ainda não foi mostrada. Quem chama precisa mostrá-la: ela não volta.
+    pub fn tomar_mensagem(&mut self) -> Option<String> {
+        self.avisos.mensagem()
     }
 
     pub fn conta_em_foco(&mut self, i: usize) {
@@ -336,9 +375,14 @@ impl Nucleo {
 
     /// As proteções não ligaram: o jogo não abre nesta conta.
     pub fn conta_sem_protecao(&mut self, i: usize, motivo: &str) {
-        self.contas[i].aberta = false;
-        self.contas[i].situacao = "Não abri o jogo: as proteções não ligaram.".into();
         self.anotar("erro", "conta", &format!("Conta {:02}: as proteções não ligaram ({motivo}); o jogo não foi aberto.", i + 1));
+        if !self.contas[i].aberta {
+            return; // Desligada pela pessoa: o aviso aparece se ela ligar a conta.
+        }
+        self.contas[i].aberta = false;
+        self.contas[i].sem_protecao = true;
+        self.contas[i].situacao = "Não abri o jogo: as proteções não ligaram.".into();
+        self.avisos.sem_protecao(i);
         self.pedir(Efeito::Publicar);
     }
 
@@ -751,8 +795,8 @@ impl Nucleo {
             c["enabled"][i] = liga.into();
             c["accountCount"] = quantas.into();
         })?;
-        if self.contas[i].aberta != liga {
-            self.contas[i] = Conta { aberta: liga, situacao: if liga { "Carregando…" } else { "Desativada" }.into(), ..Conta::default() };
+        if self.contas[i].aberta != liga || self.contas[i].sem_protecao {
+            self.contas[i] = Conta { aberta: liga, situacao: if liga { CARREGANDO } else { "Desativada" }.into(), ..Conta::default() };
             if liga {
                 self.conta_pronta(i);
             } else {
