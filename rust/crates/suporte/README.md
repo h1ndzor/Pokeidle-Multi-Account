@@ -25,20 +25,32 @@ Fixtures: `node tests/gerar-<modulo>.cjs` roda o JS original com dados inventado
 
 ## O que NÃO é igual (consciente)
 
-- **Extensões, a única cópia boa.** A troca de versão passa por `<destino>.novo` e `<destino>.antigo`. Se uma troca foi
-  interrompida e só `.antigo` está boa, o original a apaga na importação seguinte, antes de a nova entrar. Aqui a operação
-  para com `Erro::CopiaGuardada`, nada é apagado e nada é recuperado sozinho (decisão do Yuri). Quem integrar deve chamar
+- **Extensões, a cópia guardada.** A troca de versão passa por `<destino>.novo` e `<destino>.antigo`. Se uma troca foi
+  interrompida e só `.antigo` está boa, o original a apaga na importação seguinte, antes de a nova entrar no lugar. Em geral a
+  nova existe em `.novo` nessa hora; para não sobrar nenhuma são precisas três falhas seguidas. Aqui a operação para com
+  `Erro::CopiaGuardada`, nada é apagado e nada é recuperado sozinho (decisão do Yuri). Quem integrar deve chamar
   `copia_guardada` ao abrir o app e mostrar `AVISO_COPIA_GUARDADA`. Na dúvida (o disco não deixou conferir), conta como boa.
-- **Extensões, a cópia nova.** É conferida de novo logo antes da troca e depois dela; o original confere só ao copiar.
+  **Custo:** até a pessoa mexer à mão nessa pasta, toda importação é recusada e a extensão fica fora do app. No original, com a
+  atualização automática ligada e a extensão no navegador, ela volta sozinha ao abrir. Em aberto, para o Yuri decidir.
+- **Extensões, a cópia nova.** É conferida de novo logo antes da troca (inteira, sem links, com o mesmo manifesto que foi
+  preparado) e depois dela; o original confere só ao copiar. Troca de outro arquivo que não o manifesto não é percebida.
 - **Extensões, chave pública.** O Node aceita qualquer chave que o OpenSSL leia. Aqui só RSA na forma que o Chromium gera, ou
   P-256. Ed25519, P-384, RSA-PSS e DER fora do padrão são recusados. Nunca o contrário.
 - **Extensões, manifesto.** Lido com `serde_json`: número que estoura (`1e400`), metade de par substituto e aninhamento acima de
   128 são recusados.
 - **Erros sem caminho.** O JS repassa o texto do sistema (`ENOENT ... C:\Users\...`). Aqui a mensagem é fixa.
-- **Relatório de problema.** O original deixa o nome da pasta do usuário passar quando ela fica fora de `C:\Users` e vem seguida de
-  espaço, vírgula, ponto final ou parêntese, ou tem caractere invisível no meio; e deixa passar nick com espaço duplo, tabulação ou
-  caractere invisível. Aqui os dois são apagados. Em troca, pode apagar a mais (I, i e ı contam como a mesma letra).
-- **Links.** Endereço com host internacionalizado (`bücher.example`) é recusado, como já faz `regras`.
+- **Relatório de problema.** O original deixa passar o nome da pasta do usuário quando ela aparece com barras dobradas (texto em
+  JSON, **inclusive em `C:\\Users`**) e, fora de `C:\Users`, quando vem seguida de espaço ou pontuação, quando o nome tem espaço
+  duplo ou caractere invisível, em endereço (`file:///D:/Perfis/Ana%20Maria`) ou cortada pelo limite do registro (`Zac…`). Também
+  deixa passar nick com espaço duplo, tabulação, caractere invisível ou cortado. Aqui tudo isso é apagado, e a pasta também sai
+  das linhas de diagnóstico. Na dúvida apaga a mais: `D:\Perfis\Ana Junior` vira `%USERPROFILE% Junior`, e I, i e ı são a mesma letra.
+  **Continua passando, nos dois:** nome acentuado escrito com o acento em caractere separado (`a` + U+0301) quando a lista o traz
+  junto, ou o contrário; nome curto do Windows (`ZACARI~1`) fora de `C:\Users`; e outra pasta que começa com o nome do perfil
+  colado em letra, número ou `_` (`Zacarias_bak`).
+- **O filtro do registro é outro crate.** `registro::app_log` não reconhece `C:\\Users\\nome` com barras dobradas, como o original:
+  a linha fica assim no arquivo de registro do PC. O relatório a limpa ao copiar.
+- **Links.** Endereço com host internacionalizado é recusado, como já faz `regras`, nas duas escritas (`bücher.example` e
+  `xn--bcher-kva.example`).
 - **Controlador do celular em passos.** Cada `await` virou um `Passo` que o app devolve depois (`responder`, `ligado`, `conferido`).
   Devolver sempre a `Conferencia`, mesmo na falha: até lá não há outra consulta (no JS, uma promessa presa faz o mesmo).
 - **`mobileActionsEnabled` quando o disco falha.** O JS deixa a chave com valor `undefined`; aqui ela é removida. O arquivo

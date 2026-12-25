@@ -88,3 +88,11 @@ fn abre_com_argumentos_separados_e_erro_sem_endereco() {
         }
     }
 }
+
+/// O Node aceita; `regras` recusa as duas escritas (README).
+#[test]
+fn host_internacionalizado_e_recusado_nas_duas_escritas() {
+    for u in ["https://b\u{fc}cher.example/x", "https://xn--bcher-kva.example/x"] {
+        assert_eq!(web_url(u), Err(Erro::EnderecoInvalido), "{u}");
+    }
+}
