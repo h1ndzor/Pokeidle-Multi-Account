@@ -7,6 +7,7 @@ pub mod diagnostics;
 pub mod extension_check;
 pub mod google_login_log;
 mod letras;
+pub mod mobile_audit;
 pub mod problem_report;
 pub mod process_usage;
 pub mod rotom_sniper;
