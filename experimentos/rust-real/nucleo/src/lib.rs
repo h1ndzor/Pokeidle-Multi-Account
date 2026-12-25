@@ -3,7 +3,6 @@ pub mod bloqueios;
 pub mod extensao;
 pub mod medicao;
 pub mod navegacao;
-pub mod porta;
 pub mod prova;
 pub mod relatorio;
 

@@ -45,6 +45,8 @@ Não apareceu "Executar assim mesmo"? No Windows 11, o **Controle Inteligente de
 4. Confira se cada quadro mostra a conta certa.
 5. Feche o programa no X, **espere uns 10 segundos**, abra de novo e veja se as 4 continuam dentro do jogo. Ele ainda está gravando os logins depois que a janela some. Se você abrir antes, a janela pode demorar uns 20 segundos para aparecer.
 
+**Tentou arrastar um item no jogo e ele não foi?** Não é defeito: arrastar e soltar dentro da página não funciona neste app de teste. A proteção que recusa arquivos de fora fica sempre ligada e para isso também. Cliques e digitação continuam normais.
+
 **A página do login não andou?** O programa só abre o jogo e as páginas de login que conhece. Se o login passar por outro site, ele bloqueia e avisa: aparece uma mensagem com o nome do site, e o nome fica no alto da janela por uns 2 minutos. Me mande **só esse nome** (por exemplo, `id.kick.com`). Se ele tiver o seu nome ou apelido no meio, troque essa parte por "xxx". Não é erro seu, e não há como liberar por aí. A lista completa fica em **Ajuda > Ver sites bloqueados**.
 
 **Apareceu uma mensagem de erro na página?** O Google pode recusar o login dentro de programas. Isso também é uma resposta: anote a mensagem.
@@ -108,7 +110,8 @@ Cuidado para não apagar outra pasta: a do app de verdade se chama **PokeIdleMul
 - Não lê, não copia e não muda os dados do PokeIdle Multi. Por isso você precisa fazer login de novo.
 - Não leva você para outros sites: cada conta só abre o jogo e as páginas de login do Google, Discord, Twitch e Kick. O resto é bloqueado, inclusive votação e downloads. Como em qualquer navegador, a página do jogo ainda pode carregar pedaços de outros sites dentro dela, como imagens e quadros.
 - Não deixa as páginas usarem câmera, microfone, localização nem notificações.
-- Não aceita arquivos arrastados de fora para dentro das contas ou dos painéis. Arrastar itens dentro do jogo continua valendo.
+- Não aceita nada arrastado de fora para dentro das contas ou dos painéis.
+- **Não deixa arrastar e soltar itens dentro da página**, nem no jogo nem nos painéis. É o preço da proteção acima, e vale só para este app de teste.
 - **Não controla o que as extensões fazem.** Elas têm aqui os mesmos poderes que têm no navegador, inclusive sobre a conta logada, e podem falar com outros sites.
 - Não guarda senha e não anota cookies nem endereços completos.
 - Usa a proteção da Microsoft contra sites falsos (SmartScreen), ligada como no Edge. Para isso, o Windows pode consultar a Microsoft sobre os endereços abertos.
@@ -125,7 +128,7 @@ Cuidado para não apagar outra pasta: a do app de verdade se chama **PokeIdleMul
 - Diferenças para o app atual: extensão só da pasta de um navegador conhecido; SmartScreen ligado; navegação sempre no modo estrito; votação bloqueada; **todas** as permissões negadas (o WebView2 não tem um pedido separado para "copiar texto do jogo"); endereço com alguns caracteres raros é recusado mesmo quando o JS aceita.
 - As contas usam o protocolo DevTools por chamada interna, sem porta. O app pede só os avisos de mensagem de WebSocket e soma quantas passaram, sem ler o conteúdo.
 - `window.close()`: o wry destrói o quadro da conta ao receber esse pedido. `sistema::proteger_quadro` faz o Windows recusar a destruição (gancho `WH_CBT` só na thread da janela).
-- Arrastar e soltar: o tratador do Tauri fica desligado para a página poder arrastar os próprios itens. O que vem de fora do programa é recusado pelo WebView2 (`AllowExternalDrop` desligado nas contas e nos painéis; sem isso a conta não abre). Essa trava recusa também os itens da própria página, então `porta.rs` a abre só para a página em que o botão esquerdo foi apertado, e só até ele ser solto (mais 0,3 s). Um arraste de fora começa com o botão apertado fora da página, por isso encontra a trava fechada. Para saber onde o botão foi apertado, o app usa um gancho de mouse do Windows (`WH_MOUSE_LL`): ele vê só botões e posição, e não guarda nada. Sem o gancho, a trava fica fechada e só o arraste interno deixa de funcionar. As travas de navegação **não** cobririam esse caso: uma página pode ler um arquivo solto nela sem mudar de endereço.
+- Arrastar e soltar: o WebView2 recusa tudo (`AllowExternalDrop` desligado e relido nas contas e nos painéis; se não desligar, a página não abre). A trava nunca abre no uso normal, por decisão do dono, e por isso o arraste dentro da página também não é oferecido. Só o autoteste a abre, na página sintética, para o arraste de controle. A CI exige que o arquivo de fora não chegue; sobre o arraste interno, ela só informa. As travas de navegação **não** cobririam esse caso: uma página pode ler um arquivo solto nela sem mudar de endereço.
 - Provas da CI: quem julga é `nucleo/src/prova.rs`. Só há aprovação com evidência positiva; silêncio, falha de comunicação ou leitura que não veio viram "não confirmado", e o `.exe` não é publicado. `node --test experimentos/rust-real/ci/extensao.test.cjs` testa os scripts da extensão sintética em qualquer sistema. `PWSH=<caminho do pwsh> node --test experimentos/rust-real/ci/autoteste.test.cjs` testa o `autoteste.ps1` fora do Windows, com um programa falso e a trava de verdade.
 - Cada conferência reprovada ou não confirmada sai como anotação da execução, legível sem login: a primeira traz a lista completa, as outras trazem os detalhes.
 - Limite conhecido: políticas do Windows (registro) podem acrescentar argumentos ao WebView2 e o app não as desfaz. Variáveis de ambiente `WEBVIEW2_*` são ignoradas.

@@ -117,15 +117,15 @@ Etapa 'passos do programa' {
   }
   # Um passo que não rodou também é "não confirmado": a lista precisa estar completa nas 4 contas.
   foreach ($n in 1..4) {
-    foreach ($passo in 'extensão não abre janela nem aba', 'painel recusa arquivo de fora e mantém o arraste interno',
-      'conta recusa arquivo de fora e mantém o arraste interno', 'página da conta não alcança comandos do programa', 'continua viva depois de window.close()') {
+    foreach ($passo in 'extensão não abre janela nem aba', 'painel recusa arquivo de fora',
+      'conta recusa arquivo de fora', 'página da conta não alcança comandos do programa', 'continua viva depois de window.close()') {
       if (@($passos | Where-Object { $_.passo -eq "conta ${n}: $passo" }).Count -ne 1) { Reprovar "NÃO CONFIRMADO, não rodou: $passo" '' $n }
     }
   }
   $motor = @($passos | Where-Object { $_.detalhe -like 'WebView2 *' } | Select-Object -First 1).detalhe
-  # Sai também quando tudo passa: diz se quem impedia o arraste interno era a trava ou o mouse simulado.
-  $causas = @($passos | ForEach-Object { if ("$($_.detalhe)" -match 'CAUSA: ([^;]+);') { $Matches[1] } } | Group-Object | ForEach-Object { "$($_.Name) ($($_.Count)x)" })
-  $arraste = if ($causas) { "`nArraste: $($causas -join '; ')" } else { '' }
+  # Só informa: com a trava sempre fechada, o arraste dentro da página não é exigido.
+  $internos = @($passos | ForEach-Object { if ("$($_.detalhe)" -match 'ARRASTE INTERNO: ([^;]+);') { $Matches[1] } } | Group-Object | ForEach-Object { "$($_.Name) ($($_.Count)x)" })
+  $arraste = if ($internos) { "`nArraste dentro da página (só informa): $($internos -join '; ')" } else { '' }
   Anotar 'notice' 'App de teste em Rust' "$(@($passos | Where-Object { $_.ok -eq $true }).Count) de $($passos.Count) passos ok. $motor$arraste"
   if ($r.ok -ne $true -and -not $script:erros.Count) { Reprovar 'autoteste sem sucesso' '' }
 }

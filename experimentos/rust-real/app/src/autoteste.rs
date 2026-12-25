@@ -2,7 +2,7 @@
 //! NUNCA abre o jogo nem um site de login: as contas ficam na página vazia e a pasta de dados é a da saída.
 use crate::app::{abrir_painel, fechar, Conta, Contexto, CONTAS};
 use crate::sistema::{self, abrir_ou_mostrar};
-use crate::{arraste, navegador, porta, teste};
+use crate::{arraste, navegador, teste};
 use nucleo_real::navegacao::Politica;
 use nucleo_real::prova::{self, Arrastes, Leituras};
 use serde_json::{json, Value};
@@ -99,7 +99,7 @@ fn tentar_abrir(ctx: &Contexto, i: usize, painel: &impl navegador::Nativa) -> Re
   prova::julgar_aberturas(&nonce, &relato, &leituras).resultado(format!("{relato} {leituras:?}"))
 }
 
-/// Médio 2: seis arrastes com o mouse; o que cada um prova está em prova::Arrastes. A página já precisa ser a de arraste.
+/// Médio 2: quatro arrastes com o mouse; o que cada um prova está em prova::Arrastes. A página já precisa ser a de arraste.
 fn provar_arraste(wv: &impl navegador::Nativa, arquivo: &Path) -> Result<String, String> {
   if navegador::aceita_arraste_de_fora(wv)? {
     return Err("FALHOU: a página aceita arraste de fora".into());
@@ -111,20 +111,14 @@ fn provar_arraste(wv: &impl navegador::Nativa, arquivo: &Path) -> Result<String,
     r.and_then(|_| avaliar(wv, "lerArraste()")).unwrap_or_else(|e| json!({ "erro": e }))
   };
   let de_fora = |clicar| ler(&|| arraste::arquivo_de_fora(arquivo, lugar, clicar));
-  let interno = || ler(&|| arraste::dentro_da_pagina(lugar));
   // A troca passa para o processo do navegador: um instante para valer antes do arraste seguinte.
   let trocar = |aceitar| navegador::trocar_arraste_de_fora_no_autoteste(wv, aceitar).map(|_| std::thread::sleep(Duration::from_millis(500)));
 
   let externo = de_fora(false);
-  porta::pausar_no_autoteste(true);
-  let sem_trava = trocar(true).map(|_| (de_fora(false), interno()));
-  let voltou = trocar(false);
-  let interno_so_trava = voltou.as_ref().map(|_| interno()).unwrap_or_default();
-  porta::pausar_no_autoteste(false);
-  voltou?;
-  let (controle_externo, controle_interno) = sem_trava?;
-  // Daqui em diante, tudo como no uso normal.
-  let a = Arrastes { externo, controle_externo, controle_interno, interno_so_trava, interno: interno(), externo_depois: de_fora(true) };
+  let controle = trocar(true).map(|_| de_fora(false));
+  trocar(false)?; // Mesmo que o controle tenha falhado.
+  // O interno fica por último: ele só informa e não pode atrapalhar os que valem.
+  let a = Arrastes { externo, controle: controle?, externo_depois: de_fora(true), interno: ler(&|| arraste::dentro_da_pagina(lugar)) };
   if navegador::aceita_arraste_de_fora(wv)? {
     return Err(format!("FALHOU: a trava de arraste não voltou a fechar; {}", a.texto()));
   }
@@ -190,7 +184,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto, preparar: impl Fn(usize) -> Vec<String
             .and_then(|_| j.set_always_on_top(true)).map_err(|e| e.to_string()))
           .map(|_| std::thread::sleep(Duration::from_millis(500)))
           .and_then(|_| provar_arraste(&j, &arquivo));
-        passo(format!("conta {n}: painel recusa arquivo de fora e mantém o arraste interno"), provou);
+        passo(format!("conta {n}: painel recusa arquivo de fora"), provou);
         let _ = avaliar(&j, "window.close(); 1");
         let nome = format!("painel-{i}");
         let fechou = esperar(|| ctx.app.get_webview_window(&nome).is_none());
@@ -214,7 +208,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto, preparar: impl Fn(usize) -> Vec<String
     passo(format!("conta {n}: continua viva depois de window.close()"), viva);
     let _ = ctx.janela.set_always_on_top(true).and_then(|_| ctx.janela.set_focus());
     let provou = abrir("arraste.html", "?conta").and_then(|_| provar_arraste(wv, &arquivo));
-    passo(format!("conta {n}: conta recusa arquivo de fora e mantém o arraste interno"), provou);
+    passo(format!("conta {n}: conta recusa arquivo de fora"), provou);
     let _ = ctx.janela.set_always_on_top(false);
     // Sai da página da extensão antes do resto: tirar uma extensão pode fechar as páginas dela que estejam abertas.
     politica(Politica::Preparando);

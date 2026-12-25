@@ -17,8 +17,6 @@ mod autoteste;
 #[cfg(windows)]
 mod navegador;
 #[cfg(windows)]
-mod porta;
-#[cfg(windows)]
 mod sistema;
 #[cfg(windows)]
 mod teste;

@@ -13,8 +13,8 @@ const env = { ...process.env, DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: '1' };
 const skip = process.platform === 'win32' ? 'no Windows, a própria CI roda o script com o programa de verdade'
   : spawnSync(PWSH, ['-NoProfile', '-Command', 'exit 0'], { env }).status !== 0 && 'PowerShell não encontrado (use PWSH=<caminho>)';
 
-const EXIGIDOS = ['extensão não abre janela nem aba', 'painel recusa arquivo de fora e mantém o arraste interno',
-  'conta recusa arquivo de fora e mantém o arraste interno', 'página da conta não alcança comandos do programa', 'continua viva depois de window.close()'];
+const EXIGIDOS = ['extensão não abre janela nem aba', 'painel recusa arquivo de fora',
+  'conta recusa arquivo de fora', 'página da conta não alcança comandos do programa', 'continua viva depois de window.close()'];
 const passos = () => [1, 2, 3, 4].flatMap(n => EXIGIDOS.map(p => ({ passo: `conta ${n}: ${p}`, ok: true, detalhe: 'd' })));
 
 function rodar(lista, extra = {}) {
@@ -32,12 +32,12 @@ function rodar(lista, extra = {}) {
 
 test('tudo certo: chega ao fim mesmo com a trava abandonada (a causa do run 51762683885)', { skip }, () => {
   const lista = passos();
-  for (const p of lista) if (p.passo.includes('arquivo de fora')) p.detalhe = 'CAUSA: a trava sintética; de fora {}';
+  for (const p of lista) if (p.passo.includes('arquivo de fora')) p.detalhe = 'ARRASTE INTERNO: não funciona; de fora {}';
   const r = rodar(lista);
   assert.equal(r.codigo, 0, r.tudo);
   assert.deepEqual(r.erros, []);
   assert.match(r.avisos[0], /20 de 20 passos ok/);
-  assert.match(r.avisos[0], /%0AArraste: a trava sintética \(8x\)/);
+  assert.match(r.avisos[0], /%0AArraste dentro da página \(só informa\): não funciona \(8x\)/);
   assert.match(r.tudo, /trava nunca solta: Presa/);
 });
 
