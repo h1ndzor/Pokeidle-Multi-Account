@@ -19,8 +19,8 @@ pub enum Acao {
     /// Disco. A máquina só segue quando vê a própria marca no `Registro`.
     /// `refazer`: a tentativa sem resposta que a pessoa viu e mandou repetir.
     GravarTentativa { jogador: String, dia: String, tentativa: String, refazer: Option<String> },
-    /// A única que gasta Boss Tokens.
-    ApertarSim { janela: u64, caixa: u64, alvo: u32, custo: u64, saldo: u64, textos: Vec<String>, tentativa: String },
+    /// A única que gasta Boss Tokens. `versao`: a do jogo cujos preços foram conferidos.
+    ApertarSim { versao: String, janela: u64, caixa: u64, alvo: u32, custo: u64, saldo: u64, textos: Vec<String>, tentativa: String },
     /// Disco: o jogo mostrou que a entrada do dia foi usada.
     GravarFeita { jogador: String, dia: String },
     RecarregarNaHunt { hunt: String },

@@ -81,8 +81,9 @@ executa a ordem, e **ainda não existem**:
 ## Indisponível até alguém ver o jogo real
 
 - **Entrada paga.** Cada `Homologacao` traz a versão do jogo e o preço de cada
-  andar, conferidos por uma pessoa. A versão é reconferida em cada passo, e
-  preço diferente não é pago. `VERSOES_HOMOLOGADAS` está vazia, então `Torre::nova` nunca
+  andar, conferidos por uma pessoa. A versão é reconferida em cada passo:
+  se mudar, mesmo para outra homologada, a tentativa para. Ela vai também na ordem
+  do "Sim", para quem executa conferir no clique. Preço diferente não é pago. `VERSOES_HOMOLOGADAS` está vazia, então `Torre::nova` nunca
   chega a "Sim", nem no automático nem no botão: nem sai da hunt. Os textos da
   caixa foram lidos no cliente público 1.572.14, em português; tela, preço
   cobrado, débito e traduções **não foram confirmados** no jogo. `com_versoes`
@@ -163,6 +164,7 @@ passos, antes e depois de cada um, e toque em 7 passos), e `aleatorio.rs` roda
 | Pré-revisão M1 a M5 | `p_m1_*` a `p_m5_*` |
 | Pré-revisão B1 a B8 | `p_b*`; B3 em `o1_m1_*`; B5 em `disco_que_falha…` |
 | Revisão final 1 · devolver sem prova da saída | `r1_*` |
+| Revisão final 2 · versão muda para outra homologada | `r2_*` |
 | Revisão final 4 · marca com outra grafia | `r4_*` |
 | D2 · script que não abre a janela na página isolada | `d_conferir_abre…` cobre só a decisão; o script não existe aqui |
 

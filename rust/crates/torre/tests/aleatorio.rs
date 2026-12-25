@@ -89,11 +89,12 @@ fn julgar(j: &Jogo, a: &Acao) {
         assert_eq!((p.modal, p.confirmacao.clone()), (Some(Modal::Nenhuma), Some(Confirmacao::Nenhuma)));
         assert!(!r.ampliada && !hunt.is_empty());
     }
-    let Acao::ApertarSim { janela, caixa, alvo, custo, saldo, textos: lidos, tentativa } = a else { return };
+    let Acao::ApertarSim { versao, janela, caixa, alvo, custo, saldo, textos: lidos, tentativa } = a else { return };
     let dia = dia_da_torre(r.agora);
     assert_eq!(j.reg.consultar(&nome, &dia), Situacao::Tentada(tentativa), "marca antes do gasto");
     assert!(r.preferencias.entrada && na_janela(r.agora, r.preferencias.hora) && !r.ampliada);
     assert_eq!(r.preferencias.entrada_de.as_ref().unwrap().to_lowercase(), nome, "quem ligou é quem paga");
+    assert_eq!(versao, VERSAO);
     assert_eq!((p.versao_jogo.as_deref(), *custo), (Some(VERSAO), u64::from(*alvo) / 10));
     assert!(*alvo <= r.preferencias.alvo && custo <= saldo && *custo > 0);
     assert!(matches!(r.local.as_ref().unwrap().valor, Local::Centro));

@@ -131,8 +131,8 @@ fn so_o_sim_gasta_e_ele_leva_tudo_o_que_foi_conferido() {
     j.rodar(120_000);
     let gastos: Vec<_> = j.ordens.iter().filter(|o| o.acao.gasta()).collect();
     assert_eq!(gastos.len(), 1);
-    let Acao::ApertarSim { alvo, custo, saldo, textos: t, .. } = &gastos[0].acao else { panic!() };
-    assert_eq!((*alvo, *custo, *saldo), (30, 3, 10));
+    let Acao::ApertarSim { versao, alvo, custo, saldo, textos: t, .. } = &gastos[0].acao else { panic!() };
+    assert_eq!((versao.as_str(), *alvo, *custo, *saldo), (VERSAO, 30, 3, 10));
     assert_eq!(t, &textos(30, 3, 10));
     assert_eq!((gastos[0].sessao.jogador.as_str(), gastos[0].toques), ("ana", (0, Some(0))));
     assert_eq!(pos(&j, "marca") + 1, pos(&j, "sim 30"), "a marca vem antes");
@@ -1423,5 +1423,25 @@ fn p_b8_subida_que_atravessa_as_18h_nao_marca_o_dia_novo() {
         j.na_torre(4);
         j.rodar(MINUTO);
         assert_eq!(j.reg.consultar("ana", DIA), Situacao::Livre, "{nome}");
+    }
+}
+
+#[test]
+fn r2_versao_que_muda_para_outra_homologada_para_tudo() {
+    // As duas versões estão na lista; na segunda, o andar 30 custa 2, não 3.
+    let outra = Homologacao { versao: "teste-2", precos: &[(10, 1), (20, 2), (30, 2), (40, 4), (50, 5), (60, 6), (100, 10)] };
+    for precos in [outra.precos, HOMOLOGADA.precos] {
+        for acao in ["ApertarSim", "GravarTentativa", "ApertarEntrar", "SelecionarAndar", "IrAoCentro", "GravarEnsaio", "AbrirTorre"] {
+            let mut j = Jogo::novo();
+            j.torre = Torre::com_versoes(0, &[HOMOLOGADA, Homologacao { precos, ..outra }]);
+            let feitas = std::rc::Rc::new(std::cell::Cell::new(usize::MAX));
+            let f = feitas.clone();
+            j.antes = quando(acao, move |j| {
+                f.set(j.log.len());
+                j.pagina().versao_jogo = Some("teste-2".into());
+            });
+            j.rodar(5 * MINUTO); // uma tentativa só
+            assert_eq!((j.sim(), j.log.len()), (0, feitas.get()), "{acao}: {:?}", j.log);
+        }
     }
 }

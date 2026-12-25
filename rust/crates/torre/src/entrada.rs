@@ -11,7 +11,7 @@ use crate::retrato::{Caixa, Confirmacao, Controle, EstadoEntrada, JanelaTorre, L
 use crate::retrato::normalizar_jogador;
 use crate::sessao::{tela_limpa, toques, Ctx};
 use crate::torre::numero_novo;
-use crate::Motivo;
+use crate::{Homologacao, Motivo};
 use std::collections::BTreeMap;
 
 const NOVA_TENTATIVA: Ms = 10 * MINUTO;
@@ -71,6 +71,9 @@ struct Tentativa {
     id: String,
     pedido: Option<Pedido>,
     dia: String,
+    /// Versão e preços em que a tentativa começou. Outra versão, mesmo que
+    /// também homologada, tem outra tabela: a tentativa para.
+    homologada: Option<Homologacao>,
     toques: (u64, u64),
     /// Segunda abertura, já curado no Centro.
     segunda: bool,
@@ -426,6 +429,7 @@ impl Entrada {
             id: format!("{}-{}-{}", c.r.conta, numero_novo(agora), c.r.conexao),
             pedido,
             dia: dia_da_torre(agora),
+            homologada: c.homologada(p).copied(),
             toques: (c.r.toques, p.toques),
             segunda: false,
             saiu_da_hunt: false,
@@ -534,8 +538,12 @@ impl Entrada {
         if dia_da_torre(agora) != t.dia {
             return Err("a Torre renovou no meio da tentativa");
         }
-        if !t.so_confere() && c.r.pagina.as_ref().is_some_and(|p| c.homologada(p).is_none()) {
-            return Err(SEM_HOMOLOGACAO);
+        if let Some(p) = c.r.pagina.as_ref().filter(|_| !t.so_confere()) {
+            match c.homologada(p) {
+                None => return Err(SEM_HOMOLOGACAO),
+                agora if agora != t.homologada.as_ref() => return Err("a versão do jogo mudou no meio da tentativa"),
+                _ => {}
+            }
         }
         if t.automatica() {
             if !autorizou(c) || !c.r.preferencias.entrada || !na_janela(agora, c.r.preferencias.hora) {
@@ -831,7 +839,9 @@ impl Entrada {
                 if agora - p.em > SIM_FRESCO {
                     return espera("a página parou de responder");
                 }
+                let versao = c.homologada(p).ok_or(Cancelada(SEM_HOMOLOGACAO))?.versao.to_owned();
                 Ok(Passo::Pede(Acao::ApertarSim {
+                    versao,
                     janela,
                     caixa: caixa.id,
                     alvo: plano.alvo,
