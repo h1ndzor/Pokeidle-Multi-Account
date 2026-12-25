@@ -2,3 +2,4 @@
 //! Lógica pura: relógio, janelas, sessão e avisos entram por traits ou parâmetros. Ver `README.md`.
 pub mod js;
 pub mod endereco;
+pub mod twitch_farm;
