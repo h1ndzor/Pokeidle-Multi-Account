@@ -9,5 +9,6 @@ publish.workspace = true
 registro = { path = "../registro" }
 regras = { path = "../regras" }
 remoto = { path = "../remoto" }
+util = { path = "../util" }
 # `float_roundtrip` faz o serde_json ler decimais como o `JSON.parse` (sem dependência nova).
 serde_json = { workspace = true, features = ["float_roundtrip"] }

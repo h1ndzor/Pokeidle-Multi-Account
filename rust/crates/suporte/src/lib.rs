@@ -9,6 +9,7 @@ pub mod google_login_log;
 mod letras;
 pub mod mobile_action_host;
 pub mod mobile_audit;
+pub mod mobile_controller;
 pub mod mobile_policy;
 pub mod mobile_serve;
 pub mod problem_report;
