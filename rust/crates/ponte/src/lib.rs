@@ -8,6 +8,7 @@ pub mod desenho;
 pub mod disco;
 pub mod estado;
 pub mod js;
+pub mod leitura;
 pub mod navegacao;
 pub mod nucleo;
 pub mod prazo;

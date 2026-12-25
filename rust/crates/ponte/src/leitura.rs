@@ -1,0 +1,233 @@
+//! Leitura do jogo de uma conta (a parte de `createMonitor`, em `src/monitor.js`, que só lê): as mensagens que a página
+//! recebe do servidor e uma consulta curta à página. Nada aqui envia, clica, recarrega ou troca algo no jogo.
+use crate::js::numero;
+use dados::estoque_monitor::{painel_de, Estoque};
+use dados::js::Js;
+use monitor::game_watch::{purchase_text, EstadoJogo};
+use monitor::monitor::{is_slow, place_name};
+use regras::jsurl;
+use serde_json::{json, Value};
+use std::collections::HashSet;
+
+/// O `PROBE` de `src/game-watch.js`, letra por letra (há teste). Só lê a página; não clica nem escreve no jogo.
+pub const SONDA: &str = include_str!("sonda.js");
+/// Avisos do protocolo do navegador que interessam. São de leitura: nenhum altera a conexão do jogo.
+pub const AVISOS_DE_REDE: [&str; 4] = [CRIADO, RESPONDIDO, QUADRO, FECHADO];
+const CRIADO: &str = "Network.webSocketCreated";
+const RESPONDIDO: &str = "Network.webSocketHandshakeResponseReceived";
+const QUADRO: &str = "Network.webSocketFrameReceived";
+const FECHADO: &str = "Network.webSocketClosed";
+
+pub const CONSULTA_MS: f64 = 20_000.0;
+/// A resposta da consulta é escrita pela página: maior que isto não é o jogo.
+const CONSULTA_MAX: usize = 1_000_000;
+const RITMO_A_CADA_MS: f64 = 3_600_000.0;
+const COMPRAS_POR_CONSULTA: usize = 20;
+
+/// Algo que aconteceu no jogo, para a lista de Atividade.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Acontecimento {
+    pub tipo: String,
+    pub texto: String,
+}
+
+fn aconteceu(tipo: &str, texto: String) -> Acontecimento {
+    Acontecimento { tipo: tipo.into(), texto }
+}
+
+/// O endereço é do jogo? Só nele a consulta roda e só dele a conexão é lida: páginas de login ficam de fora.
+pub fn do_jogo(endereco: &str) -> bool {
+    jsurl::parse(endereco).is_ok_and(|u| (u.protocol == "https:" || u.protocol == "wss:") && (u.hostname == "pokeidle.io" || u.hostname.ends_with(".pokeidle.io")))
+}
+
+/// O `Js` do crate `dados` a partir do JSON comum, e de volta.
+fn para_dados(v: &Value) -> Option<Js> {
+    Js::parse(&v.to_string()).ok()
+}
+fn de_dados(v: &Js) -> Value {
+    serde_json::from_str(&v.stringify()).unwrap_or_default()
+}
+
+#[derive(Default)]
+pub struct Leitura {
+    jogo: EstadoJogo,
+    estoque: Estoque,
+    /// Conexão do jogo em leitura, e as de outros endereços.
+    conexao: Option<String>,
+    alheias: HashSet<String>,
+    /// Consulta sem resposta. Uma resposta com outro número é de uma página que já saiu.
+    esperando: Option<u64>,
+    /// Problema visto nas últimas consultas, e quantas vezes seguidas.
+    visto: Option<(String, u32)>,
+    problema: Option<(String, String)>,
+    ritmo_avisado: Option<f64>,
+    /// O botão de votar na consulta anterior desta mesma página, com o jogo aberto.
+    voto: Option<bool>,
+    votou: bool,
+    /// Chegou alguma leitura desde que a conta abriu.
+    leu: bool,
+    abertas: u64,
+    fechadas: u64,
+}
+
+impl Leitura {
+    fn adotar(&mut self, id: &str) {
+        if self.conexao.as_deref() != Some(id) && !self.alheias.contains(id) {
+            self.conexao = Some(id.into());
+            self.abertas += 1;
+            self.jogo.socket_opened();
+        }
+    }
+
+    /// Um dos [`AVISOS_DE_REDE`], com os dados como o navegador os manda.
+    pub fn rede(&mut self, metodo: &str, dados: &str, agora: f64, mono: f64) -> Vec<Acontecimento> {
+        let Ok(p) = serde_json::from_str::<Value>(dados) else {
+            // Mensagem que não se lê: o estado guardado pode estar velho. O `monitor` trava até o jogo mandar tudo de novo.
+            if metodo == QUADRO && self.conexao.is_some() {
+                self.jogo.on_frame(&"{".into(), agora, mono);
+            }
+            return Vec::new();
+        };
+        let Some(id) = p["requestId"].as_str() else { return Vec::new() };
+        match metodo {
+            CRIADO if p["url"].as_str().is_some_and(do_jogo) => self.adotar(id),
+            CRIADO => drop(self.alheias.insert(id.into())),
+            RESPONDIDO if self.conexao.is_none() => self.adotar(id),
+            QUADRO if p["response"]["opcode"] == 1 => {
+                let quadro = &p["response"]["payloadData"];
+                // Conexão que já estava aberta quando a leitura ligou: a primeira mensagem do jogo a identifica.
+                if self.conexao.is_none() && quadro.as_str().is_some_and(|t| t.starts_with("{\"t\":")) {
+                    self.adotar(id);
+                }
+                if self.conexao.as_deref() == Some(id) {
+                    let eventos = self.jogo.on_frame(quadro, agora, mono);
+                    self.leu = true;
+                    let texto = |e: &Value, k: &str| e[k].as_str().unwrap_or_default().to_string();
+                    return eventos.iter().map(|e| aconteceu(&texto(e, "type"), texto(e, "text"))).collect();
+                }
+            }
+            FECHADO => {
+                self.alheias.remove(id);
+                if self.conexao.as_deref() == Some(id) {
+                    self.conexao = None;
+                    self.fechadas += 1;
+                    self.jogo.socket_closed(agora);
+                }
+            }
+            _ => {}
+        }
+        Vec::new()
+    }
+
+    /// Começa uma consulta, se a anterior já respondeu.
+    pub fn consultar(&mut self, ficha: u64) -> bool {
+        let livre = self.esperando.is_none();
+        if livre {
+            self.esperando = Some(ficha);
+        }
+        livre
+    }
+
+    /// Outra página começou a abrir: a consulta feita à anterior não vale mais.
+    pub fn pagina_nova(&mut self) {
+        self.esperando = None;
+        self.voto = None;
+    }
+
+    /// Resposta de uma consulta (None = a página não respondeu). Devolve None se não havia leitura para usar.
+    pub fn resposta(&mut self, ficha: u64, texto: Option<&str>, agora: f64) -> Option<Vec<Acontecimento>> {
+        if self.esperando != Some(ficha) {
+            return None;
+        }
+        self.esperando = None;
+        let r: Value = texto.filter(|t| t.len() <= CONSULTA_MAX).and_then(|t| serde_json::from_str(t).ok())?;
+        if !r["inGame"].is_boolean() {
+            return None;
+        }
+        self.jogo.set_probe(&r, agora);
+        self.leu = true;
+        // Só vale com o jogo na tela antes e depois: sair para o login também faz o botão sumir, e isso não é um voto.
+        let voto = (r["inGame"] == true).then(|| self.jogo.vote());
+        self.votou |= (self.voto, voto) == (Some(true), Some(false));
+        self.voto = voto;
+        let entrada = self.jogo.entrada_estoque(agora).and_then(|e| para_dados(&e));
+        self.estoque.ler(entrada.as_ref(), agora, false, None);
+        let compras = r["purchases"].as_array().into_iter().flatten().take(COMPRAS_POR_CONSULTA);
+        let mut novos: Vec<_> = compras.filter_map(purchase_text).map(|t| aconteceu("sniper", t)).collect();
+        novos.extend(self.conferir_problema(agora));
+        novos.extend(self.conferir_ritmo(agora));
+        Some(novos)
+    }
+
+    /// Conta tomada ou avisada pelo jogo vale na hora; o resto precisa aparecer em duas consultas seguidas.
+    fn conferir_problema(&mut self, agora: f64) -> Option<Acontecimento> {
+        let Some(p) = self.jogo.problem(agora) else {
+            (self.visto, self.problema) = (None, None);
+            return None;
+        };
+        let (tipo, texto) = (p["kind"].as_str().unwrap_or_default().to_string(), p["text"].as_str().unwrap_or_default().to_string());
+        let vezes = self.visto.as_ref().filter(|(t, _)| *t == tipo).map_or(1, |(_, n)| n.saturating_add(1));
+        self.visto = Some((tipo.clone(), vezes));
+        if vezes < 2 && !matches!(tipo.as_str(), "taken" | "alert") {
+            return None;
+        }
+        let mudou = self.problema.as_ref().is_none_or(|(t, _)| *t != tipo);
+        self.problema = Some((tipo, texto.clone()));
+        mudou.then(|| aconteceu("quedas", texto))
+    }
+
+    fn conferir_ritmo(&mut self, agora: f64) -> Option<Acontecimento> {
+        let ritmo = self.jogo.pace(agora).filter(|r| is_slow(Some(r)))?;
+        if self.problema.is_some() || self.ritmo_avisado.is_some_and(|t| agora - t < RITMO_A_CADA_MS) {
+            return None;
+        }
+        self.ritmo_avisado = Some(agora);
+        Some(aconteceu("lenta", format!("📉 Ritmo caiu: {} abates nos últimos 15 min (antes, uns {}).", ritmo["last"], ritmo["prev"])))
+    }
+
+    /// Capturas e abates desde a última vez: 0 brilhante, 1 lendário, 2 abate.
+    pub fn tomar_gravacoes(&mut self) -> Vec<i64> {
+        self.jogo.tomar_gravacoes().iter().filter_map(Value::as_i64).collect()
+    }
+
+    /// A pessoa votou desde a última vez?
+    pub fn tomar_voto(&mut self) -> bool {
+        std::mem::take(&mut self.votou)
+    }
+
+    pub fn voto_disponivel(&self) -> bool {
+        self.jogo.vote()
+    }
+
+    /// Tipo e texto do problema confirmado.
+    pub fn problema(&self) -> Option<(&str, &str)> {
+        self.problema.as_ref().map(|(t, x)| (t.as_str(), x.as_str()))
+    }
+
+    /// Conexões do jogo que abriram e que fecharam, para a conferência automática.
+    pub fn conexoes(&self) -> (u64, u64) {
+        (self.abertas, self.fechadas)
+    }
+
+    /// O `accountState` de `monitor.js`. Sem nenhuma leitura é nulo: a tela diz que está esperando, e não zero.
+    pub fn na_tela(&self, vigiando: bool, agora: f64) -> Value {
+        if !self.leu {
+            return Value::Null;
+        }
+        let entrada = self.jogo.entrada_estoque(agora).and_then(|e| para_dados(&e));
+        let estoque = if entrada.is_some() { self.estoque.painel(entrada.as_ref(), agora) } else { painel_de(None) };
+        let lugar = self.jogo.place();
+        json!({
+            "estoque": de_dados(&estoque.para_js()), "nick": self.jogo.nick(), "place": lugar, "placeName": lugar.and_then(place_name).unwrap_or(""),
+            "hunt": self.jogo.hunt(), "summary": self.jogo.summary(), "vote": self.jogo.vote(), "slow": is_slow(self.jogo.pace(agora).as_ref()),
+            "problem": self.problema.as_ref().map(|(_, t)| t), "stats": self.jogo.stats(), "watching": vigiando,
+            // A medida de memória ainda não existe em Rust: sem dado, e não zero.
+            "memory": null, "memoryLimit": null, "reload": null,
+        })
+    }
+}
+
+/// Um item de "Atividade recente". `conta` nula: vale para todas.
+pub fn item(agora: f64, conta: usize, a: Acontecimento) -> Value {
+    json!({ "at": numero(agora), "account": conta, "type": a.tipo, "text": a.texto })
+}

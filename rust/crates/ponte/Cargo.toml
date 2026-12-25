@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 # Só crates deste workspace e o serde_json: a ponte junta as regras já aprovadas, sem dependência nova.
+dados = { path = "../dados" }
 hunt = { path = "../hunt" }
 jogo = { path = "../jogo" }
 kick = { path = "../kick" }

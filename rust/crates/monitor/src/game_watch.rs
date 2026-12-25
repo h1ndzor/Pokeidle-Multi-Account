@@ -243,6 +243,13 @@ impl EstadoJogo {
         self.gravacoes.clone()
     }
 
+    /// Entrega as gravações (0 brilhante, 1 lendário, 2 abate) e esvazia as duas listas. No app elas cresceriam a cada
+    /// mensagem do jogo, por dias. Não muda nenhuma leitura nem os contadores de `stats`.
+    pub fn tomar_gravacoes(&mut self) -> Vec<Value> {
+        self.descartes.clear();
+        std::mem::take(&mut self.gravacoes)
+    }
+
     fn campo(&self, k: &str) -> Option<&Value> {
         self.fields.as_ref().and_then(|f| prop(f, k))
     }

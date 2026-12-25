@@ -16,6 +16,9 @@ impl Mundo for Fixo {
     fn agora(&self) -> f64 {
         AGORA
     }
+    fn mono(&self) -> f64 {
+        self.agora()
+    }
     fn fuso(&self) -> i32 {
         -180
     }
@@ -428,6 +431,9 @@ struct Andando(Arc<AtomicU64>);
 impl Mundo for Andando {
     fn agora(&self) -> f64 {
         AGORA + self.0.load(Ordering::SeqCst) as f64
+    }
+    fn mono(&self) -> f64 {
+        self.agora()
     }
     fn fuso(&self) -> i32 {
         -180

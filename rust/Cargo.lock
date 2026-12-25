@@ -440,6 +440,7 @@ dependencies = [
 name = "ponte"
 version = "0.1.0"
 dependencies = [
+ "dados",
  "hunt",
  "jogo",
  "kick",

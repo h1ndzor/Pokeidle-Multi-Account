@@ -1,0 +1,259 @@
+//! Leitura do jogo: os mesmos roteiros que o `createMonitor` de `src/monitor.js` recebeu, com o mesmo resultado; e o que
+//! não pode acontecer com respostas atrasadas, páginas de login e a hora do voto.
+use ponte::leitura::{do_jogo, SONDA};
+use ponte::nucleo::{Efeito, Mundo, Nucleo};
+use ponte::telas::Tela;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::Arc;
+
+struct Relogio(Arc<AtomicU64>);
+impl Mundo for Relogio {
+    fn agora(&self) -> f64 {
+        self.0.load(Ordering::SeqCst) as f64
+    }
+    fn mono(&self) -> f64 {
+        self.agora()
+    }
+    fn fuso(&self) -> i32 {
+        -180
+    }
+    fn sorteio(&mut self, n: usize) -> String {
+        "0".repeat(n * 2)
+    }
+}
+
+static PASTAS: AtomicU32 = AtomicU32::new(0);
+struct App {
+    n: Nucleo,
+    relogio: Arc<AtomicU64>,
+    pasta: PathBuf,
+}
+impl App {
+    fn novo(inicio: u64) -> App {
+        let pasta = std::env::temp_dir().join(format!("leitura-{}-{}", std::process::id(), PASTAS.fetch_add(1, Ordering::SeqCst)));
+        std::fs::create_dir_all(&pasta).unwrap();
+        let relogio = Arc::new(AtomicU64::new(inicio));
+        let mut n = Nucleo::abrir(&pasta, "0.1.0", Box::new(Relogio(relogio.clone())));
+        n.janela_medida(1360.0, 900.0);
+        for i in 0..4 {
+            n.leitura_ligada(i, Ok(()));
+            n.conta_pronta(i);
+            n.pagina_abriu(i, 200);
+        }
+        n.tomar_efeitos();
+        App { n, relogio, pasta }
+    }
+    fn passar(&self, ms: u64) {
+        self.relogio.fetch_add(ms, Ordering::SeqCst);
+    }
+    /// As fichas das consultas pedidas agora, por conta.
+    fn fichas(&mut self) -> Vec<(usize, u64)> {
+        self.n.tomar_efeitos().into_iter().filter_map(|e| if let Efeito::Consultar { conta, ficha } = e { Some((conta, ficha)) } else { None }).collect()
+    }
+    /// Uma consulta em todas as contas, respondida só pela conta `i`.
+    fn sonda(&mut self, i: usize, resposta: Option<&Value>) {
+        self.fichas();
+        self.n.comando(Tela::Trilho, "open-section", Some(&json!("summary"))).unwrap();
+        for (conta, ficha) in self.fichas() {
+            let texto = resposta.filter(|_| conta == i).map(Value::to_string);
+            self.n.consulta(conta, ficha, texto.as_deref());
+        }
+    }
+    fn rede(&mut self, i: usize, metodo: &str, dados: Value) {
+        self.n.rede(i, metodo, &dados.to_string());
+    }
+    fn quadro(&mut self, i: usize, m: Value) {
+        self.rede(i, "Network.webSocketFrameReceived", json!({ "requestId": "a", "response": { "opcode": 1, "payloadData": m.to_string() } }));
+    }
+    fn jogo(&self, i: usize) -> Value {
+        self.n.estado()["accounts"][i]["game"].clone()
+    }
+}
+impl Drop for App {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.pasta);
+    }
+}
+
+fn pagina(extra: Value) -> Value {
+    let mut p = json!({ "inGame": true, "taken": false, "alert": null, "vote": false, "nick": "Ana", "session": { "ms": 3_600_000, "xpTreinador": 1_234_567, "gold": 5000, "abates": 10 }, "purchases": [] });
+    p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    p
+}
+
+#[test]
+fn a_consulta_e_a_do_app_atual() {
+    let js = include_str!("../../../../src/game-watch.js").replace('\r', "");
+    let (_, resto) = js.split_once("const PROBE = `").unwrap();
+    let (original, _) = resto.split_once('`').unwrap();
+    assert!(!original.contains(['\\', '$']), "o texto precisaria ser interpretado");
+    assert_eq!(SONDA.replace('\r', "").trim_end(), original);
+}
+
+#[test]
+fn mesma_leitura_do_monitor_js() {
+    let f: Value = serde_json::from_str(include_str!("fixtures/leitura.json")).unwrap();
+    let mut passos = 0;
+    for r in f["roteiros"].as_array().unwrap() {
+        let mut app = App::novo(f["inicio"].as_u64().unwrap());
+        for (k, p) in r["passos"].as_array().unwrap().iter().enumerate() {
+            if let Some(ms) = p["passar"].as_u64() {
+                app.passar(ms);
+            } else if let Some([metodo, dados]) = p["rede"].as_array().map(Vec::as_slice) {
+                app.rede(2, metodo.as_str().unwrap(), dados.clone());
+            } else {
+                app.sonda(2, Some(&p["sonda"]).filter(|_| p["falhou"] != true));
+            }
+            let onde = format!("{} passo {k}: {p}", r["nome"]);
+            let e = app.n.estado();
+            let mut jogo = e["accounts"][2]["game"].clone();
+            if jogo.is_null() {
+                // Antes da primeira leitura o Rust diz "sem dado", e o JS mostra campos vazios.
+                assert!(p["ver"]["estado"]["summary"].is_null() && p["ver"]["estado"]["nick"] == "", "{onde}");
+            } else {
+                for extra in ["memory", "memoryLimit", "reload"] {
+                    assert_eq!(jogo.as_object_mut().unwrap().remove(extra), Some(Value::Null));
+                }
+                assert_eq!(jogo, p["ver"]["estado"], "{onde}");
+            }
+            let mut recentes = p["ver"]["recentes"].clone();
+            recentes.as_array_mut().unwrap().iter_mut().for_each(|x| x["account"] = 2.into());
+            assert_eq!(e["game"]["recent"], recentes, "{onde}");
+            for i in [0, 1, 3] {
+                assert_eq!(e["accounts"][i]["game"], Value::Null, "a leitura de uma conta não aparece em outra");
+            }
+            passos += 1;
+        }
+    }
+    assert!(passos > 400, "{passos}");
+}
+
+#[test]
+fn numeros_chegam_as_telas_e_somem_com_a_conta() {
+    let mut app = App::novo(1_766_600_000_000);
+    app.n.comando(Tela::Principal, "setup-finish", None).unwrap();
+    let trilho = |a: &App, i: usize| a.n.publicacao(Tela::Trilho)["accounts"][i].clone();
+    assert_eq!((&trilho(&app, 1)["xpText"], &trilho(&app, 1)["pulse"]), (&json!("—"), &json!("waiting")));
+    app.rede(1, "Network.webSocketCreated", json!({ "requestId": "a", "url": "wss://pokeidle.io/ws" }));
+    app.quadro(1, json!({ "t": "welcome", "estado": { "nick": "Ana", "huntSlug": "rota-1" } }));
+    app.sonda(1, Some(&pagina(json!({}))));
+    assert_eq!(app.jogo(1)["summary"]["xpH"], 1_234_567);
+    let t = trilho(&app, 1);
+    assert_eq!(t["pulse"], "ok");
+    assert!(t["xpText"].as_str().unwrap().contains('1'), "{t}");
+    assert_eq!(trilho(&app, 0)["xpText"], "—");
+    // Coluna do foco e cartão do modo leve.
+    app.n.comando(Tela::Principal, "focus", Some(&json!({ "id": 0 }))).unwrap();
+    let linhas = app.n.publicacao(Tela::Cartao(0))["column"]["rows"].clone();
+    assert_eq!((&linhas[0]["xpH"], &linhas[1]["xpH"]), (&json!(1_234_567), &Value::Null), "sem leitura não é zero");
+    app.n.comando(Tela::Principal, "grid", None).unwrap();
+    app.n.comando(Tela::Principal, "light-mode", Some(&json!(true))).unwrap();
+    assert_eq!(app.n.publicacao(Tela::Cartao(1))["cards"][0]["xpH"], 1_234_567);
+    // Conta desligada: nada fica, nem com aviso atrasado da página antiga.
+    app.n.comando(Tela::Principal, "enabled", Some(&json!({ "id": 1, "enabled": false }))).unwrap();
+    app.quadro(1, json!({ "t": "estado", "estado": { "huntSlug": "rota-9" } }));
+    assert_eq!(app.jogo(1), Value::Null);
+    app.n.comando(Tela::Principal, "enabled", Some(&json!({ "id": 1, "enabled": true }))).unwrap();
+    assert_eq!(app.jogo(1), Value::Null);
+}
+
+#[test]
+fn consulta_a_cada_20_s_sem_acumular_nem_aceitar_resposta_velha() {
+    let mut app = App::novo(1_766_600_000_000);
+    app.n.bater();
+    let primeira = app.fichas();
+    assert_eq!(primeira.iter().map(|x| x.0).collect::<Vec<_>>(), [0, 1, 2, 3]);
+    app.passar(19_999);
+    app.n.bater();
+    assert!(app.fichas().is_empty());
+    app.n.consulta(0, primeira[0].1, None);
+    app.passar(1);
+    app.n.bater();
+    let segunda = app.fichas();
+    assert_eq!(segunda.iter().map(|x| x.0).collect::<Vec<_>>(), [0], "quem não respondeu não recebe outra consulta");
+    // A página da conta 2 foi trocada: a resposta da antiga é ignorada e a nova pode ser consultada.
+    app.n.pagina_comecou(1);
+    app.n.consulta(1, primeira[1].1, Some(&pagina(json!({})).to_string()));
+    assert_eq!(app.jogo(1), Value::Null);
+    app.passar(20_000);
+    app.n.bater();
+    assert!(app.fichas().iter().any(|x| x.0 == 1));
+    // Respostas que não são de uma página do jogo não viram leitura.
+    for ruim in ["", "null", "[]", "{}", r#"{"inGame":"sim"}"#, &format!("{{\"inGame\":true,\"x\":\"{}\"}}", "a".repeat(1_000_001))] {
+        app.sonda(3, None);
+        app.n.comando(Tela::Trilho, "open-section", Some(&json!("summary"))).unwrap();
+        for (i, ficha) in app.fichas() {
+            app.n.consulta(i, ficha, Some(ruim));
+        }
+        assert_eq!(app.jogo(3), Value::Null, "{}", &ruim[..ruim.len().min(40)]);
+    }
+}
+
+/// Ler nunca pede para a janela clicar, recarregar, abrir ou trocar nada, mesmo com o jogo caído.
+#[test]
+fn ler_nao_age() {
+    let mut app = App::novo(1_766_600_000_000);
+    app.rede(0, "Network.webSocketCreated", json!({ "requestId": "a", "url": "wss://pokeidle.io/ws" }));
+    app.quadro(0, json!({ "t": "welcome", "estado": { "huntSlug": "rota-1", "torre": { "andar": 3 } } }));
+    app.rede(0, "Network.webSocketClosed", json!({ "requestId": "a" }));
+    let mut vistos = Vec::new();
+    for passo in 0..400 {
+        app.passar(20_000);
+        app.n.bater();
+        for e in app.n.tomar_efeitos() {
+            if let Efeito::Consultar { conta, ficha } = e {
+                app.n.consulta(conta, ficha, Some(&pagina(json!({ "taken": passo % 7 == 0, "vote": passo % 5 == 0 })).to_string()));
+            } else {
+                vistos.push(e);
+            }
+        }
+    }
+    assert!(vistos.iter().all(|e| matches!(e, Efeito::Publicar | Efeito::Organizar)), "{vistos:?}");
+    assert!(app.n.estado()["game"]["recent"].as_array().unwrap().len() <= 150);
+}
+
+#[test]
+fn so_o_endereco_do_jogo_e_lido() {
+    for u in ["https://pokeidle.io/", "wss://pokeidle.io/ws", "https://beta.pokeidle.io/x"] {
+        assert!(do_jogo(u), "{u}");
+    }
+    for u in ["", "about:blank", "http://pokeidle.io/", "ws://pokeidle.io/", "https://accounts.google.com/", "https://pokeidle.io.evil.com/", "https://evilpokeidle.io/", "https://evil.com/?pokeidle.io",
+        "https://pokeidle.io@evil.com/", "http://tauri.localhost/index.html"] {
+        assert!(!do_jogo(u), "{u}");
+    }
+}
+
+#[test]
+fn voto_lido_da_pagina_guarda_so_a_hora() {
+    let mut app = App::novo(1_766_600_000_000);
+    let voto = |a: &App| a.n.estado()["accounts"][0]["daily"]["vote"].clone();
+    app.sonda(0, Some(&pagina(json!({ "vote": true }))));
+    assert_eq!(voto(&app), "pendente");
+    // Sair para o login, ou recarregar, faz o botão sumir: isso não é um voto.
+    app.sonda(0, Some(&json!({ "inGame": false, "vote": false })));
+    app.sonda(0, Some(&pagina(json!({}))));
+    assert_eq!(voto(&app), "desconhecido");
+    app.sonda(0, Some(&pagina(json!({ "vote": true }))));
+    app.n.pagina_comecou(0);
+    app.sonda(0, Some(&pagina(json!({}))));
+    assert_eq!(voto(&app), "desconhecido");
+    app.sonda(0, Some(&pagina(json!({ "vote": true }))));
+    app.sonda(0, Some(&pagina(json!({}))));
+    assert_eq!(voto(&app), "feito");
+    let salvo: Value = serde_json::from_str(&std::fs::read_to_string(app.pasta.join("preferences.json")).unwrap()).unwrap();
+    assert_eq!(salvo["votedAt"], json!([1_766_600_000_000u64, 0, 0, 0]));
+    app.passar(24 * 3_600_000);
+    assert_eq!(voto(&app), "desconhecido");
+}
+
+#[test]
+fn leitura_que_nao_liga_fica_no_registro() {
+    let mut app = App::novo(1_766_600_000_000);
+    app.n.leitura_ligada(3, Err("código 0x1".into()));
+    let log = app.n.comando(Tela::Principal, "log-read", None).unwrap();
+    assert!(log.as_str().unwrap().contains("Conta 04: a leitura do jogo não ligou (código 0x1)"), "{log}");
+    app.sonda(3, Some(&pagina(json!({}))));
+    assert_eq!(app.jogo(3)["watching"], false);
+}

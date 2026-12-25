@@ -465,7 +465,7 @@ pub fn formatar_duracao(ms: Option<f64>) -> String {
 }
 
 /// Cada leitor confirmado devolve `{ativo, itens:[{id,qtd}]}`; qualquer outra coisa é recusada.
-pub type Leitor = Box<dyn Fn(&Js, &Js) -> Js>;
+pub type Leitor = Box<dyn Fn(&Js, &Js) -> Js + Send>;
 
 /// Leitores por grupo, indexados por `Chave as usize`.
 #[derive(Default)]

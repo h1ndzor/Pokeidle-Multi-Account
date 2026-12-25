@@ -11,7 +11,7 @@ use lives::lives_runner::LivesRunner;
 use lives::twitch_farm::TwitchFarm;
 use regras::{objectives, pulse};
 use serde_json::{json, Value};
-use util::{light_mode, performance_profiles, schedule};
+use util::{format, light_mode, performance_profiles, schedule};
 
 const KICK_PORTA: u16 = 38617;
 
@@ -30,9 +30,8 @@ fn saude(c: &Conta) -> Value {
     json!({ "problem": e.problem, "message": e.message, "attempts": e.attempts, "nextRetry": e.next_retry })
 }
 
-fn pulso(c: &Conta) -> &'static str {
-    // Sem leitura do jogo nesta etapa: a conta fica "aguardando", ou com problema se a página falhou.
-    if c.saude.estado().problem { "problem" } else { pulse::pulse_of(None) }
+fn pulso(c: &Conta, jogo: &Value) -> &'static str {
+    if c.saude.estado().problem { "problem" } else { pulse::pulse_of(Some(jogo)) }
 }
 
 impl Nucleo {
@@ -50,6 +49,23 @@ impl Nucleo {
             "watch": vigia, "bonus": null, "firefox": false })
     }
 
+    /// O que se lê do jogo na conta; nulo com a conta desligada ou antes da primeira leitura.
+    fn jogo(&self, i: usize) -> Value {
+        let c = &self.contas[i];
+        if c.aberta { c.leitura.na_tela(self.vigiando[i], self.mundo.agora()) } else { Value::Null }
+    }
+
+    /// Voto do dia: 24 h desde o último. O Passe e a Torre dependem das automações da etapa 7.
+    fn voto(&self, i: usize) -> &'static str {
+        let c = &self.contas[i];
+        let passou = self.mundo.agora() - self.config["votedAt"][i].as_f64().filter(|t| *t > 0.0).unwrap_or(f64::NEG_INFINITY);
+        match () {
+            _ if c.aberta && c.leitura.voto_disponivel() => "pendente",
+            _ if passou < 24.0 * 3_600_000.0 => "feito",
+            _ => "desconhecido",
+        }
+    }
+
     fn conta_na_tela(&self, i: usize) -> Value {
         let (c, f) = (&self.contas[i], &self.config);
         let mut v = json!({
@@ -58,7 +74,7 @@ impl Nucleo {
             "zoomMode": if self.selecionada.is_none() { "grid" } else { "ampliada" }, "status": c.situacao, "linkStatus": c.aviso, "browser": "default",
             "sniper": { "enabled": f["sniper"]["enabled"][i], "loaded": false }, "hunt": { "enabled": f["hunt"]["enabled"][i], "loaded": false },
             "autoHunt": { "enabled": false }, "autoHuntV2": null, "ultra": "unknown", "passe": "unknown", "passeAuto": false, "passeRemind": false,
-            "daily": { "vote": "desconhecido", "votedAt": f["votedAt"][i], "passe": "desconhecido", "torre": "desconhecida" }, "game": null,
+            "daily": { "vote": self.voto(i), "votedAt": f["votedAt"][i], "passe": "desconhecido", "torre": "desconhecida" }, "game": self.jogo(i),
             "torreAuto": { "enabled": false, "alvo": f["torreAuto"]["alvo"][i], "hour": f["torreAuto"]["hour"][i], "remind": false,
                 "remindHour": f["torreAuto"]["remindHour"][i], "status": NAO_DISPONIVEL },
             "alerts": { "windows": false, "remote": false }, "torreEscolha": { "enabled": false, "status": "" }, "torre": { "enabled": false, "status": "" },
@@ -79,7 +95,7 @@ impl Nucleo {
         silencio["active"] = false.into();
         let desligados = |v: &Value| Value::Object(v.as_object().into_iter().flatten().map(|(k, _)| (k.clone(), false.into())).collect());
         let diarias: Vec<Value> = (0..CONTAS)
-            .map(|i| json!({ "enabled": self.contas[i].aberta, "inMode": i < self.quantas(), "daily": { "vote": "desconhecido", "passe": "desconhecido", "torre": "desconhecida" } }))
+            .map(|i| json!({ "enabled": self.contas[i].aberta, "inMode": i < self.quantas(), "daily": { "vote": self.voto(i), "passe": "desconhecido", "torre": "desconhecida" } }))
             .collect();
         json!({
             "mobileAccess": { "available": false, "enabled": false }, "estritoSites": true, "setupOpen": self.assistente, "shortcuts": c["shortcuts"],
@@ -98,7 +114,7 @@ impl Nucleo {
             "alertRules": [], "periodSummary": { "daily": false, "weekly": false, "hour": c["periodSummary"]["hour"] },
             "remote": { "channel": "off", "hasSecret": false, "chat": "", "types": desligados(&c["remote"]["types"]), "status": { "ok": null, "text": "", "at": 0 } },
             "rareLines": [], "memory": memoria,
-            "game": { "lives": [], "livesKnown": false, "recent": [], "recentKick": [], "nextDaily": numero(monitor::monitor::next_daily(18.0, agora)) },
+            "game": { "lives": [], "livesKnown": false, "recent": self.recentes, "recentKick": [], "nextDaily": numero(monitor::monitor::next_daily(18.0, agora)) },
             "usage": null, "update": { "phase": "disabled", "version": versao, "channel": "stable", "nextVersion": "", "percent": 0, "message": NAO_DISPONIVEL, "waiting": false },
             "url": c["url"], "selected": self.selecionada, "page": self.pagina, "addressOpen": self.pagina != "contas", "headerHidden": self.barra_oculta,
             "browsers": [], "accounts": (0..CONTAS).map(|i| self.conta_na_tela(i)).collect::<Vec<_>>(),
@@ -114,13 +130,16 @@ impl Nucleo {
                 .ordem()
                 .into_iter()
                 .filter(|&x| !recolhida && x != i && self.contas[x].aberta)
-                .map(|x| json!({ "id": x, "name": nome(x), "pulse": pulso(&self.contas[x]), "xpH": null }))
+                .map(|x| {
+                    let jogo = self.jogo(x);
+                    json!({ "id": x, "name": nome(x), "pulse": pulso(&self.contas[x], &jogo), "xpH": jogo["summary"]["xpH"] })
+                })
                 .collect();
             return json!({ "appearance": aparencia, "column": { "collapsed": recolhida, "rows": outras, "shortcut": self.config["shortcuts"]["collapse"] } });
         }
         let mostra = self.selecionada.is_none() && self.plano_leve().1.contains(&i);
         let cartoes: Vec<Value> = mostra
-            .then(|| light_mode::card_of(&json!({ "id": i, "name": nome(i), "color": self.config["colors"][i], "state": null })))
+            .then(|| light_mode::card_of(&json!({ "id": i, "name": nome(i), "color": self.config["colors"][i], "state": self.jogo(i) })))
             .into_iter()
             .collect();
         json!({ "appearance": aparencia, "cards": cartoes })
@@ -137,7 +156,11 @@ impl Nucleo {
                     .ordem()
                     .into_iter()
                     .filter(|&i| self.contas[i].aberta)
-                    .map(|i| json!({ "id": i, "name": self.config["names"][i], "pulse": pulso(&self.contas[i]), "xpText": "—" }))
+                    .map(|i| {
+                        let jogo = self.jogo(i);
+                        let xp = &jogo["summary"]["xpH"];
+                        json!({ "id": i, "name": self.config["names"][i], "pulse": pulso(&self.contas[i], &jogo), "xpText": if xp.is_null() { "—".into() } else { format::compact(xp) } })
+                    })
                     .collect();
                 let ativo = match self.pagina {
                     "contas" => "accounts",

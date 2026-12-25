@@ -5,6 +5,7 @@ use crate::catalogo::{self, NAO_DISPONIVEL};
 use crate::config;
 use crate::disco::Disco;
 use crate::js::{conta, numero, sim};
+use crate::leitura::{self, Acontecimento, Leitura};
 use crate::preferencias_app::Preferencias;
 use crate::telas::Tela;
 use registro::app_log::{local_stamp, Opcoes, Registro};
@@ -12,6 +13,7 @@ use registro::js::{comprimento, trim, Js};
 use regras::account_health::{Ctx, Saude, TimerAcao};
 use regras::{command_guard, objectives, url_policy};
 use serde_json::{json, Value};
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use util::{appearance, ui_layout};
 
@@ -19,6 +21,8 @@ pub const CONTAS: usize = 4;
 const LINHAS_DO_REGISTRO: f64 = 150.0;
 const INVALIDO: &str = "Comando inválido";
 const CARREGANDO: &str = "Carregando…";
+/// Avisos guardados na lista de Atividade.
+const RECENTES: usize = 150;
 
 /// O que a janela deve fazer depois de um pedido ou aviso.
 #[derive(Debug, Clone, PartialEq)]
@@ -34,6 +38,8 @@ pub enum Efeito {
     Recarregar { conta: usize, sem_cache: bool },
     Som { conta: usize, mudo: bool },
     Zoom { conta: usize, fator: f64 },
+    /// Ler a página da conta com [`leitura::SONDA`] e devolver o resultado com a mesma ficha.
+    Consultar { conta: usize, ficha: u64 },
     FocarConta(usize),
     FocarTela(Tela),
     /// Trazer a janela para a frente.
@@ -45,6 +51,8 @@ pub enum Efeito {
 pub trait Mundo: Send {
     /// Milissegundos desde 1970.
     fn agora(&self) -> f64;
+    /// Milissegundos de um relógio que nunca volta nem salta (`performance.now()`).
+    fn mono(&self) -> f64;
     /// Minutos a leste de UTC (Brasília: -180).
     fn fuso(&self) -> i32;
     /// `n` bytes sorteados, em hexadecimal.
@@ -62,6 +70,8 @@ pub struct Conta {
     /// As travas não ligaram e o jogo não foi aberto.
     sem_protecao: bool,
     pub saude: Saude,
+    /// O que se sabe do jogo. Some quando a conta é desligada.
+    pub(crate) leitura: Leitura,
 }
 
 /// Pedido de seção para a tela: ela só abre a seção quando o número cresce.
@@ -85,6 +95,12 @@ pub struct Nucleo {
     pub(crate) motor: String,
     pub(crate) tamanho: (f64, f64),
     pub(crate) mundo: Box<dyn Mundo>,
+    /// A leitura das mensagens do jogo está ligada na página da conta.
+    pub(crate) vigiando: [bool; CONTAS],
+    /// Últimos avisos, do mais novo para o mais velho.
+    pub(crate) recentes: VecDeque<Value>,
+    ultima_consulta: Option<f64>,
+    fichas: u64,
     preferencias: Preferencias,
     registro: Registro<Disco>,
     avisos: Avisos,
@@ -161,6 +177,10 @@ impl Nucleo {
             motor: String::new(),
             tamanho: (0.0, 0.0),
             mundo,
+            vigiando: [false; CONTAS],
+            recentes: VecDeque::new(),
+            ultima_consulta: None,
+            fichas: 0,
             preferencias: aberta.preferencias,
             registro,
             avisos: Avisos::default(),
@@ -287,6 +307,7 @@ impl Nucleo {
     pub fn pagina_comecou(&mut self, i: usize) {
         if self.contas[i].aberta {
             self.contas[i].situacao = CARREGANDO.into();
+            self.contas[i].leitura.pagina_nova();
             self.pedir(Efeito::Publicar);
         }
     }
@@ -386,6 +407,72 @@ impl Nucleo {
         self.pedir(Efeito::Publicar);
     }
 
+    // ---- leitura do jogo ----
+
+    /// A leitura das mensagens ligou, ou não, na página da conta. Sem ela o jogo abre igual, só sem parte dos números.
+    pub fn leitura_ligada(&mut self, i: usize, r: Result<(), String>) {
+        self.vigiando[i] = r.is_ok();
+        if let Err(e) = r {
+            self.anotar("aviso", "vigia", &format!("Conta {:02}: a leitura do jogo não ligou ({e})", i + 1));
+        }
+        self.pedir(Efeito::Publicar);
+    }
+
+    /// Mensagem de rede da página de uma conta. Chegam muitas: a tela só muda na próxima consulta, como no app atual.
+    pub fn rede(&mut self, i: usize, metodo: &str, dados: &str) {
+        if self.contas[i].aberta {
+            let (agora, mono) = (self.mundo.agora(), self.mundo.mono());
+            let novos = self.contas[i].leitura.rede(metodo, dados, agora, mono);
+            self.contas[i].leitura.tomar_gravacoes();
+            self.lembrar(i, novos);
+        }
+    }
+
+    /// Passaram 20 s: consulta todas as contas. Chamado cerca de uma vez por segundo.
+    pub fn bater(&mut self) {
+        let agora = self.mundo.mono();
+        if self.ultima_consulta.is_none_or(|t| agora - t >= leitura::CONSULTA_MS) {
+            self.consultar_todas();
+        }
+    }
+
+    fn consultar_todas(&mut self) {
+        self.ultima_consulta = Some(self.mundo.mono());
+        for i in 0..CONTAS {
+            self.fichas += 1;
+            if self.contas[i].aberta && self.contas[i].leitura.consultar(self.fichas) {
+                self.pedir(Efeito::Consultar { conta: i, ficha: self.fichas });
+            }
+        }
+    }
+
+    /// Resposta de [`Efeito::Consultar`]; None = a página não respondeu.
+    pub fn consulta(&mut self, i: usize, ficha: u64, texto: Option<&str>) {
+        let agora = self.mundo.agora();
+        if let Some(novos) = self.contas[i].leitura.resposta(ficha, texto, agora) {
+            self.lembrar(i, novos);
+            if self.contas[i].leitura.tomar_voto() {
+                // A pessoa votou no site: só a hora é guardada, nas preferências desta versão. Falha já vai para o registro.
+                let _ = self.mudar(|c| c["votedAt"][i] = numero(agora));
+            }
+            self.pedir(Efeito::Publicar);
+        }
+    }
+
+    /// Conexões do jogo que abriram e fecharam na conta, para a conferência automática.
+    pub fn conexoes(&self, i: usize) -> (u64, u64) {
+        self.contas[i].leitura.conexoes()
+    }
+
+    /// Guarda na lista de Atividade. Notificação do Windows e celular são da etapa 3.
+    fn lembrar(&mut self, i: usize, novos: Vec<Acontecimento>) {
+        let agora = self.mundo.agora();
+        for a in novos {
+            self.recentes.push_front(leitura::item(agora, i, a));
+        }
+        self.recentes.truncate(RECENTES);
+    }
+
     // ---- pedidos das telas ----
 
     pub(crate) fn quantas(&self) -> usize {
@@ -445,6 +532,7 @@ impl Nucleo {
         self.pagina = pagina_da_secao(secao);
         let serie = self.pedido_secao.as_ref().map_or(0, |p| p.serie) + 1;
         self.pedido_secao = Some(PedidoDeSecao { secao: secao.into(), serie });
+        self.consultar_todas(); // Quem abre um painel vê números de agora.
     }
 
     /// Muda a conta ampliada (None = grade). O zoom muda junto: cada modo tem o seu.

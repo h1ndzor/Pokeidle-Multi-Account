@@ -11,6 +11,9 @@ impl Mundo for Agora {
     fn agora(&self) -> f64 {
         std::time::UNIX_EPOCH.elapsed().map_or(0.0, |d| d.as_millis() as f64)
     }
+    fn mono(&self) -> f64 {
+        self.agora()
+    }
     fn fuso(&self) -> i32 {
         -180
     }
