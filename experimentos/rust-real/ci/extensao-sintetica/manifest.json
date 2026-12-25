@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "PokeIdle Teste Real Sintetica",
+  "version": "0.0.1",
+  "description": "Extensão sintética do autoteste: tenta abrir janelas e abas, que o app precisa barrar. Só usa endereços .invalid.",
+  "permissions": ["storage"],
+  "background": { "service_worker": "sw.js" }
+}

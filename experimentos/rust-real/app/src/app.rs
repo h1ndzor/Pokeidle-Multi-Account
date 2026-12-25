@@ -1,10 +1,10 @@
 //! Janela, menu, contas e extensões.
 use crate::navegador::{self, Avisos, Contagem};
-use crate::sistema::{self, Dona};
+use crate::sistema::{self, Abertura, Dona};
 use crate::{autoteste, teste};
+use nucleo_real::bloqueios::{self, Bloqueados, Vigia};
 use nucleo_real::extensao::{self, Qual};
 use nucleo_real::navegacao::{self, Politica, JOGO};
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -24,6 +24,9 @@ const SOBRE: &str = "Este é um programa de TESTE. Ele não substitui o PokeIdle
   porém, fazem o que VOCÊ configurar nelas: não crie regras de compra só para testar.\n\n\
   Antes de entrar nas contas, feche o PokeIdle Multi: a mesma conta aberta em dois lugares pode derrubar uma delas.";
 
+// O fechamento normal leva até uns 13 s (navegador.rs e fechar()); a segunda abertura espera um pouco mais.
+const PRAZO_DA_TRAVA: Duration = Duration::from_secs(20);
+
 pub enum Pedido {
   Menu(String),
   AbrirAqui(usize, String),
@@ -35,7 +38,7 @@ pub struct Conta {
   pub politica: Arc<Mutex<Politica>>,
   pub contagem: Arc<Contagem>,
   pub quedas: AtomicU64,
-  pub bloqueados: Mutex<BTreeMap<String, u64>>,
+  pub bloqueados: Mutex<Bloqueados>,
   pub extensoes: Mutex<Vec<String>>,
   pub pronta: AtomicBool,
 }
@@ -57,6 +60,9 @@ impl Contexto {
   pub fn dona(&self) -> Dona {
     Dona(self.janela.hwnd().map(|h| h.0 as isize).unwrap_or(0))
   }
+  fn bloqueados(&self) -> Vec<Bloqueados> {
+    self.contas.iter().map(|c| c.bloqueados.lock().map(|b| b.clone()).unwrap_or_default()).collect()
+  }
   fn pasta_extensao(&self, q: Qual) -> PathBuf {
     self.base.join("extensoes").join(q.pasta())
   }
@@ -66,14 +72,13 @@ impl Contexto {
 struct AvisosDaConta {
   i: usize,
   contas: Arc<Vec<Conta>>,
-  pedidos: Option<Sender<Pedido>>, // None na janela do painel: só registra bloqueios.
+  pedidos: Option<Sender<Pedido>>, // None na janela do painel.
+  app: AppHandle,
 }
 impl Avisos for AvisosDaConta {
   fn bloqueou(&self, site: String) {
     if let Ok(mut b) = self.contas[self.i].bloqueados.lock() {
-      if b.len() < 50 || b.contains_key(&site) {
-        *b.entry(site).or_default() += 1;
-      }
+      bloqueios::registrar(&mut b, site); // vigiar() mostra em até 1 segundo.
     }
   }
   fn abrir_aqui(&self, endereco: String) {
@@ -88,6 +93,13 @@ impl Avisos for AvisosDaConta {
   }
   fn caiu(&self) {
     self.contas[self.i].quedas.fetch_add(1, Ordering::Relaxed);
+  }
+  fn pediu_para_fechar(&self) {
+    // A conta ignora (sistema::proteger_quadro). O painel fecha inteiro, em vez de sobrar uma janela vazia.
+    if self.pedidos.is_none() {
+      let (app, nome) = (self.app.clone(), format!("painel-{}", self.i));
+      std::thread::spawn(move || app.get_webview_window(&nome).map(|j| j.destroy()));
+    }
   }
 }
 
@@ -108,6 +120,9 @@ macro_rules! configurar {
       .data_directory($base.join("navegador"))
       .profile_identifier(perfil)
       .devtools(false)
+      // Sem isto o Tauri toma o arrastar-e-soltar e a página não consegue arrastar os próprios itens. Soltar um
+      // arquivo ou link na janela vira navegação, e as travas recusam o que não for jogo ou login.
+      .disable_drag_drop_handler()
       // Mesma regra das travas de navegador.rs. O Tauri sempre registra um ouvinte de navegação que grava
       // "pode" ou "não pode"; com a mesma regra nos dois, a ordem entre eles não muda o resultado.
       .on_navigation(move |u| politica.lock().is_ok_and(|p| navegacao::permite(&p, u.as_str())))
@@ -143,7 +158,9 @@ fn menu(app: &tauri::App) -> tauri::Result<Menu<tauri::Wry>> {
     .text("memoria", "Medir a memória agora")
     .text("relatorios", "Abrir a pasta dos relatórios")
     .build()?;
-  let ajuda = SubmenuBuilder::new(app, "Ajuda").text("sobre", "O que este teste faz").text("dados", "Abrir a pasta de dados do teste").build()?;
+  let ajuda = SubmenuBuilder::new(app, "Ajuda").text("sobre", "O que este teste faz")
+    .text("bloqueados", "Ver sites bloqueados")
+    .text("dados", "Abrir a pasta de dados do teste (tem os seus logins: não envie)").build()?;
   MenuBuilder::new(app).items(&[&contas.build()?, &extensoes, &testes, &ajuda]).build()
 }
 
@@ -195,9 +212,12 @@ fn garantir_extensao(ctx: &Contexto, i: usize, q: Qual) -> Result<(), String> {
 fn preparar_conta(ctx: &Contexto, i: usize, pedidos: &Sender<Pedido>) -> Vec<String> {
   let mut problemas = Vec::new();
   let (conta, wv) = (&ctx.contas[i], &ctx.webviews[i]);
-  let avisos = Arc::new(AvisosDaConta { i, contas: ctx.contas.clone(), pedidos: Some(pedidos.clone()) });
+  let avisos = Arc::new(AvisosDaConta { i, contas: ctx.contas.clone(), pedidos: Some(pedidos.clone()), app: ctx.app.clone() });
   if let Err(e) = navegador::proteger(wv, conta.politica.clone(), avisos) {
     return vec![format!("Conta {}: não abri o jogo porque as proteções não ligaram ({e}). Atualize o Windows e o WebView2.", i + 1)];
+  }
+  if let Err(e) = navegador::impedir_fechamento(wv) {
+    problemas.push(format!("Conta {}: se a página pedir para fechar, a conta some até você reabrir o programa ({e}).", i + 1));
   }
   if let Err(e) = navegador::contar_mensagens(wv, conta.contagem.clone()) {
     problemas.push(format!("Conta {}: a contagem de mensagens não ligou ({e}); o teste escondido não vai conseguir avaliar.", i + 1));
@@ -238,6 +258,18 @@ fn importar_extensao(ctx: &Contexto, q: Qual) -> Result<Option<String>, String> 
   let origem = extensao::achar(&escolhida, q)?;
   let preparada = extensao::preparar(&origem, &ctx.pasta_extensao(q), q)?;
   let versao = preparada.manifesto.versao.clone();
+  // O que aparece aqui é lido da cópia já conferida, a mesma que será instalada.
+  let pergunta = format!(
+    "Confira antes de instalar nas 4 contas deste teste.\n\n{}\n\nPasta: {}\n\n\
+     A extensão terá esses poderes sobre as contas logadas aqui. Só continue se esta é a pasta do SEU navegador, \
+     nunca uma baixada da internet.\n\nInstalar?",
+    preparada.manifesto.resumo(),
+    origem.display()
+  );
+  if !sistema::confirmar_com_cuidado(ctx.dona(), &pergunta) {
+    preparada.desistir();
+    return Ok(Some("Nada foi instalado.".into()));
+  }
   // Tira a versão antiga das contas antes de trocar os arquivos. Se algo falhar, a antiga volta logo abaixo.
   let troca = tirar_das_contas(ctx, &[q]).and_then(|_| preparada.trocar());
   let mut falhas: Vec<String> = troca.err().into_iter().collect();
@@ -296,7 +328,7 @@ pub fn abrir_painel(ctx: &Contexto, i: usize, id: &str, pagina: &str) -> Result<
   let politica = Arc::new(Mutex::new(Politica::Painel(id.into())));
   let j = configurar!(b, ctx.base, i, politica.clone()).build().map_err(|_| "a janela do painel não abriu".to_string())?;
   let endereco = format!("chrome-extension://{id}/{pagina}");
-  let avisos = Arc::new(AvisosDaConta { i, contas: ctx.contas.clone(), pedidos: None });
+  let avisos = Arc::new(AvisosDaConta { i, contas: ctx.contas.clone(), pedidos: None, app: ctx.app.clone() });
   let r = navegador::proteger(&j, politica, avisos)
     .and_then(|_| tauri::Url::parse(&endereco).map_err(|_| "endereço do painel inválido".to_string()))
     .and_then(|u| j.navigate(u).map_err(|_| "o painel não carregou".to_string()));
@@ -352,6 +384,7 @@ fn atender_menu(ctx: &Arc<Contexto>, id: &str) {
       Some(format!("Memória do teste inteiro (programa + navegador embutido + 4 contas):\n\n{}\n\n\"Em uso\" é o número parecido com o da coluna Memória do Gerenciador de Tarefas.", m.texto()))
     })),
     ("relatorios", ..) => sistema::abrir_no_explorador(&teste::pasta_dos_relatorios(ctx)),
+    ("bloqueados", ..) => sistema::avisar(dona, &bloqueios::lista(&ctx.bloqueados())),
     ("sobre", ..) => sistema::avisar(dona, SOBRE),
     ("dados", ..) => sistema::abrir_no_explorador(&ctx.base),
     _ => {}
@@ -383,27 +416,51 @@ fn trabalhar(ctx: Arc<Contexto>, pedidos: Sender<Pedido>, fila: Receiver<Pedido>
   }
 }
 
-/// Título com o ritmo de cada conta, e volta da janela quando o programa é aberto de novo.
-fn vigiar(ctx: Arc<Contexto>) {
+/// A cada segundo: mostra bloqueios novos (título e aviso), atualiza o ritmo de cada conta e traz a janela de
+/// volta quando o programa é aberto de novo.
+fn vigiar(ctx: Arc<Contexto>, com_avisos: bool) {
   let marca = ctx.base.join("mostrar");
   let mut antes = [0u64; CONTAS];
+  let mut ritmo = String::from("abrindo as contas");
+  let mut titulo = String::new();
+  let mut vigia = Vigia::default();
+  let na_tela = Arc::new(AtomicBool::new(false));
   let mut segundo = 0u64;
-  loop {
+  while !ctx.fechando.load(Ordering::SeqCst) {
     std::thread::sleep(Duration::from_secs(1));
     segundo += 1;
-    if marca.exists() {
-      let _ = std::fs::remove_file(&marca);
-      let _ = ctx.janela.show().and_then(|_| ctx.janela.unminimize()).and_then(|_| ctx.janela.set_focus());
+    if marca.exists() && !ctx.fechando.load(Ordering::SeqCst) {
+      let apareceu = ctx.janela.show().and_then(|_| ctx.janela.unminimize()).and_then(|_| ctx.janela.set_focus()).is_ok();
+      // Fechando, a marca fica: é assim que a segunda abertura sabe que precisa esperar.
+      if apareceu && !ctx.fechando.load(Ordering::SeqCst) {
+        let _ = std::fs::remove_file(&marca);
+      }
     }
-    if segundo % 10 == 0 {
-      let ritmo: Vec<String> = (0..CONTAS)
+    if segundo.is_multiple_of(10) {
+      let partes: Vec<String> = (0..CONTAS)
         .map(|i| {
           let agora = ctx.contas[i].contagem.recebidas.load(Ordering::Relaxed);
           let n = agora - std::mem::replace(&mut antes[i], agora);
           format!("Conta {}: {}", i + 1, if n == 0 { "sem mensagens".into() } else { format!("{n} msg/10s") })
         })
         .collect();
-      let _ = ctx.janela.set_title(&format!("TESTE em Rust | {}", ritmo.join(" | ")));
+      ritmo = partes.join(" | ");
+    }
+    vigia.olhar(ctx.bloqueados());
+    let novo = vigia.titulo(&ritmo);
+    if novo != titulo && ctx.janela.set_title(&novo).is_ok() {
+      titulo = novo;
+    }
+    // Um aviso por vez, e nunca durante o teste escondido: os pendentes esperam.
+    if com_avisos && !ctx.testando.load(Ordering::SeqCst) && !na_tela.load(Ordering::SeqCst) {
+      if let Some(texto) = vigia.aviso() {
+        na_tela.store(true, Ordering::SeqCst);
+        let (dona, na_tela) = (ctx.dona(), na_tela.clone());
+        std::thread::spawn(move || {
+          sistema::alertar(dona, &texto);
+          na_tela.store(false, Ordering::SeqCst);
+        });
+      }
     }
   }
 }
@@ -413,6 +470,7 @@ pub fn fechar(ctx: &Contexto) {
   if ctx.fechando.swap(true, Ordering::SeqCst) {
     return;
   }
+  sistema::liberar_quadros();
   let espera = navegador::processo_do_navegador(&ctx.webviews[0]).ok().and_then(sistema::Espera::de);
   for j in ctx.app.webview_windows().values() {
     let _ = j.destroy();
@@ -461,19 +519,29 @@ pub fn rodar() {
     std::env::remove_var(format!("WEBVIEW2_{v}"));
   }
   let auto = autoteste::pedido();
+  if let Some(saida) = autoteste::segunda_abertura() {
+    return autoteste::rodar_segunda(&saida, PRAZO_DA_TRAVA);
+  }
   let base = match (&auto, std::env::var_os("LOCALAPPDATA")) {
     (Some(a), _) => a.saida.join("dados"),
     (None, Some(p)) => PathBuf::from(p).join("PokeIdleMultiTesteRust"),
     (None, None) => return sistema::alertar(Dona(0), "Não achei a pasta de dados do Windows (LOCALAPPDATA)."),
   };
-  if auto.is_none() && !sistema::sou_o_unico() {
-    // Já está aberto (talvez escondido pelo teste): pede para o outro aparecer.
-    let _ = std::fs::write(base.join("mostrar"), "");
-    return;
-  }
   let primeira_vez = !base.join("navegador").exists();
   if std::fs::create_dir_all(&base).is_err() {
     return sistema::alertar(Dona(0), "Não consegui criar a pasta de dados do teste.");
+  }
+  let trava = if auto.is_some() { autoteste::TRAVA } else { "Local\\PokeIdleMultiTesteRust" };
+  match sistema::abrir_ou_mostrar(trava, &base.join("mostrar"), PRAZO_DA_TRAVA) {
+    Abertura::Livre => {}
+    Abertura::Mostrada => return,
+    Abertura::Presa => {
+      if auto.is_none() {
+        sistema::alertar(Dona(0), "O programa de teste já está aberto, mas não respondeu. Ele pode estar terminando de fechar.\n\n\
+          Espere 1 minuto e abra de novo. Se continuar assim, reinicie o computador. Os seus logins não se perdem por causa deste aviso.");
+      }
+      return;
+    }
   }
   let _ = std::fs::remove_file(base.join("mostrar"));
 
@@ -521,11 +589,11 @@ pub fn rodar() {
           organizar(&c);
         }
       });
+      let (c, com_avisos) = (ctx.clone(), auto.is_none());
+      std::thread::spawn(move || vigiar(c, com_avisos));
       match auto {
         Some(a) => drop(std::thread::spawn(move || autoteste::rodar(&ctx, &a, |i| preparar_conta(&ctx, i, &de_dentro), liberar_politica))),
         None => {
-          let c = ctx.clone();
-          std::thread::spawn(move || vigiar(c));
           std::thread::spawn(move || trabalhar(ctx, de_dentro, fila, primeira_vez));
         }
       }

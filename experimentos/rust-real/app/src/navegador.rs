@@ -18,10 +18,13 @@ use webview2_com::{
   DownloadStartingEventHandler, LaunchingExternalUriSchemeEventHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler,
   NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler, ProfileAddBrowserExtensionCompletedHandler,
   ProfileGetBrowserExtensionsCompletedHandler, ScreenCaptureStartingEventHandler, ServerCertificateErrorDetectedEventHandler,
+  WindowCloseRequestedEventHandler,
 };
 use windows::core::{Error, IUnknown, Interface, Result as Com, HRESULT, HSTRING, PWSTR};
 
 const PRAZO: Duration = Duration::from_secs(20);
+/// Ao fechar, um navegador travado não pode segurar o programa por muito tempo.
+const PRAZO_AO_FECHAR: Duration = Duration::from_secs(3);
 
 thread_local! {
   // Os receptores do protocolo DevTools precisam ficar vivos até o fim (só na thread principal).
@@ -50,6 +53,8 @@ pub trait Avisos: Send + Sync + 'static {
   fn abrir_aqui(&self, endereco: String);
   fn carregou(&self);
   fn caiu(&self);
+  /// A página pediu window.close().
+  fn pediu_para_fechar(&self);
 }
 
 type Resposta<T> = Sender<Result<T, String>>;
@@ -66,6 +71,10 @@ fn texto(ler: impl FnOnce(*mut PWSTR) -> Com<()>) -> Com<String> {
 
 /// Roda na thread principal e espera a resposta. Nunca chamar da própria thread principal.
 fn pedir<T: Send + 'static>(wv: &impl Nativa, f: impl FnOnce(&PlatformWebview, Resposta<T>) -> Com<()> + Send + 'static) -> Result<T, String> {
+  pedir_em(wv, PRAZO, f)
+}
+
+fn pedir_em<T: Send + 'static>(wv: &impl Nativa, prazo: Duration, f: impl FnOnce(&PlatformWebview, Resposta<T>) -> Com<()> + Send + 'static) -> Result<T, String> {
   let (tx, rx) = mpsc::channel();
   wv.nativa(move |pw| {
     if let Err(e) = f(&pw, tx.clone()) {
@@ -73,7 +82,7 @@ fn pedir<T: Send + 'static>(wv: &impl Nativa, f: impl FnOnce(&PlatformWebview, R
     }
   })
   .map_err(|_| "a página não existe mais".to_string())?;
-  rx.recv_timeout(PRAZO).map_err(|_| "tempo esgotado".to_string())?
+  rx.recv_timeout(prazo).map_err(|_| "tempo esgotado".to_string())?
 }
 
 fn nucleo(pw: &PlatformWebview) -> Com<ICoreWebView2> {
@@ -104,7 +113,7 @@ pub fn proteger(wv: &impl Nativa, politica: Arc<Mutex<Politica>>, avisos: Arc<dy
           let uri = texto(|t| args.Uri(t))?;
           if navegacao::permite(&p(), &uri) {
             args.SetCancel(false)?;
-          } else {
+          } else if uri != "about:blank" {
             a.bloqueou(navegacao::site_para_relatorio(&uri));
           }
           Ok(())
@@ -172,14 +181,33 @@ pub fn proteger(wv: &impl Nativa, politica: Arc<Mutex<Politica>>, avisos: Arc<dy
         })),
         &mut token,
       )?;
+      let a = avisos.clone();
       core.add_ProcessFailed(
         &ProcessFailedEventHandler::create(Box::new(move |_, _| {
-          avisos.caiu();
+          a.caiu();
+          Ok(())
+        })),
+        &mut token,
+      )?;
+      core.add_WindowCloseRequested(
+        &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+          avisos.pediu_para_fechar();
           Ok(())
         })),
         &mut token,
       )?;
     }
+    let _ = tx.send(Ok(()));
+    Ok(())
+  })
+}
+
+/// A conta continua aberta mesmo que a página peça window.close().
+pub fn impedir_fechamento(wv: &impl Nativa) -> Result<(), String> {
+  pedir(wv, |pw, tx| {
+    let mut quadro = Default::default();
+    unsafe { pw.controller().ParentWindow(&mut quadro)? };
+    crate::sistema::proteger_quadro(quadro)?;
     let _ = tx.send(Ok(()));
     Ok(())
   })
@@ -250,7 +278,7 @@ pub fn versao_do_motor(wv: &impl Nativa) -> Result<String, String> {
 }
 
 pub fn processo_do_navegador(wv: &impl Nativa) -> Result<u32, String> {
-  pedir(wv, |pw, tx| {
+  pedir_em(wv, PRAZO_AO_FECHAR, |pw, tx| {
     let mut pid = 0u32;
     unsafe { nucleo(pw)?.BrowserProcessId(&mut pid)? };
     let _ = tx.send(Ok(pid));

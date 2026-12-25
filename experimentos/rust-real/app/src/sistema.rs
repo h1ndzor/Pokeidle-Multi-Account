@@ -2,14 +2,18 @@
 use nucleo_real::medicao::Memoria;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use windows::core::{w, HSTRING};
-use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HWND};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use windows::core::{BOOL, HSTRING};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX, PROCESS_MEMORY_COUNTERS_EX2};
 use windows::Win32::System::SystemInformation::GetLocalTime;
-use windows::Win32::System::Threading::{CreateMutexW, OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE};
+use windows::Win32::System::Threading::{CreateMutexW, GetCurrentThreadId, OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE};
 use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
-use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDOK, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND};
+use windows::Win32::UI::WindowsAndMessaging::{
+  CallNextHookEx, EnumWindows, GetWindowThreadProcessId, IsWindowVisible, MessageBoxW, SetWindowsHookExW, HCBT_DESTROYWND, IDOK, MB_DEFBUTTON2, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, WH_CBT,
+};
 
 const TITULO: &str = "PokeIdle Multi - TESTE em Rust";
 
@@ -32,6 +36,12 @@ pub fn alertar(dona: Dona, texto: &str) {
 
 pub fn confirmar(dona: Dona, texto: &str) -> bool {
   unsafe { MessageBoxW(dona.janela(), &HSTRING::from(texto), &HSTRING::from(TITULO), MB_OKCANCEL | MB_ICONINFORMATION | MB_SETFOREGROUND) == IDOK }
+}
+
+/// Como confirmar(), mas com o Cancelar já marcado: um Enter apressado não aceita.
+pub fn confirmar_com_cuidado(dona: Dona, texto: &str) -> bool {
+  let tipo = MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND;
+  unsafe { MessageBoxW(dona.janela(), &HSTRING::from(texto), &HSTRING::from(TITULO), tipo) == IDOK }
 }
 
 /// Janela do Windows para escolher uma pasta. None = a pessoa cancelou.
@@ -106,14 +116,86 @@ pub fn agora() -> (String, String) {
   )
 }
 
-/// true se este é o único aberto. O Windows solta a marca quando o programa termina.
-pub fn sou_o_unico() -> bool {
-  unsafe {
-    match CreateMutexW(None, false, w!("Local\\PokeIdleMultiTesteRust")) {
-      Ok(_marca) => GetLastError() != ERROR_ALREADY_EXISTS, // HANDLE não fecha sozinho: fica até o fim do processo.
-      Err(_) => false,
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Abertura {
+  /// Ninguém mais está aberto (ou o anterior terminou de fechar): pode abrir.
+  Livre,
+  /// O que já estava aberto recebeu o pedido e apareceu.
+  Mostrada,
+  /// O anterior não soltou a trava nem apareceu.
+  Presa,
+}
+
+/// Um programa por vez. Se já houver outro, pede para ele aparecer (arquivo `marca`, que ele apaga ao atender);
+/// se ele estiver fechando, espera a trava soltar. Chamar na thread principal: a trava é da thread, e o Windows
+/// a solta quando o programa termina, mesmo que ele caia.
+pub fn abrir_ou_mostrar(trava: &str, marca: &Path, prazo: Duration) -> Abertura {
+  let Ok(h) = (unsafe { CreateMutexW(None, false, &HSTRING::from(trava)) }) else { return Abertura::Presa };
+  let pegou = |ms| {
+    let r = unsafe { WaitForSingleObject(h, ms) };
+    r == WAIT_OBJECT_0 || r == WAIT_ABANDONED
+  };
+  if pegou(0) {
+    return Abertura::Livre;
+  }
+  let pediu = std::fs::write(marca, "").is_ok();
+  let fim = Instant::now() + prazo;
+  while Instant::now() < fim {
+    if pegou(250) {
+      return Abertura::Livre;
+    }
+    if pediu && !marca.exists() {
+      return Abertura::Mostrada;
     }
   }
+  let _ = std::fs::remove_file(marca);
+  Abertura::Presa
+}
+
+// Quadros das contas. A página pode pedir window.close(), e o wry responde destruindo o quadro (a conta sumiria até
+// reabrir o programa). O gancho abaixo faz o Windows recusar essa destruição, sem mexer na página do jogo.
+static QUADROS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
+
+unsafe extern "system" fn gancho(codigo: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+  if codigo == HCBT_DESTROYWND as i32 && QUADROS.try_lock().is_ok_and(|q| q.contains(&(w.0 as isize))) {
+    return LRESULT(1);
+  }
+  unsafe { CallNextHookEx(None, codigo, w, l) }
+}
+
+/// Impede que o quadro seja destruído. Chamar na thread dona dele (a principal).
+pub fn proteger_quadro(quadro: HWND) -> windows::core::Result<()> {
+  let Ok(mut q) = QUADROS.lock() else { return Ok(()) };
+  if q.is_empty() {
+    // O gancho vale só para esta thread e fica até o programa terminar.
+    unsafe { SetWindowsHookExW(WH_CBT, Some(gancho), None, GetCurrentThreadId())? };
+  }
+  q.push(quadro.0 as isize);
+  Ok(())
+}
+
+/// Ao fechar o programa, os quadros precisam poder sair.
+pub fn liberar_quadros() {
+  if let Ok(mut q) = QUADROS.lock() {
+    q.iter_mut().for_each(|h| *h = 0);
+  }
+}
+
+/// Janelas visíveis destes processos (o autoteste confere que nenhuma apareceu por fora do app).
+pub fn janelas_visiveis(pids: &HashSet<u32>) -> usize {
+  unsafe extern "system" fn cada(h: HWND, l: LPARAM) -> BOOL {
+    // SAFETY: `l` é o endereço da lista abaixo, viva durante o EnumWindows, que só chama nesta thread.
+    let donos = unsafe { &mut *(l.0 as *mut Vec<u32>) };
+    if unsafe { IsWindowVisible(h) }.as_bool() {
+      let mut pid = 0u32;
+      unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+      donos.push(pid);
+    }
+    true.into()
+  }
+  let mut donos: Vec<u32> = Vec::new();
+  let _ = unsafe { EnumWindows(Some(cada), LPARAM(&raw mut donos as isize)) };
+  donos.iter().filter(|p| pids.contains(p)).count()
 }
 
 /// Processo do navegador, aberto antes de fechar as contas para esperar ele gravar tudo e sair.

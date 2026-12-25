@@ -2,7 +2,9 @@
 // Serve só para o Yuri conferir no Windows o que a prova sintética (../../rust-fase0) não prova:
 // login, extensões reais, funcionamento com a janela escondida e memória.
 //
-// Não há página própria nem comando que a página possa chamar: tudo é menu do Windows. O app só LÊ contagens
+// Não há página própria: tudo é menu do Windows. O Tauri põe a ponte dele (window.__TAURI_INTERNALS__) em toda
+// página, inclusive na do jogo, mas este app não registra comandos nem libera os do Tauri, e todos são recusados
+// (o autoteste da CI confere). O app só LÊ contagens
 // (quantas mensagens de WebSocket passaram), nunca o conteúdo, e nunca clica nem envia nada ao jogo.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 

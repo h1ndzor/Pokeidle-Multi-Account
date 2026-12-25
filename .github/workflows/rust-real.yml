@@ -46,7 +46,7 @@ jobs:
         run: >-
           ./experimentos/rust-real/ci/autoteste.ps1
           -Exe "${{ github.workspace }}/experimentos/rust-real/app/target/release/teste-rust-real.exe"
-          -Extensao "${{ github.workspace }}/experimentos/rust-fase0/extensao/fase0-sintetica"
+          -Extensao "${{ github.workspace }}/experimentos/rust-real/ci/extensao-sintetica"
           -Saida "${{ runner.temp }}\autoteste"
 
       - name: Guardar o resultado da conferência
