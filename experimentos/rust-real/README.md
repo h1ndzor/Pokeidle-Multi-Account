@@ -1,0 +1,104 @@
+# App de teste em Rust (para o Yuri)
+
+Este é um programa **só para testar**. Ele não substitui o PokeIdle Multi. Serve para responder quatro perguntas:
+
+1. Dá para entrar no jogo em 4 contas separadas?
+2. O Rotom Sniper e a /hunt carregam e aparecem no jogo?
+3. O jogo continua funcionando com a janela escondida?
+4. Quanta memória ele gasta?
+
+## Antes de começar
+
+- Use o Windows 11 (ou o 10 atualizado).
+- **Feche o PokeIdle Multi.** A mesma conta aberta em dois lugares pode derrubar uma delas.
+- Tenha o Rotom Sniper e a /hunt instalados no Chrome, no Edge ou no Brave.
+- **Não crie regra de compra no Rotom Sniper só para testar.** Este programa não compra nada, mas a extensão compra se você mandar.
+
+## Onde baixar
+
+1. Entre no GitHub com a sua conta e abra o repositório do projeto.
+2. Clique em **Actions** (no alto) e depois em **App de teste em Rust** (na lista da esquerda).
+3. Abra a execução mais recente com o sinal verde.
+4. No fim da página, em **Artifacts**, clique em **teste-rust-real**. O download fica disponível por 14 dias.
+5. Clique com o botão direito no arquivo baixado e escolha **Extrair tudo**.
+6. Abra **teste-rust-real.exe**.
+
+O Windows pode mostrar "O Windows protegeu o computador", porque o programa não tem assinatura paga. Só continue se você baixou pelo caminho acima: clique em **Mais informações** e em **Executar assim mesmo**. Se quiser conferir o arquivo, a página da execução mostra o código SHA-256 dele.
+
+## Passo a passo
+
+### 1. Entrar nas contas
+1. O programa abre o jogo em 4 quadros.
+2. No menu, vá em **Contas > Conta 1 > Ver só esta conta** e faça o login. Repita com as contas 2, 3 e 4.
+3. Volte com **Contas > Ver as 4 juntas**.
+4. Confira se cada quadro mostra a conta certa.
+5. Feche o programa no X, abra de novo e veja se as 4 continuam dentro do jogo.
+
+Não funcionou? O Google pode recusar o login dentro de programas. Isso também é uma resposta: anote a mensagem que apareceu.
+
+### 2. Carregar as extensões
+1. Vá em **Extensões > Escolher a pasta do Rotom Sniper**.
+2. A janela já abre na pasta de extensões do navegador, se ela existir. Clique em **Selecionar pasta**. O programa procura a extensão certa ali dentro.
+3. Faça o mesmo em **Escolher a pasta da /hunt**.
+4. Veja se as duas aparecem dentro do jogo, como no navegador.
+5. Abra **Contas > Conta 1 > Abrir o painel do Rotom Sniper**.
+
+Não achou a extensão? Se você usa outro perfil do Chrome, a pasta se chama **Profile 1** (ou 2, 3…) em vez de **Default**. O caminho é `%LOCALAPPDATA%\Google\Chrome\User Data\Profile 1\Extensions`. Copie e cole na barra de endereço da janela de escolha.
+
+### 3. Testar com a janela escondida
+1. Deixe as 4 contas dentro do jogo.
+2. Primeiro faça o ensaio: **Testes > Esconder por 2 minutos**.
+3. Depois faça a prova: **Testes > Esconder por 10 minutos** (ou 30).
+4. Não minimize no primeiro minuto. A janela some e volta sozinha com o resultado de cada conta.
+5. Não deixe o computador dormir durante o teste.
+
+Precisa da janela antes da hora? Abra o **teste-rust-real.exe** de novo e ela volta. Nesse caso, o teste não vale como prova.
+
+Depois do teste, olhe também o jogo: a caça andou? Alguma conta caiu? O programa só conta mensagens do jogo, então o resultado dele é um bom sinal, não uma certeza.
+
+### 4. Comparar a memória
+1. Com as 4 contas no jogo há uns 10 minutos, use **Testes > Medir a memória agora** e anote o valor "em uso".
+2. Feche este programa e abra o PokeIdle Multi com as mesmas 4 contas, também por uns 10 minutos.
+3. Abra o Gerenciador de Tarefas (Ctrl+Shift+Esc) e anote a memória do grupo **PokeIdle Multi**.
+
+Os dois números são parecidos no jeito de medir, mas não idênticos. Diferença pequena não quer dizer nada.
+
+## O que me mandar
+
+- O login funcionou nas 4? Continuou depois de fechar e abrir?
+- As duas extensões apareceram? O painel do Rotom Sniper abriu?
+- O arquivo do teste de 10 ou 30 minutos: **Testes > Abrir a pasta dos relatórios**.
+- Os dois números de memória.
+
+O relatório tem só números, versões e nomes de site. Não tem senha, cookie, nome de conta, conversa nem endereço completo.
+
+## Como apagar tudo depois
+
+1. Se quiser encerrar as sessões, saia das contas dentro do jogo, neste programa.
+2. Feche o programa e espere uns 10 segundos.
+3. Aperte **Windows+R**, cole `%LOCALAPPDATA%` e aperte Enter.
+4. Apague a pasta **PokeIdleMultiTesteRust**. Ali ficam os logins, as cópias das extensões e os relatórios deste teste.
+5. Apague o **teste-rust-real.exe** e o arquivo que você baixou.
+
+Cuidado para não apagar outra pasta: a do app de verdade se chama **PokeIdleMulti** e fica em outro lugar. Este programa não instala nada e não abre junto com o Windows.
+
+## O que o programa NÃO faz
+
+- Não clica, não caça, não compra, não vota e não envia nada ao jogo por conta própria.
+- Não lê, não copia e não muda os dados do PokeIdle Multi. Por isso você precisa fazer login de novo.
+- Não abre outros sites: só o jogo e as páginas de login do Google, Discord, Twitch e Kick. O resto é bloqueado, inclusive votação e downloads.
+- Não usa câmera, microfone, localização nem notificações.
+- Não guarda senha e não anota cookies nem endereços completos.
+- Não tem as funções do PokeIdle Multi: avisos, Torre, estoque, modo leve, atualizações e acesso pelo celular.
+
+---
+
+## Para quem mexe no código
+
+- `nucleo/`: regras puras com testes, rodam em qualquer sistema (`cargo test --locked`). `jsurl.rs`, `site_policy.rs` e `url_policy.rs` vêm de `exp/rust-nucleo-regras` (2bcab3d), com a mesma fixture congelada do JS. `extensao.rs` porta `src/extension-check.js` e a cópia de `src/rotom-sniper.js`.
+- `app/`: Tauri 2.13.1 + WebView2, só Windows. Um perfil do WebView2 por conta. Não há página própria nem comandos do Tauri; tudo é menu nativo.
+- `ci/autoteste.ps1`: roda `teste-rust-real.exe --autoteste <saída> <extensão sintética>`. Nesse modo o jogo nunca abre e os dados ficam na pasta de saída.
+- `.github/workflows/rust-real.yml`: só em push de `exp/rust-real*`. O `.exe` só vira artefato se a conferência passar.
+- Diferenças para o app atual: navegação sempre no modo estrito; votação bloqueada; **todas** as permissões negadas (o WebView2 não tem um pedido separado para "copiar texto do jogo"); endereço com alguns caracteres raros é recusado mesmo quando o JS aceita.
+- As contas usam o protocolo DevTools por chamada interna, sem porta. O app pede só os avisos de mensagem de WebSocket e soma quantas passaram, sem ler o conteúdo.
+- Limite conhecido: políticas do Windows (registro) podem acrescentar argumentos ao WebView2 e o app não as desfaz. Variáveis de ambiente `WEBVIEW2_*` são ignoradas.
