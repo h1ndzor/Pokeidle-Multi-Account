@@ -146,6 +146,32 @@ fn versao(v: &str) -> bool {
         && v.bytes().any(|b| (b'1'..=b'9').contains(&b))
 }
 
+/// Contrato estrito do manifesto: o que só o `JSON.parse` do JS lê é recusado,
+/// nunca lido diferente. O [`Js::parse`] hoje lê como o `JSON.parse`: número fora
+/// da faixa chega como ±Infinity e não há limite de profundidade (surrogate solto
+/// o próprio leitor já recusa). O corte do leitor estrito antigo volta aqui, por
+/// cima da árvore lida: número não finito e contêiner do 128º em diante recusam
+/// (borda do serde_json 1.0.157, que o aprovado usava; só contêiner conta nível,
+/// folha nenhuma é recusada por fundura).
+fn estrito(v: &Js, nivel: usize) -> Result<(), Erro> {
+    match v {
+        Js::Num(n) if !n.is_finite() => Err(Erro::Invalida),
+        Js::Arr(itens) => {
+            if nivel > 127 {
+                return Err(Erro::Invalida);
+            }
+            itens.iter().try_for_each(|i| estrito(i, nivel + 1))
+        }
+        Js::Obj(campos) => {
+            if nivel > 127 {
+                return Err(Erro::Invalida);
+            }
+            campos.iter().try_for_each(|(_, val)| estrito(val, nivel + 1))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// `read(dir, fs)`: o `manifest.json` conferido.
 pub fn read(dir: &str, estilo: Estilo, disco: &mut dyn Disco) -> Result<Js, Erro> {
     directory(dir, estilo, disco)?;
@@ -155,6 +181,7 @@ pub fn read(dir: &str, estilo: Estilo, disco: &mut dyn Disco) -> Result<Js, Erro
     check(bytes.len() as u64 <= MIB)?;
     let texto = String::from_utf8_lossy(&bytes);
     let m = Js::parse(texto.strip_prefix('\u{feff}').unwrap_or(&texto)).map_err(|_| Erro::Invalida)?;
+    estrito(&m, 1)?;
     conferir_manifesto(&m)?;
     Ok(m)
 }

@@ -98,6 +98,34 @@ fn manifesto_que_so_o_js_le_e_recusado() {
     }
 }
 
+/// A borda do corte estrito é a do leitor antigo (recusa no 128º contêiner):
+/// objeto raiz + 126 arranjos passam; um arranjo a mais recusa. O `JSON.parse` do
+/// JS lê os dois; aqui é recusa, nunca leitura diferente.
+#[test]
+fn fundura_na_borda_do_leitor_antigo() {
+    let ler = |niveis: usize| {
+        let extra = format!("{}1{}", "[".repeat(niveis), "]".repeat(niveis));
+        let texto = format!(r#"{{"manifest_version":3,"name":"Rotom Sniper","version":"1.0","x":{extra}}}"#);
+        let arvore = Js::Arr(vec![
+            Js::Arr(vec!["/".into(), Js::obj([("t", "d".into())])]),
+            Js::Arr(vec!["/r".into(), Js::obj([("t", "d".into())])]),
+            Js::Arr(vec!["/r/manifest.json".into(), Js::obj([("t", "f".into()), ("c", texto.as_str().into())])]),
+        ]);
+        read("/r", Posix, &mut DiscoFalso::novo(Posix, &arvore, None))
+    };
+    assert!(ler(1).is_ok());
+    assert!(ler(126).is_ok());
+    assert_eq!(ler(127), Err(Erro::Invalida));
+    let fundo = "[".repeat(4000) + &"]".repeat(4000);
+    let texto = format!(r#"{{"manifest_version":3,"name":"Rotom Sniper","version":"1.0","x":{fundo}}}"#);
+    let arvore = Js::Arr(vec![
+        Js::Arr(vec!["/".into(), Js::obj([("t", "d".into())])]),
+        Js::Arr(vec!["/r".into(), Js::obj([("t", "d".into())])]),
+        Js::Arr(vec!["/r/manifest.json".into(), Js::obj([("t", "f".into()), ("c", texto.as_str().into())])]),
+    ]);
+    assert_eq!(read("/r", Posix, &mut DiscoFalso::novo(Posix, &arvore, None)), Err(Erro::Invalida));
+}
+
 /// Um disco que devolve um nome com separador no meio não pode levar a conferência para outra pasta.
 #[test]
 fn nome_com_barra_vindo_do_disco_e_recusado() {
