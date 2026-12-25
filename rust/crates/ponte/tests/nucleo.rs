@@ -244,6 +244,19 @@ fn objeto_estranho_no_lugar_das_preferencias_nao_e_mexido() {
     assert!(p.arquivo().is_dir());
 }
 
+/// Um atalho (link) no lugar do arquivo também não é trocado: o que ele aponta pode ser de outro programa.
+#[cfg(unix)]
+#[test]
+fn atalho_no_lugar_das_preferencias_nao_e_trocado() {
+    let p = Pasta::nova();
+    std::fs::write(p.0.join("alheio.json"), "quebrado").unwrap();
+    std::os::unix::fs::symlink(p.0.join("alheio.json"), p.arquivo()).unwrap();
+    let mut n = abrir(&p.0);
+    assert!(n.recriar_preferencias().is_err() && n.preferencias_suspensas());
+    assert!(p.arquivo().is_symlink());
+    assert_eq!(std::fs::read_to_string(p.0.join("alheio.json")).unwrap(), "quebrado");
+}
+
 #[test]
 fn falha_ao_gravar_desfaz_a_mudanca() {
     let p = Pasta::nova();
