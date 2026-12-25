@@ -309,3 +309,36 @@ fn ensaio_nao_marca_nem_apaga_nada() {
         assert!(Registro::default().com(&a).unwrap().com(&ensaio).is_err());
     }
 }
+
+#[test]
+fn r4_marca_salva_com_outra_grafia_continua_valendo() {
+    for nome in ["Ana", "ana ", " ANA"] {
+        let r = Registro::ler(Some(&json!({ DIA: { nome: { "tentada": "t" } } })), None);
+        assert_eq!(r.consultar("ana", DIA), Situacao::Tentada("t"), "{nome:?}");
+        let a = Acao::GravarTentativa { jogador: "ana".into(), dia: DIA.into(), tentativa: "t2".into(), refazer: None };
+        assert!(r.com(&a).is_err(), "{nome:?}");
+        // Quem pergunta ou grava com outra grafia fala do mesmo jogador.
+        let r = Registro::default().com(&Acao::GravarFeita { jogador: nome.into(), dia: DIA.into() }).unwrap();
+        assert_eq!(r.consultar("ana", DIA), Situacao::Feita, "{nome:?}");
+        assert_eq!(r.consultar(nome, DIA), Situacao::Feita, "{nome:?}");
+    }
+    // Duas marcas para o mesmo jogador, ou nome impossível: não dá para saber.
+    for ruim in [
+        json!({ DIA: { "Ana": { "tentada": "t" }, "ana": { "ensaiada": "e" } } }),
+        json!({ DIA: { " ": "feita" } }),
+    ] {
+        let r = Registro::ler(Some(&ruim), None);
+        assert_eq!(r.consultar("ana", DIA), Situacao::Desconhecida, "{ruim}");
+        assert!(r.para_json().is_none());
+    }
+    assert_eq!(Registro::default().consultar(" ", DIA), Situacao::Desconhecida);
+    assert!(Registro::default().com(&Acao::GravarFeita { jogador: " ".into(), dia: DIA.into() }).is_err());
+}
+
+#[test]
+fn r4_automatica_nao_entra_com_marca_de_outra_grafia() {
+    let mut j = Jogo::novo();
+    j.reg = Registro::ler(Some(&json!({ DIA: { "Ana": { "tentada": "t" } } })), None);
+    j.rodar(120_000);
+    assert!(j.log.is_empty(), "{:?}", j.log);
+}

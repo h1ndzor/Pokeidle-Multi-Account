@@ -3,6 +3,7 @@
 //! em uso pelo novo. Assim a máquina só vê marca que está no disco.
 
 use crate::intencao::Acao;
+use crate::retrato::normalizar_jogador;
 use crate::Motivo;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -59,11 +60,13 @@ fn ler_dias(v: &Value) -> Option<BTreeMap<String, BTreeMap<String, Marca>>> {
     v.as_object()?
         .iter()
         .map(|(dia, jogadores)| {
-            let lidos = jogadores
-                .as_object()?
-                .iter()
-                .map(|(j, m)| Some((j.clone(), ler_marca(m)?)))
-                .collect::<Option<BTreeMap<_, _>>>()?;
+            let mut lidos = BTreeMap::new();
+            for (j, m) in jogadores.as_object()? {
+                // Duas grafias do mesmo jogador: não dá para saber qual marca vale.
+                if lidos.insert(normalizar_jogador(j)?, ler_marca(m)?).is_some() {
+                    return None;
+                }
+            }
             dia_valido(dia).then(|| (dia.clone(), lidos))
         })
         .collect()
@@ -120,7 +123,8 @@ impl Registro {
         if self.ilegivel {
             return Situacao::Desconhecida;
         }
-        match self.dias.get(dia).and_then(|js| js.get(jogador)) {
+        let Some(jogador) = normalizar_jogador(jogador) else { return Situacao::Desconhecida };
+        match self.dias.get(dia).and_then(|js| js.get(&jogador)) {
             Some(Marca::Feita) => Situacao::Feita,
             Some(Marca::Tentada(id)) => Situacao::Tentada(id),
             Some(Marca::Ensaiada(_)) | None if self.sem_dono.contains(dia) => Situacao::Desconhecida,
@@ -159,8 +163,9 @@ impl Registro {
         if !dia_valido(dia) {
             return Err("dia inválido");
         }
+        let jogador = normalizar_jogador(jogador).ok_or("jogador ilegível")?;
         let mut novo = self.clone();
-        novo.dias.entry(dia.clone()).or_default().insert(jogador.clone(), marca);
+        novo.dias.entry(dia.clone()).or_default().insert(jogador, marca);
         while novo.dias.len() > DIAS_GUARDADOS {
             // Datas futuras (relógio que esteve errado) não expulsam a de agora.
             let Some(velho) = novo.dias.keys().find(|d| *d != dia).cloned() else { break };

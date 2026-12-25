@@ -72,7 +72,9 @@ executa a ordem, e **ainda não existem**:
 - Quem executa reconfere sessão, toques, validade e os campos da ação no mesmo
   instante do clique, dentro da página. Entre a ordem e o clique ainda há um
   intervalo que este crate não elimina.
-- Um só `Registro` para todas as contas, e uma gravação por vez.
+- Um só `Registro` para todas as contas, e uma gravação por vez. Nome com outra
+  maiúscula ou espaço é o mesmo jogador; duas grafias no mesmo dia deixam o
+  registro em dúvida, e ninguém entra.
 - `entradaDe` é gravado junto com o clique que liga a opção, com o jogador da
   sessão da tela, e nunca preenchido depois por conta própria.
 
@@ -161,6 +163,7 @@ passos, antes e depois de cada um, e toque em 7 passos), e `aleatorio.rs` roda
 | Pré-revisão M1 a M5 | `p_m1_*` a `p_m5_*` |
 | Pré-revisão B1 a B8 | `p_b*`; B3 em `o1_m1_*`; B5 em `disco_que_falha…` |
 | Revisão final 1 · devolver sem prova da saída | `r1_*` |
+| Revisão final 4 · marca com outra grafia | `r4_*` |
 | D2 · script que não abre a janela na página isolada | `d_conferir_abre…` cobre só a decisão; o script não existe aqui |
 
 # Política pura (`escolha`)
