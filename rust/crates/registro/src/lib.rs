@@ -2,4 +2,6 @@
 //! preferências e backup também usam.
 pub mod app_log;
 pub mod js;
+/// Leitor de JSON igual ao `JSON.parse` (nasceu no remoto; o remoto reexporta).
+pub mod jsjson;
 pub mod tempo;

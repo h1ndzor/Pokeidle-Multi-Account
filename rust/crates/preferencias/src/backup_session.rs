@@ -137,6 +137,9 @@ impl<D: DiscoBackup, A: Ambiente> Sessao<D, A> {
         lido.ok()
             .and_then(|b| String::from_utf8(b).ok())
             .and_then(|t| Js::parse(&t).ok())
+            // Muito funda não entra no ciclo de restauração: clone, comparação e
+            // gravação indentada são recursivos (ver LIMITE_NIVEIS no lib.rs).
+            .filter(|salvo| salvo.profundidade() <= crate::LIMITE_NIVEIS)
             .ok_or_else(|| format!("As preferências atuais do app não puderam ser lidas do disco{extra}. Nada foi alterado."))
     }
 

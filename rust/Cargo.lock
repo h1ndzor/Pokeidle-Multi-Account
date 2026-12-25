@@ -541,6 +541,7 @@ version = "0.1.0"
 dependencies = [
  "p256",
  "rand",
+ "registro",
  "serde_json",
  "sha2",
  "subtle",

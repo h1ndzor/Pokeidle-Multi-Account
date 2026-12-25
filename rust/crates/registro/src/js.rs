@@ -22,13 +22,88 @@ pub enum Js {
     Obj(Vec<(String, Js)>),
 }
 
+/// Descarte sem recursão: um valor aninhado fundo (o `JSON.parse` do JS lê milhões
+/// de níveis) não estoura a pilha ao sair de cena. Mesmo padrão do leitor
+/// [`crate::jsjson`]. `clone` e `stringify` continuam recursivos: para estruturas
+/// do app (preferências e backups filtrados pelo pick) isso é raso por construção.
+impl Drop for Js {
+    fn drop(&mut self) {
+        fn filhos(v: &mut Js, pilha: &mut Vec<Js>) {
+            match v {
+                Js::Arr(itens) => pilha.append(itens),
+                Js::Obj(campos) => pilha.extend(campos.drain(..).map(|(_, valor)| valor)),
+                _ => {}
+            }
+        }
+        let mut pilha = Vec::new();
+        filhos(self, &mut pilha);
+        while let Some(mut v) = pilha.pop() {
+            filhos(&mut v, &mut pilha);
+        }
+    }
+}
+
+/// Erro do [`Js::parse`](Js::parse).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ErroJson {
+    /// Sintaxe que o `JSON.parse` do JS também recusaria.
+    Sintaxe,
+    /// Surrogate solitário: o original aceita e a `String` do Rust não
+    /// representa — divergência consciente registrada da porta.
+    SurrogateSolitario,
+}
+
+impl fmt::Display for ErroJson {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            ErroJson::Sintaxe => "JSON inválido",
+            ErroJson::SurrogateSolitario => "texto com surrogate solitário",
+        })
+    }
+}
+
+impl std::error::Error for ErroJson {}
+
 impl Js {
-    /// `JSON.parse`, só que mais rígido: o que o `serde_json` recusa (surrogate solitário,
-    /// número fora do alcance do `f64`, mais de 127 níveis) vira erro.
-    pub fn parse(texto: &str) -> Result<Js, serde_json::Error> {
-        serde_json::from_str(texto)
+    /// Maior aninhamento de listas/objetos, sem recursão (acompanha o [`Drop`](Drop)
+    /// iterativo: quem mede também não estoura a pilha).
+    pub fn profundidade(&self) -> usize {
+        #[derive(Default)]
+        struct Medidor<'a> {
+            valor: Option<&'a Js>,
+            nivel: usize,
+        }
+        let mut maior = 0usize;
+        let mut pilha = vec![Medidor { valor: Some(self), nivel: 1 }];
+        while let Some(medidor) = pilha.pop() {
+            maior = maior.max(medidor.nivel);
+            let mut filhos: Vec<&Js> = Vec::new();
+            match medidor.valor {
+                Some(Js::Arr(itens)) => filhos.extend(itens.iter()),
+                Some(Js::Obj(campos)) => filhos.extend(campos.iter().map(|(_, valor)| valor)),
+                _ => {}
+            }
+            for filho in filhos.into_iter().rev() {
+                pilha.push(Medidor { valor: Some(filho), nivel: medidor.nivel + 1 });
+            }
+        }
+        maior
     }
 
+    /// `JSON.parse` do JS, pelo leitor [`crate::jsjson`] — o mesmo das fronteiras
+    /// de texto do remoto, movido para cá na revisão do diferencial. É iterativo
+    /// (aninhamento fundo não estoura a pilha), lê número que estoura como
+    /// `±Infinity`, chave repetida fica com o último valor e recusa exatamente o
+    /// que o original recusa. Sem limite fixo de profundidade, como o original:
+    /// em teste, o Node 24 leu 5 milhões de níveis de uma vez.
+    ///
+    /// Divergência consciente registrada: surrogate solitário o original ACEITA e
+    /// aqui vira [`ErroJson::SurrogateSolitario`], porque `String` do Rust não
+    /// representa surrogate.
+    pub fn parse(texto: &str) -> Result<Js, ErroJson> {
+        let lido = crate::jsjson::parse(texto).ok_or(ErroJson::Sintaxe)?;
+        crate::jsjson::converter(lido)
+    }
     pub fn obj<const N: usize>(campos: [(&str, Js); N]) -> Js {
         Js::Obj(campos.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
     }
@@ -216,7 +291,7 @@ impl From<String> for Js {
 }
 
 /// Índice de array canônico: o `Object.keys` os lista antes e em ordem numérica.
-fn indice(chave: &str) -> Option<u32> {
+pub(crate) fn indice(chave: &str) -> Option<u32> {
     let canonico = chave == "0" || (!chave.starts_with('0') && !chave.is_empty());
     if !canonico || !chave.bytes().all(|b| b.is_ascii_digit()) {
         return None;

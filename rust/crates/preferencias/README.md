@@ -17,16 +17,31 @@ inventados. Conferência pesada (fora do repositório): os geradores de `backup`
 
 ## Onde o Rust recusa e o original aceitaria
 
-- **JSON que o `serde_json` não lê como o Node** (surrogate solitário, número como `1e400`, mais
-  de 127 níveis): backup "corrompido"; preferências suspensas e preservadas; bloqueio travado.
-  Isso vale mesmo quando o valor está numa chave que o original só descartaria.
+- **Surrogate solitário** (`"\ud800"`): backup "corrompido"; preferências suspensas e preservadas;
+  bloqueio travado. O original aceita (o `JSON.parse` guarda a metade de par), mas a `String` do
+  Rust não representa surrogate — divergência consciente registrada.
+  Toda a outra leitura segue o leitor do `registro` (`jsjson`, reutilizado na revisão do
+  diferencial de 25/12): número que estoura (`1e400`) vira `±Infinity` e o pick descarta o
+  não-finito, como no JS; aninhamento fundo não estoura a pilha. ANTES desta data, `1e400` e mais
+  de 127 níveis eram recusados aqui por decisão registrada nesta seção; o diferencial contra o
+  original mostrou que o Node aceita os dois (o pick é quem limita, em `MAX_DEPTH`), então a
+  decisão antiga foi revertida para seguir o original. Quem coordena deve estar ciente.
 - **Bytes que não são UTF-8** (o Node os troca por U+FFFD): prévia recusada, exportação e
   aplicação falham sem alterar nada, abertura suspensa.
 - **Endereço do jogo**: só `https://servidor[:443][/…|?…|#…]` com servidor ASCII sob
   `pokeidle.io`. Ficam de fora formas que o `new URL` aceitaria: espaços nas pontas, `\`, `%2E`,
   `:0443` ou porta vazia, `@` sem usuário, rótulo vazio ou `xn--`, caracteres Unicode no servidor.
-- **Guarda**: `suspend` só aceita `unreadable` e `invalid` como motivo (no JS, nomes herdados do
-  protótipo, como `constructor`, também passam).
+- **Guarda**: desde 25/12, `suspend` aceita também os nomes herdados de `Object.prototype`
+  (`constructor`, `toString`, …), porque no JS a consulta `REASONS[next]` os encontra e guarda o
+  nome como motivo. Era listado aqui como divergência; agora é paridade.
+- **Arquivo local muito fundo** (mais de `LIMITE_NIVEIS` = 1000 níveis, no `lib.rs`): na sessão de
+  backup conta como ilegível ("Nada foi alterado"), na abertura suspende e preserva o original,
+  no bloqueio trava — recusa segura ANTES dos consumidores recursivos (clone, comparação e
+  gravação indentada nunca veem o valor fundo; o processo não pode abortar ao aplicar um backup
+  válido). O original aceita (o `JSON.parse` não tem limite e o `cloneOf` do Node estoura com
+  RangeError tratado) — divergência consciente de profundidade, na direção "o Rust recusa a
+  mais", registrada na revisão de 25/12. Decisão própria de profundidade, separada da de números
+  (que segue o `JSON.parse` do Node).
 
 ## Outras diferenças
 
