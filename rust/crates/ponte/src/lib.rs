@@ -10,5 +10,6 @@ pub mod estado;
 pub mod js;
 pub mod navegacao;
 pub mod nucleo;
+pub mod prazo;
 pub mod preferencias_app;
 pub mod telas;

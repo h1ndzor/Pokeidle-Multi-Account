@@ -7,13 +7,14 @@ use ponte::catalogo::NAO_DISPONIVEL;
 use ponte::desenho::{Area, JanelaSalva};
 use ponte::navegacao::{self, Politica};
 use ponte::nucleo::{Efeito, Nucleo, CONTAS};
+use ponte::prazo;
 use ponte::telas::Tela;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::webview::{Color, PageLoadEvent, WebviewBuilder};
 use tauri::window::WindowBuilder;
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Rect, RunEvent, State, Webview, WebviewUrl, Window, WindowEvent};
@@ -23,10 +24,9 @@ const TITULO: &str = "PokeIdle Multi em Rust (em montagem)";
 const FUNDO: Color = Color(0x10, 0x17, 0x22, 0xff);
 // O fechamento normal leva até uns 13 s (navegador.rs e fechar()); a segunda abertura espera um pouco mais.
 const PRAZO_DA_TRAVA: Duration = Duration::from_secs(20);
-const PRAZO_DO_PEDIDO: Duration = Duration::from_secs(25);
 
 pub enum Pedido {
-  Comando { tela: Tela, nome: String, valor: Option<Value>, resposta: Sender<Result<Value, String>> },
+  Comando { tela: Tela, nome: String, valor: Option<Value>, feito_em: Instant, resposta: Sender<Result<Value, String>> },
   TelaCarregou(Tela),
   Pagina(usize, Fato),
   /// A janela mudou de tamanho, lugar ou visibilidade.
@@ -67,12 +67,12 @@ fn comando(webview: Webview, fila: State<'_, Fila>, nome: String, valor: Value, 
   let tela = Tela::de_rotulo(webview.label()).filter(|t| webview.url().is_ok_and(|u| t.endereco_confere(u.as_str())));
   let tela = tela.ok_or("Origem inválida")?;
   let (resposta, chegou) = mpsc::channel();
-  let pedido = Pedido::Comando { tela, nome, valor: tem_valor.then_some(valor), resposta };
+  let pedido = Pedido::Comando { tela, nome, valor: tem_valor.then_some(valor), feito_em: Instant::now(), resposta };
   let enviado = fila.0.lock().map(|f| f.send(pedido).is_ok()).unwrap_or(false);
   if !enviado {
     return Err("O app está fechando.".into());
   }
-  chegou.recv_timeout(PRAZO_DO_PEDIDO).map_err(|_| "O app não respondeu. Tente de novo.".to_string())?
+  chegou.recv_timeout(prazo::RESPOSTA).map_err(|_| prazo::VENCIDO.to_string())?
 }
 
 impl Vista {
@@ -219,7 +219,11 @@ impl Contexto {
 
   fn atender(&self, pedido: Pedido) {
     match pedido {
-      Pedido::Comando { tela, nome, valor, resposta } => {
+      // A tela já desistiu, ou está para desistir, deste pedido: fazê-lo agora seria uma surpresa.
+      Pedido::Comando { feito_em, resposta, .. } if !prazo::ainda_vale(feito_em.elapsed()) => {
+        let _ = resposta.send(Err(prazo::VENCIDO.into()));
+      }
+      Pedido::Comando { tela, nome, valor, resposta, .. } => {
         let r = self.nucleo().comando(tela, &nome, valor.as_ref());
         // A janela muda antes de a tela receber a resposta, como no app atual.
         self.aplicar();
