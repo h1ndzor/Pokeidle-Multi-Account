@@ -78,3 +78,22 @@ fn identidade_nunca_aceita_o_que_o_node_recusa() {
         assert!(["p384", "ed25519", "pss", "n_par", "n_negativo", "n_zero", "n_pequeno", "e_um", "e_par", "e_negativo", "e_zero", "e_grande", "n_zeros", "sem_nulo", "sobra_dentro", "bits_1", "sobra_fora", "byte_a_mais", "parametro_trocado"].contains(&nome.as_str()), "{nome}");
     }
 }
+
+/// O `JSON.parse` lê estes três; aqui são recusados, nunca lidos diferente (README).
+#[test]
+fn manifesto_que_so_o_js_le_e_recusado() {
+    let ler = |extra: &str| {
+        let texto = format!(r#"{{"manifest_version":3,"name":"Rotom Sniper","version":"1.0","x":{extra}}}"#);
+        let arvore = Js::Arr(vec![
+            Js::Arr(vec!["/".into(), Js::obj([("t", "d".into())])]),
+            Js::Arr(vec!["/r".into(), Js::obj([("t", "d".into())])]),
+            Js::Arr(vec!["/r/manifest.json".into(), Js::obj([("t", "f".into()), ("c", texto.as_str().into())])]),
+        ]);
+        read("/r", Posix, &mut DiscoFalso::novo(Posix, &arvore, None))
+    };
+    assert!(ler("1").is_ok());
+    let fundo = "[".repeat(200) + &"]".repeat(200);
+    for extra in ["1e400", r#""\ud800""#, &fundo] {
+        assert_eq!(ler(extra), Err(Erro::Invalida), "{extra}");
+    }
+}

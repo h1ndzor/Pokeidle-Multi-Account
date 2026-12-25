@@ -5,7 +5,6 @@ use comum::*;
 use disco::DiscoFalso;
 use registro::js::Js;
 use suporte::caminho::Estilo;
-use suporte::extension_check::{Disco, Estado, FalhaDisco, Tipo};
 use suporte::rotom_sniper::*;
 
 fn fixture() -> Js {
@@ -158,6 +157,7 @@ mod real {
     use super::*;
     use std::fs;
     use std::os::unix::fs::{symlink, MetadataExt};
+    use suporte::extension_check::{Disco, Estado, FalhaDisco, Tipo};
 
     struct DiscoReal;
 
