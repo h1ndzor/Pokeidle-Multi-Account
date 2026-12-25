@@ -22,9 +22,13 @@ const CONTA_PARADA: Ms = MINUTO;
 const SIM_FRESCO: Ms = 1_000;
 const ESPERA_FIM: Ms = 8_000;
 const VOLTA_MAX: Ms = 3 * MINUTO;
-/// Não começa tão perto das 18h: somados todos os prazos, a tentativa dura no
-/// máximo uns 3 min e meio, e a Torre tem de aparecer no dia que foi marcado.
+/// Não começa tão perto das 18h: normalmente bastam uns 3 min e meio.
 const FOLGA: Ms = 5 * MINUTO;
+/// Leituras espaçadas alongam a tentativa além disso. Neste fim de dia ela para:
+/// a validade da ordem e a espera pela Torre têm de caber antes das 18h.
+const FOLGA_FINAL: Ms = 30_000;
+/// Quanto espera a Torre aparecer depois do "Sim".
+const ESPERA_TORRE: Ms = 20_000;
 /// Vezes por dia que a automática mexe na conta de um jogador sem conseguir entrar.
 const TENTATIVAS_POR_DIA: u32 = 5;
 
@@ -597,13 +601,16 @@ impl Entrada {
                     self.ir(Fase::NaTorre, sim_em);
                     Ok(Passo::Mudou)
                 }
-                _ if passou > 20_000 => Err(Parada::Duvida),
+                _ if passou > ESPERA_TORRE => Err(Parada::Duvida),
                 _ => Ok(Passo::Espera),
             };
         }
 
         let t = self.tentativa.as_ref().ok_or(Cancelada("sem tentativa"))?;
         self.negar(t, c, restaurando).map_err(Cancelada)?;
+        if !t.so_confere() && ate_renovacao(agora) <= FOLGA_FINAL {
+            return Err(Falha("perto demais da renovação das 18h"));
+        }
         let limite = match (self.fase, mandado) {
             (Fase::IndoCentro, false) => 30_000, // o jogo segura o botão no combate
             (Fase::IndoCentro, true) => 45_000,

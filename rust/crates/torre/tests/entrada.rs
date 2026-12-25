@@ -1,6 +1,6 @@
 //! Entrada diária. O prefixo do nome diz de onde veio o cenário:
 //! `a` auditoria de 23/12 · `g1`/`g2` revisões G8 · `d` D2 · `o1`/`o2` Opus r1/r2 ·
-//! `p` pré-revisão de 25/12 do Rust.
+//! `p` pré-revisão e `r` revisão final de 25/12 do Rust.
 mod comum;
 use comum::*;
 use torre::intencao::Acao;
@@ -1443,5 +1443,42 @@ fn r2_versao_que_muda_para_outra_homologada_para_tudo() {
             j.rodar(5 * MINUTO); // uma tentativa só
             assert_eq!((j.sim(), j.log.len()), (0, feitas.get()), "{acao}: {:?}", j.log);
         }
+    }
+}
+
+#[test]
+fn r3_leituras_espacadas_nao_levam_a_ordem_para_depois_das_18h() {
+    let renova = INICIO - HORA;
+    // Segundos, a partir do botão, em que chega cada leitura (menos de 60 s entre elas).
+    let leituras = [0, 55, 110, 165, 220, 240, 260, 275, 290, 300];
+    // O botão é apertado `antes` da renovação; a última leitura propõe o "Sim".
+    let roteiro = |antes: u64| {
+        let inicio = renova - antes;
+        let mut j = Jogo::em(inicio);
+        j.pref(|p| p.entrada = false);
+        for m in &mut j.r.equipe.as_mut().unwrap().membros {
+            m.hp_em = inicio - 1;
+        }
+        pedir(&mut j, ENTRAR).unwrap();
+        for s in leituras {
+            let falta = inicio + s * 1_000 - j.r.agora;
+            j.avancar(falta);
+            j.passo();
+        }
+        for o in j.ordens.iter().filter(|o| o.acao.gasta() || matches!(o.acao, Acao::GravarTentativa { .. })) {
+            assert!(o.valida_ate + 20_000 < renova, "{antes}: {o:?}");
+        }
+        j
+    };
+    // 17:54:59,750: o "Sim" sairia às 17:59:59,750 e valeria até 18:00:00,750.
+    let mut j = roteiro(5 * MINUTO + 250);
+    assert_eq!((j.sim(), j.conta("marca")), (0, 0), "{:?}", j.log);
+    // Fecha a janela que abriu e devolve a conta para a hunt, sem gasto.
+    j.rodar(30_000);
+    assert_eq!((j.sim(), j.conta("recarga rota-1")), (0, 1), "{:?}", j.log);
+    // Com folga, o mesmo espaçamento entra: a trava é o horário, não a demora.
+    assert_eq!(roteiro(6 * MINUTO).sim(), 1);
+    for antes in (5 * MINUTO + 250..6 * MINUTO).step_by(250) {
+        roteiro(antes);
     }
 }

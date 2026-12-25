@@ -109,7 +109,7 @@ executa a ordem, e **ainda não existem**:
 | Teto de preço | não há | não há | tabela conferida na homologação |
 | Repetir depois de dúvida | sozinho, 10 min depois | botão Entrar | só para a tentativa que a pessoa viu |
 | Falha depois de sair da hunt | de 10 em 10 min, sem limite | de 10 em 10 min, sem limite | cinco vezes por dia, por jogador |
-| Entrada manual perto das 18h | aceita | aceita | não começa nos 5 minutos finais |
+| Entrada manual perto das 18h | aceita | aceita | não começa nos 5 minutos finais e para nos 30 segundos finais |
 | Equipe | clicava em curar e seguia | conferia, mas aceitava prova parcial | todos com vida cheia, dita há no máximo 2 min, até a ordem do "Sim" |
 | Desligar durante a subida | ainda voltava | ainda voltava | encerra tudo, inclusive a volta |
 | Pessoa mexe durante a subida | volta assim mesmo | volta assim mesmo | volta depois de um minuto sem toque |
@@ -126,7 +126,7 @@ teria dado certo.
 ## Onde cada achado virou teste
 
 Prefixo do nome: `a` auditoria de 23/12, `g1`/`g2` revisões G8, `d` D2, `o1`/`o2`
-Opus r1/r2, `p` pré-revisão deste crate. Além destes, `entrada.rs` tem duas matrizes (13 invalidações em 8
+Opus r1/r2, `p` pré-revisão deste crate, `r` revisão final. Além destes, `entrada.rs` tem duas matrizes (13 invalidações em 8
 passos, antes e depois de cada um, e toque em 7 passos), e `aleatorio.rs` roda
 4.000 roteiros sorteados contra um juiz que não olha a máquina.
 
@@ -165,6 +165,7 @@ passos, antes e depois de cada um, e toque em 7 passos), e `aleatorio.rs` roda
 | Pré-revisão B1 a B8 | `p_b*`; B3 em `o1_m1_*`; B5 em `disco_que_falha…` |
 | Revisão final 1 · devolver sem prova da saída | `r1_*` |
 | Revisão final 2 · versão muda para outra homologada | `r2_*` |
+| Revisão final 3 · ordem que passa das 18h | `r3_*` |
 | Revisão final 4 · marca com outra grafia | `r4_*` |
 | D2 · script que não abre a janela na página isolada | `d_conferir_abre…` cobre só a decisão; o script não existe aqui |
 
