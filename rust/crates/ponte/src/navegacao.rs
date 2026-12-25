@@ -30,7 +30,11 @@ pub fn permite(politica: Politica, endereco: &str) -> bool {
 /// Um quadro dentro da página do jogo pode abrir este endereço? Só ficam de fora os endereços internos do app.
 pub fn quadro_permitido(endereco: &str) -> bool {
     match jsurl::parse(endereco) {
-        Ok(u) => u.hostname != "localhost" && !u.hostname.ends_with(".localhost"),
+        // "tauri.localhost." (com ponto no fim) é o mesmo servidor.
+        Ok(u) => {
+            let servidor = u.hostname.trim_end_matches('.');
+            servidor != "localhost" && !servidor.ends_with(".localhost")
+        }
         // Sem servidor (about:blank, data:, blob:) não alcança os arquivos do app. O que tem servidor e não se lê, não abre.
         Err(()) => !endereco.contains("://"),
     }
@@ -84,7 +88,8 @@ mod testes {
 
     #[test]
     fn quadro_do_jogo_nao_abre_as_telas_do_app() {
-        for u in ["http://tauri.localhost/index.html", "https://tauri.localhost/", "http://ipc.localhost/comando", "http://localhost:1/", "http://TAURI.LOCALHOST/", "http://[ruim/"] {
+        for u in ["http://tauri.localhost/index.html", "https://tauri.localhost/", "http://ipc.localhost/comando", "http://localhost:1/", "http://TAURI.LOCALHOST/", "http://[ruim/",
+            "http://tauri.localhost./index.html", "http://TAURI.LOCALHOST.:80/", "http://localhost./", "http://ipc.localhost./comando"] {
             assert!(!quadro_permitido(u), "{u}");
         }
         for u in ["https://pokeidle.io/x", "https://challenges.cloudflare.com/x", "about:blank", "about:srcdoc", "data:text/html,x"] {
