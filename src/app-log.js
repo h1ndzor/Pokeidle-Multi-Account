@@ -20,7 +20,8 @@ const MAX_BUFFER = 200; // Linhas guardadas na memória para a tela.
 const MAX_KEPT = 2000; // Tamanho máximo de uma linha lida do disco.
 const MAX_INPUT = 4000; // Entrada maior é cortada antes de analisar, para o texto nunca travar o app.
 
-const URL_LIKE = /\b[a-z][a-z0-9+.-]*:\/\/[^\s<>"'\x60\\\u0000-\u001f]+/gi;
+// O <usuario> que maskPaths deixa dentro do endereço continua fazendo parte dele, para o endereço inteiro ser encurtado.
+const URL_LIKE = /\b[a-z][a-z0-9+.-]*:\/\/(?:[^\s<>"'\x60\\\u0000-\u001f]|<usuario>)+/gi;
 const URL_PARTS = /^([a-z][a-z0-9+.-]*:\/\/)([^/]*)(\/.*)?$/i;
 const HEADER = /\b(set-cookie|cookie|authorization)\s*[:=].*/gi;
 const SCHEME = /\b(bearer|basic)\s+[A-Za-z0-9+/=._~-]{8,}/gi;
@@ -44,7 +45,7 @@ function splitURL(url) {
 
 // Nunca preserve segmentos: até um caminho curto pode identificar uma pessoa.
 function shortURL(url) {
-  const parts = URL_PARTS.exec(url.split(/[?#]/, 1)[0]);
+  const parts = URL_PARTS.exec(url.replace(/<usuario>/g, '').split(/[?#]/, 1)[0]);
   if (!parts) return HIDDEN;
   return parts[1] + parts[2].slice(parts[2].lastIndexOf('@') + 1);
 }

@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { createAppLog, sanitize } = require('../src/app-log');
+const { profileFolder } = require('../src/personal-folders');
 const { buildProblemReport } = require('../src/problem-report');
 
 const DIR = path.join(path.sep, 'dados', 'logs'), FILE = path.join(DIR, 'app.log');
@@ -59,8 +60,24 @@ const FOLDERS = [
   ['pasta depois de palavra de segredo', 'key=C:\\Users\\Zaca Rias\\x', ['zaca', 'rias'], {}],
   ['pasta de rede', 'em \\\\srv\\perfis\\Zacarias\\x', ['zacarias'], { home: '\\\\srv\\perfis\\Zacarias' }],
   ['pasta informada com barra no fim', 'em D:\\Perfis\\Zacarias\\x', ['zacarias'], { home: 'D:\\Perfis\\Zacarias\\' }],
-  ['endereço depois da pasta', 'C:\\Users\\Public e https://site.example/cofre/zacarias?token=q1w2e3', ['zacarias', 'q1w2e3'], {}]
+  ['endereço depois da pasta', 'C:\\Users\\Public e https://site.example/cofre/zacarias?token=q1w2e3', ['zacarias', 'q1w2e3'], {}],
+  ['pasta de usuário no caminho do endereço', 'GET https://example.org/C:/Users/Ana/game?code=abc123', ['ana', 'abc123'], {}]
 ];
+
+test('endereço da internet com pasta do usuário no caminho é encurtado até o servidor, sem sobrar caminho nem consulta', () => {
+  for (const [message, data, expected] of [
+    ['https://example.org/C:/Users/Ana/game?code=abc123', {}, 'https://example.org'],
+    ['veja https://example.org/C:/Users/Ana/game?code=abc123 fim', {}, 'veja https://example.org fim'],
+    ['(https://example.org/c:/users/Beto Lima/x?token=segredo).', {}, '(https://example.org).'],
+    ['https://example.org/D:/Perfis/Zaca Rias/game?code=abc123', SPACED, 'https://example.org'],
+    ['já gravado: https://example.org<usuario>/game?code=abc123', {}, 'já gravado: https://example.org']
+  ]) {
+    const folder = profileFolder(data.home);
+    assert.equal(sanitize(message, 500, folder), expected, 'sanitize: ' + message);
+    const line = stored(message, data.home);
+    assert.equal(line, raw(expected), 'registro: ' + message);
+  }
+});
 
 test('o registro gravado no PC não guarda o nome da pasta do usuário', () => {
   const failed = FOLDERS.filter(([, message, parts, data]) => leaks(stored(message, data.home), parts)).map(([name, message, , data]) => name + ' => ' + stored(message, data.home));

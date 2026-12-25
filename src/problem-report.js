@@ -27,6 +27,7 @@ const PULSES = { off: 'desativada', ok: 'caçando', slow: 'ritmo caindo', proble
 const DEFAULT_NAME = /^conta\s*\d{1,2}$/i;
 const HIDDEN_USER = /<usuario>/g;
 const MARKS = '<(?:conta|nome|oculto|usuario|e-mail)>|' + PROFILE; // O que os filtros escrevem: um apelido igual não estraga a marca.
+const MARK_ONLY = new RegExp('^(?:' + MARKS + ')+$', 'i'); // Só marcas do próprio filtro, não um nome qualquer entre < e >.
 
 // Leitura que nunca lança: objeto hostil (acessador que quebra, Proxy) vale como dado ausente.
 const safe = read => { try { return read(); } catch { return undefined; } };
@@ -39,7 +40,7 @@ const key = (object, name) => safe(() => object?.[name]);
 // Metade de par substituto (nick cortado no meio de um emoji) sai: o disco não a guarda.
 function spellings(name) {
   const flat = flatten(name.replace(/\p{Cs}/gu, '')).trim();
-  return [flat, flat.length >= 2 ? sanitize(flat, LINE_LIMIT) : ''].filter(word => word.length >= 2 && !DEFAULT_NAME.test(word) && word.replace(/<[^<>]*>/g, '').trim());
+  return [flat, flat.length >= 2 ? sanitize(flat, LINE_LIMIT) : ''].filter(word => word.length >= 2 && !DEFAULT_NAME.test(word) && !MARK_ONLY.test(word));
 }
 // Função que apaga das linhas do registro os nomes escolhidos e os nicks (lista private), só palavra inteira. Ficam de fora o nome padrão
 // ("Conta 2": não diz nada de pessoal, e o número é como o registro identifica a conta) e textos de uma letra só (trocam artigos de

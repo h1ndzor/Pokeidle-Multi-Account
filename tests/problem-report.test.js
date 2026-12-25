@@ -124,6 +124,12 @@ test('nome escolhido e nick somem das linhas do registro quando estão na lista 
   assert.equal(cleaned('DarkSlayer continua', { private: 'não é lista' }), 'DarkSlayer continua', 'lista que não é lista não apaga nada');
 });
 
+test('nome ou apelido entre sinais de menor e maior é apagado como qualquer outro, sem confundir com as marcas do filtro', () => {
+  assert.equal(cleaned('falha <Drago>', { private: ['<Drago>'] }), 'falha <conta>');
+  assert.equal(cleaned('falha <DRAGO> de novo', { private: ['<Drago>'] }), 'falha <conta> de novo');
+  assert.equal(cleaned('falha <Drago> e <usuario>', { private: ['<Drago>'] }), 'falha <conta> e ' + PROFILE);
+});
+
 test('vão só os últimos 50 eventos do registro, na ordem em que estão; o que não é texto fica de fora', () => {
   assert.equal(MAX_EVENTS, 50);
   const log = [...Array.from({ length: 60 }, (_, i) => '2026 [info] [app] linha ' + (i + 1)), null, 42, {}, ['x'], undefined];
