@@ -372,3 +372,85 @@ fn arquivo_ilegivel_de_historico_ou_raros_fica_intocado() {
     app.ui("rare-reset", None).unwrap();
     assert!(app.ler("rare-tracker.json").unwrap().starts_with("[[0,0,0]"));
 }
+
+#[test]
+fn resposta_velha_nao_vale_com_outra_consulta_no_ar() {
+    let mut app = App::novo(1_766_600_000_000);
+    app.n.comando(Tela::Trilho, "open-section", Some(&json!("summary"))).unwrap();
+    let velha = app.fichas()[0].1;
+    app.n.pagina_comecou(0);
+    app.n.comando(Tela::Trilho, "open-section", Some(&json!("summary"))).unwrap();
+    let nova = app.fichas()[0].1;
+    app.n.consulta(0, velha, Some(&pagina(json!({ "nick": "Velha" })).to_string()));
+    assert_eq!(app.jogo(0), Value::Null);
+    app.n.consulta(0, nova, Some(&pagina(json!({ "nick": "Nova" })).to_string()));
+    assert_eq!(app.jogo(0)["nick"], "Nova");
+}
+
+/// O `monitor` só volta a confiar no estado guardado depois de o jogo mandar tudo de novo.
+#[test]
+fn mensagem_que_nao_se_le_marca_o_estado_como_velho() {
+    let mut app = App::novo(1_766_600_000_000);
+    app.conectar(0);
+    app.n.rede(0, "Network.webSocketFrameReceived", r#"{"requestId":"a","response":{"opcode":1,"payloadData":"\ud800"}}"#);
+    assert_eq!(app.jogo(0)["stats"]["invalidJson"], 1);
+}
+
+#[test]
+fn historico_nao_mistura_sessoes_nem_conta_janela_minimizada() {
+    let mut app = App::novo(1_766_600_000_000);
+    app.ui("setup-finish", None).unwrap();
+    let sessao = |min: u64, xp: u64| pagina(json!({ "session": { "ms": min * 60_000, "xpTreinador": xp } }));
+    let hoje = |a: &mut App| a.ui("history-read", None).unwrap()["daily"].as_array().unwrap().iter().find(|d| d["partial"] == true).unwrap()["accounts"][0].clone();
+    app.sonda(0, Some(&sessao(1, 100)));
+    app.ui("enabled", Some(json!({ "id": 0, "enabled": false }))).unwrap();
+    app.ui("enabled", Some(json!({ "id": 0, "enabled": true }))).unwrap();
+    app.passar(20_000);
+    app.sonda(0, Some(&sessao(2, 300)));
+    assert_eq!(hoje(&mut app)["xp"], Value::Null, "a conta foi fechada no meio");
+    // A sonda deste teste abre um painel, mas a conta continua no lugar dela por baixo.
+    app.n.janela_visivel(false);
+    for _ in 0..2 {
+        app.passar(20_000);
+        app.sonda(0, Some(&sessao(3, 400)));
+    }
+    assert_eq!((&hoje(&mut app)["xp"], &hoje(&mut app)["ms"]), (&json!(100), &json!(0)));
+    app.n.janela_visivel(true);
+    for _ in 0..2 {
+        app.passar(20_000);
+        app.sonda(0, Some(&sessao(3, 400)));
+    }
+    assert_eq!(hoje(&mut app)["ms"], 20_000);
+}
+
+#[test]
+fn raros_que_nao_gravam_avisam_tentam_de_novo_e_sao_gravados_ao_fechar() {
+    let mut app = App::novo(1_766_600_000_000);
+    let abate = json!({ "t": "batalha", "ev": [{ "k": "morte", "quem": "selvagem" }] });
+    let avisa = |a: &App| a.n.estado()["rareLines"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().contains("Falha ao salvar"));
+    app.conectar(0);
+    app.quadro(0, abate.clone());
+    let arquivo = app.pasta.join("rare-tracker.json");
+    std::fs::create_dir(&arquivo).unwrap();
+    std::fs::write(arquivo.join("x"), "").unwrap();
+    for _ in 0..3 {
+        app.passar(5_000);
+        app.n.bater();
+        assert!(avisa(&app));
+    }
+    let log = app.ui("log-read", None).unwrap();
+    assert_eq!(log.as_str().unwrap().matches("Falha ao salvar o histórico ou os raros").count(), 1, "{log}");
+    std::fs::remove_dir_all(&arquivo).unwrap();
+    app.passar(5_000);
+    app.n.bater();
+    assert!(!avisa(&app));
+    assert_eq!(app.ler("rare-tracker.json").unwrap(), "[[0,0,1],[0,0,0],[0,0,0],[0,0,0]]");
+    // Sem novidade, nada é regravado.
+    std::fs::remove_file(&arquivo).unwrap();
+    app.passar(5_000);
+    app.n.bater();
+    assert!(!arquivo.exists());
+    app.quadro(0, abate);
+    app.n.encerrar();
+    assert_eq!(app.ler("rare-tracker.json").unwrap(), "[[0,0,2],[0,0,0],[0,0,0],[0,0,0]]");
+}
