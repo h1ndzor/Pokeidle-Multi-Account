@@ -114,7 +114,7 @@ executa a ordem, e **ainda não existem**:
 | Página recarregada depois da subida | ainda voltava | ainda voltava | não volta: um toque pode ter se perdido |
 | App aberto no meio da subida | trocava | trocava | troca só a partir do próximo andar |
 | Vida zerada que chega depois da troca feita pelo jogo | tolerava 5 s | tolerava 5 s | vira escolha da pessoa; não devolve |
-| Devolver o escolhido | insistia a cada 10 s | insistia a cada 10 s | um pedido só, em até 3 min |
+| Devolver o escolhido | insistia a cada 10 s | insistia a cada 10 s | um pedido só, em até 3 min, e só com a hunt ou o Centro na tela |
 | AoE pedido e sem selo | supunha coberto | abstinha-se uma vez | abstém-se até o jogo mostrar o selo |
 
 O custo dessa regra é fazer menos: o app vai deixar de agir em casos em que
@@ -160,6 +160,7 @@ passos, antes e depois de cada um, e toque em 7 passos), e `aleatorio.rs` roda
 | Pré-revisão A1, A2 | `p_a1_*`, `p_a2_*` |
 | Pré-revisão M1 a M5 | `p_m1_*` a `p_m5_*` |
 | Pré-revisão B1 a B8 | `p_b*`; B3 em `o1_m1_*`; B5 em `disco_que_falha…` |
+| Revisão final 1 · devolver sem prova da saída | `r1_*` |
 | D2 · script que não abre a janela na página isolada | `d_conferir_abre…` cobre só a decisão; o script não existe aqui |
 
 # Política pura (`escolha`)

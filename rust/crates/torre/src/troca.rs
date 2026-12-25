@@ -72,6 +72,8 @@ struct Subida {
     escolhido: Option<u64>,
     /// Troca nossa ainda sem confirmação do jogo.
     nossa: Option<(u64, Ms)>,
+    /// Hora em que o jogo disse, pela última vez, que a conta estava na Torre.
+    vista_em: Ms,
 }
 
 #[derive(Debug)]
@@ -142,16 +144,17 @@ impl Troca {
         }
         match c.local() {
             None => {}
-            Some((Local::Torre { subida, andar }, _)) => {
+            Some((Local::Torre { subida, andar }, em)) => {
                 self.devolver = None;
                 if self.subida.as_ref().is_none_or(|s| s.id != *subida) {
                     // Subida que já ia no meio: só age a partir do próximo andar.
                     let etapa = if self.fora_visto { Etapa::Assentando } else { Etapa::Feito };
-                    let vazia = Subida { id: *subida, andar: *andar, desde: agora, etapa, ativo: None, escolhido: None, nossa: None };
+                    let vazia = Subida { id: *subida, andar: *andar, desde: agora, etapa, ativo: None, escolhido: None, nossa: None, vista_em: em };
                     self.subida = Some(vazia);
                 }
                 self.fora_visto = false;
                 let Some(s) = &mut self.subida else { return };
+                s.vista_em = em;
                 if andar.is_some() && s.andar != *andar {
                     if s.andar.is_some() {
                         s.etapa = Etapa::Assentando;
@@ -176,13 +179,20 @@ impl Troca {
                     s.ativo = ativo;
                 }
             }
-            Some((_, _)) => {
+            // Só hunt ou Centro, ditos depois da Torre, provam que a subida acabou.
+            Some((Local::Hunt { .. } | Local::Centro, em)) if self.subida.as_ref().is_none_or(|s| em > s.vista_em) => {
                 self.fora_visto = true;
                 let Some(s) = self.subida.take() else { return };
                 if let (Some(ativo), Some(para)) = (s.ativo, s.escolhido) {
                     if c.ativo() == Some(ativo) && ativo != para {
                         self.devolver = Some(Devolver { para, saiu_com: ativo, apos: agora + ASSENTAR, ate: agora + DEVOLVER_MAX });
                     }
+                }
+            }
+            Some(_) => {
+                // A subida pode continuar. Pokémon que mudou aqui não foi troca nossa.
+                if self.subida.as_ref().is_some_and(|s| c.ativo().is_some() && c.ativo() != s.ativo) {
+                    self.subida = None;
                 }
             }
         }
@@ -196,8 +206,9 @@ impl Troca {
         let agora = c.agora();
         if let Some(d) = &self.devolver {
             let vivo = c.equipe()?.iter().any(|m| m.id == d.para && m.hp > Some(0.0));
+            let fora = matches!(c.local(), Some((Local::Hunt { .. } | Local::Centro, _)));
             let calma = agora - c.parada_desde >= ASSENTAR;
-            let pode = agora >= d.apos && calma && vivo && self.intervalo_ok(c) && linha_livre(c, p, d.para);
+            let pode = fora && agora >= d.apos && calma && vivo && self.intervalo_ok(c) && linha_livre(c, p, d.para);
             return pode.then_some(Acao::TrocarPokemon { alvo: d.para });
         }
         let intervalo_ok = self.intervalo_ok(c);

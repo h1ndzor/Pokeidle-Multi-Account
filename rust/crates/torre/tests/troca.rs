@@ -326,3 +326,75 @@ fn nota_de_quem_nao_esta_na_equipe_descarta_todas() {
     j.rodar(60_000);
     assert_eq!(j.log, ["avaliar"]);
 }
+
+#[test]
+fn r1_devolucao_so_com_a_saida_provada_e_ainda_na_tela() {
+    // `Outro` por um retrato e depois lugar ausente: a subida pode não ter acabado.
+    let mut j = trocado();
+    j.rodar(50_000);
+    j.local(Local::Outro);
+    j.passo();
+    j.r.local = None;
+    j.rodar(60_000);
+    assert!(j.log.is_empty(), "lugar ausente: {:?}", j.log);
+    j.na_torre(1);
+    j.rodar(10_000);
+    assert!(j.log.is_empty(), "a mesma subida voltou: {:?}", j.log);
+    // A devolução não se perdeu: sai quando a saída for provada.
+    j.centro();
+    j.rodar(60_000);
+    assert_eq!(j.log, ["troca 11"]);
+
+    // `Outro` que não passa também não é saída.
+    let mut j = trocado();
+    j.rodar(50_000);
+    j.local(Local::Outro);
+    j.rodar(60_000);
+    assert!(j.log.is_empty(), "{:?}", j.log);
+
+    // Saída provada, mas o lugar some antes da troca: espera ele voltar.
+    for some in [None, Some(Local::Outro)] {
+        let mut j = trocado();
+        j.rodar(50_000);
+        j.centro();
+        j.passo();
+        j.r.local = some.map(|l| lido(l, j.r.agora));
+        j.rodar(20_000);
+        assert!(j.log.is_empty(), "{:?}", j.log);
+        j.centro();
+        j.rodar(10_000);
+        assert_eq!(j.log, ["troca 11"]);
+    }
+
+    // Some entre a proposta e a autorização.
+    let mut j = trocado();
+    j.rodar(50_000);
+    j.antes = quando("TrocarPokemon", |j| j.r.local = None);
+    j.centro();
+    j.rodar(20_000);
+    assert!(j.log.is_empty(), "{:?}", j.log);
+
+    // Centro dito antes da última vez em que a Torre apareceu.
+    let mut j = trocado();
+    let antes = j.r.agora - 1;
+    j.rodar(50_000);
+    j.na_torre(1);
+    j.passo();
+    j.r.local = Some(lido(Local::Centro, antes));
+    j.rodar(20_000);
+    assert!(j.log.is_empty(), "{:?}", j.log);
+}
+
+#[test]
+fn r1_quem_troca_enquanto_o_lugar_e_outro_fica_com_a_escolha() {
+    let mut j = trocado();
+    j.rodar(50_000);
+    j.local(Local::Outro);
+    j.ativo(11);
+    j.passo();
+    j.ativo(12);
+    j.passo();
+    j.centro();
+    j.rodar(60_000);
+    assert!(j.log.is_empty(), "{:?}", j.log);
+}
