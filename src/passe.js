@@ -8,6 +8,7 @@
 // e fecha por trás da caixa do ULTRA).
 
 const { dayKey, hourOf } = require('./game-clock');
+const { createPageOwner, createStates } = require('./page-owner');
 
 // Roda dentro da página do jogo (executeJavaScript): precisa ser autocontida, porque é enviada como texto.
 async function pageClaim() {
@@ -84,20 +85,22 @@ const REMIND_HOUR = 21; // lembrete do Passe parado (o dia vira à meia-noite de
 // entrando na Torre). report(id, texto): linha de status da conta. history(id, texto): últimos avisos do resumo.
 // remind(ids): lembrete das contas com o Passe de hoje ainda não pego.
 function createPasse({ pages, changed, report = () => {}, history = () => {}, auto = () => false, skip = () => false, remind = () => {}, now = Date.now }) {
-  const states = new Map(); // conta -> 'pronto' | 'nada' | 'fora'
+  const owner = createPageOwner(pages);
+  const states = createStates(owner); // conta -> 'pronto' | 'nada' | 'fora'
   const lastAuto = new Map();
   let busy = false, autoBusy = false, remindedDay = null;
   const run = async (wc, code) => {
     if (!wc || wc.isDestroyed()) return null;
     try { return await wc.executeJavaScript(code, true); } catch { return null; }
   };
-  async function refreshOne({ id, wc }) {
-    const result = await run(wc, QUERY);
-    if (['pronto', 'nada', 'fora'].includes(result)) states.set(id, result);
+  // Todo pedido guarda o ticket antes de esperar: se a conta mudou no meio, a resposta é da página antiga e não é gravada.
+  async function refreshOne(page) {
+    const ticket = owner.ticket(page), result = await run(page.wc, QUERY);
+    if (['pronto', 'nada', 'fora'].includes(result) && owner.mine(ticket)) states.set(page, result);
   }
   async function refreshAll() {
     const active = pages();
-    for (const id of [...states.keys()]) if (!active.some(p => p.id === id)) states.delete(id);
+    for (const id of states.keys()) if (!active.some(p => p.id === id)) states.delete(id);
     await Promise.all(active.map(refreshOne));
     changed();
     await autoClaim();
@@ -116,7 +119,8 @@ function createPasse({ pages, changed, report = () => {}, history = () => {}, au
         // cada conta, confere de novo a página aberta, o pegar sozinho e o veto, junto ao clique.
         if (!pages().some(p => p.id === page.id && p.wc === page.wc) || !auto(page.id) || skip(page.id)) continue;
         lastAuto.set(page.id, now());
-        const result = await run(page.wc, `(${pageClaim})()`);
+        const ticket = owner.ticket(page), result = await run(page.wc, `(${pageClaim})()`);
+        if (!owner.mine(ticket)) continue;
         if (result?.status === 'ok') { const text = describe(result); report(page.id, text); history(page.id, `${text} (sozinho).`); }
         await refreshOne(page);
       }
@@ -142,7 +146,8 @@ function createPasse({ pages, changed, report = () => {}, history = () => {}, au
     let results;
     try {
       results = await Promise.all(pages().map(async page => {
-        const result = await run(page.wc, `(${pageClaim})()`);
+        const ticket = owner.ticket(page), result = await run(page.wc, `(${pageClaim})()`);
+        if (!owner.mine(ticket)) return { id: page.id, status: 'erro', text: describe(null) };
         const text = describe(result);
         report(page.id, text);
         if (result?.status === 'ok') history(page.id, `${text}.`);
@@ -158,8 +163,10 @@ function createPasse({ pages, changed, report = () => {}, history = () => {}, au
     if (!page) throw new Error('Conta fechada.');
     if (busy || autoBusy) throw new Error('Aguarde: o passe ainda está sendo pego nas contas.');
     busy = true; changed();
+    const ticket = owner.ticket(page);
     let result;
     try { result = await run(page.wc, `(${pageClaim})()`); } finally { busy = false; }
+    if (!owner.mine(ticket)) { changed(); return { id, status: 'erro', text: describe(null) }; }
     const text = describe(result);
     report(id, text);
     if (result?.status === 'ok') history(id, `${text}.`);
@@ -173,7 +180,7 @@ function createPasse({ pages, changed, report = () => {}, history = () => {}, au
     refreshAll,
     claimAll,
     claimOne,
-    forget(id) { states.delete(id); lastAuto.delete(id); }
+    forget(id) { owner.forget(id); states.delete(id); lastAuto.delete(id); }
   };
 }
 

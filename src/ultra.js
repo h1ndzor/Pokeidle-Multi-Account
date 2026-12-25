@@ -8,6 +8,8 @@
 // (carregando ou na tela de login), só deixa a escolha salva, que o próprio jogo aplica ao entrar. Cada conta continua
 // livre para sair do ULTRA pelo botão do jogo; o app só age quando o botão ⚡ ULTRA é usado.
 
+const { createPageOwner, createStates } = require('./page-owner');
+
 // Roda dentro da página do jogo (executeJavaScript): precisa ser autocontida, porque é enviada como texto.
 async function pageAction(want) {
   const html = document.documentElement;
@@ -40,20 +42,22 @@ async function pageAction(want) {
 const QUERY = "(() => { let s = null; try { s = localStorage.getItem('cfg-ultra'); } catch {} return { on: document.documentElement.classList.contains('modo-ultra'), saved: s === '1' }; })()";
 
 function createUltra({ pages, changed, later = setTimeout }) {
-  const states = new Map(); // conta -> 'on' | 'saved' | 'off'
+  const owner = createPageOwner(pages);
+  const states = createStates(owner); // conta -> 'on' | 'saved' | 'off'
   let busy = false;
   const run = async (wc, code) => {
     if (!wc || wc.isDestroyed()) return null;
     try { return await wc.executeJavaScript(code, true); } catch { return null; }
   };
-  async function refreshOne({ id, wc }) {
-    const result = await run(wc, QUERY);
-    if (!result || typeof result !== 'object') return;
-    states.set(id, result.on ? 'on' : result.saved ? 'saved' : 'off');
+  // Todo pedido guarda o ticket antes de esperar: se a conta mudou no meio, a resposta é da página antiga e não é gravada.
+  async function refreshOne(page) {
+    const ticket = owner.ticket(page), result = await run(page.wc, QUERY);
+    if (!result || typeof result !== 'object' || !owner.mine(ticket)) return;
+    states.set(page, result.on ? 'on' : result.saved ? 'saved' : 'off');
   }
   async function refreshAll() {
     const active = pages();
-    for (const id of [...states.keys()]) if (!active.some(p => p.id === id)) states.delete(id);
+    for (const id of states.keys()) if (!active.some(p => p.id === id)) states.delete(id);
     await Promise.all(active.map(refreshOne));
     changed();
   }
@@ -66,9 +70,10 @@ function createUltra({ pages, changed, later = setTimeout }) {
     if (busy) throw new Error('Aguarde: o ULTRA ainda está sendo aplicado nas contas.');
     busy = true; changed();
     try {
-      for (const page of pages()) {
+      for (const page of pages().map(owner.ticket)) {
+        if (!owner.mine(page)) continue; // Trocada ou desativada enquanto as anteriores eram atendidas.
         const result = await run(page.wc, `(${pageAction})(${want ? 'true' : 'false'})`);
-        if (['on', 'saved', 'off'].includes(result)) states.set(page.id, result);
+        if (['on', 'saved', 'off'].includes(result) && owner.mine(page)) states.set(page, result);
       }
     } finally { busy = false; }
     await refreshAll();
@@ -91,7 +96,7 @@ function createUltra({ pages, changed, later = setTimeout }) {
         timer?.unref?.();
       }
     },
-    forget(id) { states.delete(id); changed(); }
+    forget(id) { owner.forget(id); states.delete(id); changed(); }
   };
 }
 

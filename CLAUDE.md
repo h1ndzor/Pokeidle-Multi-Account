@@ -32,6 +32,7 @@ Processo principal (main):
 - `monitor.js` — liga o depurador nas páginas, consulta a cada 20 s e dispara alertas, lembretes e recarga de memória.
 - `passe.js` — pegar o Passe de Batalha (código injetado na página do jogo).
 - `ultra.js` — liga/desliga o modo ULTRA do jogo em todas as contas.
+- `page-owner.js` — descarta, no Passe e no ULTRA, a resposta de uma página que não é mais a da conta.
 - `torre-auto.js` — entrada diária automática na Torre e lembrete.
 - `torre-escolha.js` — política pura para a vantagem de andar.
 - `torre-escolha-run.js` — tentativa única por conta/subida/andar/prazo; congela o principal, espera e relê o estado. `torre-escolha-dom.js` valida a impressão digital, marca e confirma no mesmo script síncrono. Sem mensagens ao servidor.
