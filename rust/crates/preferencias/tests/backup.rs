@@ -93,13 +93,39 @@ fn enderecos() {
     enderecos_nunca_mais_frouxos(&dados());
 }
 
-/// O que o `serde_json` não lê igual ao `JSON.parse` é recusado, nunca aproximado.
+/// Números fora da faixa e estruturas fundas seguem o original: o `JSON.parse`
+/// do Node lê `1e400` como `Infinity` (depois o pick descarta o não-finito) e
+/// não tem limite fixo de profundidade — quem limita é o pick (`MAX_DEPTH`).
+/// Chave desconhecida nem é inspecionada: só entra na conta de descartes.
+/// Divergência consciente: surrogate solitário o original ACEITA (a `String` do
+/// Rust não representa surrogate), então aqui recusa como ilegível — ver o
+/// comentário de `Js::parse`.
 #[test]
-fn na_duvida_recusa() {
-    let com = |v: &str| format!("{{\"app\":\"pokeidle-multi\",\"formato\":1,\"preferencias\":{{\"x\":{v}}}}}");
-    for v in ["\"\\ud800\"", "1e400", &format!("{}1{}", "[".repeat(200), "]".repeat(200))] {
-        let lido = parse_backup(Some(&com(v)), false);
-        assert!(!lido.ok && lido.erro.contains("corrompido"), "{v}: {}", lido.erro);
+fn leitura_como_no_original() {
+    let com = |chave: &str, v: &str| {
+        format!("{{\"app\":\"pokeidle-multi\",\"formato\":1,\"preferencias\":{{\"{chave}\":{v}}}}}")
+    };
+    let funda = format!("{}1{}", "[".repeat(200), "]".repeat(200));
+    // Chave desconhecida: só o descarte é contado; o backup inteiro continua valendo.
+    for v in ["1e400", "1e999", &funda] {
+        let lido = parse_backup(Some(&com("x", v)), false);
+        assert!(lido.ok, "x {v}: {}", lido.erro);
+        assert_eq!(lido.descartadas, 1, "x {v}");
+    }
+    // Chave conhecida: número fora da faixa é descartado sem recusar o backup…
+    let lido = parse_backup(Some(&com("url", "1e400")), false);
+    assert!(lido.ok, "url 1e400: {}", lido.erro);
+    assert_eq!(lido.descartadas, 1);
+    let lido = parse_backup(Some(&com("kick", "1e999")), false);
+    assert!(lido.ok, "kick 1e999: {}", lido.erro);
+    assert_eq!(lido.descartadas, 1);
+    // …e estrutura funda demais numa chave conhecida recusa com o motivo do original.
+    let lido = parse_backup(Some(&com("url", &funda)), false);
+    assert!(!lido.ok && lido.erro.contains("profunda demais"), "{}", lido.erro);
+    // Surrogate solitário: recusa consciente da porta (o original aceita; ver acima).
+    for chave in ["x", "url"] {
+        let lido = parse_backup(Some(&com(chave, "\"\\ud800\"")), false);
+        assert!(!lido.ok && lido.erro.contains("corrompido"), "{chave}: {}", lido.erro);
     }
 }
 

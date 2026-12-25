@@ -3,6 +3,27 @@ use registro::js::{cortar, Js};
 
 const MAX_SUFIXO: u32 = 100;
 
+/// `REASONS[next]` do original: verdadeiro para os motivos próprios e também para
+/// nomes herdados de `Object.prototype` (funções como `toString`, `hasOwnProperty`,
+/// `constructor`… e o próprio `__proto__`). O motivo guardado é o texto do nome,
+/// exatamente como o JS faz com a consulta `REASONS[next] ? next : ''`.
+const MOTIVOS: &[&str] = &[
+    "unreadable",
+    "invalid",
+    "constructor",
+    "toString",
+    "toLocaleString",
+    "valueOf",
+    "hasOwnProperty",
+    "isPrototypeOf",
+    "propertyIsEnumerable",
+    "__proto__",
+    "__defineGetter__",
+    "__defineSetter__",
+    "__lookupGetter__",
+    "__lookupSetter__",
+];
+
 pub fn is_absent(codigo: Option<&str>) -> bool {
     codigo == Some("ENOENT")
 }
@@ -100,11 +121,7 @@ impl Guarda {
             return;
         }
         self.suspended = true;
-        self.reason = match proximo {
-            "unreadable" => "unreadable",
-            "invalid" => "invalid",
-            _ => "",
-        };
+        self.reason = MOTIVOS.iter().copied().find(|m| *m == proximo).unwrap_or("");
     }
 
     pub fn resume(&mut self) {
