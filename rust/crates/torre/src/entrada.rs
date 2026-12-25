@@ -530,7 +530,8 @@ impl Entrada {
                         etapa: Etapa::Fechar,
                     });
                     self.aviso = "na Torre";
-                    self.ir(Fase::NaTorre, agora);
+                    let sim_em = self.desde;
+                    self.ir(Fase::NaTorre, sim_em);
                     Ok(Passo::Mudou)
                 }
                 _ if passou > 20_000 => Err(Parada::Duvida),
@@ -778,9 +779,9 @@ impl Entrada {
                     let j = p.janela.as_ref().filter(|j| p.modal == Some(Modal::Torre) && Some(j.id) == v.janela)?;
                     (p.confirmacao == Some(Confirmacao::Nenhuma) && p.botoes.fechar_modal == Controle::Livre).then_some(j.id)
                 });
-                // Só logo após a entrada e se ninguém tocou desde então.
+                // Uma vez, e só se ninguém tocou na conta desde o "Sim".
                 match nossa {
-                    Some(janela) if self.ordem.is_none() && c.parada_desde <= self.desde => Passo::Pede(Acao::FecharTorre { janela }),
+                    Some(janela) if self.ordem.is_none() && c.parada_desde < self.desde => Passo::Pede(Acao::FecharTorre { janela }),
                     _ => Passo::Espera,
                 }
             }

@@ -145,3 +145,19 @@ fn quem_ja_fez_esta_subindo_ou_sem_tokens_nao_recebe() {
         assert_eq!(j.conta("lembrar"), espera);
     }
 }
+
+#[test]
+fn g2_n2_conferencia_de_ontem_nao_fala_de_hoje() {
+    for estado in [EstadoEntrada::Livre, EstadoEntrada::Usada] {
+        let mut j = jogo(INICIO - HORA - 3 * MINUTO); // 17h57
+        j.pref(|p| p.hora_lembrete = 18);
+        j.estado = Some(estado);
+        entregar(&mut j);
+        j.rodar(1_000);
+        j.torre.pedir(Pedido::Conferir, &j.r, &j.reg).unwrap();
+        j.rodar(2 * MINUTO);
+        j.log.clear();
+        j.rodar(20 * MINUTO);
+        assert_eq!(j.log, ["lembrar ana false"], "{estado:?}");
+    }
+}

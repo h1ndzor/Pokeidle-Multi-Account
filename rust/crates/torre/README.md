@@ -1,4 +1,143 @@
-# torre — política pura de escolha da Torre
+# torre — decisões da Torre
+
+## O crate tem duas partes
+
+1. **`escolha`**: porta fiel de `src/torre-escolha.js` (as seções "política
+   pura", mais abaixo).
+2. **As decisões da Torre** (entrada diária, troca de pokémon, escolha por
+   andar e lembrete): **não são porta**. O JavaScript foi reprovado quatro vezes, e
+   aqui elas foram refeitas com uma regra só: **na dúvida o app não age**.
+
+Nada disso está ligado ao app, à página do jogo ou ao disco.
+
+# Decisões da Torre
+
+| Módulo | O que decide |
+| --- | --- |
+| `retrato` | a fotografia estrita do jogo que entra nas máquinas |
+| `sessao` | de quem é a conta agora e desde quando cada leitura vale |
+| `entrada` | conferir, ir ao Centro, curar, entrar uma vez e voltar para a hunt |
+| `troca` | trocar de pokémon durante a subida e devolver o escolhido no fim |
+| `escolha_andar` | quando dá para aplicar a política `escolha` |
+| `lembrete` | avisar que a Torre de hoje não foi feita |
+| `registro` | o que já foi tentado ou feito, por jogador e dia |
+| `torre` | junta tudo: uma intenção por vez, reconferida antes de virar ordem |
+
+## Como usar
+
+```text
+retrato novo ─► passo() ─► Intencao ─► retrato lido DE NOVO ─► autorizar() ─► Ordem ─► executar
+     ▲                                                                                   │
+     └───────────── o efeito só conta quando aparece num retrato posterior ◄─────────────┘
+```
+
+- `Torre::passo(retrato, registro)` propõe no máximo uma `Intencao`, que vence
+  em 2 s (1 s para o "Sim"). Uma leitura que falhou entra como `None`: isso
+  invalida o que estava em curso.
+- `Torre::autorizar(intencao, retrato, registro)` refaz a decisão inteira com
+  um retrato novo. Só sai `Ordem` se a resposta for a mesma ação, da mesma
+  sessão e sem toque da pessoa. A ordem vale uma vez.
+- Bloquear, desligar, mudar qualquer opção, trocar de jogador, reconectar,
+  recarregar a página, ficar 60 s sem estado ou voltar o relógio muda a geração:
+  tudo o que estava em curso morre, e só vale o que o jogo disser depois.
+- `GravarTentativa` e `GravarFeita`: grave no disco o `Registro` devolvido por
+  `Registro::com` e **só depois** passe a usá-lo. A máquina espera ver a própria
+  marca antes do "Sim"; se o disco falhar, não há "Sim".
+
+### Obrigações de quem ligar isto ao jogo
+
+O crate não enxerga a página. Estas garantias dependem de quem monta o retrato e
+executa a ordem, e **ainda não existem**:
+
+- `Lido.em` e `hpEm` são a hora em que o **jogo** disse aquilo, nunca a da
+  releitura. HP é datado por pokémon.
+- `None` é "não sei". Campo vindo inválido não pode repetir o valor antigo.
+- `abertaPor` e `criadaPor` só recebem o número da ordem se a janela ou caixa
+  surgiu dela, sem existir antes. `id` muda se o miolo for trocado.
+- `Controle::Livre` é só para o controle único, visível, habilitado e no topo.
+- `textos` leva **todos** os textos da caixa, inclusive os que não se esperava.
+- Quem executa reconfere sessão, toques, validade e os campos da ação no mesmo
+  instante do clique, dentro da página. Entre a ordem e o clique ainda há um
+  intervalo que este crate não elimina.
+- Um só `Registro` para todas as contas, e uma gravação por vez.
+
+## Indisponível até alguém ver o jogo real
+
+- **Entrada paga.** `VERSOES_HOMOLOGADAS` está vazia, então `Torre::nova` nunca
+  chega a "Sim", nem no automático nem no botão: nem sai da hunt. Os textos da
+  caixa foram lidos no cliente público 1.572.14, em português; tela, preço
+  cobrado, débito e traduções **não foram confirmados** no jogo. `com_versoes`
+  existe para ensaio e para a homologação.
+- **Fechar recompensa.** Não existe essa ação. O app não tem como provar que um
+  painel é novo e não o mesmo redesenhado, então avisa e deixa para a pessoa.
+- **Apertar "Não".** Não existe. Caixa estranha fica como está.
+- Conferir, trocar, escolher e lembrar decidem sem essa trava, mas também só
+  foram exercitados com dados inventados.
+
+## Divergências do JavaScript, de propósito
+
+"Repositório" é o `src/` desta branch. "Última tentativa" é
+`feat/v14-torre-opus` (c4f5023), reprovada em 24/12.
+
+| Assunto | Repositório | Última tentativa | Aqui |
+| --- | --- | --- | --- |
+| Caixa de confirmação | título que fale em Torre | título exato e valores compatíveis | todos os textos idênticos aos esperados para andar, custo e saldo |
+| Preço ou saldo ilegível ou que muda | seguia | cancela | cancela; ilegível nem sai da hunt |
+| Marca do dia | por conta, depois de entrar | por jogador, antes do "Sim" | por jogador, antes do "Sim" |
+| `torreAuto.done` de versões 1.x | feita para a conta | feita para a conta | data sem dono: ninguém entra sozinho naquele dia, em conta nenhuma |
+| Repetir depois de dúvida | sozinho, 10 min depois | botão Entrar | só com `apesar_da_duvida` explícito |
+| Equipe | clicava em curar e seguia | conferia, mas aceitava prova parcial | todos com vida cheia e prova atual até a ordem do "Sim" |
+| Desligar durante a subida | ainda voltava | ainda voltava | encerra tudo, inclusive a volta |
+| Recompensas no fim | até 20 cliques | até 24 cliques | nenhum clique, e tela aberta cancela a volta |
+| Página recarregada depois da subida | ainda voltava | ainda voltava | não volta: um toque pode ter se perdido |
+| App aberto no meio da subida | trocava | trocava | troca só a partir do próximo andar |
+| Vida zerada que chega depois da troca feita pelo jogo | tolerava 5 s | tolerava 5 s | vira escolha da pessoa; não devolve |
+| Devolver o escolhido | insistia a cada 10 s | insistia a cada 10 s | um pedido só, em até 3 min |
+| AoE pedido e sem selo | supunha coberto | abstinha-se uma vez | abstém-se até o jogo mostrar o selo |
+
+O custo dessa regra é fazer menos: o app vai deixar de agir em casos em que
+teria dado certo.
+
+## Onde cada achado virou teste
+
+Prefixo do nome: `a` auditoria de 23/12, `g1`/`g2` revisões G8, `d` D2, `o1`/`o2`
+Opus r1/r2. Além destes, `entrada.rs` tem duas matrizes (13 invalidações em 8
+passos, antes e depois de cada um, e toque em 7 passos), e `aleatorio.rs` roda
+4.000 roteiros sorteados contra um juiz que não olha a máquina.
+
+| Achado da auditoria | Testes |
+| --- | --- |
+| 1 · "Sim" de outra operação | `a01_*`, `g2_caixa_que_apareceu…`, `o2_a2_*` |
+| 2 · desligar ou reduzir | `a02_*`, `g1_desligar_e_religar…`, as duas matrizes |
+| 3 · conta reciclada | `a03_*`, `g1_marca_de_ana…`, `g1_aviso_de_ana…`, `o1_a3_*` |
+| 4 · estado antigo | `a04_*`, `d_4_*`, `o1_a4_*`, `o2_a4_*` |
+| 5 · fim da subida | `a05_*`, `d_5_*`, `o1_m1_*`, `o2_m1_*`, `o2_m2_*` |
+| 6 · bloqueio | `a06_*` (entrada, troca, escolha), `d_6_*`, `g2_n5_bloqueio…` |
+| 7 · equipe parcial | `a07_*`, `d_7_*`, `retrato_estrito…` |
+| 8 · nota atrasada | `a08_*`, `d8_*`, `intervalo_minimo…` |
+| 9 · linha errada | `a09_*` |
+| 10 · cura | `a10_*`, `o1_a1_*` |
+| 11 · recompensa repetida | `a11_*` (a ação não existe) |
+| 12 · conteúdo que muda | `a12_*` |
+| 13 · AoE incerto | `a13_*` |
+| 14 · devolução | `a14_*` |
+| 15 · painel tardio | `a15_*` |
+
+| Achado das revisões | Testes |
+| --- | --- |
+| Confirmação incerta ou em voo | `a05_confirmacao_atrasada…`, `d_confirmacao_em_voo…`, `g2_n4_*` |
+| N1 · "Não" em caixa alheia | `g2_n1_*`, `o2_a2_andar_preco…` |
+| N2 · consulta que cruza as 18h | `g2_n2_*` (entrada e lembrete) |
+| N3 · opção desligada na subida | `g2_n3_*` (decisão diferente, tabela acima) |
+| N5 e M3 · lembrete | `g2_n5_*`, `d3_o1_m3_*`, `d_desligar_ou_trocar…` |
+| Conta presa em "entrando" | `g1_nunca_fica_preso_ocupado` |
+| Entrar manual perde a volta | `g1_entrada_manual…` |
+| M2 · tela aberta no fim | `o2_m2_*` |
+| M4 · janela substituta | `o1_m4_*` |
+| N1 da r2 · Entrar é pago | `o2_n1_*` |
+| D2 · script que não abre a janela na página isolada | `d_conferir_abre…` cobre só a decisão; o script não existe aqui |
+
+# Política pura (`escolha`)
 
 Porta em Rust de `src/torre-escolha.js`, sem DOM, relógio, rede ou estado de
 conta. A entrada e a saída são JSON puro (`serde_json::Value`).

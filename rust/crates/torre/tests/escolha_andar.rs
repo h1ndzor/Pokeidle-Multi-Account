@@ -257,3 +257,22 @@ fn uma_escolha_por_andar_mesmo_que_o_painel_insista() {
     rodar(&mut j, 25_000);
     assert_eq!(j.conta("ok"), 1);
 }
+
+#[test]
+fn tela_ou_decisao_diferente_antes_de_marcar_abstem() {
+    type Muda = fn(&mut Jogo);
+    let casos: [(&str, Muda); 4] = [
+        ("a decisão passou para outro alvo", |j| j.r.equipe.as_mut().unwrap().membros[1].tem_aoe = Some(true)),
+        ("a seleção inicial não é o padrão", |j| {
+            let o = &mut j.pagina().painel.as_mut().unwrap().opcoes;
+            (o[0].selecionada, o[1].selecionada) = (false, true);
+        }),
+        ("alvo coberto", |j| j.pagina().painel.as_mut().unwrap().opcoes[2].botao = Controle::Coberto),
+        ("outra automação", |j| j.r.outra_automacao = true),
+    ];
+    for (nome, muda) in casos {
+        let mut j = chefe();
+        j.antes = quando("MarcarOpcao", muda);
+        assert!(abstem(nome, j).log.is_empty(), "{nome}");
+    }
+}

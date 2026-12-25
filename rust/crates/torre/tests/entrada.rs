@@ -1086,3 +1086,59 @@ fn escolhido_desmaiado_no_fim_cura_devolve_e_so_entao_volta() {
     j.rodar(2 * MINUTO);
     assert_eq!(j.log, ["curar", "troca 11", "recarga rota-1"]);
 }
+
+#[test]
+fn caixa_certa_mas_tela_ou_estado_mudou() {
+    for acao in ["GravarTentativa", "ApertarSim"] {
+        mudando("entrada usada", acao, |j| j.pagina().janela.as_mut().unwrap().estado = Some(EstadoEntrada::Usada));
+        mudando("recompensa por cima", acao, |j| j.pagina().recompensa = Some(Recompensa::Outra));
+        for c in [Controle::Coberto, Controle::Desabilitado, Controle::Repetido, Controle::Oculto, Controle::Ausente] {
+            mudando("Sim indisponível", acao, move |j| j.caixa().sim = c);
+        }
+    }
+}
+
+#[test]
+fn sim_exige_leitura_do_ultimo_segundo() {
+    let mut j = Jogo::novo();
+    j.antes = quando("ApertarSim", |j| j.pagina().em -= 1_001);
+    j.rodar(120_000);
+    assert_eq!((j.recusas.as_slice(), j.sim()), (["o jogo mudou desde a decisão"].as_slice(), 1));
+}
+
+#[test]
+fn entrada_vista_por_cima_da_renovacao_nao_marca_dia_nenhum() {
+    let mut j = Jogo::em(INICIO - HORA - 250);
+    j.pref(|p| p.entrada = false);
+    j.passo();
+    j.avancar(500); // 18h00min00s250: não dá para saber de que lado foi
+    j.na_torre(1);
+    j.rodar(3 * MINUTO);
+    assert_eq!(j.conta("feita"), 0);
+}
+
+#[test]
+fn centro_dito_antes_da_torre_nao_e_fim_da_subida() {
+    let mut j = na_torre();
+    let em = j.r.local.as_ref().unwrap().em;
+    j.r.local = Some(lido(Local::Centro, em - 5));
+    j.rodar(5 * MINUTO);
+    assert_eq!((j.fase(), j.log.len()), (Fase::NaTorre, 0));
+}
+
+#[test]
+fn janela_que_sobra_na_subida_so_fecha_se_ninguem_mexeu() {
+    for (toque, espera) in [(false, 2), (true, 1)] {
+        let mut j = Jogo::novo();
+        let guardada = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let g = guardada.clone();
+        j.antes = quando("ApertarSim", move |j| *g.borrow_mut() = j.pagina().janela.clone());
+        j.depois = quando("ApertarSim", move |j| {
+            j.pagina().modal = Some(Modal::Torre);
+            j.pagina().janela = guardada.borrow_mut().take();
+            j.r.toques += u64::from(toque);
+        });
+        j.rodar(120_000);
+        assert_eq!((j.sim(), j.conta("fechar")), (1, espera), "toque {toque}: {:?}", j.log);
+    }
+}

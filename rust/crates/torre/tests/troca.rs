@@ -220,7 +220,8 @@ fn a08_religar_mantem_o_intervalo_e_nao_age_no_andar_em_curso() {
 #[test]
 fn a09_linha_ambigua_coberta_ou_pagina_errada() {
     type Muda = fn(&mut Pagina);
-    let casos: [(&str, Muda); 11] = [
+    let casos: [(&str, Muda); 12] = [
+        ("a mais", |p| p.linhas.as_mut().unwrap().push(Linha { id: 99, botao: Controle::Livre })),
         ("repetida", |p| p.linhas.as_mut().unwrap().insert(0, Linha { id: 12, botao: Controle::Oculto })),
         ("coberta", |p| p.linhas.as_mut().unwrap()[1].botao = Controle::Coberto),
         ("desabilitada", |p| p.linhas.as_mut().unwrap()[1].botao = Controle::Desabilitado),
@@ -303,4 +304,25 @@ fn devolucao_desiste_em_tres_minutos() {
     j.curar_todos();
     j.rodar(60_000);
     assert!(j.log.is_empty());
+}
+
+#[test]
+fn devolucao_espera_a_pessoa_parar_de_mexer() {
+    let mut j = trocado();
+    j.rodar(50_000);
+    j.centro();
+    j.antes = quando("TrocarPokemon", |j| j.r.toques += 1);
+    j.rodar(5_000);
+    assert!(j.log.is_empty(), "{:?}", j.log);
+    assert_eq!(j.recusas, ["você mexeu na conta"]);
+    j.rodar(3_000);
+    assert_eq!(j.log, ["troca 11"]);
+}
+
+#[test]
+fn nota_de_quem_nao_esta_na_equipe_descarta_todas() {
+    let mut j = subindo();
+    j.notas.push((99, 50.0));
+    j.rodar(60_000);
+    assert_eq!(j.log, ["avaliar"]);
 }

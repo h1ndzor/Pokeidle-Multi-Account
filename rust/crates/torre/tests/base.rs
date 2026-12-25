@@ -139,6 +139,8 @@ fn registro_ilegivel_ou_antigo_e_duvida() {
     let r = Registro::ler(None, Some(&antigo));
     assert_eq!(r.consultar("ana", DIA), Situacao::Desconhecida);
     assert_eq!(r.consultar("ana", "2026-12-06"), Situacao::Livre);
+    let a = Acao::GravarTentativa { jogador: "ana".into(), dia: DIA.into(), tentativa: "t".into(), refazer: true };
+    assert!(r.com(&a).is_err(), "nem com a pessoa insistindo");
     assert_eq!(Registro::ler(None, Some(&json!("x"))).consultar("ana", DIA), Situacao::Desconhecida);
 }
 
@@ -229,4 +231,28 @@ fn cada_mudanca_de_sessao_invalida_a_intencao() {
     let (mut t, r, reg, i) = proposta();
     t.passo(None, &reg);
     assert!(t.autorizar(i, &r, &reg).is_err(), "retrato ilegível no meio");
+}
+
+#[test]
+fn relogio_que_volta_invalida_mesmo_com_o_resto_coerente() {
+    let (mut t, mut r, reg, i) = proposta();
+    for em in [&mut r.agora, &mut r.conectado_em, &mut r.ultimo_estado_em] {
+        *em -= 500;
+    }
+    r.local.as_mut().unwrap().em -= 500;
+    r.ativo.as_mut().unwrap().em -= 500;
+    r.pagina.as_mut().unwrap().em -= 500;
+    r.equipe.as_mut().unwrap().membros.iter_mut().for_each(|m| m.hp_em -= 500);
+    assert_eq!(t.autorizar(i, &r, &reg), Err("o relógio voltou"));
+}
+
+#[test]
+fn intencao_de_outra_maquina_nao_serve_nem_com_a_mesma_acao() {
+    let (_, mut r, reg, alheia) = proposta();
+    let mut t = Torre::nova(0);
+    r.agora += 250;
+    t.pedir(Pedido::Conferir, &r, &reg).unwrap();
+    let minha = t.passo(Some(&r), &reg).unwrap();
+    assert_eq!(minha.acao(), alheia.acao());
+    assert_eq!(t.autorizar(alheia, &r, &reg), Err("intenção de outra decisão"));
 }

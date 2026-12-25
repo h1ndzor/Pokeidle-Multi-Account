@@ -196,7 +196,8 @@ impl Troca {
         let agora = c.agora();
         if let Some(d) = &self.devolver {
             let vivo = c.equipe()?.iter().any(|m| m.id == d.para && m.hp > Some(0.0));
-            let pode = agora >= d.apos && vivo && self.intervalo_ok(c) && linha_livre(c, p, d.para);
+            let calma = agora - c.parada_desde >= ASSENTAR;
+            let pode = agora >= d.apos && calma && vivo && self.intervalo_ok(c) && linha_livre(c, p, d.para);
             return pode.then_some(Acao::TrocarPokemon { alvo: d.para });
         }
         let intervalo_ok = self.intervalo_ok(c);
