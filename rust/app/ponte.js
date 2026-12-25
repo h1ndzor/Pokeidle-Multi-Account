@@ -34,7 +34,7 @@
   }
 
   // Botões sempre à vista de coisas que ainda não existem: clicar explica, em vez de não fazer nada.
-  const BOTOES = '#ultra, #passe, #report, [data-id="report"]';
+  const BOTOES = '#ultra, #passe, #report, [data-id="report"], #issue #external, #history-export';
   function marcarBotoes() {
     for (const b of document.querySelectorAll(BOTOES)) {
       if (!b.dataset.semRust) {
@@ -54,18 +54,19 @@
 
   // Painel → aviso e o que fica parado. Sem lista, o painel inteiro fica parado.
   const PAINEIS = {
-    'summary-panel': ['Ainda não disponível em Rust: números do jogo (XP, ouro, estoque), avisos, uso de CPU e memória e Relatório flutuante.', ['#report-toggle', '#home-activity < section', '#home-monitor < section']],
-    'objectives-panel': ['Os seus objetivos funcionam. Os automáticos (Passe, voto e Torre) ainda não estão disponíveis em Rust.', []],
+    'summary-panel': ['Ainda não disponível em Rust: uso de CPU e memória e Relatório flutuante.', ['#report-toggle', '#home-monitor < section']],
+    'objectives-panel': ['Os seus objetivos funcionam. O voto é lido do jogo; Passe e Torre automáticos ainda não estão disponíveis em Rust.', []],
     'identity-panel': ['Ainda não disponível em Rust: voltar à última hunt, agenda e atalhos de teclado dentro da página do jogo.', ['#auto-hunt-accounts < .card', '#schedule-list < .card']],
-    'account-panel': ['Funcionam: nome, cor, lugar, ligar, som e modo leve. O resto ainda não está disponível em Rust.',
-      ['#pa-estoque-card', '#pa-torre-swap < .card', '#pa-passe-auto < .card', '#pa-alert-windows < .card', '#pa-sniper < .card', '#pa-hunt2']],
+    'account-panel': ['Funcionam: nome, cor, lugar, ligar, som, modo leve e estoque. O resto ainda não está disponível em Rust.',
+      ['#pa-torre-swap < .card', '#pa-passe-auto < .card', '#pa-alert-windows < .card', '#pa-sniper < .card', '#pa-hunt2']],
     'appearance-panel': ['Os atalhos funcionam com o foco nas telas do app. O atalho global ainda não está disponível em Rust.', ['#shortcut-global < label']],
     'performance': ['Só o Modo leve funciona. O resto ainda não está disponível em Rust.',
       ['#profile-list < .card', '#usage < .card', '#ultra-binding < .card', '#economy < label', '#hidden-economy < label', '#keep-awake < label', '#tray-mode < label',
         '#start-with-windows < label', '#memory-enabled < .card', '#close-popups < .card']],
     'log-panel': ['O relatório de problema ainda não está disponível em Rust. Os arquivos ficam na pasta desta versão: use "Abrir pasta".', ['#problem-report-copy < .card']],
     'password-panel': [NAO + ' O modo estrito de sites está sempre ligado: só abrem o jogo e os logins.'],
-    'activity-panel': [NAO], 'dailies-panel': [NAO], 'twitch-panel': [NAO], 'lives-app-panel': [NAO], 'kick-panel': [NAO], 'lives-panel': [NAO], 'sniper-panel': [NAO],
+    'activity-panel': ['A lista, o histórico e os raros funcionam. Avisos do Windows e do celular e exportar CSV ainda não estão disponíveis em Rust.', []],
+    'dailies-panel': [NAO], 'twitch-panel': [NAO], 'lives-app-panel': [NAO], 'kick-panel': [NAO], 'lives-panel': [NAO], 'sniper-panel': [NAO],
     'hunt-panel': [NAO], 'torre-panel': [NAO], 'passe-panel': [NAO], 'health-panel': [NAO], 'links-panel': [NAO], 'app-updates': [NAO], 'backup-panel': [NAO], 'mobile-panel': [NAO]
   };
   function parar(el) { el.inert = true; el.style.opacity = '.45'; }

@@ -1,15 +1,18 @@
 //! Conversa por linhas de JSON, para conferir as telas reais num navegador comum sem o Tauri
 //! (ver rust/app/ci/telas.test.cjs): lê `{tela, nome, valor?}` e responde `{ok|erro, efeitos, telas}`.
+//! `{conta, rede: [metodo, dados]}` e `{conta, consulta}` fazem o papel da página do jogo; `{passar}` adianta o relógio.
 use ponte::catalogo::NAO_DISPONIVEL;
-use ponte::nucleo::{Mundo, Nucleo};
+use ponte::nucleo::{Efeito, Mundo, Nucleo};
 use ponte::telas::Tela;
 use serde_json::{json, Value};
 use std::io::{stdin, stdout, BufRead, Write};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
-struct Agora(u64);
+struct Agora(u64, Arc<AtomicU64>);
 impl Mundo for Agora {
     fn agora(&self) -> f64 {
-        std::time::UNIX_EPOCH.elapsed().map_or(0.0, |d| d.as_millis() as f64)
+        std::time::UNIX_EPOCH.elapsed().map_or(0.0, |d| d.as_millis() as f64) + self.1.load(Ordering::SeqCst) as f64
     }
     fn mono(&self) -> f64 {
         self.agora()
@@ -25,9 +28,11 @@ impl Mundo for Agora {
 
 fn main() {
     let pasta = std::env::args().nth(1).expect("uso: falar <pasta de dados>");
-    let mut n = Nucleo::abrir(pasta.as_ref(), "0.1.0", Box::new(Agora(0)));
+    let adiante = Arc::new(AtomicU64::new(0));
+    let mut n = Nucleo::abrir(pasta.as_ref(), "0.1.0", Box::new(Agora(0, adiante.clone())));
     n.janela_medida(1360.0, 900.0);
     for i in 0..4 {
+        n.leitura_ligada(i, Ok(()));
         n.conta_pronta(i);
         n.pagina_abriu(i, 200);
     }
@@ -38,11 +43,39 @@ fn main() {
     responder(json!({ "naoDisponivel": NAO_DISPONIVEL }));
     for linha in stdin().lock().lines() {
         let p: Value = serde_json::from_str(&linha.expect("linha")).expect("JSON");
+        let i = p["conta"].as_u64().unwrap_or(0) as usize;
         let r = match Tela::de_rotulo(p["tela"].as_str().unwrap_or_default()) {
+            _ if p["passar"].is_u64() => {
+                adiante.fetch_add(p["passar"].as_u64().unwrap_or(0), Ordering::SeqCst);
+                Ok(Value::Null)
+            }
+            _ if p["rede"].is_array() => {
+                n.rede(i, p["rede"][0].as_str().unwrap_or_default(), &p["rede"][1].to_string());
+                Ok(Value::Null)
+            }
+            _ if p["consulta"].is_object() => {
+                n.bater();
+                adiante.fetch_add(20_000, Ordering::SeqCst); // A primeira batida só começa a contar.
+                n.bater();
+                for e in n.tomar_efeitos() {
+                    if let Efeito::Consultar { conta, ficha } = e {
+                        n.consulta(conta, ficha, (conta == i).then(|| p["consulta"].to_string()).as_deref());
+                    }
+                }
+                n.leitura_ligada(i, Ok(())); // Pede a publicação que tomar_efeitos() levou.
+                Ok(Value::Null)
+            }
             Some(t) => n.comando(t, p["nome"].as_str().unwrap_or_default(), p.get("valor")),
             None => Err("tela desconhecida".into()),
         };
-        let efeitos: Vec<String> = n.tomar_efeitos().iter().map(|e| format!("{e:?}")).collect();
+        let mut efeitos = n.tomar_efeitos();
+        efeitos.retain(|e| {
+            if let Efeito::Consultar { conta, ficha } = *e {
+                n.consulta(conta, ficha, None); // Aqui não há página para responder sozinha.
+            }
+            !matches!(e, Efeito::Consultar { .. })
+        });
+        let efeitos: Vec<String> = efeitos.iter().map(|e| format!("{e:?}")).collect();
         let telas: serde_json::Map<String, Value> = Tela::TODAS.into_iter().map(|t| (t.rotulo().to_string(), n.publicacao(t))).collect();
         responder(match r {
             Ok(v) => json!({ "ok": v, "efeitos": efeitos, "telas": telas }),

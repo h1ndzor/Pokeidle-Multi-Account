@@ -17,6 +17,7 @@ const TELAS = { 'tela-trilho': ['rail.html', 208, 900], 'tela-rodape': ['status.
   'tela-voltar': ['grid-shortcut.html', 36, 36], 'tela-cartao-0': ['cards.html', 576, 412], 'tela-cartao-1': ['cards.html', 230, 825] };
 const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png' };
 
+let aoResponder; // Quem quiser ver o que o Rust mandou a janela fazer.
 async function abrirTudo(usar) {
   const dados = fs.mkdtempSync(path.join(os.tmpdir(), 'telas-'));
   const rust = spawn('cargo', ['run', '-q', '--offline', '--locked', '-p', 'ponte', '--example', 'falar', '--', dados], { cwd: path.join(raiz, 'rust'), stdio: ['pipe', 'pipe', 'inherit'] });
@@ -26,9 +27,11 @@ async function abrirTudo(usar) {
   const script = fs.readFileSync(path.join(raiz, 'rust/app/ponte.js'), 'utf8').replace('__NAO_DISPONIVEL__', JSON.stringify(naoDisponivel));
   const paginas = {};
   let fila = Promise.resolve();
-  const pedir = (tela, nome, valor) => (fila = fila.then(async () => {
-    rust.stdin.write(JSON.stringify({ tela, nome, valor }) + '\n');
+  const pedir = (tela, nome, valor) => mandar({ tela, nome, valor });
+  const mandar = linha => (fila = fila.then(async () => {
+    rust.stdin.write(JSON.stringify(linha) + '\n');
     const r = await ler();
+    aoResponder?.(r);
     if (r.efeitos.includes('Publicar')) for (const [t, p] of Object.entries(paginas)) await p.evaluate(e => window.__pokeReceber('state', e), r.telas[t]);
     return r;
   }));
@@ -51,7 +54,7 @@ async function abrirTudo(usar) {
       }
       await pedir('tela-principal', 'state');
       await pedir('tela-principal', 'rail-indicators', { activity: 0 });
-      await usar({ paginas, pedir, naoDisponivel, dados, principal: paginas['tela-principal'] });
+      await usar({ paginas, pedir, mandar, naoDisponivel, dados, principal: paginas['tela-principal'] });
     });
   } finally { rust.kill(); fs.rmSync(dados, { recursive: true, force: true }); }
 }
@@ -62,7 +65,7 @@ async function foto(p, nome) {
   await p.screenshot({ path: path.join(process.env.CAPTURAS, nome + '.png') });
 }
 
-test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000 }, () => abrirTudo(async ({ paginas, pedir, naoDisponivel, dados, principal }) => {
+test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000 }, () => abrirTudo(async ({ paginas, pedir, mandar, naoDisponivel, dados, principal }) => {
   const salvo = () => JSON.parse(fs.readFileSync(path.join(dados, 'preferences.json'), 'utf8'));
   const texto = (p, s) => p.locator(s).first().textContent();
 
@@ -148,6 +151,51 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   await pedir('tela-principal', 'grid'); await pedir('tela-principal', 'light-mode', true); await quieto(principal);
   assert.match(await texto(paginas['tela-cartao-0'], '#cards'), /Ana Çã/);
   await foto(paginas['tela-cartao-0'], '06-cartao');
+
+  // Leitura do jogo: mensagens e consulta sintéticas da conta 1 aparecem nas telas, e só nela.
+  await pedir('tela-principal', 'light-mode', false);
+  await pedir('tela-principal', 'rail-collapse', false);
+  const rede = (metodo, dados) => mandar({ conta: 0, rede: ['Network.' + metodo, { requestId: 'a', ...dados }] });
+  const quadro = m => rede('webSocketFrameReceived', { response: { opcode: 1, payloadData: JSON.stringify(m) } });
+  const consulta = (extra = {}) => mandar({ conta: 0, consulta: { inGame: true, taken: false, alert: null, vote: true, nick: 'Ana', purchases: [], session: { ms: 3600000, xpTreinador: 1234567, gold: 5000, abates: 321 }, ...extra } });
+  await rede('webSocketCreated', { url: 'wss://pokeidle.io/ws' });
+  await quadro({ t: 'welcome', estado: { nick: 'Ana', huntSlug: 'rota-1', items: { 10: 40 }, automation: { potionIds: [10], autoPotion: true } } });
+  await quadro({ t: 'batalha', ev: [{ k: 'capturado', pokemon: { nome: 'Raro', level: 9, shiny: true } }] });
+  await consulta(); await quieto(principal);
+  const cartaoDoTrilho = i => texto(paginas['tela-trilho'], `[data-id=account-${i}]`);
+  assert.match(await cartaoDoTrilho(0), /1,2/);
+  assert.match(await cartaoDoTrilho(1), /—/);
+  await foto(paginas['tela-trilho'], '07-trilho-com-leitura');
+  await aviso.waitFor({ state: 'detached' });
+  await pedir('tela-trilho', 'open-section', 'summary'); await quieto(principal);
+  assert.equal(await aviso.count(), 0, 'abrir o Painel não pede nada que falte');
+  assert.match(await texto(principal, '#home-rows'), /Ana Çã[^]*1,2/);
+  assert.match(await texto(principal, '#home-news'), /Shiny capturado: Raro/);
+  await foto(principal, '08-painel-com-leitura');
+  await pedir('tela-trilho', 'open-section', 'activity'); await quieto(principal);
+  assert.match(await texto(principal, '#activity-list'), /Shiny capturado: Raro/);
+  await principal.click('#rare-section summary');
+  assert.match(await texto(principal, '#rare-lines'), /1 shinies/);
+  await principal.click('#history-section summary');
+  await principal.waitForFunction(() => document.querySelector('#history-account').options.length === 5);
+  assert.equal(await texto(principal, '#history-status'), '');
+  await principal.click('#history-export', { force: true });
+  assert.equal(await faixa(principal).isVisible(), true, 'exportar explica que ainda não existe');
+  await foto(principal, '09-atividade-com-leitura');
+
+  // Queda da conexão: o cartão entra no lugar do jogo, e Recarregar pede só a recarga desta conta.
+  await pedir('tela-trilho', 'close-panels');
+  await rede('webSocketClosed'); await mandar({ passar: 61000 }); await consulta(); await consulta(); await quieto(principal);
+  const cartao = paginas['tela-cartao-0'];
+  assert.equal(await cartao.locator('#issue').isVisible(), true);
+  assert.match(await texto(cartao, '#reason'), /Sem conexão com o servidor/);
+  await cartao.click('#external', { force: true });
+  assert.equal(await faixa(cartao).isVisible(), true);
+  await foto(cartao, '10-cartao-de-queda');
+  let recargas = [];
+  aoResponder = r => recargas.push(...r.efeitos.filter(e => e.startsWith('Recarregar')));
+  await cartao.click('#retry'); await quieto(cartao);
+  assert.deepEqual(recargas, ['Recarregar { conta: 0, sem_cache: false }']);
 
   for (const [t, p] of Object.entries(paginas)) assert.deepEqual(await p.evaluate(() => window.__pokeErros), [], t);
 }));
