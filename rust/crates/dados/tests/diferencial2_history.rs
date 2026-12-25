@@ -21,19 +21,34 @@ fn diferencial2_igual_ao_original() {
     assert!(chaves.len() >= 400, "chaves: {}", chaves.len());
 
     let mut validos = 0;
+    let mut com_dias = 0;
     for (i, c) in lista(&f, "migrar").iter().enumerate() {
         let c = itens(c);
-        igual(&resultado(migrate(&c[0])), &c[1], &format!("migrar {i}: {}", c[0].stringify()));
-        if c[1] != Js::Null { validos += 1; }
+        let tido = migrate(&c[0]);
+        igual(&resultado(tido.clone()), &c[1], &format!("migrar {i}: {}", c[0].stringify()));
+        if let Ok(hst) = &tido {
+            validos += 1;
+            if !hst.dias.is_empty() {
+                com_dias += 1;
+            }
+        }
     }
     // Caminho feliz também nos 112 visões (bom() válido agregando) e nos casos de texto.
     assert!(validos >= 40, "migrar validos: {validos}");
+    assert!(com_dias >= 30, "migrar com dias gravados: {com_dias}");
 
+    let mut textos_validos = 0;
     for (i, c) in lista(&f, "textos").iter().enumerate() {
         let c = itens(c);
         igual(&resultado(parse(texto(&c[0]))), &c[1], &format!("texto {i}: {:?}", texto(&c[0])));
+        if c[1] != Js::Null {
+            textos_validos += 1;
+        }
     }
+    assert!(textos_validos >= 60, "textos aceitos: {textos_validos}");
 
+    let mut visoes_validas = 0;
+    let mut visoes_privadas = 0;
     for (i, c) in lista(&f, "visoes").iter().enumerate() {
         let data: Vec<f64> = lista(c, "hoje").iter().map(num).collect();
         let hoje = Dia::de(data[0] as i64, data[1] as u32, data[2] as i64);
@@ -44,6 +59,12 @@ fn diferencial2_igual_ao_original() {
         };
         let entrada = campo(c, "entrada");
         let tido = build(entrada, opcoes);
+        if tido.is_ok() {
+            visoes_validas += 1;
+            if opcoes.privado {
+                visoes_privadas += 1;
+            }
+        }
         igual(&tido.clone().map_or(Js::Null, |v| v.para_js()), campo(c, "visao"), &format!("visao {i}"));
         assert_eq!(csv(entrada, opcoes).ok().as_deref(), campo(c, "csv").as_str(), "csv {i}");
         assert_eq!(
@@ -53,7 +74,10 @@ fn diferencial2_igual_ao_original() {
         );
         match (&tido, campo(c, "periodos")) {
             (Ok(v), Js::Arr(esp)) => {
-                let periodos: Vec<Js> = [v.daily.last().unwrap(), &v.daily[v.daily.len() - 2], v.weekly.last().unwrap(), &v.weekly[v.weekly.len() - 2]]
+                // Ordem do original (slice(-2)): [penúltimo, último] no daily e no weekly.
+                let d = v.daily.len();
+                let s = v.weekly.len();
+                let periodos: Vec<Js> = [&v.daily[d - 2], &v.daily[d - 1], &v.weekly[s - 2], &v.weekly[s - 1]]
                     .iter().map(|p| period_text(p).into()).collect();
                 igual(&Js::Arr(periodos), &Js::Arr(esp.to_vec()), &format!("periodos {i}"));
             }
@@ -62,6 +86,8 @@ fn diferencial2_igual_ao_original() {
         }
     }
     assert!(lista(&f, "visoes").len() >= 80, "visoes: {}", lista(&f, "visoes").len());
+    assert!(visoes_validas >= 60, "visões aceitas: {visoes_validas}");
+    assert!(visoes_privadas >= 10, "visões privadas aceitas: {visoes_privadas}");
 
     for (i, c) in lista(&f, "celulas").iter().enumerate() {
         let c = itens(c);

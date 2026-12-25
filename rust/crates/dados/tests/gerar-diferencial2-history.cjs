@@ -26,15 +26,11 @@ function chaveHostil() {
   }
   return s;
 }
-// Colunas 0-1 admitem null ("sem dado"); 2-4 exigem número válido — hostil raro para
-// a fixture ter casos válidos suficientes (o diferencial continua denso de inválidos).
-const celulaCol = col => {
-  const x = r.proximo();
-  if (col < 2 && x < 0.3) return null;
-  if (x < (col < 2 ? 0.45 : 0.85)) return r.inteiro(0, 4000000);
-  return r.um([0, 1, h.MAX_VALUE, h.MAX_VALUE + 1, 9007199254740991, -1, 1.5, '7', '', true, 1e15, 1e-999, null, r.inteiro(0, 1e9), 'x', [], {}]);
-};
-const linha = () => [celulaCol(0), celulaCol(1), celulaCol(2), celulaCol(3), r.inteiro(0, 90000000)];
+// Linha SEMPRE válida (0-1 admitem null = "sem dado"): o caminho feliz de gravação e
+// agregação precisa de históricos aceitos de verdade. O hostil denso fica no
+// bomCorrompido, nos textos mutados e nas células soltas de historico() antigo.
+const linha = () => [r.chance(0.3) ? null : r.inteiro(0, 2000000), r.chance(0.3) ? null : r.inteiro(0, 2000000),
+  r.inteiro(0, 2000000), r.inteiro(0, 2000000), r.inteiro(60000, 86400000)];
 const linhas = () => [linha(), linha(), linha(), linha()];
 const bom = () => ({ version: 2, days: { [diaValido()]: linhas() }, daily: null, weekly: null });
 function objetoProfundo(depth) {
@@ -93,18 +89,35 @@ for (let i = 0; i < 800; i++) {
 }
 for (const v of [bom(), bom(), historico(), historico()]) migrar.push([normalizar(v), tenta(() => h.migrate(v))]);
 const textos = [];
+// Textos válidos de verdade (gravação lendo o arquivo de volta), com espaçamento variado.
+for (let i = 0; i < 110; i++) {
+  const v = normalizar(r.proximo() < 0.5 ? bom() : historico());
+  const t = r.proximo() < 0.6 ? JSON.stringify(v, null, r.um(['', '', ' ', '\n', '\t']))
+    : r.um(['', ' ', '\n', '\t']) + JSON.stringify(v) + r.um(['', ' ', '\n']);
+  textos.push([t, tenta(() => h.parse(t))]);
+}
 for (let i = 0; i < 400; i++) { const t = textoMutado(); textos.push([t, tenta(() => h.parse(t))]); }
 const visoes = [];
-const entradas = [];
-for (let i = 0; i < 14; i++) entradas.push(r.proximo() < 0.85 ? bom() : (r.proximo() < 0.5 ? historico() : objetoProfundo(3)));
-for (const entrada of entradas) for (let j = 0; j < 8; j++) {
-  const a = r.inteiro(2018, 2028), m = r.inteiro(1, 12), d = r.inteiro(1, 28);
+// Dias perto de "hoje": a agregação (14 dias, 8 semanas, totais, taxas, CSV, privado)
+// roda com dados de verdade na maioria dos casos; o resto fica hostil para a recusa.
+const diaAntes = (agora, off) => h.day(new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() - off));
+const historicoValido = agora => {
+  const days = {};
+  for (let i = 0, n = r.inteiro(3, 20); i < n; i++) days[diaAntes(agora, r.inteiro(0, 85))] = linhas();
+  return { version: 2, days, daily: r.chance(0.5) ? null : diaAntes(agora, r.inteiro(0, 13)), weekly: null };
+};
+for (let i = 0; i < 112; i++) {
+  const a = r.inteiro(2024, 2027), m = r.inteiro(1, 12), d = r.inteiro(1, 28);
   const agora = new Date(a, m - 1, d, r.inteiro(0, 23), r.inteiro(0, 59), r.inteiro(0, 59));
-  const contas = r.um([1, 2, 3, 4, 4, 0, 5, 2.5, -1, '3', true, null, undefined, 100000000000]);
-  const privado = r.chance(0.3);
+  const x = r.proximo();
+  const entrada = x < 0.7 ? historicoValido(agora) : x < 0.8 ? bom()
+    : x < 0.9 ? historico() : x < 0.95 ? bomCorrompido() : objetoProfundo(3);
+  const contas = r.um([1, 2, 3, 4, 4, 2, 3, 1, 0, 5, 2.5, '3', true, null, undefined, 100000000000]);
+  const privado = r.chance(0.35);
   const opcoes = { now: agora, accountCount: contas, privacy: privado };
   const visao = tenta(() => h.build(entrada, opcoes));
   const csv = tenta(() => h.csv(entrada, opcoes));
+  // Ordem do original: slice(-2) é [penúltimo, último] no daily e no weekly.
   const periodos = visao ? [...visao.daily.slice(-2), ...visao.weekly.slice(-2)].map(p => h.periodText(p)) : null;
   visoes.push({ entrada: normalizar(entrada), hoje: [a, m, d], contas: contas === undefined ? null : contas, privado, visao, csv, periodos, arquivo: h.fileName(agora) });
 }
