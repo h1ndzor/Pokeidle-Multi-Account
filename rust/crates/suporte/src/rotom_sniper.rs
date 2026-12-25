@@ -324,8 +324,9 @@ impl Preparada {
     pub fn efetivar(self, estilo: Estilo, disco: &mut dyn DiscoEscrita) -> Result<Js, Erro> {
         let destino = self.destino;
         let (novo, antigo) = (format!("{destino}.novo"), format!("{destino}.antigo"));
-        // Entre preparar e trocar passa tempo: a cópia nova ainda está inteira?
-        if avaliar(&novo, estilo, disco) != Copia::Boa {
+        // Entre preparar e trocar passa tempo: a cópia nova ainda está inteira, e ainda é a mesma?
+        let mesma = guarda::read(&novo, estilo, disco).is_ok_and(|m| m.stringify() == self.manifesto.stringify());
+        if !mesma || avaliar(&novo, estilo, disco) != Copia::Boa {
             return Err(Erro::ManifestoMudou);
         }
         if copia_guardada(&destino, estilo, disco) {

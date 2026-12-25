@@ -2,9 +2,10 @@ mod comum;
 #[path = "comum/disco.rs"]
 mod disco;
 use comum::*;
-use disco::DiscoFalso;
+use disco::{DiscoFalso, Vigiado};
 use registro::js::Js;
 use suporte::caminho::Estilo;
+use suporte::extension_check::{read, Tipo};
 use suporte::rotom_sniper::*;
 
 fn fixture() -> Js {
@@ -149,6 +150,119 @@ fn versoes_nomes_cockpit_e_regras() {
     for c in casos(&f, "regras") {
         assert_eq!(rules_for_copy(c.get("d").unwrap()).stringify(), txt(c, "sai"));
     }
+}
+
+const FORA: &str = "/fora/rotom";
+const APP: &str = "/app/ext/rotom";
+const NOVO: &str = "/app/ext/rotom.novo";
+const ANTIGO: &str = "/app/ext/rotom.antigo";
+
+/// Uma das árvores da fixture (caminhos do Linux): a 2.0 em [`FORA`] e o estado pedido no app.
+fn cenario(nome: &str) -> DiscoFalso {
+    let f = fixture();
+    let c = casos(&f, "copias").iter().find(|c| txt(c, "nome") == nome && txt(c, "estilo") == "posix").unwrap();
+    assert_eq!((txt(c, "de"), txt(c, "para")), (FORA, APP));
+    DiscoFalso::novo(Estilo::Posix, c.get("a").unwrap(), None)
+}
+
+fn copiar(d: &mut dyn DiscoEscrita) -> Result<Js, Erro> {
+    copy_extension(FORA, APP, ROTOM, Estilo::Posix, d)
+}
+
+/// O disco nunca deixa ler a cópia guardada: na dúvida ela conta como boa.
+#[test]
+fn copia_guardada_ilegivel_nao_e_apagada() {
+    let d = cenario("destino nada, antigo boa, falha 0");
+    let antes = d.arvore();
+    let mut d = Vigiado { d, gancho: |_: &mut DiscoFalso, op: &str, p: &str, _| op == "read" && p.starts_with(ANTIGO) };
+    assert!(copia_guardada(APP, Estilo::Posix, &mut d));
+    assert_eq!(copiar(&mut d), Err(Erro::CopiaGuardada));
+    assert_eq!(d.d.arvore(), antes);
+}
+
+/// A nova entrou no lugar e estragou logo depois: a anterior não pode ser apagada.
+#[test]
+fn nova_estragada_depois_da_troca_mantem_a_anterior() {
+    let mut d = Vigiado { d: cenario("destino boa, antigo nada, falha 0"), gancho: |d: &mut DiscoFalso, op: &str, p: &str, depois| {
+        if depois && op == "rename" && p == NOVO {
+            d.remover_tudo(&format!("{APP}/manifest.json")).unwrap();
+        }
+        false
+    } };
+    assert_eq!(copiar(&mut d), Err(Erro::CopiaGuardada));
+    assert!(inteira(&parte(&d.d.arvore(), ANTIGO), "1.0"));
+}
+
+/// Entre preparar e trocar, a instalada foi parar em `.antigo` (outra troca interrompida).
+#[test]
+fn copia_que_ficou_guardada_no_meio_nao_e_apagada() {
+    let mut d = cenario("destino boa, antigo nada, falha 0");
+    let p = prepare_extension(FORA, APP, ROTOM, Estilo::Posix, &mut d).unwrap();
+    d.renomear(APP, ANTIGO).unwrap();
+    assert_eq!(p.efetivar(Estilo::Posix, &mut d), Err(Erro::CopiaGuardada));
+    assert!(inteira(&parte(&d.arvore(), ANTIGO), "1.0"));
+}
+
+/// A troca falha e a devolução também: a pessoa precisa saber onde ficou a versão dela.
+#[test]
+fn troca_e_devolucao_falhas_avisam() {
+    let mut d = Vigiado { d: cenario("destino boa, antigo nada, falha 0"), gancho: |_: &mut DiscoFalso, op: &str, p: &str, _| op == "rename" && [NOVO, ANTIGO].contains(&p) };
+    assert_eq!(copiar(&mut d), Err(Erro::CopiaGuardada));
+    assert!(inteira(&parte(&d.d.arvore(), ANTIGO), "1.0"));
+    // Só a troca falha: a anterior volta ao lugar e o erro é o do disco.
+    let mut d = Vigiado { d: cenario("destino boa, antigo nada, falha 0"), gancho: |_: &mut DiscoFalso, op: &str, p: &str, _| op == "rename" && p == NOVO };
+    assert!(matches!(copiar(&mut d), Err(Erro::Extensao(_))));
+    assert!(inteira(&parte(&d.d.arvore(), APP), "1.0"));
+}
+
+/// Um arquivo da origem vira link depois de conferido, já durante a cópia.
+#[test]
+fn link_que_surge_durante_a_copia_e_recusado() {
+    let mut d = Vigiado { d: cenario("destino boa, antigo nada, falha 0"), gancho: |d: &mut DiscoFalso, op: &str, p: &str, depois| {
+        if depois && op == "mkdir" && p == NOVO {
+            d.virar(&format!("{FORA}/js/a.js"), Tipo::Link);
+        }
+        false
+    } };
+    assert!(copiar(&mut d).is_err());
+    assert!(inteira(&parte(&d.d.arvore(), APP), "1.0"));
+}
+
+/// Um link aparece dentro de `.novo` enquanto a cópia é montada: nem chega a ficar pronta.
+#[test]
+fn link_que_surge_na_copia_nova_e_recusado_ao_preparar() {
+    let mut d = Vigiado { d: cenario("destino boa, antigo nada, falha 0"), gancho: |d: &mut DiscoFalso, op: &str, _: &str, depois| {
+        if depois && op == "copy" {
+            d.virar(&format!("{NOVO}/js/l"), Tipo::Link);
+        }
+        false
+    } };
+    assert!(prepare_extension(FORA, APP, ROTOM, Estilo::Posix, &mut d).is_err());
+}
+
+/// Depois de preparada, a cópia nova ganha um link; o manifesto continua igual.
+#[test]
+fn link_que_surge_antes_da_troca_nao_entra() {
+    let mut d = cenario("destino boa, antigo nada, falha 0");
+    let p = prepare_extension(FORA, APP, ROTOM, Estilo::Posix, &mut d).unwrap();
+    d.virar(&format!("{NOVO}/js/l"), Tipo::Link);
+    assert_eq!(p.efetivar(Estilo::Posix, &mut d), Err(Erro::ManifestoMudou));
+    assert!(inteira(&parte(&d.arvore(), APP), "1.0"));
+}
+
+/// Entre preparar e trocar, `.novo` vira OUTRA extensão, também válida.
+#[test]
+fn so_entra_a_extensao_que_foi_preparada() {
+    let mut d = cenario("destino boa, antigo nada, falha 0");
+    let p = prepare_extension(FORA, APP, ROTOM, Estilo::Posix, &mut d).unwrap();
+    d.remover_tudo(NOVO).unwrap();
+    // A 1.0 instalada serve de "outra": válida, com manifesto diferente.
+    prepare_extension(FORA, "/app/ext/x", ROTOM, Estilo::Posix, &mut d).unwrap();
+    d.renomear(APP, NOVO).unwrap();
+    d.renomear("/app/ext/x.novo", APP).unwrap();
+    assert_eq!(p.efetivar(Estilo::Posix, &mut d), Err(Erro::ManifestoMudou));
+    let m = read(APP, Estilo::Posix, &mut d).unwrap();
+    assert_eq!(txt(&m, "version"), "2.0", "a instalada não foi tocada");
 }
 
 /// Disco de verdade, só para os testes: links simbólicos e hardlinks reais.

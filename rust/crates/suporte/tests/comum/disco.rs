@@ -89,6 +89,11 @@ impl DiscoFalso {
         self.no(p).is_ok()
     }
 
+    /// Põe (ou troca) um item vazio desse tipo, como faria outro programa no meio da operação.
+    pub fn virar(&mut self, p: &str, tipo: Tipo) {
+        self.por(p.to_string(), No { tipo, texto: String::new(), bytes: Vec::new(), links: 1, tamanho: 0 });
+    }
+
     fn por(&mut self, p: String, n: No) {
         match self.nos.iter_mut().find(|(k, _)| *k == p) {
             Some(x) => x.1 = n,
@@ -160,5 +165,50 @@ impl suporte::rotom_sniper::DiscoEscrita for DiscoFalso {
         let n = No { links: 1, ..self.no(de)?.clone() };
         self.por(para.to_string(), n);
         Ok(())
+    }
+}
+
+/// O disco falso com um gancho antes e depois de cada operação: `(disco, operação, caminho, depois)`.
+/// O gancho pode mudar o disco; `true` antes da operação faz ela falhar.
+pub struct Vigiado<F: FnMut(&mut DiscoFalso, &str, &str, bool) -> bool> {
+    pub d: DiscoFalso,
+    pub gancho: F,
+}
+
+impl<F: FnMut(&mut DiscoFalso, &str, &str, bool) -> bool> Vigiado<F> {
+    fn fazer<T>(&mut self, op: &str, p: &str, f: impl FnOnce(&mut DiscoFalso) -> Result<T, FalhaDisco>) -> Result<T, FalhaDisco> {
+        if (self.gancho)(&mut self.d, op, p, false) {
+            return Err(FalhaDisco::Outra);
+        }
+        let r = f(&mut self.d);
+        (self.gancho)(&mut self.d, op, p, true);
+        r
+    }
+}
+
+impl<F: FnMut(&mut DiscoFalso, &str, &str, bool) -> bool> Disco for Vigiado<F> {
+    fn estado(&mut self, p: &str) -> Result<Estado, FalhaDisco> {
+        self.fazer("lstat", p, |d| d.estado(p))
+    }
+    fn listar(&mut self, p: &str) -> Result<Vec<String>, FalhaDisco> {
+        self.fazer("readdir", p, |d| d.listar(p))
+    }
+    fn ler(&mut self, p: &str, maximo: u64) -> Result<Vec<u8>, FalhaDisco> {
+        self.fazer("read", p, |d| d.ler(p, maximo))
+    }
+}
+
+impl<F: FnMut(&mut DiscoFalso, &str, &str, bool) -> bool> suporte::rotom_sniper::DiscoEscrita for Vigiado<F> {
+    fn criar_pasta(&mut self, p: &str) -> Result<(), FalhaDisco> {
+        self.fazer("mkdir", p, |d| d.criar_pasta(p))
+    }
+    fn remover_tudo(&mut self, p: &str) -> Result<(), FalhaDisco> {
+        self.fazer("rm", p, |d| d.remover_tudo(p))
+    }
+    fn renomear(&mut self, de: &str, para: &str) -> Result<(), FalhaDisco> {
+        self.fazer("rename", de, |d| d.renomear(de, para))
+    }
+    fn copiar_arquivo(&mut self, de: &str, para: &str) -> Result<(), FalhaDisco> {
+        self.fazer("copy", de, |d| d.copiar_arquivo(de, para))
     }
 }

@@ -97,3 +97,37 @@ fn manifesto_que_so_o_js_le_e_recusado() {
         assert_eq!(ler(extra), Err(Erro::Invalida), "{extra}");
     }
 }
+
+/// Um disco que devolve um nome com separador no meio não pode levar a conferência para outra pasta.
+#[test]
+fn nome_com_barra_vindo_do_disco_e_recusado() {
+    struct Mentiroso(DiscoFalso);
+    impl Disco for Mentiroso {
+        fn estado(&mut self, p: &str) -> Result<Estado, FalhaDisco> {
+            self.0.estado(p)
+        }
+        fn listar(&mut self, p: &str) -> Result<Vec<String>, FalhaDisco> {
+            Ok(if p == "/r" { vec!["s/a.js".into()] } else { self.0.listar(p)? })
+        }
+        fn ler(&mut self, p: &str, m: u64) -> Result<Vec<u8>, FalhaDisco> {
+            self.0.ler(p, m)
+        }
+    }
+    let arvore = Js::parse(r#"[["/",{"t":"d"}],["/r",{"t":"d"}],["/r/s",{"t":"d"}],["/r/s/a.js",{"t":"f"}]]"#).unwrap();
+    assert!(inspect_tree("/r", Posix, &mut DiscoFalso::novo(Posix, &arvore, None)).is_ok());
+    assert_eq!(inspect_tree("/r", Posix, &mut Mentiroso(DiscoFalso::novo(Posix, &arvore, None))), Err(Erro::Invalida));
+}
+
+/// O `lstat` disse 10 bytes; na leitura vieram mais de 1 MiB.
+#[test]
+fn manifesto_que_cresceu_depois_de_medido_e_recusado() {
+    let ler = |enchimento: usize| {
+        let texto = format!(r#"{{"manifest_version":3,"name":"Rotom Sniper","version":"1.0"}}{}"#, " ".repeat(enchimento));
+        let pasta = || Js::obj([("t", "d".into())]);
+        let arquivo = Js::obj([("t", "f".into()), ("c", texto.as_str().into()), ("z", 10.0.into())]);
+        let itens = [("/", pasta()), ("/r", pasta()), ("/r/manifest.json", arquivo)].map(|(p, n)| Js::Arr(vec![p.into(), n]));
+        read("/r", Posix, &mut DiscoFalso::novo(Posix, &Js::Arr(itens.into()), None))
+    };
+    assert!(ler(0).is_ok());
+    assert_eq!(ler(1024 * 1024), Err(Erro::Invalida));
+}
