@@ -136,37 +136,54 @@ for (let i = 0; i < 1500; i++) {
   urls.push(caso);
 }
 const VOTOS = ['https://vote.exemplo.com/v', 'http://voto.site', 'https://pokeidle.io/vote'];
-const ehVoto = u => VOTOS.includes(u);
-function checkJS(u, ev, redir, mf, locked, strict, external) {
-  const url = ev === null ? u : ev;
-  try { webURL(url); } catch (e) { return ['bloqueia']; }
-  if (redir && mf === false) return ['segue'];
-  if (locked && (!redir || strict)) return ['bloqueia'];
-  if (!redir && ehVoto(url)) return ['voto', url];
-  if ((strict && !accountURL(url)) || (!redir && external && isTwitchURL(url))) return ['link', url];
-  return ['segue'];
+// O guardAccount de verdade (src/site-policy.js), com wc falso gravando as ações —
+// mesma técnica da paridade antiga (gerar-site-policy.cjs). Nada de cópia do check.
+const { guardAccount } = require('../../../../src/site-policy');
+function rodarGuardAccount({ urlEvento, alvo, redirect, mainFrame, locked, strict, external }) {
+  const registro = { openVote: null, openLink: null, votoResposta: false };
+  const wc = { handlers: {}, on(ev, fn) { this.handlers[ev] = fn; }, setWindowOpenHandler(fn) { this.openHandler = fn; } };
+  guardAccount(wc, {
+    locked: () => locked, strict: () => strict, external: () => external,
+    vote: u => VOTOS.includes(u),
+    openVote: u => { registro.openVote = u; },
+    openLink: u => { registro.openLink = u; },
+    voteResponse: () => { registro.votoResposta = true; return { action: 'allow' }; }
+  });
+  const evento = () => ({ url: urlEvento, isMainFrame: mainFrame, prevented: false, preventDefault() { this.prevented = true; } });
+  const decidir = ev => ev.prevented ? (registro.openVote ? 'voto:' + registro.openVote : registro.openLink ? 'link:' + registro.openLink : 'bloqueia') : 'segue';
+  const e1 = evento();
+  wc.handlers['will-navigate'](e1, alvo);
+  const nav = decidir(e1);
+  registro.openVote = null; registro.openLink = null;
+  const e2 = evento();
+  wc.handlers['will-redirect'](e2, alvo);
+  const red = decidir(e2);
+  registro.openVote = null; registro.openLink = null;
+  const resp = wc.openHandler({ url: alvo });
+  const jan = registro.votoResposta ? 'voto' : registro.openLink ? 'link:' + registro.openLink : (resp && resp.action !== 'deny' ? 'voto' : 'nega');
+  return { nav, red, jan };
 }
 const navegacao = [];
 for (let i = 0; i < 700; i++) {
   const u = ale() < 0.3 ? escolha(VOTOS) : urlHostil();
   const ev = ale() < 0.3 ? null : (ale() < 0.5 ? u : urlHostil());
-  const caso = { u, ev, redir: ale() < 0.5, mf: escolha([true, false, null]), locked: ale() < 0.3, strict: ale() < 0.5, external: ale() < 0.5 };
-  caso.saida = checkJS(u, ev, caso.redir, caso.mf, caso.locked, caso.strict, caso.external);
+  const caso = { u, ev, mf: escolha([true, false, null]), locked: ale() < 0.3, strict: ale() < 0.5, external: ale() < 0.5 };
+  caso.nav = rodarGuardAccount({ urlEvento: ev === null ? undefined : ev, alvo: u, redirect: false, mainFrame: caso.mf === null ? undefined : caso.mf, locked: caso.locked, strict: caso.strict, external: caso.external });
+  caso.nav = caso.nav.nav;
+  caso.red = rodarGuardAccount({ urlEvento: ev === null ? undefined : ev, alvo: u, redirect: true, mainFrame: caso.mf === null ? undefined : caso.mf, locked: caso.locked, strict: caso.strict, external: caso.external }).red;
+  caso.jan = rodarGuardAccount({ urlEvento: ev === null ? undefined : ev, alvo: u, redirect: true, mainFrame: caso.mf === null ? undefined : caso.mf, locked: caso.locked, strict: caso.strict, external: caso.external }).jan;
   navegacao.push(caso);
 }
-const janela = [];
+const janelas = []; // só a janela nova (sem navegação): openHandler direto
 for (let i = 0; i < 300; i++) {
   const u = ale() < 0.3 ? escolha(VOTOS) : urlHostil();
-  const locked = ale() < 0.3;
-  let saida;
-  if (locked) saida = ['nega'];
-  else if (ehVoto(u)) saida = ['voto'];
-  else saida = ['link', u];
-  janela.push({ u, locked, saida });
+  const caso = { u, ev: null, mf: true, locked: ale() < 0.3, strict: ale() < 0.5, external: ale() < 0.5 };
+  caso.jan = rodarGuardAccount({ urlEvento: undefined, alvo: u, redirect: true, mainFrame: true, locked: caso.locked, strict: caso.strict, external: caso.external }).jan;
+  janelas.push(caso);
 }
 const pasta = path.join(__dirname, 'fixtures');
 fs.mkdirSync(pasta, { recursive: true });
-const dados = { seed: SEED, jsFalhasGuarda, votos: VOTOS, guarda, urls, navegacao, janela };
+const dados = { seed: SEED, jsFalhasGuarda, votos: VOTOS, guarda, urls, navegacao, janelas };
 const texto = '{\n' + Object.entries(dados).map(function (kv) { return JSON.stringify(kv[0]) + ':' + (Array.isArray(kv[1]) ? '[\n' + kv[1].map(function (v) { return JSON.stringify(v); }).join(',\n') + '\n]' : JSON.stringify(kv[1])); }).join(',\n') + '\n}\n';
 fs.writeFileSync(path.join(pasta, 'diferencial2_guarda.json'), texto);
-console.log('guarda=' + guarda.length + ' urls=' + urls.length + ' navegacao=' + navegacao.length + ' janela=' + janela.length + ' jsFalhas=' + jsFalhasGuarda + ' (' + Buffer.byteLength(texto) + ' bytes)');
+console.log('guarda=' + guarda.length + ' urls=' + urls.length + ' navegacao=' + navegacao.length + ' janelas=' + janelas.length + ' jsFalhas=' + jsFalhasGuarda + ' (' + Buffer.byteLength(texto) + ' bytes)');

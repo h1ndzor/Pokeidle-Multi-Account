@@ -58,12 +58,20 @@ fn urls_iguais_ao_original() {
     }
 }
 
-fn navegacao_de(tido: &Navegacao) -> (String, Option<String>) {
+fn saida_de(tido: &Navegacao) -> String {
     match tido {
-        Navegacao::Segue => ("segue".into(), None),
-        Navegacao::Bloqueia => ("bloqueia".into(), None),
-        Navegacao::Voto(u) => ("voto".into(), Some(u.clone())),
-        Navegacao::Link(u) => ("link".into(), Some(u.clone())),
+        Navegacao::Segue => "segue".into(),
+        Navegacao::Bloqueia => "bloqueia".into(),
+        Navegacao::Voto(u) => format!("voto:{u}"),
+        Navegacao::Link(u) => format!("link:{u}"),
+    }
+}
+
+fn saida_janela(tido: &JanelaNova) -> String {
+    match tido {
+        JanelaNova::SoNega => "nega".into(),
+        JanelaNova::RespondeVoto => "voto".into(),
+        JanelaNova::AbreLink(u) => format!("link:{u}"),
     }
 }
 
@@ -73,35 +81,33 @@ fn navegacao_igual_ao_original() {
     let votos: Vec<String> = f["votos"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
     let eh_voto = |u: &str| votos.iter().any(|v| v == u);
     for (i, c) in f["navegacao"].as_array().unwrap().iter().enumerate() {
+        let ev = c["ev"].as_str();
         let mf = if c["mf"].is_null() { None } else { Some(c["mf"].as_bool().unwrap()) };
-        let tido = check(
-            c["ev"].as_str(),
-            c["u"].as_str().unwrap(),
-            c["redir"].as_bool().unwrap(),
-            mf,
-            c["locked"].as_bool().unwrap(),
-            c["strict"].as_bool().unwrap(),
-            c["external"].as_bool().unwrap(),
-            &eh_voto,
+        let alvo = c["u"].as_str().unwrap();
+        let locked = c["locked"].as_bool().unwrap();
+        let strict = c["strict"].as_bool().unwrap();
+        let external = c["external"].as_bool().unwrap();
+        assert_eq!(
+            saida_de(&check(ev, alvo, false, mf, locked, strict, external, &eh_voto)),
+            c["nav"].as_str().unwrap(),
+            "nav {i}: {c}"
         );
-        let (dec, url) = navegacao_de(&tido);
-        let esp = &c["saida"];
-        assert_eq!(dec, esp[0].as_str().unwrap(), "navegacao {i}: {c}");
-        match (url.as_deref(), esp.get(1)) {
-            (None, None) => {}
-            (Some(t), Some(e)) => assert_eq!(t, e.as_str().unwrap(), "navegacao {i}: url {c}"),
-            _ => panic!("navegacao {i}: url desalinhada {c}"),
-        }
+        assert_eq!(
+            saida_de(&check(ev, alvo, true, mf, locked, strict, external, &eh_voto)),
+            c["red"].as_str().unwrap(),
+            "red {i}: {c}"
+        );
+        assert_eq!(
+            saida_janela(&janela_nova(alvo, locked, &eh_voto)),
+            c["jan"].as_str().unwrap(),
+            "jan {i}: {c}"
+        );
     }
-    for (i, c) in f["janela"].as_array().unwrap().iter().enumerate() {
-        let tido = janela_nova(c["u"].as_str().unwrap(), c["locked"].as_bool().unwrap(), &eh_voto);
-        let esp = &c["saida"];
-        let ok = match (&tido, esp[0].as_str().unwrap()) {
-            (JanelaNova::SoNega, "nega") => true,
-            (JanelaNova::RespondeVoto, "voto") => true,
-            (JanelaNova::AbreLink(u), "link") => esp.get(1).is_some_and(|e| e.as_str().unwrap() == u),
-            _ => false,
-        };
-        assert!(ok, "janela {i}: {tido:?} vs {esp}");
+    for (i, c) in f["janelas"].as_array().unwrap().iter().enumerate() {
+        assert_eq!(
+            saida_janela(&janela_nova(c["u"].as_str().unwrap(), c["locked"].as_bool().unwrap(), &eh_voto)),
+            c["jan"].as_str().unwrap(),
+            "janela {i}: {c}"
+        );
     }
 }
