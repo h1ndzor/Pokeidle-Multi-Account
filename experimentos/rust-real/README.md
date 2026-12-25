@@ -23,7 +23,9 @@ Este é um programa **só para testar**. Ele não substitui o PokeIdle Multi. Se
 5. Clique com o botão direito no arquivo baixado e escolha **Extrair tudo**.
 6. Abra **teste-rust-real.exe**.
 
-O Windows pode mostrar "O Windows protegeu o computador", porque o programa não tem assinatura paga. Só continue se você baixou pelo caminho acima: clique em **Mais informações** e em **Executar assim mesmo**. Se quiser conferir o arquivo, a página da execução mostra o código SHA-256 dele.
+O Windows pode mostrar "O Windows protegeu o computador", porque o programa não tem assinatura paga. Só continue se você baixou pelo caminho acima: clique em **Mais informações** e em **Executar assim mesmo**.
+
+Não apareceu "Executar assim mesmo"? No Windows 11, o **Controle Inteligente de Aplicativos** pode barrar o programa de vez. Nesse caso, pare aqui e me conte. **Não desligue essa proteção**: em muitos computadores ela não volta a ligar sem reinstalar o Windows. Se quiser conferir o arquivo, a página da execução mostra o código SHA-256 dele.
 
 ## Passo a passo
 
@@ -32,16 +34,21 @@ O Windows pode mostrar "O Windows protegeu o computador", porque o programa não
 2. No menu, vá em **Contas > Conta 1 > Ver só esta conta** e faça o login. Repita com as contas 2, 3 e 4.
 3. Volte com **Contas > Ver as 4 juntas**.
 4. Confira se cada quadro mostra a conta certa.
-5. Feche o programa no X, abra de novo e veja se as 4 continuam dentro do jogo.
+5. Feche o programa no X, **espere uns 10 segundos**, abra de novo e veja se as 4 continuam dentro do jogo. Ele ainda está gravando os logins depois que a janela some. Se você abrir antes, a janela pode demorar uns 20 segundos para aparecer.
 
-Não funcionou? O Google pode recusar o login dentro de programas. Isso também é uma resposta: anote a mensagem que apareceu.
+**A página do login não andou?** O programa só abre o jogo e as páginas de login que conhece. Se o login passar por outro site, ele bloqueia e avisa: aparece uma mensagem com o nome do site, e o nome fica no alto da janela por uns 2 minutos. Me mande **só esse nome** (por exemplo, `id.kick.com`). Não é erro seu, e não há como liberar por aí. A lista completa fica em **Ajuda > Ver sites bloqueados**.
+
+**Apareceu uma mensagem de erro na página?** O Google pode recusar o login dentro de programas. Isso também é uma resposta: anote a mensagem.
 
 ### 2. Carregar as extensões
+Escolha **só a pasta do seu navegador, nunca uma baixada da internet**. O programa confere o nome da extensão, mas um nome pode ser copiado.
+
 1. Vá em **Extensões > Escolher a pasta do Rotom Sniper**.
 2. A janela já abre na pasta de extensões do navegador, se ela existir. Clique em **Selecionar pasta**. O programa procura a extensão certa ali dentro.
-3. Faça o mesmo em **Escolher a pasta da /hunt**.
-4. Veja se as duas aparecem dentro do jogo, como no navegador.
-5. Abra **Contas > Conta 1 > Abrir o painel do Rotom Sniper**.
+3. O programa mostra o nome, a versão, os sites e as permissões da extensão. Leia e clique em **OK** para instalar. Se algo parecer estranho, clique em **Cancelar** e me mande uma foto da tela.
+4. Faça o mesmo em **Escolher a pasta da /hunt**.
+5. Veja se as duas aparecem dentro do jogo, como no navegador.
+6. Abra **Contas > Conta 1 > Abrir o painel do Rotom Sniper**.
 
 Não achou a extensão? Se você usa outro perfil do Chrome, a pasta se chama **Profile 1** (ou 2, 3…) em vez de **Default**. O caminho é `%LOCALAPPDATA%\Google\Chrome\User Data\Profile 1\Extensions`. Copie e cole na barra de endereço da janela de escolha.
 
@@ -70,6 +77,8 @@ Os dois números são parecidos no jeito de medir, mas não idênticos. Diferen�
 - O arquivo do teste de 10 ou 30 minutos: **Testes > Abrir a pasta dos relatórios**.
 - Os dois números de memória.
 
+**Envie só o arquivo do teste, nunca a pasta inteira.** A pasta **PokeIdleMultiTesteRust** guarda os seus logins: quem tiver uma cópia dela pode conseguir entrar nas suas contas.
+
 O relatório tem só números, versões e nomes de site. Não tem senha, cookie, nome de conta, conversa nem endereço completo.
 
 ## Como apagar tudo depois
@@ -86,8 +95,9 @@ Cuidado para não apagar outra pasta: a do app de verdade se chama **PokeIdleMul
 
 - Não clica, não caça, não compra, não vota e não envia nada ao jogo por conta própria.
 - Não lê, não copia e não muda os dados do PokeIdle Multi. Por isso você precisa fazer login de novo.
-- Não abre outros sites: só o jogo e as páginas de login do Google, Discord, Twitch e Kick. O resto é bloqueado, inclusive votação e downloads.
-- Não usa câmera, microfone, localização nem notificações.
+- Não leva você para outros sites: cada conta só abre o jogo e as páginas de login do Google, Discord, Twitch e Kick. O resto é bloqueado, inclusive votação e downloads. Como em qualquer navegador, a página do jogo ainda pode carregar pedaços de outros sites dentro dela, como imagens e quadros.
+- Não deixa as páginas usarem câmera, microfone, localização nem notificações.
+- **Não controla o que as extensões fazem.** Elas têm aqui os mesmos poderes que têm no navegador, inclusive sobre a conta logada, e podem falar com outros sites.
 - Não guarda senha e não anota cookies nem endereços completos.
 - Não tem as funções do PokeIdle Multi: avisos, Torre, estoque, modo leve, atualizações e acesso pelo celular.
 
@@ -97,8 +107,10 @@ Cuidado para não apagar outra pasta: a do app de verdade se chama **PokeIdleMul
 
 - `nucleo/`: regras puras com testes, rodam em qualquer sistema (`cargo test --locked`). `jsurl.rs`, `site_policy.rs` e `url_policy.rs` vêm de `exp/rust-nucleo-regras` (2bcab3d), com a mesma fixture congelada do JS. `extensao.rs` porta `src/extension-check.js` e a cópia de `src/rotom-sniper.js`.
 - `app/`: Tauri 2.13.1 + WebView2, só Windows. Um perfil do WebView2 por conta. Não há página própria nem comandos do Tauri; tudo é menu nativo.
-- `ci/autoteste.ps1`: roda `teste-rust-real.exe --autoteste <saída> <extensão sintética>`. Nesse modo o jogo nunca abre e os dados ficam na pasta de saída.
+- `ci/autoteste.ps1`: roda `teste-rust-real.exe --autoteste <saída> <extensão sintética>`. Nesse modo o jogo nunca abre e os dados ficam na pasta de saída. `--autoteste-segunda <saída>` faz só a parte da trava de uma segunda abertura.
 - `.github/workflows/rust-real.yml`: só em push de `exp/rust-real*`. O `.exe` só vira artefato se a conferência passar.
 - Diferenças para o app atual: navegação sempre no modo estrito; votação bloqueada; **todas** as permissões negadas (o WebView2 não tem um pedido separado para "copiar texto do jogo"); endereço com alguns caracteres raros é recusado mesmo quando o JS aceita.
 - As contas usam o protocolo DevTools por chamada interna, sem porta. O app pede só os avisos de mensagem de WebSocket e soma quantas passaram, sem ler o conteúdo.
+- `window.close()`: o wry destrói o quadro da conta ao receber esse pedido. `sistema::proteger_quadro` faz o Windows recusar a destruição (gancho `WH_CBT` só na thread da janela).
+- Arrastar e soltar: o tratador do Tauri fica desligado para a página poder arrastar os próprios itens. Arquivo ou link solto na janela vira navegação e cai nas travas.
 - Limite conhecido: políticas do Windows (registro) podem acrescentar argumentos ao WebView2 e o app não as desfaz. Variáveis de ambiente `WEBVIEW2_*` são ignoradas.
