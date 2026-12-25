@@ -573,3 +573,15 @@ fn lives_policy_igual_ao_original() {
         assert_eq!(lives_policy::allowed_resource(caso["platform"].as_str().unwrap(), &url), caso["saida"].as_bool().unwrap(), "{caso}");
     }
 }
+
+/// B2: `.playback.live-video.net` (sem rótulo antes do ponto) não casa com a regra do JS
+/// `(?:[a-z0-9-]+\\.)*playback\\.live-video\\.net`; o host exato e os com rótulo continuam liberados.
+#[test]
+fn playback_sem_rotulo_e_recusado() {
+    for url in ["https://.playback.live-video.net/", "https://.playback.live-video.net/x.js?y", "https://..playback.live-video.net/", "https://a..playback.live-video.net/"] {
+        assert!(!lives_policy::allowed_resource("kick", &json!(url)), "{url}");
+    }
+    for url in ["https://playback.live-video.net/", "https://a.playback.live-video.net/x", "https://a-b.c0.playback.live-video.net/x"] {
+        assert!(lives_policy::allowed_resource("kick", &json!(url)), "{url}");
+    }
+}
