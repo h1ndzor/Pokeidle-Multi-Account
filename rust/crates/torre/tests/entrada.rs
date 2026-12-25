@@ -1197,6 +1197,10 @@ fn p_a2_automatica_so_vale_para_quem_ligou() {
         assert!(j.log.is_empty());
         assert!(j.torre.aviso_entrada().contains("ligue de novo"));
     }
+    // A autorização some no meio, mesmo que a revisão não tenha mudado.
+    for acao in ["IrAoCentro", "GravarTentativa", "ApertarSim"] {
+        mudando("sem autorização", acao, |j| j.r.preferencias.entrada_de = None);
+    }
     // Bia entra na conta sem ninguém mexer na opção.
     let j = sem_sim("Bia no lugar de Ana", |j| j.reconectar("Bia"));
     assert!(j.log.is_empty());
@@ -1266,10 +1270,16 @@ fn p_m2_vida_ou_lugar_de_horas_atras_passa_pela_enfermeira() {
 
 #[test]
 fn p_m2_vida_que_envelhece_com_a_caixa_aberta_para() {
-    mudando("vida velha", "ApertarSim", |j| {
-        let em = j.r.agora - 120_001;
-        j.r.equipe.as_mut().unwrap().membros[1].hp_em = em;
-    });
+    for (idade, espera) in [(119_000, 1), (120_001, 0)] {
+        let mut j = Jogo::novo();
+        j.pref(|p| p.hora = 20); // conectada há uma hora: a leitura é desta sessão, só é velha
+        j.antes = quando("ApertarSim", move |j| {
+            let em = j.r.agora - idade;
+            j.r.equipe.as_mut().unwrap().membros[1].hp_em = em;
+        });
+        j.rodar(HORA + MINUTO);
+        assert_eq!((j.conta("marca"), j.sim()), (1, espera), "{idade}: {:?}", j.log);
+    }
 }
 
 #[test]
