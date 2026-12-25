@@ -8,6 +8,7 @@ publish.workspace = true
 # `float_roundtrip` faz o serde_json ler decimais como o `JSON.parse` (sem dependência nova).
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 # Só crates deste repositório: o que já foi portado não é repetido aqui.
+kick = { path = "../kick" }
 monitor = { path = "../monitor" }
 registro = { path = "../registro" }
 regras = { path = "../regras" }
