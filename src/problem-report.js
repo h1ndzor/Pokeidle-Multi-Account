@@ -4,12 +4,12 @@
 // - De cada conta entram só o número e o estado: pulso, há quanto tempo foi a última leitura do jogo, se há métricas (XP/h ou Gold/h
 //   medido) e se o jogo está visível ou oculto. Nome escolhido e nick nunca são lidos dos dados da conta.
 // - O texto final passa pelo filtro do registro (sanitize de app-log.js), linha a linha, sempre no fim; é o filtro que esconde e-mail,
-//   token, senha, cookie e a consulta dos endereços. Antes dele, cada linha do registro perde o que só o processo principal sabe: a
-//   pasta do usuário do Windows vira %USERPROFILE% (a pasta real informada em home, ou qualquer C:\Users\<nome>\, e também o <usuario>
-//   que o registro já tinha gravado) e os nomes escolhidos e os nicks da lista private viram <conta>.
+//   token, senha, cookie, a consulta dos endereços e a pasta do usuário (a de C:\Users\<nome>\ e a real, informada em home), que aqui
+//   vira %USERPROFILE%. Depois dele, os nomes escolhidos e os nicks da lista private viram <conta>. O diagnóstico passa pelo mesmo caminho.
 // - Nunca lança e nunca fica sem saída: dado faltando, de outro tipo ou hostil aparece como "desconhecido".
 // - Sem Electron: tudo entra por parâmetro, para dar para testar no Node.
 const { sanitize, localStamp } = require('./app-log');
+const { flatten, literal, maskCut, profileFolder } = require('./personal-folders');
 const { pulseOf } = require('./pulse');
 
 const MAX_EVENTS = 50; // Últimos eventos do registro que vão no relatório.
@@ -25,48 +25,38 @@ const SYSTEMS = { win32: 'Windows', darwin: 'macOS', linux: 'Linux', freebsd: 'F
 const VIEWS = { grid: 'Grid', colunas: 'Colunas', foco: 'Foco' };
 const PULSES = { off: 'desativada', ok: 'caçando', slow: 'ritmo caindo', problem: 'problema', busy: 'ocupada', waiting: 'aguardando dados' };
 const DEFAULT_NAME = /^conta\s*\d{1,2}$/i;
-// Mesma pasta do usuário que app-log.js esconde no registro (lá vira <usuario>). O nome pode ter espaço, acento e ponto; a barra final fica.
-const USER_FOLDER = /[a-z]:[\\/]users[\\/][^\\/<>"|?*\u0000-\u001f]+[\\/]?/gi;
 const HIDDEN_USER = /<usuario>/g;
-// Pasta absoluta com pelo menos um nome no fim e sem barra sobrando: é o que home precisa parecer para valer.
-const FOLDER = /^(?:[a-z]:[\\/]|\\\\|\/)(?:[^\\/<>"|?*\u0000-\u001f]+[\\/])*[^\\/<>"|?*\u0000-\u001f]+$/i;
-const WELL_FORMED = /^(?:[\u0000-\uD7FF\uE000-\uFFFF]|[\uD800-\uDBFF][\uDC00-\uDFFF])*$/; // Sem metade de par substituto, que quebraria a expressão.
+const MARKS = '<(?:conta|nome|oculto|usuario|e-mail)>|' + PROFILE; // O que os filtros escrevem: um apelido igual não estraga a marca.
 
 // Leitura que nunca lança: objeto hostil (acessador que quebra, Proxy) vale como dado ausente.
 const safe = read => { try { return read(); } catch { return undefined; } };
 const text = value => typeof value === 'string' ? value.trim() : '';
 const clean = (pattern, value) => { const raw = text(value); return raw.length <= 48 && pattern.test(raw) ? raw : UNKNOWN; };
 const whole = value => Number.isSafeInteger(value) && value > 0 ? value : null;
-const escapeRE = value => value.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
 const key = (object, name) => safe(() => object?.[name]);
 
-// Expressão que acha a pasta do perfil informada (home), com qualquer uma das duas barras em cada separador e só inteira (para não
-// cortar o começo de outra pasta parecida). null se o texto não parece uma pasta com nome.
-function profilePattern(home) {
-  const folder = text(home);
-  if (!FOLDER.test(folder)) return null;
-  return safe(() => new RegExp(folder.split(/[\\/]/).map(escapeRE).join('[\\\\/]') + '(?![^\\\\/<>"|?*\\u0000-\\u001f])', 'gi'));
-}
-// Troca a pasta do usuário por %USERPROFILE% em uma linha do registro: a de qualquer usuário do Windows, a pasta real do perfil e o
-// <usuario> que o registro já gravou. O relatório fica com uma notação só, a mesma que o app usa nas telas (%APPDATA%\...).
-function maskFolders(line, profile) {
-  const out = line.replace(USER_FOLDER, match => PROFILE + (/[\\/]$/.test(match) ? match.slice(-1) : '')).replace(HIDDEN_USER, PROFILE);
-  return profile ? out.replace(profile, PROFILE) : out;
+// Como um nome pode aparecer na linha: achatado como ela, inteiro ou com o pedaço que o filtro do registro esconde ("<e-mail> Silva").
+// Metade de par substituto (nick cortado no meio de um emoji) sai: o disco não a guarda.
+function spellings(name) {
+  const flat = flatten(name.replace(/\p{Cs}/gu, '')).trim();
+  return [flat, flat.length >= 2 ? sanitize(flat, LINE_LIMIT) : ''].filter(word => word.length >= 2 && !DEFAULT_NAME.test(word) && word.replace(/<[^<>]*>/g, '').trim());
 }
 // Função que apaga das linhas do registro os nomes escolhidos e os nicks (lista private), só palavra inteira. Ficam de fora o nome padrão
 // ("Conta 2": não diz nada de pessoal, e o número é como o registro identifica a conta) e textos de uma letra só (trocam artigos de
 // frase). Sem o que apagar, devolve a própria linha.
 function hider(list) {
-  const words = [...new Set(Array.isArray(list) ? list.filter(item => typeof item === 'string') : [])].map(text)
-    .filter(word => word.length >= 2 && !DEFAULT_NAME.test(word) && WELL_FORMED.test(word)).sort((a, b) => b.length - a.length);
-  const pattern = words.length ? safe(() => new RegExp('(?<![\\p{L}\\p{N}_])(?:' + words.map(escapeRE).join('|') + ')(?![\\p{L}\\p{N}_])', 'giu')) : null;
-  return pattern ? line => safe(() => line.replace(pattern, '<conta>')) ?? '' : line => line;
+  const words = [...new Set((Array.isArray(list) ? list.filter(item => typeof item === 'string') : []).flatMap(spellings))].sort((a, b) => b.length - a.length);
+  if (!words.length) return line => line;
+  const any = list => list.length ? '(?<![\\p{L}\\p{N}_])(?:' + list.map(literal).join('|') + ')(?![\\p{L}\\p{N}_])' : '(?!)';
+  const pattern = new RegExp([any(words.filter(word => word.includes('<'))), '(' + MARKS + ')', any(words)].join('|'), 'giu');
+  return line => maskCut(line.replace(pattern, (_, mark) => mark ?? '<conta>'), words, '<conta>', /(?<![\p{L}\p{N}_])$/u);
 }
-// Linha do registro como vai no relatório. A última operação é sempre o filtro; se a limpeza falhar, a linha sai (nunca sai sem limpar).
-const eventLine = (line, profile, hide) => sanitize(hide(sanitize(maskFolders(line, profile), LINE_LIMIT)), LINE_LIMIT);
-function eventLines(log, profile, hide) {
+// Linha do registro ou do diagnóstico como vai no relatório. A última operação é sempre o filtro; se a limpeza falhar, a linha sai (nunca
+// sai sem limpar).
+const cleanLine = (line, folder, hide) => sanitize(hide(sanitize(line, LINE_LIMIT, folder).replace(HIDDEN_USER, PROFILE)), LINE_LIMIT);
+function eventLines(log, folder, hide) {
   const kept = safe(() => log.filter(item => typeof item === 'string' && !/\[bloqueio\]/i.test(item)).slice(-MAX_EVENTS)); // Primeiro sai o que não é linha; depois ficam os últimos.
-  return (Array.isArray(kept) ? kept : []).flatMap(item => { const line = safe(() => eventLine(item, profile, hide)); return line ? [line] : []; });
+  return (Array.isArray(kept) ? kept : []).flatMap(item => { const line = safe(() => cleanLine(item, folder, hide)); return line ? [line] : []; });
 }
 
 // Em GB com uma casa decimal, no formato do Brasil: "15,9 GB".
@@ -134,9 +124,9 @@ function windowLine(bounds) {
 function buildProblemReport(data) {
   const when = safe(() => localStamp(safe(() => (key(data, 'now') ?? Date.now)())));
   try {
-    const profile = profilePattern(key(data, 'home')), hide = hider(key(data, 'private'));
+    const folder = profileFolder(key(data, 'home')), hide = hider(key(data, 'private'));
     const accounts = accountSection(key(data, 'accountCount'), key(data, 'accounts'));
-    const events = eventLines(key(data, 'log'), profile, hide);
+    const events = eventLines(key(data, 'log'), folder, hide);
     const heading = events.length ? 'Últimos eventos do Registro de erros (' + events.length + ')' : 'Últimos eventos do Registro de erros: nenhum evento registrado ainda.';
     // Toda linha, as do relatório e as do registro, sai pelo filtro; por isso o formato não tem recuo nem espaço duplo (o filtro junta).
     return [
@@ -144,7 +134,7 @@ function buildProblemReport(data) {
       ...environment(key(data, 'app'), key(data, 'os'), key(data, 'memory')), accounts.summary,
       performanceLine(key(data, 'performance')), windowLine(key(data, 'window')), '',
       'Estado das contas', ...accounts.lines, '',
-      ...(key(data, 'diagnostics') ?? []),
+      ...[...(key(data, 'diagnostics') ?? [])].map(line => line ? cleanLine(line, folder, hide) : ''),
       heading, ...events, '',
       'Fim do relatório.'
     ].map(line => line ? sanitize(line, LINE_LIMIT) : '').join('\n');

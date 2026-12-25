@@ -74,7 +74,7 @@ const configPath = path.join(app.getPath('userData'), 'preferences.json');
 // conferida na abertura seguinte, para o registro dizer se a atualização chegou ou não.
 const updateMarker = createUpdateMarker({ file: path.join(app.getPath('userData'), 'atualizacao-em-andamento.json'), fs });
 // Registro de erros e eventos (Ajustes → Registro de erros): fica em <dados do app>\logs e nunca guarda senhas.
-const appLog = createAppLog({ dir: path.join(app.getPath('userData'), 'logs'), fs, now: Date.now, stamp: localStamp });
+const appLog = createAppLog({ dir: path.join(app.getPath('userData'), 'logs'), fs, now: Date.now, stamp: localStamp, home: () => app.getPath('home') });
 const watchGoogleLogin = createGoogleLoginLog(appLog);
 appLog.info('app', 'Início do PokeIdle Multi ' + app.getVersion() + ' (Electron ' + process.versions.electron + ', Node ' + process.versions.node + ', ' + process.platform + ' ' + process.arch + (app.isPackaged ? ')' : ', desenvolvimento)'));
 // Falhas do processo principal: só registram, e o app segue rodando (nada aqui o encerra). Com este ouvinte próprio em

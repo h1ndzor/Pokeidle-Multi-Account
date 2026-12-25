@@ -3,13 +3,15 @@
 //
 // - Cada linha tem data-hora, nível (info, aviso ou erro), origem e mensagem, sempre em uma linha só.
 // - Antes de gravar, o texto passa por sanitize(): esconde e-mails, senhas e tokens, cookies, a parte
-//   sensível dos endereços e o nome da pasta do usuário do Windows.
+//   sensível dos endereços e o nome da pasta do usuário do Windows (personal-folders.js), também fora de C:\Users quando
+//   o processo principal informa a pasta do perfil (home).
 // - app.log vira app.1.log quando enche, até maxFiles cópias; a mais antiga é descartada.
 // - Gravar nunca derruba o app: falha de disco é engolida, e as últimas linhas ficam também na memória
 //   para a tela (as de sessões anteriores são lidas do disco ao abrir).
 // - createBurstGuard conta as falhas repetidas do processo principal, para o registro avisar que o app pode estar instável.
 // - Sem Electron: a pasta, o fs e o relógio entram por parâmetro, para dar para testar no Node.
 const path = require('node:path');
+const { flatten, profileFolder, maskPaths, maskLeftovers } = require('./personal-folders');
 
 const HIDDEN = '<oculto>';
 const MAX_MESSAGE = 500; // Limite de caracteres por mensagem.
@@ -18,8 +20,6 @@ const MAX_BUFFER = 200; // Linhas guardadas na memória para a tela.
 const MAX_KEPT = 2000; // Tamanho máximo de uma linha lida do disco.
 const MAX_INPUT = 4000; // Entrada maior é cortada antes de analisar, para o texto nunca travar o app.
 
-const CONTROLS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
-const INVISIBLES = /[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g;
 const URL_LIKE = /\b[a-z][a-z0-9+.-]*:\/\/[^\s<>"'\x60\\\u0000-\u001f]+/gi;
 const URL_PARTS = /^([a-z][a-z0-9+.-]*:\/\/)([^/]*)(\/.*)?$/i;
 const HEADER = /\b(set-cookie|cookie|authorization)\s*[:=].*/gi;
@@ -27,7 +27,6 @@ const SCHEME = /\b(bearer|basic)\s+[A-Za-z0-9+/=._~-]{8,}/gi;
 const ENCRYPTED = /\benc:[A-Za-z0-9+/=]+/g;
 const SECRET = /\b([\w.-]*(?:token|key|secret|senha|password|passwd|pwd|session|sid|sig|jwt|auth)[\w.-]*)("?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s&,;"']+)/gi;
 const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
-const USER_FOLDER = /[a-z]:[\\/]users[\\/][^\\/<>"|?*\u0000-\u001f]+([\\/])?/gi;
 const LONG = /[A-Za-z0-9+/_=-]{20,}/g;
 const PAIRS = { ')': '(', ']': '[', '}': '{' };
 
@@ -51,15 +50,17 @@ function shortURL(url) {
 }
 
 // Tira do texto tudo que pode identificar a pessoa ou dar acesso às contas. Pura: mesma entrada, mesma saída.
-function sanitize(text, limit = MAX_MESSAGE) {
+// folder é a pasta do perfil preparada por profileFolder; sem ela, só as pastas em Users são reconhecidas.
+function sanitize(text, limit = MAX_MESSAGE, folder = null) {
   let out;
   try { out = String(text ?? ''); } catch { out = ''; }
   const chars = Array.from(out);
   if (chars.length > MAX_INPUT) out = chars.slice(0, MAX_INPUT).join('').replace(/\S+$/, ''); // Corta descartando o último pedaço, que pode ser meio segredo.
-  out = out.replace(INVISIBLES, '').replace(CONTROLS, ' ');
+  out = maskPaths(flatten(out), folder); // Antes dos outros filtros, que cortariam no espaço um nome como "Ana Maria".
   out = out.replace(URL_LIKE, url => { const [core, rest] = splitURL(url); return shortURL(core) + rest; });
+  out = maskLeftovers(out, folder);
   out = out.replace(HEADER, '$1: ' + HIDDEN).replace(SCHEME, '$1 ' + HIDDEN).replace(ENCRYPTED, 'enc:' + HIDDEN);
-  out = out.replace(SECRET, '$1$2' + HIDDEN).replace(EMAIL, '<e-mail>').replace(USER_FOLDER, '<usuario>$1');
+  out = out.replace(SECRET, '$1$2' + HIDDEN).replace(EMAIL, '<e-mail>');
   out = out.replace(LONG, run => secretish(run) ? HIDDEN : run);
   out = out.replace(/\s+/g, ' ').trim();
   const kept = Array.from(out);
@@ -118,12 +119,13 @@ function createBurstGuard({ now = Date.now, limit = 3, windowMs = 60_000 } = {})
 }
 
 // Cria o registro. Gravação síncrona e pequena: pode ser chamada até no encerramento do app.
-function createAppLog({ dir, fs, now = Date.now, stamp = ms => new Date(ms).toISOString(), maxBytes = 1_000_000, maxFiles = 5, maxBuffer = MAX_BUFFER } = {}) {
+function createAppLog({ dir, fs, now = Date.now, stamp = ms => new Date(ms).toISOString(), maxBytes = 1_000_000, maxFiles = 5, maxBuffer = MAX_BUFFER, home = () => null } = {}) {
   const file = path.join(dir, 'app.log');
   const copies = Array.from({ length: whole(maxFiles, 5, 1) }, (_, i) => path.join(dir, 'app.' + (i + 1) + '.log'));
   const limit = whole(maxBytes, 1_000_000, 1), keep = whole(maxBuffer, MAX_BUFFER, 1);
   const lines = [];
   const safe = action => { try { return action(); } catch { return undefined; } };
+  const folder = safe(() => profileFolder(home())) ?? null;
   function remember(line) {
     lines.push(line.length > MAX_KEPT ? line.slice(0, MAX_KEPT) + '…' : line);
     if (lines.length > keep) lines.splice(0, lines.length - keep);
@@ -158,7 +160,7 @@ function createAppLog({ dir, fs, now = Date.now, stamp = ms => new Date(ms).toIS
     try {
       const time = safe(() => stamp(now())) ?? 'sem-data';
       const source = (typeof origin === 'string' ? origin : '').replace(/[^a-z0-9_-]/gi, '').slice(0, MAX_ORIGIN) || 'app';
-      const line = time + ' [' + level + '] [' + source + '] ' + sanitize(typeof message === 'string' ? message : describe(message));
+      const line = time + ' [' + level + '] [' + source + '] ' + sanitize(typeof message === 'string' ? message : describe(message), MAX_MESSAGE, folder);
       remember(line); append(line + '\n');
     } catch { /* O registro nunca derruba o aplicativo. */ }
   }

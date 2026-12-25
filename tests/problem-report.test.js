@@ -101,9 +101,10 @@ test('a pasta do usuário do Windows vira %USERPROFILE%: qualquer usuário em C:
   assert.equal(cleaned('já no registro: <usuario>' + win('', 'AppData', 'x')), 'já no registro: ' + PROFILE + win('', 'AppData', 'x'), 'uma notação só no relatório');
   assert.equal(cleaned('em ' + win('D:', 'Perfis', 'João da Silva', 'AppData', 'x'), { home: joao }), 'em ' + PROFILE + win('', 'AppData', 'x'), 'perfil fora de Users, pela pasta real');
   assert.equal(cleaned('em D:/Perfis/João da Silva/AppData/x', { home: joao }), 'em ' + PROFILE + '/AppData/x', 'a pasta real também aceita a outra barra');
-  // A pasta informada nunca corta o começo de outra pasta parecida.
-  assert.equal(cleaned('em ' + win('D:', 'Perfis', 'João da Silva Junior', 'x'), { home: joao }), 'em ' + win('D:', 'Perfis', 'João da Silva Junior', 'x'));
-  assert.equal(cleaned('em ' + win('E:', 'Perfis', 'João da Silva', 'x'), { home: joao }), 'em ' + win('E:', 'Perfis', 'João da Silva', 'x'), 'outra unidade não é a pasta do perfil');
+  // Letra ou número colado diz que é outra pasta. Com espaço não dá para saber ("João da Silva ao abrir x/y"): na dúvida, apaga.
+  assert.equal(cleaned('em ' + win('D:', 'Perfis', 'João da Silva2', 'x'), { home: joao }), 'em ' + win('D:', 'Perfis', 'João da Silva2', 'x'));
+  assert.equal(cleaned('em ' + win('D:', 'Perfis', 'João da Silva Junior', 'x'), { home: joao }), 'em ' + PROFILE + win(' Junior', 'x'));
+  assert.equal(cleaned('em ' + win('E:', 'Perfis', 'João da Silva', 'x'), { home: joao }), 'em ' + win('E:', 'Perfis', '<nome>', 'x'), 'em outra unidade some só o nome');
   // Pasta informada que não parece uma pasta com nome é ignorada; o C:\\Users continua sendo escondido pelo padrão.
   for (const bad of ['', 'C:', 'C' + B, win('C:', 'Users', 'Yuri Silva') + B, '/', '/home/', 'pasta', undefined, null, 42, { pasta: 'x' }]) {
     assert.equal(cleaned('em ' + win('C:', 'Users', 'Yuri Silva', 'x'), { home: bad }), 'em ' + PROFILE + win('', 'x'), 'home: ' + String(bad));

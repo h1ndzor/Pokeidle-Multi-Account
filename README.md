@@ -292,7 +292,7 @@ O app guarda um **registro de erros e eventos** para ajudar a descobrir o que ac
 
 **Quando o próprio app falha:** um erro não tratado no processo principal (exceção ou promessa rejeitada) não fecha o app nem abre janela de erro: o app anota a linha e continua rodando. Se três exceções acontecerem em um minuto, o registro ganha a linha `Falhas repetidas: o app pode estar instável. Reinicie o app.`, no máximo uma vez por minuto.
 
-**O que ele nunca grava:** senhas, cookies e tokens (são mascarados), endereços completos (fica só o servidor, sem caminho, consulta nem fragmento), e-mails, a pasta do usuário do Windows, os nomes escolhidos para as contas e o conteúdo das páginas. O registro fica só neste computador: o app não o envia para lugar nenhum. Se a última sessão não termina com a linha `Fim`, o app foi fechado de forma inesperada (queda de energia, encerramento pelo Windows ou travamento).
+**O que ele nunca grava:** senhas, cookies e tokens (são mascarados), endereços completos (fica só o servidor, sem caminho, consulta nem fragmento), e-mails, a pasta do usuário do Windows, os nomes escolhidos para as contas e o conteúdo das páginas. O registro fica só neste computador: o app não o envia para lugar nenhum. Se a última sessão não termina com a linha `Fim`, o app foi fechado de forma inesperada (queda de energia, encerramento pelo Windows ou travamento). Linhas gravadas por versões antigas do app podem ter o nome da pasta; o relatório de problema o tira ao copiar, mas o botão **Copiar** desta tela copia as linhas como estão.
 
 Desinstalar o app não apaga essa pasta, do mesmo jeito que não apaga os logins. Para apagar, use **Limpar** ou exclua a pasta `logs`.
 
@@ -310,7 +310,7 @@ Acima das linhas, o cartão **Relatório de problema** tem o botão **Copiar rel
 - O tamanho da janela.
 - Os últimos 50 eventos do registro de erros.
 
-**O que nunca vai:** senhas, cookies, tokens e e-mails; o nome escolhido ou o nick de qualquer conta; a parte depois de `?` dos endereços; a pasta do usuário do Windows (aparece como `%USERPROFILE%`); e qualquer preferência com segredo, como os avisos no celular e a chave da Kick. O texto inteiro passa pelo mesmo filtro do registro. O app não envia o relatório para lugar nenhum: ele vai só para a área de transferência e sai do computador somente se você colar em alguma mensagem.
+**O que nunca vai:** senhas, cookies, tokens e e-mails; o nome escolhido ou o nick de qualquer conta; a parte depois de `?` dos endereços; a pasta do usuário do Windows (aparece como `%USERPROFILE%`); e qualquer preferência com segredo, como os avisos no celular e a chave da Kick. O texto inteiro passa pelo mesmo filtro do registro. O app não envia o relatório para lugar nenhum: ele vai só para a área de transferência e sai do computador somente se você colar em alguma mensagem. O filtro reconhece a pasta do usuário dentro de um caminho; o nome dela solto numa frase não é reconhecido. Confira o texto antes de enviar.
 
 ## Backup das configurações
 
