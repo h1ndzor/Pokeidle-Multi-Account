@@ -105,7 +105,8 @@ fn arquivo(caminho: &str, disco: &mut dyn Disco, limite: u64) -> Result<u64, Err
 pub fn inspect_tree(dir: &str, estilo: Estilo, disco: &mut dyn Disco) -> Result<(), Erro> {
     directory(dir, estilo, disco)?;
     let (mut total, mut itens) = (0, 0);
-    andar(dir, 0, estilo, disco, &mut total, &mut itens)
+    let dir = estilo.resolver(dir).ok_or(Erro::Invalida)?;
+    andar(&dir, 0, estilo, disco, &mut total, &mut itens)
 }
 
 fn andar(pasta: &str, nivel: u32, estilo: Estilo, disco: &mut dyn Disco, total: &mut u64, itens: &mut u32) -> Result<(), Erro> {

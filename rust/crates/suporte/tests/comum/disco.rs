@@ -116,3 +116,49 @@ impl Disco for DiscoFalso {
         if n.tipo == Tipo::Arquivo { Ok(n.bytes.clone()) } else { Err(FalhaDisco::Outra) }
     }
 }
+
+impl suporte::rotom_sniper::DiscoEscrita for DiscoFalso {
+    fn criar_pasta(&mut self, p: &str) -> Result<(), FalhaDisco> {
+        self.falhar("mkdir", p)?;
+        match self.no(p) {
+            Ok(n) if n.tipo == Tipo::Pasta => return Ok(()),
+            Ok(_) => return Err(FalhaDisco::Outra),
+            Err(_) => {}
+        }
+        let acima = self.estilo.pasta(p).unwrap();
+        if !self.existe(&acima) {
+            self.criar_pasta(&acima)?;
+        }
+        self.por(p.to_string(), No { tipo: Tipo::Pasta, texto: String::new(), bytes: Vec::new(), links: 1, tamanho: 0 });
+        Ok(())
+    }
+    fn remover_tudo(&mut self, p: &str) -> Result<(), FalhaDisco> {
+        self.falhar("rm", p)?;
+        if self.existe(p) {
+            self.mudancas.push(Js::Arr(vec!["rm".into(), p.into()]));
+        }
+        let ficam = std::mem::take(&mut self.nos).into_iter().filter(|(k, _)| !self.dentro(p, k)).collect();
+        self.nos = ficam;
+        Ok(())
+    }
+    fn renomear(&mut self, de: &str, para: &str) -> Result<(), FalhaDisco> {
+        self.falhar("rename", de)?;
+        self.no(de)?;
+        if self.nos.iter().any(|(k, _)| k != para && self.dentro(para, k)) {
+            return Err(FalhaDisco::Outra);
+        }
+        self.mudancas.push(Js::Arr(vec!["rename".into(), de.into(), para.into()]));
+        let (vao, ficam): (Vec<_>, Vec<_>) = std::mem::take(&mut self.nos).into_iter().partition(|(k, _)| self.dentro(de, k));
+        self.nos = ficam;
+        for (k, n) in vao {
+            self.por(format!("{para}{}", &k[de.len()..]), n);
+        }
+        Ok(())
+    }
+    fn copiar_arquivo(&mut self, de: &str, para: &str) -> Result<(), FalhaDisco> {
+        self.falhar("copy", de)?;
+        let n = No { links: 1, ..self.no(de)?.clone() };
+        self.por(para.to_string(), n);
+        Ok(())
+    }
+}

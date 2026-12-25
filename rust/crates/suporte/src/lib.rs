@@ -9,6 +9,7 @@ pub mod google_login_log;
 mod letras;
 pub mod problem_report;
 pub mod process_usage;
+pub mod rotom_sniper;
 pub mod session_flush;
 pub mod windows_memory;
 
