@@ -6,3 +6,4 @@ pub mod twitch_farm;
 pub mod twitch_runner;
 pub mod twitch_view;
 pub mod lives_recompensas;
+pub mod lives_memory;
