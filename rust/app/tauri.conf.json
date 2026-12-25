@@ -1,0 +1,8 @@
+{
+  "productName": "pokeidle-multi-rust",
+  "version": "0.1.0",
+  "identifier": "io.pokeidle.multi-rust",
+  "build": { "frontendDist": "telas", "windows": { "staticVCRuntime": true } },
+  "app": { "windows": [], "withGlobalTauri": false, "security": { "csp": null, "capabilities": ["telas"] } },
+  "bundle": { "active": false, "icon": ["icons/icon.png", "icons/icon.ico"] }
+}

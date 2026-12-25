@@ -1,0 +1,5 @@
+target/
+gen/
+# Gerados pelo build.rs a partir de src/ e do comando declarado.
+telas/
+permissions/

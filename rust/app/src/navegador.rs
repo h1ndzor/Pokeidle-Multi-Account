@@ -1,0 +1,339 @@
+//! Acesso ao WebView2 de cada conta e de cada tela. As travas são as do app de teste já revisado
+//! (experimentos/rust-real, 9b39f8c), com duas a mais: os quadros do jogo não abrem as telas do app, e as telas não
+//! têm menu nem atalhos de navegador.
+//!
+//! As travas vão direto no WebView2, além do on_navigation do Tauri: lá, um endereço que o Tauri não
+//! consegue ler é LIBERADO (tauri-runtime-wry, `unwrap_or(true)`). Aqui o padrão é bloquear.
+use ponte::navegacao::{self, Politica};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tauri::webview::PlatformWebview;
+use tauri::Webview;
+use webview2_com::Microsoft::Web::WebView2::Win32::*;
+use webview2_com::{
+  take_pwstr, CallDevToolsProtocolMethodCompletedHandler, DownloadStartingEventHandler, FocusChangedEventHandler, LaunchingExternalUriSchemeEventHandler,
+  NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
+  ScreenCaptureStartingEventHandler, ServerCertificateErrorDetectedEventHandler, WebResourceRequestedEventHandler,
+};
+use windows::core::{w, Error, Interface, Result as Com, HRESULT, HSTRING, PWSTR};
+use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::UI::Shell::SHCreateMemStream;
+use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+
+const PRAZO: Duration = Duration::from_secs(20);
+/// Ao fechar, um navegador travado não pode segurar o programa por muito tempo.
+const PRAZO_AO_FECHAR: Duration = Duration::from_secs(3);
+
+/// O que uma página conta para o app. Do site bloqueado sai só o nome.
+pub enum Fato {
+  Comecou,
+  Abriu { http: i32 },
+  Falhou { codigo: i32 },
+  Caiu,
+  Bloqueou(String),
+  /// A página pediu outra janela para um endereço permitido: abre nela mesma.
+  AbrirAqui(String),
+  Foco,
+}
+
+/// Quem ouve os fatos. Chamado na thread da janela: só pode guardar e voltar.
+pub type Ouvinte = Arc<dyn Fn(Fato) + Send + Sync>;
+type Resposta<T> = Sender<Result<T, String>>;
+
+fn erro(e: Error) -> String {
+  format!("código {:#010x}", e.code().0)
+}
+
+fn texto(ler: impl FnOnce(*mut PWSTR) -> Com<()>) -> Com<String> {
+  let mut p = PWSTR::null();
+  ler(&mut p)?;
+  Ok(take_pwstr(p))
+}
+
+/// Roda na thread da janela e espera a resposta. Nunca chamar da própria thread da janela.
+fn pedir<T: Send + 'static>(wv: &Webview, f: impl FnOnce(&PlatformWebview, Resposta<T>) -> Com<()> + Send + 'static) -> Result<T, String> {
+  pedir_em(wv, PRAZO, f)
+}
+
+fn pedir_em<T: Send + 'static>(wv: &Webview, prazo: Duration, f: impl FnOnce(&PlatformWebview, Resposta<T>) -> Com<()> + Send + 'static) -> Result<T, String> {
+  let (tx, rx) = mpsc::channel();
+  wv.with_webview(move |pw| {
+    if let Err(e) = f(&pw, tx.clone()) {
+      let _ = tx.send(Err(erro(e)));
+    }
+  })
+  .map_err(|_| "a página não existe mais".to_string())?;
+  rx.recv_timeout(prazo).map_err(|_| "tempo esgotado".to_string())?
+}
+
+fn nucleo(pw: &PlatformWebview) -> Com<ICoreWebView2> {
+  unsafe { pw.controller().CoreWebView2() }
+}
+
+/// Fecha a entrada de coisas arrastadas de fora e relê. Se ela não ficou fechada, é erro.
+fn recusar_arraste_de_fora(pw: &PlatformWebview) -> Com<()> {
+  let mut aceita = Default::default();
+  unsafe {
+    let controle = pw.controller().cast::<ICoreWebView2Controller4>()?;
+    controle.SetAllowExternalDrop(false)?;
+    controle.AllowExternalDrop(&mut aceita)?;
+  }
+  if aceita.as_bool() { Err(Error::from_hresult(HRESULT(0x80004005u32 as i32))) } else { Ok(()) }
+}
+
+/// Liga todas as travas. Se qualquer uma falhar, devolve erro e quem chamou não abre a página.
+pub fn proteger(wv: &Webview, politica: Arc<Mutex<Politica>>, ouvinte: Ouvinte) -> Result<(), String> {
+  pedir(wv, move |pw, tx| {
+    let core = nucleo(pw)?;
+    let mut token = 0i64;
+    // Se a trava da política estiver indisponível, vale a mais fechada.
+    let atual = move || politica.lock().map(|p| *p).unwrap_or(Politica::Vazia);
+    let tela = matches!(atual(), Politica::Tela(_));
+    // SAFETY: chamadas COM na thread dona do WebView2; os ouvintes pertencem ao próprio WebView2.
+    unsafe {
+      recusar_arraste_de_fora(pw)?;
+      let ajustes = core.Settings()?;
+      ajustes.SetAreDevToolsEnabled(false)?;
+      ajustes.SetAreDefaultScriptDialogsEnabled(false)?; // Como o disableDialogs do app atual.
+      ajustes.cast::<ICoreWebView2Settings8>()?.SetIsReputationCheckingRequired(true)?; // SmartScreen.
+      let ajustes4 = ajustes.cast::<ICoreWebView2Settings4>()?;
+      ajustes4.SetIsPasswordAutosaveEnabled(false)?;
+      ajustes4.SetIsGeneralAutofillEnabled(false)?;
+      if tela {
+        // Recarregar, imprimir ou buscar no meio da barra do app não faz sentido.
+        ajustes.SetAreDefaultContextMenusEnabled(false)?;
+        ajustes.cast::<ICoreWebView2Settings3>()?.SetAreBrowserAcceleratorKeysEnabled(false)?;
+      }
+
+      let (p, o) = (atual.clone(), ouvinte.clone());
+      core.add_NavigationStarting(
+        &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+          let Some(args) = args else { return Ok(()) };
+          args.SetCancel(true)?; // Bloqueado até prova em contrário.
+          let uri = texto(|t| args.Uri(t))?;
+          if navegacao::permite(p(), &uri) {
+            args.SetCancel(false)?;
+            o(Fato::Comecou);
+          } else if uri != "about:blank" {
+            o(Fato::Bloqueou(navegacao::nome_do_site(&uri)));
+          }
+          Ok(())
+        })),
+        &mut token,
+      )?;
+      // Um quadro dentro do jogo poderia abrir as telas do app, que o Tauri serve a qualquer webview.
+      let o = ouvinte.clone();
+      core.add_FrameNavigationStarting(
+        &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+          let Some(args) = args else { return Ok(()) };
+          let uri = texto(|t| args.Uri(t))?;
+          if !navegacao::quadro_permitido(&uri) {
+            args.SetCancel(true)?;
+            o(Fato::Bloqueou(navegacao::nome_do_site(&uri)));
+          }
+          Ok(())
+        })),
+        &mut token,
+      )?;
+      let (p, o) = (atual, ouvinte.clone());
+      core.add_NewWindowRequested(
+        &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+          let Some(args) = args else { return Ok(()) };
+          args.SetHandled(true)?; // Nunca abre outra janela.
+          let uri = texto(|t| args.Uri(t))?;
+          if navegacao::janela_vira_navegacao(p(), &uri) {
+            o(Fato::AbrirAqui(uri));
+          } else {
+            o(Fato::Bloqueou(navegacao::nome_do_site(&uri)));
+          }
+          Ok(())
+        })),
+        &mut token,
+      )?;
+      // Câmera, microfone, local, notificações, leitura da área de transferência…: tudo negado, sem perguntar.
+      core.add_PermissionRequested(
+        &PermissionRequestedEventHandler::create(Box::new(|_, args| match args {
+          Some(args) => args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY),
+          None => Ok(()),
+        })),
+        &mut token,
+      )?;
+      core.cast::<ICoreWebView2_4>()?.add_DownloadStarting(
+        &DownloadStartingEventHandler::create(Box::new(|_, args| match args {
+          Some(args) => args.SetCancel(true),
+          None => Ok(()),
+        })),
+        &mut token,
+      )?;
+      // Links que abririam outro programa do computador (discord://, mailto:…).
+      core.cast::<ICoreWebView2_18>()?.add_LaunchingExternalUriScheme(
+        &LaunchingExternalUriSchemeEventHandler::create(Box::new(|_, args| match args {
+          Some(args) => args.SetCancel(true),
+          None => Ok(()),
+        })),
+        &mut token,
+      )?;
+      // Certificado inválido: não deixa "continuar mesmo assim".
+      core.cast::<ICoreWebView2_14>()?.add_ServerCertificateErrorDetected(
+        &ServerCertificateErrorDetectedEventHandler::create(Box::new(|_, args| match args {
+          Some(args) => args.SetAction(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL),
+          None => Ok(()),
+        })),
+        &mut token,
+      )?;
+      core.cast::<ICoreWebView2_27>()?.add_ScreenCaptureStarting(
+        &ScreenCaptureStartingEventHandler::create(Box::new(|_, args| match args {
+          Some(args) => args.SetCancel(true),
+          None => Ok(()),
+        })),
+        &mut token,
+      )?;
+      let o = ouvinte.clone();
+      core.add_NavigationCompleted(
+        &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+          let Some(args) = args else { return Ok(()) };
+          let (mut ok, mut motivo, mut http) = (Default::default(), COREWEBVIEW2_WEB_ERROR_STATUS::default(), 0i32);
+          args.IsSuccess(&mut ok)?;
+          args.WebErrorStatus(&mut motivo)?;
+          args.cast::<ICoreWebView2NavigationCompletedEventArgs2>()?.HttpStatusCode(&mut http)?;
+          if ok.as_bool() || http >= 400 {
+            o(Fato::Abriu { http });
+          } else if motivo != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
+            o(Fato::Falhou { codigo: motivo.0 }); // Cancelada é a que uma trava barrou ou que outra substituiu.
+          }
+          Ok(())
+        })),
+        &mut token,
+      )?;
+      let o = ouvinte.clone();
+      core.add_ProcessFailed(
+        &ProcessFailedEventHandler::create(Box::new(move |_, _| {
+          o(Fato::Caiu);
+          Ok(())
+        })),
+        &mut token,
+      )?;
+      pw.controller().add_GotFocus(
+        &FocusChangedEventHandler::create(Box::new(move |_, _| {
+          ouvinte(Fato::Foco);
+          Ok(())
+        })),
+        &mut token,
+      )?;
+    }
+    let _ = tx.send(Ok(()));
+    Ok(())
+  })
+}
+
+/// A conta continua aberta mesmo que a página peça window.close().
+pub fn impedir_fechamento(wv: &Webview) -> Result<(), String> {
+  pedir(wv, |pw, tx| {
+    let mut quadro = Default::default();
+    unsafe { pw.controller().ParentWindow(&mut quadro)? };
+    crate::sistema::proteger_quadro(quadro)?;
+    let _ = tx.send(Ok(()));
+    Ok(())
+  })
+}
+
+pub fn definir_som(wv: &Webview, mudo: bool) -> Result<(), String> {
+  pedir(wv, move |pw, tx| {
+    unsafe { nucleo(pw)?.cast::<ICoreWebView2_8>()?.SetIsMuted(mudo)? };
+    let _ = tx.send(Ok(()));
+    Ok(())
+  })
+}
+
+pub fn recarregar_sem_cache(wv: &Webview) -> Result<(), String> {
+  protocolo(wv, "Page.reload", r#"{"ignoreCache":true}"#).map(|_| ())
+}
+
+/// Protocolo DevTools por chamada interna do WebView2: não existe porta de depuração.
+pub fn protocolo(wv: &Webview, metodo: &'static str, parametros: &str) -> Result<String, String> {
+  let parametros = HSTRING::from(parametros);
+  pedir(wv, move |pw, tx| {
+    let fim = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |r, json| {
+      let _ = tx.send(r.map(|_| json).map_err(erro));
+      Ok(())
+    }));
+    unsafe { nucleo(pw)?.CallDevToolsProtocolMethod(&HSTRING::from(metodo), &parametros, &fim) }
+  })
+}
+
+pub fn versao_do_motor(wv: &Webview) -> Result<String, String> {
+  pedir(wv, |pw, tx| {
+    let v = texto(|t| unsafe { pw.environment().BrowserVersionString(t) })?;
+    let _ = tx.send(Ok(v));
+    Ok(())
+  })
+}
+
+pub fn processo_do_navegador(wv: &Webview) -> Result<u32, String> {
+  pedir_em(wv, PRAZO_AO_FECHAR, |pw, tx| {
+    let mut pid = 0u32;
+    unsafe { nucleo(pw)?.BrowserProcessId(&mut pid)? };
+    let _ = tx.send(Ok(pid));
+    Ok(())
+  })
+}
+
+// ---- só para a conferência automática (autoteste.rs) ----
+
+/// A página aceita coisas arrastadas de fora do programa?
+pub fn aceita_arraste_de_fora(wv: &Webview) -> Result<bool, String> {
+  pedir(wv, |pw, tx| {
+    let mut aceita = Default::default();
+    unsafe { pw.controller().cast::<ICoreWebView2Controller4>()?.AllowExternalDrop(&mut aceita)? };
+    let _ = tx.send(Ok(aceita.as_bool()));
+    Ok(())
+  })
+}
+
+/// A janela do Windows que contém a página (como número, para mudar de thread) e o lugar dela na tela.
+pub fn quadro(wv: &Webview) -> Result<(isize, RECT), String> {
+  pedir(wv, |pw, tx| {
+    let (mut quadro, mut r) = (HWND::default(), RECT::default());
+    unsafe {
+      pw.controller().ParentWindow(&mut quadro)?;
+      GetWindowRect(quadro, &mut r)?;
+    }
+    let _ = tx.send(Ok((quadro.0 as isize, r)));
+    Ok(())
+  })
+}
+
+/// Responde TODO pedido da página com `html`, sem ir à internet. Assim a conferência usa o endereço e as travas de
+/// verdade sem abrir o jogo. Devolve o contador de respostas. Só os endereços internos do Tauri ficam de fora.
+pub fn responder_com_pagina_sintetica(wv: &Webview, html: String) -> Result<Arc<AtomicU64>, String> {
+  let respostas = Arc::new(AtomicU64::new(0));
+  let contador = respostas.clone();
+  pedir(wv, move |pw, tx| {
+    let (core, ambiente) = (nucleo(pw)?, pw.environment());
+    let mut token = 0i64;
+    // SAFETY: como em proteger().
+    unsafe {
+      core.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
+      core.add_WebResourceRequested(
+        &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+          let Some(args) = args else { return Ok(()) };
+          let uri = texto(|t| args.Request()?.Uri(t))?;
+          if !navegacao::quadro_permitido(&uri) {
+            return Ok(());
+          }
+          let corpo = SHCreateMemStream(Some(html.as_bytes()));
+          let r = ambiente.CreateWebResourceResponse(corpo.as_ref(), 200, w!("OK"), w!("Content-Type: text/html; charset=utf-8"))?;
+          args.SetResponse(&r)?;
+          contador.fetch_add(1, Ordering::SeqCst);
+          Ok(())
+        })),
+        &mut token,
+      )?;
+    }
+    let _ = tx.send(Ok(()));
+    Ok(())
+  })?;
+  Ok(respostas)
+}

@@ -1,0 +1,140 @@
+'use strict';
+// As telas REAIS de src/ num Chromium de verdade, com a ponte.js real e o Rust real respondendo (exemplo "falar").
+// Só não passa pelo Tauri nem pelo WebView2: isso é da CI do Windows. Roda onde houver Chromium e playwright-core:
+//   TELAS_FERRAMENTAS=<pasta com navegador.js> node --test rust/app/ci/telas.test.cjs   (CAPTURAS=<pasta> guarda imagens)
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const readline = require('node:readline');
+const { spawn } = require('node:child_process');
+
+const raiz = path.join(__dirname, '../../..');
+const ferramentas = process.env.TELAS_FERRAMENTAS;
+const skip = !ferramentas && 'sem Chromium: defina TELAS_FERRAMENTAS';
+const TELAS = { 'tela-trilho': ['rail.html', 208, 900], 'tela-rodape': ['status.html', 1152, 26], 'tela-principal': ['index.html', 1152, 874], 'tela-controles': ['toggle.html', 30, 28],
+  'tela-voltar': ['grid-shortcut.html', 36, 36], 'tela-cartao-0': ['cards.html', 576, 412], 'tela-cartao-1': ['cards.html', 230, 825] };
+const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png' };
+
+async function abrirTudo(usar) {
+  const dados = fs.mkdtempSync(path.join(os.tmpdir(), 'telas-'));
+  const rust = spawn('cargo', ['run', '-q', '--offline', '--locked', '-p', 'ponte', '--example', 'falar', '--', dados], { cwd: path.join(raiz, 'rust'), stdio: ['pipe', 'pipe', 'inherit'] });
+  const linhas = readline.createInterface({ input: rust.stdout })[Symbol.asyncIterator]();
+  const ler = async () => JSON.parse((await linhas.next()).value);
+  const { naoDisponivel } = await ler();
+  const script = fs.readFileSync(path.join(raiz, 'rust/app/ponte.js'), 'utf8').replace('__NAO_DISPONIVEL__', JSON.stringify(naoDisponivel));
+  const paginas = {};
+  let fila = Promise.resolve();
+  const pedir = (tela, nome, valor) => (fila = fila.then(async () => {
+    rust.stdin.write(JSON.stringify({ tela, nome, valor }) + '\n');
+    const r = await ler();
+    if (r.efeitos.includes('Publicar')) for (const [t, p] of Object.entries(paginas)) await p.evaluate(e => window.__pokeReceber('state', e), r.telas[t]);
+    return r;
+  }));
+  const { abrir } = require(path.join(ferramentas, 'navegador.js'));
+  try {
+    await abrir(path.join(raiz, 'src/toggle.html'), { width: 1152, height: 874 }, async primeira => {
+      const ctx = await primeira.context().browser().newContext({ serviceWorkers: 'block' });
+      await ctx.route('**/*', rota => {
+        const u = new URL(rota.request().url());
+        const arquivo = path.join(raiz, 'src', u.pathname);
+        return u.origin === 'http://tauri.localhost' && fs.existsSync(arquivo) ? rota.fulfill({ body: fs.readFileSync(arquivo), contentType: TIPOS[path.extname(arquivo)] ?? 'text/plain' }) : rota.abort();
+      });
+      for (const [tela, [arquivo, width, height]] of Object.entries(TELAS)) {
+        const p = await ctx.newPage();
+        await p.setViewportSize({ width, height });
+        await p.exposeFunction('__invocar', async a => { const r = await pedir(tela, a.nome, a.temValor ? a.valor : undefined); return 'erro' in r ? { erro: r.erro } : { ok: r.ok }; });
+        await p.addInitScript(`window.__TAURI_INTERNALS__ = { invoke: async (c, a) => { const r = await window.__invocar(a); if ('erro' in r) throw r.erro; return r.ok; } };\n${script}`);
+        await p.goto('http://tauri.localhost/' + arquivo);
+        paginas[tela] = p;
+      }
+      await pedir('tela-principal', 'state');
+      await pedir('tela-principal', 'rail-indicators', { activity: 0 });
+      await usar({ paginas, pedir, naoDisponivel, dados, principal: paginas['tela-principal'] });
+    });
+  } finally { rust.kill(); fs.rmSync(dados, { recursive: true, force: true }); }
+}
+const quieto = p => p.waitForTimeout(150);
+async function foto(p, nome) {
+  if (!process.env.CAPTURAS) return;
+  fs.mkdirSync(process.env.CAPTURAS, { recursive: true });
+  await p.screenshot({ path: path.join(process.env.CAPTURAS, nome + '.png') });
+}
+
+test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000 }, () => abrirTudo(async ({ paginas, pedir, naoDisponivel, dados, principal }) => {
+  const salvo = () => JSON.parse(fs.readFileSync(path.join(dados, 'preferences.json'), 'utf8'));
+  const texto = (p, s) => p.locator(s).first().textContent();
+
+  // Assistente inicial: percorre os quatro passos e conclui.
+  assert.equal(await principal.locator('#setup[open]').count(), 1);
+  await principal.click('#setup-next');
+  await principal.locator('#setup-body input').first().fill('Ana Çã');
+  await principal.click('#setup-next'); await quieto(principal);
+  await foto(principal, '01-assistente-passo-3');
+  assert.equal(await principal.locator('#setup-body label').evaluateAll(l => l.every(x => x.inert)), true, 'avisos e desempenho parados');
+  assert.match(await texto(principal, '#setup-body small'), /Ainda não disponível/);
+  await principal.click('#setup-next'); await principal.click('#setup-next'); await quieto(principal);
+  assert.equal(await principal.locator('#setup[open]').count(), 0);
+  assert.equal(salvo().names[0], 'Ana Çã');
+
+  // Trilho, rodapé e barra mostram as contas.
+  assert.match(await texto(paginas['tela-trilho'], '[data-id=account-0]'), /01 · Ana Çã/);
+  assert.equal(await texto(paginas['tela-rodape'], '#count'), '4 contas abertas');
+  assert.equal(await principal.locator('#accounts .account:not([hidden])').count(), 4);
+  await foto(paginas['tela-trilho'], '02-trilho');
+
+  // Cliques de verdade nas telas mudam o arquivo.
+  await principal.click('#columns'); await quieto(principal);
+  assert.equal(salvo().viewMode, 'colunas');
+  assert.deepEqual(await principal.evaluate(() => { const b = document.querySelector('#ultra'); return [b.disabled, b.title]; }), [false, naoDisponivel]);
+  await paginas['tela-trilho'].click('[data-id=settings]'); await quieto(principal);
+  assert.equal(await principal.locator('#settings-panel').isVisible(), true);
+  await principal.click('[data-pref=palette][value=brasa]'); await quieto(principal);
+  assert.equal(salvo().appearance.palette, 'brasa');
+  assert.equal(await paginas['tela-rodape'].evaluate(() => document.documentElement.dataset.palette), 'brasa');
+  await foto(principal, '03-aparencia');
+
+  // Todos os painéis abrem; o que não existe tem aviso e não aceita clique.
+  const semAviso = [], clicaveis = [];
+  const grupos = await principal.evaluate(() => window.PokePages.groups);
+  for (const [pagina, ids] of Object.entries(grupos)) {
+    if (!ids.length) continue;
+    const secao = await principal.evaluate(p => window.PokePages.rail[p], pagina);
+    await pedir('tela-trilho', 'open-section', secao); await quieto(principal);
+    for (const id of ids) {
+      await principal.click(`[data-panel="${id}"]`);
+      const r = await principal.evaluate(id => {
+        const painel = document.getElementById(id), nota = painel.querySelector('[data-sem-rust]');
+        const livre = [...painel.querySelectorAll('button, input, select')].filter(e => !e.closest('[inert]') && !e.disabled && e.getClientRects().length).map(e => e.id || e.textContent.trim() || e.type);
+        return { visivel: painel.getClientRects().length > 0, nota: Boolean(nota?.getClientRects().length), inteiro: nota?.textContent.startsWith('Ainda não disponível nesta versão'), livre };
+      }, id);
+      assert.equal(r.visivel, true, id);
+      if (!r.nota) semAviso.push(id);
+      if (r.inteiro && r.livre.length) clicaveis.push(id + ': ' + r.livre.join(', '));
+      await foto(principal, 'painel-' + id);
+    }
+  }
+  assert.deepEqual(semAviso, ['about-panel']);
+  assert.deepEqual(clicaveis, []);
+
+  // Um botão de algo que não existe explica, e nada é gravado.
+  await pedir('tela-trilho', 'close-panels'); await quieto(principal);
+  const antes = salvo();
+  await principal.click('#ultra', { force: true });
+  assert.ok((await principal.locator('[role=status]').allTextContents()).includes(naoDisponivel));
+  await foto(principal, '04-ultra-indisponivel');
+  await paginas['tela-trilho'].click('[data-id=report]', { force: true });
+  assert.ok((await paginas['tela-trilho'].locator('[role=status]').allTextContents()).includes(naoDisponivel));
+  assert.deepEqual(salvo(), antes);
+
+  // Modo leve e foco: os cartões recebem o conteúdo certo.
+  await pedir('tela-principal', 'focus', { id: 1 }); await quieto(principal);
+  assert.equal(await paginas['tela-cartao-1'].locator('.peer').count(), 3);
+  await foto(paginas['tela-cartao-1'], '05-coluna-do-foco');
+  await pedir('tela-principal', 'grid'); await pedir('tela-principal', 'light-mode', true); await quieto(principal);
+  assert.match(await texto(paginas['tela-cartao-0'], '#cards'), /Ana Çã/);
+  await foto(paginas['tela-cartao-0'], '06-cartao');
+
+  for (const [t, p] of Object.entries(paginas)) assert.deepEqual(await p.evaluate(() => window.__pokeErros), [], t);
+}));

@@ -1,0 +1,531 @@
+//! Janela, webviews e a fila que junta tudo: pedidos das telas, avisos das páginas e mudanças da janela passam por uma
+//! thread só, na ordem em que chegam. As decisões são do crate `ponte`; aqui só se executa.
+use crate::navegador::{self, Fato, Ouvinte};
+use crate::sistema::{self, Abertura, Dona, MundoReal};
+use crate::autoteste;
+use ponte::catalogo::NAO_DISPONIVEL;
+use ponte::desenho::{Area, JanelaSalva};
+use ponte::navegacao::{self, Politica};
+use ponte::nucleo::{Efeito, Nucleo, CONTAS};
+use ponte::telas::Tela;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+use tauri::webview::{Color, PageLoadEvent, WebviewBuilder};
+use tauri::window::WindowBuilder;
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Rect, RunEvent, State, Webview, WebviewUrl, Window, WindowEvent};
+
+const TITULO: &str = "PokeIdle Multi em Rust (em montagem)";
+/// Fundo das telas enquanto carregam (o mesmo do app atual).
+const FUNDO: Color = Color(0x10, 0x17, 0x22, 0xff);
+// O fechamento normal leva até uns 13 s (navegador.rs e fechar()); a segunda abertura espera um pouco mais.
+const PRAZO_DA_TRAVA: Duration = Duration::from_secs(20);
+const PRAZO_DO_PEDIDO: Duration = Duration::from_secs(25);
+
+pub enum Pedido {
+  Comando { tela: Tela, nome: String, valor: Option<Value>, resposta: Sender<Result<Value, String>> },
+  TelaCarregou(Tela),
+  Pagina(usize, Fato),
+  /// A janela mudou de tamanho, lugar ou visibilidade.
+  Janela,
+  /// A pessoa confirmou que quer recriar as preferências.
+  RecriarPreferencias,
+}
+
+/// Uma conta ou uma tela, com a regra do que pode abrir e o que já foi mandado para ela.
+pub struct Vista {
+  pub webview: Webview,
+  politica: Arc<Mutex<Politica>>,
+  protegida: AtomicBool,
+  area: Mutex<Option<Area>>,
+  ultimo_estado: Mutex<String>,
+}
+
+pub struct Contexto {
+  pub app: AppHandle,
+  pub janela: Window,
+  pub contas: Vec<Vista>,
+  pub telas: Vec<(Tela, Vista)>,
+  pub base: PathBuf,
+  nucleo: Mutex<Nucleo>,
+  /// Último tamanho com a janela normal (nem maximizada, nem minimizada).
+  normal: Mutex<Option<[i64; 4]>>,
+  fechando: AtomicBool,
+  janela_na_fila: AtomicBool,
+}
+
+struct Fila(Mutex<Sender<Pedido>>);
+
+/// O único comando que existe. Três conferências independentes: a permissão do Tauri (capabilities/telas.json), o nome
+/// da webview e o endereço que ela tem agora. A página do jogo não passa em nenhuma.
+#[tauri::command(async)]
+fn comando(webview: Webview, fila: State<'_, Fila>, nome: String, valor: Value, tem_valor: bool) -> Result<Value, String> {
+  let tela = Tela::de_rotulo(webview.label()).filter(|t| webview.url().is_ok_and(|u| t.endereco_confere(u.as_str())));
+  let tela = tela.ok_or("Origem inválida")?;
+  let (resposta, chegou) = mpsc::channel();
+  let pedido = Pedido::Comando { tela, nome, valor: tem_valor.then_some(valor), resposta };
+  let enviado = fila.0.lock().map(|f| f.send(pedido).is_ok()).unwrap_or(false);
+  if !enviado {
+    return Err("O app está fechando.".into());
+  }
+  chegou.recv_timeout(PRAZO_DO_PEDIDO).map_err(|_| "O app não respondeu. Tente de novo.".to_string())?
+}
+
+impl Vista {
+  fn nova(webview: Webview, politica: Arc<Mutex<Politica>>) -> Vista {
+    Vista { webview, politica, protegida: AtomicBool::new(false), area: Mutex::default(), ultimo_estado: Mutex::default() }
+  }
+
+  fn regra(&self, p: Politica) {
+    if let Ok(mut atual) = self.politica.lock() {
+      *atual = p;
+    }
+  }
+
+  fn navegar(&self, endereco: &str) {
+    if let Ok(u) = tauri::Url::parse(endereco) {
+      let _ = self.webview.navigate(u); // As travas conferem de novo.
+    }
+  }
+
+  /// Fora da área visível, mantém o tamanho: o jogo não se reorganiza à toa.
+  fn colocar(&self, area: Option<Area>, fora: f64) {
+    let Ok(mut ultima) = self.area.lock() else { return };
+    let tamanho = area.or(*ultima).unwrap_or(Area { x: 0.0, y: 0.0, largura: 400.0, altura: 300.0 });
+    let nova = area.unwrap_or(Area { x: fora, y: 0.0, ..tamanho });
+    if *ultima != Some(nova) {
+      let lugar = Rect { position: LogicalPosition::new(nova.x, nova.y).into(), size: LogicalSize::new(nova.largura, nova.altura).into() };
+      if self.webview.set_bounds(lugar).is_ok() {
+        *ultima = Some(nova);
+      }
+    }
+  }
+}
+
+impl Contexto {
+  pub fn dona(&self) -> Dona {
+    Dona(self.janela.hwnd().map(|h| h.0 as isize).unwrap_or(0))
+  }
+
+  pub fn nucleo(&self) -> MutexGuard<'_, Nucleo> {
+    self.nucleo.lock().unwrap_or_else(|e| e.into_inner())
+  }
+
+  pub fn tela(&self, t: Tela) -> &Vista {
+    &self.telas.iter().find(|(x, _)| *x == t).expect("todas as telas são criadas em abrir()").1
+  }
+
+  /// Executa o que o núcleo decidiu. Só a thread de trabalho chama.
+  fn aplicar(&self) {
+    let efeitos = self.nucleo().tomar_efeitos();
+    for e in efeitos {
+      match e {
+        Efeito::Organizar => self.organizar(),
+        Efeito::Publicar => self.publicar(),
+        Efeito::Abrir(i) if self.contas[i].protegida.load(Ordering::SeqCst) => {
+          let inicio = navegacao::inicio(self.nucleo().config());
+          self.contas[i].regra(Politica::Conta);
+          self.contas[i].navegar(&inicio);
+        }
+        // Sem as travas a conta não abre, nem quando a pessoa a desliga e liga de novo.
+        Efeito::Abrir(i) => {
+          self.nucleo().conta_sem_protecao(i, "não ligaram ao abrir o app");
+          self.publicar();
+        }
+        Efeito::Fechar(i) => {
+          self.contas[i].regra(Politica::Vazia);
+          self.contas[i].navegar("about:blank");
+        }
+        Efeito::Recarregar { conta, sem_cache } => self.recarregar(conta, sem_cache),
+        Efeito::Som { conta, mudo } => self.anotar_falha("som", navegador::definir_som(&self.contas[conta].webview, mudo)),
+        Efeito::Zoom { conta, fator } => drop(self.contas[conta].webview.set_zoom(fator)),
+        Efeito::FocarConta(i) => drop(self.contas[i].webview.set_focus()),
+        Efeito::FocarTela(t) => drop(self.tela(t).webview.set_focus()),
+        Efeito::MostrarJanela => drop(self.mostrar()),
+        Efeito::AbrirPasta(p) => sistema::abrir_no_explorador(&p),
+      }
+    }
+  }
+
+  fn anotar_falha(&self, o_que: &str, r: Result<(), String>) {
+    if let Err(e) = r {
+      self.nucleo().anotar("aviso", "janela", &format!("Não foi possível mudar: {o_que} ({e})"));
+    }
+  }
+
+  fn recarregar(&self, i: usize, sem_cache: bool) {
+    let v = &self.contas[i];
+    // Página de erro ou vazia não tem o que recarregar: abre o começo do jogo.
+    if !v.webview.url().is_ok_and(|u| navegacao::permite(Politica::Conta, u.as_str())) {
+      let inicio = navegacao::inicio(self.nucleo().config());
+      return v.navegar(&inicio);
+    }
+    if !sem_cache || navegador::recarregar_sem_cache(&v.webview).is_err() {
+      let _ = v.webview.reload();
+    }
+  }
+
+  pub fn mostrar(&self) -> bool {
+    self.janela.show().and_then(|_| self.janela.unminimize()).and_then(|_| self.janela.set_focus()).is_ok()
+  }
+
+  fn organizar(&self) {
+    let d = self.nucleo().desenho();
+    let fora = self.medida().map_or(10_000.0, |(l, _)| l + 50.0);
+    for (v, area) in self.contas.iter().zip(d.contas) {
+      v.colocar(area, fora);
+    }
+    for (t, area) in d.telas {
+      self.tela(t).colocar(area, fora);
+    }
+  }
+
+  /// Manda o estado para cada tela, se mudou desde o último envio.
+  fn publicar(&self) {
+    let estados: Vec<String> = {
+      let n = self.nucleo();
+      self.telas.iter().map(|(t, _)| n.publicacao(*t).to_string()).collect()
+    };
+    for ((_, v), estado) in self.telas.iter().zip(estados) {
+      let Ok(mut ultimo) = v.ultimo_estado.lock() else { continue };
+      if *ultimo != estado && v.webview.eval(format!("window.__pokeReceber?.('state', {estado})")).is_ok() {
+        *ultimo = estado;
+      }
+    }
+  }
+
+  /// Área útil em pixels independentes da escala; None com a janela minimizada.
+  fn medida(&self) -> Option<(f64, f64)> {
+    let t = self.janela.inner_size().ok()?.to_logical::<f64>(self.janela.scale_factor().ok()?);
+    (t.width >= 2.0 && t.height >= 2.0).then_some((t.width, t.height))
+  }
+
+  fn janela_mudou(&self) {
+    self.janela_na_fila.store(false, Ordering::SeqCst);
+    let Some((largura, altura)) = self.medida() else { return };
+    let normal = !self.janela.is_maximized().unwrap_or(true) && !self.janela.is_minimized().unwrap_or(true);
+    if let (true, Ok(p), Ok(escala)) = (normal, self.janela.outer_position(), self.janela.scale_factor()) {
+      let p = p.to_logical::<f64>(escala);
+      if let Ok(mut n) = self.normal.lock() {
+        *n = Some([p.x.round() as i64, p.y.round() as i64, largura.round() as i64, altura.round() as i64]);
+      }
+    }
+    self.nucleo().janela_medida(largura, altura);
+  }
+
+  fn atender(&self, pedido: Pedido) {
+    match pedido {
+      Pedido::Comando { tela, nome, valor, resposta } => {
+        let r = self.nucleo().comando(tela, &nome, valor.as_ref());
+        // A janela muda antes de a tela receber a resposta, como no app atual.
+        self.aplicar();
+        let _ = resposta.send(r);
+      }
+      Pedido::TelaCarregou(t) => {
+        if let Ok(mut u) = self.tela(t).ultimo_estado.lock() {
+          u.clear();
+        }
+        self.publicar();
+      }
+      Pedido::Pagina(i, fato) => {
+        {
+          let mut n = self.nucleo();
+          match fato {
+            Fato::Comecou => n.pagina_comecou(i),
+            Fato::Abriu { http } => n.pagina_abriu(i, http),
+            Fato::Falhou { codigo } => n.pagina_falhou(i, codigo),
+            Fato::Caiu => n.pagina_caiu(i),
+            Fato::Bloqueou(site) => n.site_bloqueado(i, &site),
+            Fato::Foco => n.conta_em_foco(i),
+            Fato::AbrirAqui(endereco) => {
+              drop(n);
+              self.contas[i].navegar(&endereco);
+            }
+          }
+        }
+        self.aplicar();
+      }
+      Pedido::Janela => {
+        self.janela_mudou();
+        self.aplicar();
+      }
+      Pedido::RecriarPreferencias => {
+        let r = self.nucleo().recriar_preferencias();
+        self.aplicar();
+        if r.is_err() {
+          let dona = self.dona();
+          std::thread::spawn(move || sistema::alertar(dona, "Não deu para começar com os padrões. O arquivo continua como estava. O motivo está em Ajustes > Registro de erros."));
+        }
+      }
+    }
+  }
+}
+
+// Os argumentos confirmados na prova sintética, menos um: o wry também desliga por padrão o SmartScreen, e aqui ele fica
+// LIGADO porque há login de verdade. Todas as webviews precisam de argumentos iguais para usar um só navegador.
+const ARGUMENTOS: &str = "--disable-features=msWebOOUI,msPdfOOUI,CalculateNativeWinOcclusion,IntensiveWakeUpThrottling \
+  --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
+
+type Construtor = WebviewBuilder<tauri::Wry>;
+
+/// O que todas as webviews têm em comum.
+struct Molde<'a> {
+  janela: &'a Window,
+  base: &'a Path,
+  argumentos: &'a str,
+}
+
+impl Molde<'_> {
+  /// Uma webview com a regra dela. `perfil`: cookies e armazenamento separados por conta (1 a 4); as telas usam o 0.
+  fn vista(&self, rotulo: &str, endereco: WebviewUrl, perfil: u8, politica: Politica, extra: impl FnOnce(Construtor) -> Construtor) -> tauri::Result<Vista> {
+    let regra = Arc::new(Mutex::new(politica));
+    let na_navegacao = regra.clone();
+    let mut id = [0u8; 16];
+    id[0] = 0xB0;
+    id[15] = perfil;
+    let b = WebviewBuilder::new(rotulo, endereco)
+      .additional_browser_args(self.argumentos)
+      .data_directory(self.base.join("navegador"))
+      .profile_identifier(id)
+      .devtools(false)
+      .background_color(FUNDO)
+      // O Tauri não recebe o que for arrastado. Quem recusa é o WebView2, em navegador::proteger (AllowExternalDrop).
+      .disable_drag_drop_handler()
+      // Mesma regra das travas de navegador.rs. O Tauri sempre registra um ouvinte de navegação que grava
+      // "pode" ou "não pode"; com a mesma regra nos dois, a ordem entre eles não muda o resultado.
+      .on_navigation(move |u| na_navegacao.lock().is_ok_and(|p| navegacao::permite(*p, u.as_str())));
+    let webview = self.janela.add_child(extra(b), LogicalPosition::new(0.0, 0.0), LogicalSize::new(400.0, 300.0))?;
+    Ok(Vista::nova(webview, regra))
+  }
+}
+
+fn abrir(app: &tauri::App, base: &Path, argumentos: &str, fila: &Sender<Pedido>) -> tauri::Result<Contexto> {
+  let nucleo = Nucleo::abrir(base, env!("CARGO_PKG_VERSION"), Box::new(MundoReal));
+  let monitores: Vec<[f64; 4]> = app
+    .available_monitors()?
+    .iter()
+    .map(|m| {
+      let (e, a) = (m.scale_factor(), m.work_area());
+      let (p, t) = (a.position.to_logical::<f64>(e), a.size.to_logical::<f64>(e));
+      [p.x, p.y, t.width, t.height]
+    })
+    .collect();
+  let JanelaSalva { posicao, tamanho, maximizada } = nucleo.janela_salva(&monitores);
+  let (largura, altura) = tamanho.unwrap_or((1360.0, 900.0));
+  let mut b = WindowBuilder::new(app, "principal").title(TITULO).inner_size(largura, altura).min_inner_size(620.0, 480.0).maximized(maximizada).background_color(FUNDO);
+  if let Some((x, y)) = posicao {
+    b = b.position(x, y);
+  }
+  let janela = b.build()?;
+
+  let molde = Molde { janela: &janela, base, argumentos };
+  // A ordem de criação é a de empilhamento: as contas embaixo e as telas por cima.
+  let vazia = || WebviewUrl::External("about:blank".parse().expect("endereço fixo"));
+  let mut contas = Vec::new();
+  for i in 0..CONTAS {
+    contas.push(molde.vista(&format!("conta-{i}"), vazia(), i as u8 + 1, Politica::Vazia, |b| b)?);
+  }
+  let script = include_str!("../ponte.js").replace("__NAO_DISPONIVEL__", &Value::from(NAO_DISPONIVEL).to_string());
+  let mut telas = Vec::new();
+  for t in Tela::TODAS {
+    let fila = fila.clone();
+    let v = molde.vista(t.rotulo(), WebviewUrl::App(t.arquivo().into()), 0, Politica::Tela(t), |b| {
+      b.initialization_script(script.clone()).on_page_load(move |_, p| {
+        if p.event() == PageLoadEvent::Finished {
+          let _ = fila.send(Pedido::TelaCarregou(t));
+        }
+      })
+    })?;
+    telas.push((t, v));
+  }
+  Ok(Contexto {
+    app: app.handle().clone(),
+    janela,
+    contas,
+    telas,
+    base: base.to_path_buf(),
+    nucleo: Mutex::new(nucleo),
+    normal: Mutex::default(),
+    fechando: AtomicBool::new(false),
+    janela_na_fila: AtomicBool::new(false),
+  })
+}
+
+/// Travas de cada webview, contas e depois a fila. Tudo que espera o navegador roda aqui, nunca na thread da janela.
+fn trabalhar(ctx: Arc<Contexto>, fila: Receiver<Pedido>, pedidos: Sender<Pedido>, auto: Option<Arc<autoteste::Auto>>) {
+  ctx.janela_mudou();
+  ctx.aplicar();
+  for (t, v) in &ctx.telas {
+    let mudo: Ouvinte = Arc::new(|_| {});
+    if let Err(e) = navegador::proteger(&v.webview, v.politica.clone(), mudo) {
+      // A regra do Tauri continua valendo na tela, mas sem todas as travas o app não segue.
+      ctx.nucleo().anotar("erro", "janela", &format!("As proteções da tela {} não ligaram ({e})", t.rotulo()));
+      if auto.is_none() {
+        sistema::alertar(ctx.dona(), "As proteções das telas não ligaram. Atualize o Windows e o WebView2 e abra de novo.");
+      }
+      return fechar(&ctx, 1);
+    }
+    v.protegida.store(true, Ordering::SeqCst);
+  }
+  if let Ok(v) = navegador::versao_do_motor(&ctx.telas[0].1.webview) {
+    ctx.nucleo().motor_conhecido(&v);
+  }
+  for (i, v) in ctx.contas.iter().enumerate() {
+    let fila = Mutex::new(pedidos.clone());
+    let ouvinte: Ouvinte = Arc::new(move |fato| {
+      let _ = fila.lock().map(|f| f.send(Pedido::Pagina(i, fato)));
+    });
+    // Na conferência automática, a página sintética precisa estar no lugar ANTES de a conta poder abrir.
+    let pronta = auto.as_ref().map_or(Ok(()), |a| a.preparar_conta(&v.webview)).and_then(|_| navegador::proteger(&v.webview, v.politica.clone(), ouvinte));
+    match pronta {
+      Ok(()) => {
+        v.protegida.store(true, Ordering::SeqCst);
+        if let Err(e) = navegador::impedir_fechamento(&v.webview) {
+          ctx.nucleo().anotar("aviso", "conta", &format!("Conta {:02}: se a página pedir para fechar, ela some até reabrir o app ({e})", i + 1));
+        }
+        ctx.nucleo().conta_pronta(i);
+      }
+      Err(e) => ctx.nucleo().conta_sem_protecao(i, &e),
+    }
+    ctx.aplicar();
+  }
+  if auto.is_none() && ctx.nucleo().preferencias_suspensas() {
+    let dona = ctx.dona();
+    std::thread::spawn(move || {
+      let sim = sistema::confirmar_com_cuidado(dona, "As preferências não puderam ser lidas. O app está sem gravar mudanças, para não substituir o arquivo.\n\n\
+        OK: começar com os padrões. O arquivo atual fica guardado numa cópia ao lado, e os logins não são tocados.\n\nCancelar: deixar como está.");
+      if sim {
+        let _ = pedidos.send(Pedido::RecriarPreferencias);
+      }
+    });
+  }
+  for pedido in fila {
+    ctx.atender(pedido);
+  }
+}
+
+/// Atende a segunda abertura do programa, que pede para a janela aparecer.
+fn vigiar(ctx: Arc<Contexto>) {
+  let marca = ctx.base.join("mostrar");
+  while !ctx.fechando.load(Ordering::SeqCst) {
+    std::thread::sleep(Duration::from_secs(1));
+    // Fechando, a marca fica: é assim que a segunda abertura sabe que precisa esperar.
+    if marca.exists() && !ctx.fechando.load(Ordering::SeqCst) && ctx.mostrar() && !ctx.fechando.load(Ordering::SeqCst) {
+      let _ = std::fs::remove_file(&marca);
+    }
+  }
+}
+
+/// Fecha as contas e espera o navegador gravar os cookies e sair. O WebView2 não tem um "gravar agora".
+pub fn fechar(ctx: &Contexto, codigo: i32) {
+  if ctx.fechando.swap(true, Ordering::SeqCst) {
+    return;
+  }
+  let (normal, maximizada) = (ctx.normal.lock().ok().and_then(|n| *n), ctx.janela.is_maximized().unwrap_or(false));
+  {
+    let mut n = ctx.nucleo();
+    n.guardar_janela(normal, maximizada);
+    n.encerrar();
+  }
+  sistema::liberar_quadros();
+  let espera = navegador::processo_do_navegador(&ctx.contas[0].webview).ok().and_then(sistema::Espera::de);
+  let _ = ctx.janela.destroy();
+  match espera {
+    Some(e) => e.sair(10_000),
+    None => std::thread::sleep(Duration::from_secs(5)),
+  }
+  ctx.app.exit(codigo);
+}
+
+pub fn rodar() {
+  // Estas variáveis mudariam a pasta de dados ou abririam depuração no navegador embutido.
+  for v in ["ADDITIONAL_BROWSER_ARGUMENTS", "USER_DATA_FOLDER", "BROWSER_EXECUTABLE_FOLDER", "RELEASE_CHANNEL_PREFERENCE", "CHANNEL_SEARCH_KIND",
+    "RELEASE_CHANNELS", "PIPE_FOR_SCRIPT_DEBUGGER", "WAIT_FOR_SCRIPT_DEBUGGER"] {
+    std::env::remove_var(format!("WEBVIEW2_{v}"));
+  }
+  let auto = autoteste::pedido().map(Arc::new);
+  // Pasta própria. O app atual usa %APPDATA%\PokeIdleMulti, e nada aqui a lê nem escreve.
+  let base = match (&auto, std::env::var_os("LOCALAPPDATA")) {
+    (Some(a), _) => a.saida.join("dados"),
+    (None, Some(p)) => PathBuf::from(p).join("PokeIdleMultiRust"),
+    (None, None) => return sistema::alertar(Dona(0), "Não achei a pasta de dados do Windows (LOCALAPPDATA)."),
+  };
+  if std::fs::create_dir_all(&base).is_err() {
+    return sistema::alertar(Dona(0), "Não consegui criar a pasta de dados do app.");
+  }
+  let trava = if auto.is_some() { "Local\\PokeIdleMultiRustAutoteste" } else { "Local\\PokeIdleMultiRust" };
+  match sistema::abrir_ou_mostrar(trava, &base.join("mostrar"), PRAZO_DA_TRAVA) {
+    Abertura::Livre => {}
+    Abertura::Mostrada => return,
+    Abertura::Presa => {
+      if auto.is_none() {
+        sistema::alertar(Dona(0), "O app já está aberto, mas não respondeu. Ele pode estar terminando de fechar.\n\n\
+          Espere 1 minuto e abra de novo. Se continuar assim, reinicie o computador.");
+      }
+      return;
+    }
+  }
+  let _ = std::fs::remove_file(base.join("mostrar"));
+
+  let (pedidos, fila) = mpsc::channel();
+  let argumentos = auto.as_ref().map_or_else(|| ARGUMENTOS.to_string(), |_| format!("{ARGUMENTOS} {}", autoteste::SEM_INTERNET));
+  let ctx_eventos: Arc<Mutex<Option<Arc<Contexto>>>> = Arc::default();
+  let ctx_janela = ctx_eventos.clone();
+  let (da_janela, do_setup) = (pedidos.clone(), pedidos.clone());
+  let feito = tauri::Builder::default()
+    .manage(Fila(Mutex::new(pedidos)))
+    .invoke_handler(tauri::generate_handler![comando])
+    .on_window_event(move |_, evento| {
+      let Some(ctx) = ctx_janela.lock().ok().and_then(|c| c.clone()) else { return };
+      match evento {
+        WindowEvent::Resized(_) | WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => {
+          // Arrastar a borda gera dezenas de avisos: um na fila basta, porque o tamanho é lido na hora de atender.
+          if !ctx.janela_na_fila.swap(true, Ordering::SeqCst) {
+            let _ = da_janela.send(Pedido::Janela);
+          }
+        }
+        WindowEvent::CloseRequested { api, .. } => {
+          api.prevent_close();
+          std::thread::spawn(move || fechar(&ctx, 0));
+        }
+        _ => {}
+      }
+    })
+    .setup(move |app| {
+      let ctx = match abrir(app, &base, &argumentos, &do_setup) {
+        Ok(c) => Arc::new(c),
+        Err(e) => {
+          if auto.is_none() {
+            sistema::alertar(Dona(0), "O navegador embutido do Windows (WebView2) não abriu. Instale o \"WebView2 Runtime\" no site da Microsoft e tente de novo.");
+          } else {
+            eprintln!("abrir: {e}");
+          }
+          std::process::exit(1);
+        }
+      };
+      if let Ok(mut c) = ctx_eventos.lock() {
+        *c = Some(ctx.clone());
+      }
+      let c = ctx.clone();
+      std::thread::spawn(move || vigiar(c));
+      let (c, a) = (ctx.clone(), auto.clone());
+      std::thread::spawn(move || trabalhar(c, fila, do_setup, a));
+      if let Some(a) = auto {
+        std::thread::spawn(move || autoteste::rodar(&ctx, &a));
+      }
+      Ok(())
+    })
+    .build(tauri::generate_context!());
+  match feito {
+    // Sem janelas o Tauri sairia na hora; fechar() ainda espera o navegador gravar e então sai com código.
+    Ok(app) => app.run(|_, evento| {
+      if let RunEvent::ExitRequested { code: None, api, .. } = evento {
+        api.prevent_exit();
+      }
+    }),
+    Err(_) => sistema::alertar(Dona(0), "O app não conseguiu abrir."),
+  }
+}

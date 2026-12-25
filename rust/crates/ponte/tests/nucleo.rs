@@ -408,3 +408,17 @@ fn problema_na_pagina_e_site_bloqueado_aparecem() {
     ui(&mut n, "log-clear", None).unwrap();
     assert_eq!(ui(&mut n, "log-read", None).unwrap(), "");
 }
+
+/// No Tauri a permissão casa pela webview OU pela janela, e as contas moram na mesma janela das telas.
+#[test]
+fn permissao_do_tauri_cita_so_as_telas() {
+    let c: Value = serde_json::from_str(include_str!("../../../app/capabilities/telas.json")).unwrap();
+    let chaves: Vec<&String> = c.as_object().unwrap().keys().collect();
+    assert_eq!(chaves, ["description", "identifier", "local", "permissions", "webviews"], "sem 'windows' e sem 'remote'");
+    assert_eq!((&c["webviews"], &c["permissions"], &c["local"]), (&json!(["tela-*"]), &json!(["allow-comando"]), &json!(true)));
+    for tela in Tela::TODAS {
+        assert!(include_str!("../../../app/build.rs").contains(&format!("\"{}\"", tela.arquivo())), "build.rs não embute {}", tela.arquivo());
+    }
+    let t: Value = serde_json::from_str(include_str!("../../../app/tauri.conf.json")).unwrap();
+    assert_eq!((&t["app"]["security"]["capabilities"], &t["app"]["withGlobalTauri"]), (&json!(["telas"]), &json!(false)));
+}

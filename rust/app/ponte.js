@@ -1,0 +1,127 @@
+// Cria o window.poke que as telas de src/ esperam (o papel de src/preload.js) e marca nelas o que ainda não existe em
+// Rust. Entra só nas telas do app, nunca na página do jogo. O texto de NAO vem de catalogo.rs.
+(() => {
+  'use strict';
+  const NAO = __NAO_DISPONIVEL__;
+  const interno = window.__TAURI_INTERNALS__;
+  const ouvintes = { state: [], atalho: [], senhas: [] };
+  const erros = []; // Lido só pela conferência automática.
+  let ultimo;
+
+  window.addEventListener('error', e => { if (erros.length < 20) erros.push(String(e.message)); });
+  window.addEventListener('unhandledrejection', e => { if (erros.length < 20) erros.push(String(e.reason?.message ?? e.reason)); });
+
+  let aviso, relogio;
+  function avisar(texto) {
+    if (!aviso) {
+      aviso = document.createElement('div');
+      aviso.setAttribute('role', 'status');
+      Object.assign(aviso.style, { position: 'fixed', left: '6px', right: '6px', bottom: '3px', zIndex: '2147483647', padding: '2px 8px', borderRadius: '6px',
+        background: '#342d22', color: '#ecc079', font: '12px "Segoe UI", sans-serif', textAlign: 'center', whiteSpace: 'normal', pointerEvents: 'none' });
+    }
+    aviso.textContent = texto;
+    document.body.append(aviso);
+    clearTimeout(relogio);
+    relogio = setTimeout(() => aviso.remove(), 4000);
+  }
+
+  async function command(nome, valor) {
+    try { return await interno.invoke('comando', { nome, valor: valor === undefined ? null : valor, temValor: valor !== undefined }); }
+    catch (erro) {
+      if (String(erro) === NAO) avisar(NAO);
+      throw new Error(String(erro));
+    } finally { setTimeout(marcarBotoes); } // A tela se redesenha com a resposta e desfaz a marca.
+  }
+
+  // Botões sempre à vista de coisas que ainda não existem: clicar explica, em vez de não fazer nada.
+  const BOTOES = '#ultra, #passe, #report, [data-id="report"]';
+  function marcarBotoes() {
+    for (const b of document.querySelectorAll(BOTOES)) {
+      if (!b.dataset.semRust) {
+        b.dataset.semRust = '1';
+        b.addEventListener('click', e => { e.preventDefault(); e.stopImmediatePropagation(); avisar(NAO); }, true);
+      }
+      b.disabled = false;
+      b.setAttribute('aria-disabled', 'true');
+      b.title = NAO;
+      b.setAttribute('aria-label', (b.textContent.trim() || 'Relatório') + ': ' + NAO);
+      b.style.opacity = '.5';
+    }
+  }
+
+  // Painel → aviso e o que fica parado. Sem lista, o painel inteiro fica parado.
+  const PAINEIS = {
+    'summary-panel': ['Ainda não disponível em Rust: números do jogo (XP, ouro, estoque), avisos, uso de CPU e memória e Relatório flutuante.', ['#report-toggle', '#home-activity < section', '#home-monitor < section']],
+    'objectives-panel': ['Os seus objetivos funcionam. Os automáticos (Passe, voto e Torre) ainda não estão disponíveis em Rust.', []],
+    'identity-panel': ['Ainda não disponível em Rust: voltar à última hunt, agenda e atalhos de teclado dentro da página do jogo.', ['#auto-hunt-accounts < .card', '#schedule-list < .card']],
+    'account-panel': ['Funcionam: nome, cor, lugar, ligar, som e modo leve. O resto ainda não está disponível em Rust.',
+      ['#pa-estoque-card', '#pa-torre-swap < .card', '#pa-passe-auto < .card', '#pa-alert-windows < .card', '#pa-sniper < .card', '#pa-hunt2']],
+    'appearance-panel': ['Os atalhos funcionam com o foco nas telas do app. O atalho global ainda não está disponível em Rust.', ['#shortcut-global < label']],
+    'performance': ['Só o Modo leve funciona. O resto ainda não está disponível em Rust.',
+      ['#profile-list < .card', '#usage < .card', '#ultra-binding < .card', '#economy < label', '#hidden-economy < label', '#keep-awake < label', '#tray-mode < label',
+        '#start-with-windows < label', '#memory-enabled < .card', '#close-popups < .card']],
+    'log-panel': ['O relatório de problema ainda não está disponível em Rust. Os arquivos ficam na pasta desta versão: use "Abrir pasta".', ['#problem-report-copy < .card']],
+    'password-panel': [NAO + ' O modo estrito de sites está sempre ligado: só abrem o jogo e os logins.'],
+    'activity-panel': [NAO], 'dailies-panel': [NAO], 'twitch-panel': [NAO], 'lives-app-panel': [NAO], 'kick-panel': [NAO], 'lives-panel': [NAO], 'sniper-panel': [NAO],
+    'hunt-panel': [NAO], 'torre-panel': [NAO], 'passe-panel': [NAO], 'health-panel': [NAO], 'links-panel': [NAO], 'app-updates': [NAO], 'backup-panel': [NAO], 'mobile-panel': [NAO]
+  };
+  function parar(el) { el.inert = true; el.style.opacity = '.45'; }
+  function achar(regra) {
+    const [alvo, dono] = regra.split(' < ');
+    const el = document.querySelector(alvo);
+    return dono ? el?.closest(dono) : el;
+  }
+  function marcarPaineis() {
+    const faltou = [];
+    for (const [id, [texto, partes]] of Object.entries(PAINEIS)) {
+      const painel = document.getElementById(id);
+      if (!painel) { faltou.push(id); continue; }
+      const nota = document.createElement('p');
+      nota.className = 'status-box';
+      nota.dataset.semRust = id;
+      nota.setAttribute('role', 'note');
+      nota.style.color = '#ecc079';
+      nota.textContent = texto;
+      for (const el of partes ? partes.map(achar) : [...painel.children].filter(el => !el.classList.contains('section-head'))) {
+        if (el) parar(el); else faltou.push(id);
+      }
+      const titulo = painel.querySelector('.section-head');
+      if (titulo) titulo.after(nota); else painel.prepend(nota);
+    }
+    for (const regra of ['#menu-browser < label']) { const el = achar(regra); if (el) parar(el); else faltou.push(regra); }
+    // Uma tela que mudou de nome não pode perder o aviso em silêncio.
+    if (faltou.length) erros.push('aviso sem lugar: ' + faltou.join(', '));
+
+    // O assistente desenha cada passo na hora: avisos do Windows e desempenho ainda não existem.
+    const corpo = document.getElementById('setup-body');
+    new MutationObserver(() => {
+      const campos = [...corpo.querySelectorAll('input[type=checkbox], select')].filter(c => c.type === 'checkbox' || [...c.options].some(o => o.value === 'Equilibrado'));
+      for (const c of campos) {
+        const linha = c.closest('label');
+        if (linha.inert) continue;
+        parar(linha);
+        const nota = document.createElement('small');
+        nota.textContent = NAO;
+        linha.after(nota);
+      }
+    }).observe(corpo, { childList: true });
+  }
+
+  function receber(canal, dado) {
+    if (canal === 'state') ultimo = dado;
+    for (const f of ouvintes[canal] ?? []) f(dado);
+    marcarBotoes();
+  }
+  Object.defineProperty(window, '__pokeReceber', { value: receber });
+  Object.defineProperty(window, '__pokeErros', { value: erros });
+  Object.defineProperty(window, 'poke', { value: Object.freeze({
+    command,
+    onState(f) { ouvintes.state.push(f); if (ultimo !== undefined) f(ultimo); },
+    onCommandShortcut(f) { ouvintes.atalho.push(f); },
+    onClearPasswords(f) { ouvintes.senhas.push(f); }
+  }) });
+  document.addEventListener('DOMContentLoaded', () => {
+    if (document.getElementById('settings-panel')) marcarPaineis();
+    marcarBotoes();
+  });
+})();

@@ -1,0 +1,7 @@
+{
+  "identifier": "telas",
+  "description": "Só as telas do app podem chamar o comando. NUNCA cite a janela aqui: as contas do jogo ficam na mesma janela e ganhariam acesso.",
+  "local": true,
+  "webviews": ["tela-*"],
+  "permissions": ["allow-comando"]
+}

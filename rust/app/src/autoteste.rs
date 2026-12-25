@@ -1,0 +1,259 @@
+//! Conferência automática da CI: `pokeidle-multi-rust.exe --autoteste <saida> gravar` e depois `… reler`.
+//! NUNCA abre o jogo nem um site de login. As contas usam o endereço e as travas de verdade, mas toda resposta é uma
+//! página sintética (navegador::responder_com_pagina_sintetica) e o navegador fica sem resolver nenhum nome de site.
+use crate::app::{fechar, Contexto, Vista};
+use crate::{navegador, sistema};
+use ponte::catalogo::NAO_DISPONIVEL;
+use ponte::nucleo::CONTAS;
+use ponte::telas::Tela;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::Webview;
+
+/// Segunda barreira: mesmo que a página sintética falhe, nenhum site de verdade abre.
+pub const SEM_INTERNET: &str = "--host-resolver-rules=\"MAP * ~NOTFOUND\"";
+const NOMES: [&str; CONTAS] = ["Sintética 1", "Sintética 2", "Sintética 3", "Sintética 4"];
+
+pub struct Auto {
+  pub saida: PathBuf,
+  /// Segunda abertura: confere o que a primeira gravou.
+  reler: bool,
+  respostas: Mutex<Vec<Arc<AtomicU64>>>,
+}
+
+pub fn pedido() -> Option<Auto> {
+  let a: Vec<_> = std::env::args_os().skip(1).collect();
+  match a.as_slice() {
+    [modo, saida, fase] if modo == "--autoteste" && (fase == "gravar" || fase == "reler") => {
+      Some(Auto { saida: saida.into(), reler: fase == "reler", respostas: Mutex::default() })
+    }
+    _ => None,
+  }
+}
+
+impl Auto {
+  pub fn preparar_conta(&self, wv: &Webview) -> Result<(), String> {
+    let html = "<!doctype html><html><head><meta charset=\"utf-8\"><title>sintetica</title></head><body data-sintetica=\"sim\"><h1>Página sintética</h1></body></html>";
+    let r = navegador::responder_com_pagina_sintetica(wv, html.into())?;
+    self.respostas.lock().map_err(|_| "contador".to_string())?.push(r);
+    Ok(())
+  }
+}
+
+fn esperar(mut f: impl FnMut() -> bool) -> bool {
+  let fim = Instant::now() + Duration::from_secs(20);
+  while Instant::now() < fim {
+    if f() {
+      return true;
+    }
+    std::thread::sleep(Duration::from_millis(200));
+  }
+  false
+}
+
+/// Avalia na página, com gesto de usuário simulado. Aceita promessa.
+fn avaliar(v: &Vista, js: &str) -> Result<Value, String> {
+  let p = json!({ "expression": js, "userGesture": true, "returnByValue": true, "awaitPromise": true }).to_string();
+  let r: Value = serde_json::from_str(&navegador::protocolo(&v.webview, "Runtime.evaluate", &p)?).map_err(|_| "resposta ilegível".to_string())?;
+  match r.get("exceptionDetails") {
+    Some(e) => Err(format!("erro na página: {}", e["exception"]["description"].as_str().unwrap_or("sem descrição"))),
+    None => Ok(r["result"]["value"].clone()),
+  }
+}
+
+fn exigir(ok: bool, detalhe: impl Into<String>) -> Result<String, String> {
+  if ok { Ok(detalhe.into()) } else { Err(detalhe.into()) }
+}
+
+/// Espera a página responder `true`; o detalhe é a última resposta.
+fn ate(v: &Vista, js: &str) -> Result<String, String> {
+  let mut ultima = Err("nada".to_string());
+  let ok = esperar(|| {
+    ultima = avaliar(v, js);
+    ultima == Ok(true.into())
+  });
+  exigir(ok, format!("{js} → {ultima:?}"))
+}
+
+/// Chama os comandos nativos pela ponte que o Tauri põe em toda página e conta o que aconteceu com cada um.
+const COMANDOS: &str = "(async () => { const ponte = window.__TAURI_INTERNALS__; if (typeof ponte?.invoke !== 'function') return { semPonte: true }; const saida = {}; \
+  for (const [nome, dados] of [['comando', { nome: 'state', valor: null, temValor: false }], ['plugin:window|close', {}], ['plugin:event|listen', { event: 'x', target: { kind: 'Any' }, handler: 0 }]]) \
+    saida[nome] = await Promise.race([ponte.invoke(nome, dados).then(() => 'ACEITOU', e => 'recusou: ' + e), new Promise(ok => setTimeout(() => ok('sem resposta'), 5000))]); \
+  return saida; })()";
+
+fn recusado(r: &Value, nome: &str) -> bool {
+  // Precisa ser recusa por falta de permissão. Silêncio ou outro erro não provam nada.
+  r[nome].as_str().is_some_and(|t| t.starts_with("recusou") && t.contains("not allowed"))
+}
+
+fn guardar(valor: &str) -> String {
+  format!("(async () => {{ document.cookie = 'conta={valor}; path=/; max-age=864000; secure'; localStorage.setItem('conta', '{valor}'); \
+    await new Promise((ok, ruim) => {{ const p = indexedDB.open('conta', 1); p.onupgradeneeded = () => p.result.createObjectStore('x'); p.onerror = () => ruim(Error('indexedDB')); \
+      p.onsuccess = () => {{ const t = p.result.transaction('x', 'readwrite'); t.objectStore('x').put('{valor}', 'conta'); t.oncomplete = () => {{ p.result.close(); ok(); }}; }}; }}); return true; }})()")
+}
+
+const LER_GUARDADO: &str = "(async () => ({ cookie: document.cookie, local: Object.entries(localStorage).map(String).join('&'), \
+  banco: await new Promise(ok => { const p = indexedDB.open('conta', 1); p.onupgradeneeded = () => p.result.createObjectStore('x'); p.onerror = () => ok('erro'); \
+    p.onsuccess = () => { const l = p.result.transaction('x').objectStore('x').getAll(); l.onsuccess = () => { p.result.close(); ok(l.result.join('&')); }; }; }) }))()";
+
+fn so_o_dela(v: &Vista, valor: &str) -> Result<String, String> {
+  let r = avaliar(v, LER_GUARDADO)?;
+  let certo = r["cookie"] == format!("conta={valor}") && r["local"] == format!("conta,{valor}") && r["banco"] == valor;
+  exigir(certo, format!("esperava {valor}, veio {r}"))
+}
+
+pub fn rodar(ctx: &Contexto, auto: &Auto) {
+  let mut passos = Vec::new();
+  let arquivo = auto.saida.join(if auto.reler { "reler.json" } else { "gravar.json" });
+  let mut passo = |nome: String, r: Result<String, String>| {
+    let (ok, detalhe) = match r {
+      Ok(d) => (true, d),
+      Err(e) => (false, e),
+    };
+    passos.push(json!({ "passo": nome, "ok": ok, "detalhe": detalhe }));
+    // Se o programa parar no meio, a CI ainda mostra até onde ele chegou.
+    let _ = std::fs::write(&arquivo, json!({ "terminou": false, "passos": passos }).to_string());
+    ok
+  };
+  let _ = ctx.janela.set_always_on_top(true).and_then(|_| ctx.janela.set_focus());
+  let principal = ctx.tela(Tela::Principal);
+  let trilho = ctx.tela(Tela::Trilho);
+  let preferencias = || -> Value {
+    std::fs::read_to_string(ctx.base.join("preferences.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+  };
+  let clicar = |v: &Vista, seletor: &str| avaliar(v, &format!("document.querySelector({}).click(); true", Value::from(seletor)));
+
+  // 1. A janela abre e as telas atuais carregam, com o estado que veio do Rust.
+  let aberta = esperar(|| ctx.janela.is_visible().unwrap_or(false));
+  passo("a janela abre".into(), exigir(aberta, ctx.janela.title().unwrap_or_default()));
+  for (t, v) in &ctx.telas {
+    let pronto = match t {
+      // Na tela pequena da CI o trilho fica recolhido e não lista as contas.
+      Tela::Trilho => "document.querySelector('button[data-id=settings]') !== null && document.querySelectorAll('button').length >= 9",
+      Tela::Rodape => "document.querySelector('#count').textContent === '4 contas abertas'",
+      Tela::Principal => "document.querySelectorAll('#accounts .account').length === 4 && document.querySelector('#about-chrome').textContent !== '—'",
+      Tela::Controles => "document.querySelector('#toggle').getAttribute('aria-expanded') === 'true'",
+      Tela::VoltarAoGrid => "document.querySelector('#back-grid') !== null",
+      Tela::Cartao(_) => "typeof PokeCards === 'object'",
+    };
+    let js = format!("document.readyState === 'complete' && document.documentElement.dataset.palette !== undefined && ({pronto})");
+    passo(format!("tela {}: carrega e recebe o estado", t.arquivo()), ate(v, &js));
+  }
+
+  if auto.reler {
+    // 2ª abertura: preferências e dados das contas voltaram.
+    let r = avaliar(principal, "poke.command('state').then(s => ({ nomes: s.accounts.map(a => a.name), modo: s.viewMode, assistente: s.setupOpen, mudo: s.accounts[1].muted, ordem: s.order }))");
+    let esperado = json!({ "nomes": NOMES, "modo": "colunas", "assistente": false, "mudo": true, "ordem": [1, 0, 2, 3] });
+    passo("preferências voltam na segunda abertura".into(), r.and_then(|r| exigir(r == esperado, r.to_string())));
+  } else {
+    // 2. Cliques nas telas chegam ao Rust e ao arquivo.
+    let aberto = ate(principal, "document.querySelector('#setup').open");
+    passo("assistente aparece na primeira abertura".into(), aberto);
+    let r = clicar(principal, "#setup-skip").and_then(|_| ate(principal, "!document.querySelector('#setup').open"));
+    passo("concluir o assistente grava as preferências".into(), r.and_then(|_| exigir(preferencias()["setupDone"] == true, preferencias()["setupDone"].to_string())));
+  }
+
+  // 3. As contas abrem no endereço do jogo, com a página sintética.
+  for (i, v) in ctx.contas.iter().enumerate() {
+    let r = ate(v, "location.origin === 'https://pokeidle.io' && document.readyState === 'complete' && document.body.dataset.sintetica === 'sim'");
+    let n = auto.respostas.lock().ok().and_then(|l| l.get(i).map(|c| c.load(Ordering::SeqCst))).unwrap_or(0);
+    passo(format!("conta {}: abre no endereço do jogo com a página sintética", i + 1), r.and_then(|d| exigir(n > 0, format!("{n} respostas sintéticas; {d}"))));
+  }
+  passo("as 4 contas aparecem prontas na barra".into(), ate(principal, "[...document.querySelectorAll('#accounts .status')].every(s => s.textContent === 'Pronta')"));
+
+  // 4. Isolamento: todas guardam no mesmo endereço, e cada uma só vê o seu.
+  let valor = |i: usize| format!("valor-da-conta-{}", i + 1);
+  if !auto.reler {
+    for (i, v) in ctx.contas.iter().enumerate() {
+      let vazia = avaliar(v, LER_GUARDADO).and_then(|r| exigir(r == json!({ "cookie": "", "local": "", "banco": "" }), r.to_string()));
+      passo(format!("conta {}: começa sem dados das outras", i + 1), vazia);
+      let _ = avaliar(v, &guardar(&valor(i)));
+    }
+  }
+  for (i, v) in ctx.contas.iter().enumerate() {
+    passo(format!("conta {}: só enxerga os próprios dados", i + 1), so_o_dela(v, &valor(i)));
+  }
+
+  // 5. A página do jogo não alcança comandos; a tela alcança (controle: prova que o teste enxerga um "sim").
+  let r = avaliar(principal, COMANDOS);
+  let so_o_comando = |r: &Value| r["comando"] == "ACEITOU" && recusado(r, "plugin:window|close") && recusado(r, "plugin:event|listen");
+  passo("controle: a tela alcança o comando do app, e só ele".into(), r.and_then(|r| exigir(so_o_comando(&r), r.to_string())));
+  for (i, v) in ctx.contas.iter().enumerate() {
+    let n = i + 1;
+    let r = avaliar(v, COMANDOS).and_then(|r| exigir(["comando", "plugin:window|close", "plugin:event|listen"].iter().all(|c| recusado(&r, c)), r.to_string()));
+    passo(format!("conta {n}: página do jogo não alcança comandos"), r);
+    let r = avaliar(v, "typeof window.poke + ' ' + typeof window.__pokeReceber").and_then(|r| exigir(r == "undefined undefined", r.to_string()));
+    passo(format!("conta {n}: página do jogo não recebe a ponte das telas"), r);
+
+    // 6. Travas de navegação. Endereços .invalid não existem; o "SEGREDO" confere que só o nome do site é guardado.
+    let aviso = |site: &str| format!("document.querySelectorAll('#accounts .status')[{i}].textContent === 'Site bloqueado nesta versão: {site}'");
+    let tentar = |js: &str, site: &str| avaliar(v, js).and_then(|_| ate(principal, &aviso(site))).and_then(|_| ate(v, "location.origin === 'https://pokeidle.io'"));
+    passo(format!("conta {n}: site de fora bloqueado e mostrado"), tentar("location.href = 'https://fora.invalid/a?t=SEGREDO'; 1", "fora.invalid"));
+    passo(format!("conta {n}: janela nova bloqueada"), tentar("window.open('https://janela.invalid/a?t=SEGREDO'); 1", "janela.invalid"));
+    let quadro = "const q = document.createElement('iframe'); q.src = 'http://tauri.localhost/index.html'; document.body.append(q); 1";
+    passo(format!("conta {n}: quadro do jogo não abre as telas do app"), tentar(quadro, "tauri.localhost"));
+    let r = avaliar(v, "window.close(); 1").map(|_| std::thread::sleep(Duration::from_secs(2))).and_then(|_| avaliar(v, "6 * 7"));
+    passo(format!("conta {n}: continua viva depois de window.close()"), r.and_then(|r| exigir(r == 42, r.to_string())));
+    passo(format!("conta {n}: não aceita arquivo arrastado de fora"), navegador::aceita_arraste_de_fora(&v.webview).and_then(|a| exigir(!a, "AllowExternalDrop")));
+  }
+  let registro = avaliar(principal, "poke.command('log-read')");
+  passo("registro tem o nome do site e nenhum segredo".into(), registro.and_then(|r| {
+    let t = r.as_str().unwrap_or_default().to_string();
+    exigir(t.contains("site bloqueado (fora.invalid)") && !t.contains("SEGREDO"), format!("{} caracteres", t.len()))
+  }));
+
+  if !auto.reler {
+    // 7. O painel fica por cima do jogo, e volta a ficar embaixo ao fechar. Olha quem receberia o clique.
+    let por_cima = |esperado: &str| -> Result<String, String> {
+      let (conta, lugar) = navegador::quadro(&ctx.contas[0].webview)?;
+      let (tela, _) = navegador::quadro(&principal.webview)?;
+      let (x, y) = ((lugar.left + lugar.right) / 2, (lugar.top + lugar.bottom) / 2);
+      let mut quem = None;
+      let ok = esperar(|| {
+        quem = sistema::quem_esta_por_cima(x, y, &[conta, tela]).map(|i| ["jogo", "painel"][i]);
+        quem == Some(esperado)
+      });
+      exigir(ok, format!("em {x},{y}: {quem:?}, esperava {esperado}"))
+    };
+    passo("sem painel, o jogo recebe o clique".into(), por_cima("jogo"));
+    let r = clicar(trilho, "button[data-id=settings]").and_then(|_| ate(principal, "!document.querySelector('#settings-panel').hidden"));
+    passo("o trilho abre os Ajustes".into(), r);
+    passo("com painel aberto, ele fica por cima do jogo".into(), por_cima("painel"));
+    let r = clicar(principal, "#settings-close").map(|_| String::new());
+    passo("painel fechado, o jogo recebe o clique de novo".into(), r.and_then(|_| por_cima("jogo")));
+
+    // 8. O que não existe diz que não existe e não grava nada.
+    let antes = preferencias();
+    let r = avaliar(principal, "poke.command('torre-auto', { id: 0, enabled: true }).then(() => 'ACEITOU', e => e.message)");
+    passo("automação responde que ainda não está disponível".into(), r.and_then(|r| exigir(r == NAO_DISPONIVEL && preferencias() == antes, r.to_string())));
+
+    // 9. Desligar uma conta fecha só ela; ligar de novo traz os dados dela.
+    let r = avaliar(principal, "poke.command('enabled', { id: 2, enabled: false }).then(() => true)").and_then(|_| ate(&ctx.contas[2], "location.href === 'about:blank'"));
+    passo("desligar a conta 3 fecha o jogo dela".into(), r.and_then(|_| ate(&ctx.contas[3], "location.origin === 'https://pokeidle.io'")));
+    let r = avaliar(principal, "poke.command('enabled', { id: 2, enabled: true }).then(() => true)").and_then(|_| ate(&ctx.contas[2], "document.body?.dataset.sintetica === 'sim'"));
+    passo("religar a conta 3 traz os dados dela".into(), r.and_then(|_| so_o_dela(&ctx.contas[2], &valor(2))));
+
+    // 10. Preferências para a segunda abertura.
+    for (i, nome) in NOMES.iter().enumerate() {
+      let _ = avaliar(principal, &format!("poke.command('identity', {}).then(() => true)", json!({ "id": i, "name": nome, "color": "#abcdef" })));
+    }
+    let _ = avaliar(principal, "poke.command('mute', { id: 1 }).then(() => poke.command('order', { id: 1, position: 0 })).then(() => true)");
+    let r = clicar(principal, "#columns").map(|_| ());
+    let certo = |p: &Value| p["names"] == json!(NOMES) && p["viewMode"] == "colunas" && p["muted"][1] == true && p["order"] == json!([1, 0, 2, 3]);
+    let gravou = r.and_then(|_| exigir(esperar(|| certo(&preferencias())), preferencias().to_string()));
+    passo("mudanças nas telas vão para o arquivo".into(), gravou);
+  }
+
+  for (t, v) in &ctx.telas {
+    let r = avaliar(v, "JSON.stringify(window.__pokeErros)").and_then(|r| exigir(r == "[]", r.to_string()));
+    passo(format!("tela {}: nenhum erro de JavaScript ({})", t.arquivo(), t.rotulo()), r);
+  }
+  let ok = passos.iter().all(|p| p["ok"] == true);
+  let motor = navegador::versao_do_motor(&principal.webview).unwrap_or_default();
+  let _ = std::fs::write(&arquivo, serde_json::to_vec_pretty(&json!({ "terminou": true, "ok": ok, "motor": motor, "passos": passos })).unwrap_or_default());
+  // Espera o navegador gravar antes de fechar: a segunda abertura confere os cookies.
+  fechar(ctx, 0);
+}

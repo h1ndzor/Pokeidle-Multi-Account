@@ -1,0 +1,25 @@
+# PokeIdle Multi em Rust (etapa 1)
+
+Janela com as telas atuais, 4 contas do jogo separadas e preferências. **Não tem automação.** O que falta aparece como
+"Ainda não disponível nesta versão em Rust"; a ordem das próximas etapas está em `../montagem-plano.md`.
+
+| Arquivo | O que faz |
+| --- | --- |
+| `build.rs` | Copia as telas de `src/` sem alterar e declara o único comando |
+| `ponte.js` | Cria o `window.poke` das telas e marca o que ainda não existe |
+| `capabilities/telas.json` | Só as telas podem chamar o comando. **Nunca citar a janela** |
+| `src/app.rs` | Janela, webviews e a fila de pedidos |
+| `src/navegador.rs` | Travas do WebView2, trazidas do app de teste revisado |
+| `src/sistema.rs` | Avisos do Windows, abertura única, relógio |
+| `src/autoteste.rs`, `ci/` | Conferência da CI com páginas sintéticas |
+
+Dados em `%LOCALAPPDATA%\PokeIdleMultiRust`. A pasta do app atual (`%APPDATA%\PokeIdleMulti`) nunca é lida nem escrita.
+
+## Conferir no Linux
+
+```sh
+cd rust && cargo test -p ponte
+cargo clippy --target x86_64-pc-windows-msvc -- -D warnings            # em rust/app
+PWSH=<pwsh> node --test app/ci/conferir.test.cjs
+TELAS_FERRAMENTAS=<pasta com navegador.js> node --test app/ci/telas.test.cjs   # telas reais num Chromium
+```
