@@ -1,11 +1,12 @@
-# PokeIdle Multi em Rust, etapa 1 (para o Yuri testar)
+# PokeIdle Multi em Rust, etapas 1 e 2 (para o Yuri testar)
 
-Esta é a primeira parte do novo PokeIdle Multi. Ela **ainda não substitui** o programa que você usa. O teste responde quatro perguntas:
+Este é o começo do novo PokeIdle Multi. Ele **ainda não substitui** o programa que você usa. O teste responde cinco perguntas:
 
 1. Dá para entrar no jogo nas 4 contas, cada uma separada?
 2. Os logins continuam depois de fechar e abrir?
 3. As telas e os botões funcionam como você espera?
-4. Quanta memória ele gasta?
+4. Os números do jogo aparecem e batem com os do programa atual?
+5. Quanta memória ele gasta?
 
 ## Antes de começar
 
@@ -61,7 +62,14 @@ Experimente e anote o que estranhar:
 - Ligar e desligar uma conta.
 - Fechar e abrir: tudo voltou como você deixou?
 
-### 3. Medir a memória
+### 3. Conferir os números
+O programa agora **lê** o jogo a cada 20 segundos. Ele só olha: não clica nem envia nada.
+1. Com uma conta caçando, espere 1 minuto. O XP e o ouro por hora aparecem na barra de cima. Batem com o que você costuma ver?
+2. Abra **Painel** e **Atividade**. Um shiny ou drop raro que sair durante o teste aparece ali?
+3. Em **Atividade**, abra **Histórico de sessões** e **Raros e shinies**. Eles começam do zero neste programa.
+4. Se a conexão de uma conta cair por mais de 1 minuto, um cartão **Sem sinal** entra no lugar do jogo. Ele só recarrega se você clicar em **Recarregar**. Se ele aparecer com o jogo funcionando, me conte.
+
+### 4. Medir a memória
 1. Deixe as 4 contas no jogo por uns 10 minutos.
 2. Abra o Gerenciador de Tarefas (Ctrl+Shift+Esc) e anote a memória do grupo **PokeIdle Multi em Rust** ou **pokeidle-multi-rust**. Se houver itens **WebView2** separados com esse nome, some.
 3. Feche este programa, abra o PokeIdle Multi com as mesmas contas por uns 10 minutos e anote a memória dele também.
@@ -72,7 +80,7 @@ Os números servem para comparar por alto. Diferença pequena não quer dizer na
 
 Isto **não é defeito**. O lugar aparece apagado ou com o aviso "Ainda não disponível nesta versão em Rust":
 - **Toda automação**: ULTRA, Passe, caça e Torre. O programa não clica, não compra, não vota e não troca de caça.
-- Números do jogo (XP, ouro, estoque) e avisos.
+- Avisos do Windows e do celular, uso de CPU e memória, relatório flutuante e exportar o histórico.
 - Extensões, como o Rotom Sniper e a /hunt.
 - Lives, celular, backup, senha, bandeja e atualização automática.
 
@@ -86,6 +94,7 @@ Outras diferenças:
 
 - O login funcionou nas 4? Continuou depois de fechar e abrir?
 - O nome de cada site bloqueado, se houve algum.
+- Os números do jogo apareceram? Algum estava errado ou ficou em "—" com a conta caçando?
 - O que estranhou nas telas. Foto ajuda, mas confira antes se ela não mostra e-mail ou outro dado seu.
 - Os dois números de memória.
 

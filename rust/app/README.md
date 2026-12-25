@@ -1,6 +1,6 @@
-# PokeIdle Multi em Rust (etapa 1)
+# PokeIdle Multi em Rust (etapas 1 e 2)
 
-Janela com as telas atuais, 4 contas do jogo separadas e preferências. **Não tem automação.** O que falta aparece como
+Janela com as telas atuais, 4 contas do jogo separadas, preferências e leitura do jogo. **Não tem automação.** O que falta aparece como
 "Ainda não disponível nesta versão em Rust"; a ordem das próximas etapas está em `../montagem-plano.md`.
 
 | Arquivo | O que faz |
@@ -23,7 +23,7 @@ barra só tem 1 pixel: serve ao leitor de tela, não prova que alguém viu.
 
 ```sh
 cd rust && cargo test -p ponte
-cargo clippy --target x86_64-pc-windows-msvc -- -D warnings            # em rust/app
+cargo clippy --target x86_64-pc-windows-msvc -- -D warnings            # em rust/app; precisa de um llvm-rc no PATH
 PWSH=<pwsh> node --test app/ci/conferir.test.cjs
 TELAS_FERRAMENTAS=<pasta com navegador.js> node --test app/ci/telas.test.cjs   # telas reais num Chromium
 ```

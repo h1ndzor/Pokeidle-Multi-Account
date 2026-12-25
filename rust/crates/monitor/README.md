@@ -18,7 +18,8 @@ conta: relógio entra por parâmetro e as entradas/saídas são JSON
 - `EstadoJogo::novo()`: o objeto devolvido por `createGameState`. O relógio é
   passado em cada chamada: `agora` (ms, como `now()`) e `mono` (ms, como
   `performance.now()`). Os callbacks `discarded` e `record` do original viram
-  os registros `descartes()` e `gravacoes()`.
+  os registros `descartes()` e `gravacoes()`. `tomar_gravacoes()` entrega e esvazia as listas: no app
+  elas cresceriam sem parar.
 - `on_frame(&Value, agora, mono) -> Vec<Value>`: processa um quadro do
   WebSocket (`welcome`, `estado`, `torre`, `batalha`, `drop.raro`,
   `lendario.captura`) e devolve os eventos de aviso.

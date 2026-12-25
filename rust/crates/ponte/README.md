@@ -5,8 +5,10 @@ Junta os crates e atende às telas de `src/*.html`. Não abre janela, página ne
 | Módulo | O que faz | Origem |
 | --- | --- | --- |
 | `telas` | As 9 telas, o nome de cada webview e o único endereço que cada uma pode ter | conferência de origem do `main.js` |
-| `catalogo` | Os 131 pedidos: 42 funcionam, 89 respondem "ainda não disponível" | `main.js`, `command-guard.js` |
+| `catalogo` | Os 131 pedidos: 45 funcionam, 86 respondem "ainda não disponível" | `main.js`, `command-guard.js` |
 | `nucleo` | Atende os pedidos e guarda o estado | `ipcMain.handle('command')` |
+| `leitura` | Mensagens do jogo e consulta a cada 20 s, por conta. Só lê | a parte de leitura de `createMonitor` (`monitor.js`) |
+| `guardados` | Histórico por dia e contadores de raros no disco | `flushRare`, `history-command.js` |
 | `estado` | O que as telas recebem | `state()`, `publishRail`, `publishCards` |
 | `desenho` | Onde fica cada webview | `layout()` |
 | `config` | Padrões e carga campo a campo das preferências | `let config` até `config = loaded` |
@@ -14,6 +16,7 @@ Junta os crates e atende às telas de `src/*.html`. Não abre janela, página ne
 | `navegacao` | O que cada webview pode abrir | app de teste revisado (`9b39f8c`) |
 
 Fixtures: `node tests/gerar-config.cjs` e depois `node tests/gerar-estado.cjs`. Os dois executam trechos reais do `main.js`.
+`node tests/gerar-leitura.cjs` roda o `createMonitor` real com mensagens sintéticas.
 
 ## Diferenças conhecidas
 
@@ -21,4 +24,7 @@ Fixtures: `node tests/gerar-config.cjs` e depois `node tests/gerar-estado.cjs`. 
   vezes as converte em texto e aceita.
 - O endereço salvo passa pelo leitor de `regras`, que recusa servidores com letras fora do ASCII.
 - As chaves do arquivo saem em ordem alfabética.
+- Antes da primeira leitura a conta fica "aguardando" (`game` nulo); o JavaScript mostra "em jogo" com campos vazios.
+- Um voto só é anotado se o jogo estava na tela antes e depois. No JavaScript, sair para o login também conta como voto.
+- A consulta não roda em páginas de login, e só a conexão de `pokeidle.io` é lida.
 - O que ainda não existe aparece desligado, mesmo que o arquivo diga "ligado". O valor do arquivo é preservado.
