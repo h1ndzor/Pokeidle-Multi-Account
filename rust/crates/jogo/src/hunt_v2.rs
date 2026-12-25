@@ -252,8 +252,10 @@ impl Pedido for Troca<'_> {
 }
 
 impl Motor {
-    /// `linhas` vem de `carregar`.
+    /// Aceita as linhas gravadas ou o resultado de `carregar`: passa tudo por `carregar` de novo.
+    /// "trocar" escrito numa linha nunca vale como consentimento; ele só entra por `configurar`.
     pub fn novo(linhas: Vec<Value>) -> Self {
+        let linhas = carregar(&Value::Array(linhas));
         let vagas = linhas.iter().map(|_| Vaga::default()).collect();
         Motor { linhas, vagas, leitor: Leitor::novo(), leituras: HashMap::new() }
     }
@@ -277,7 +279,10 @@ impl Motor {
     }
 
     /// Muda a preferência e grava. O modo "trocar" exige o consentimento da própria conta, a cada
-    /// vez; sem ele nada muda. Falha ao gravar devolve a preferência antiga.
+    /// vez; sem ele nada muda. Falha ao gravar devolve erro e a preferência antiga, menos no que a
+    /// pessoa desligou: isso vale já, na memória. (O JS religava e seguia trocando de hunt.)
+    /// Desligar as sugestões retira também a troca, sem pedir consentimento. (O `main.js` recusa
+    /// `sugerirHunt: false` com `modo: "trocar"`, que é o que a tela manda, e a troca continua.)
     pub fn configurar(
         &mut self,
         m: &mut dyn Mundo,
@@ -288,13 +293,30 @@ impl Motor {
         if !valida(pref) || id >= self.linhas.len() {
             return Err("Conta ou preferência inválida".into());
         }
-        if texto(pref, "modo") == Some("trocar") && consentimento.map(|c| c.id) != Some(id) {
+        let mut pref = pref.clone();
+        if !sim(&pref, "sugerirHunt") {
+            pref["modo"] = "sugerir".into();
+        }
+        let trocar = texto(&pref, "modo") == Some("trocar");
+        if trocar && consentimento.map(|c| c.id) != Some(id) {
             return Err("Confirme a troca automática nesta conta.".into());
         }
         let antiga = std::mem::replace(&mut self.linhas[id]["pref"], pref.clone());
         if m.gravar_linhas(&self.linhas).is_err() {
-            self.linhas[id]["pref"] = antiga;
-            return Err("Falha ao salvar a preferência.".into());
+            let mut volta = antiga.clone();
+            if !sim(&pref, "sugerirHunt") {
+                volta["sugerirHunt"] = false.into();
+            }
+            if !trocar {
+                volta["modo"] = "sugerir".into();
+            }
+            let desligou = volta != antiga;
+            self.linhas[id]["pref"] = volta;
+            if !desligou {
+                return Err("Falha ao salvar a preferência.".into());
+            }
+            self.interromper(id);
+            return Err("Desligado até fechar o app, mas a preferência não foi salva.".into());
         }
         self.interromper(id);
         Ok(())

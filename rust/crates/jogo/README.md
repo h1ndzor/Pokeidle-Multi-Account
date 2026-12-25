@@ -99,6 +99,17 @@ conta, usado uma vez só. Sem ele nada muda e nada é gravado. Isso protege cont
 caixa; não prova que a caixa apareceu. Quem cria o `Consentimento` tem de ser só o código da caixa,
 depois do clique e de conferir que conta e preferência não mudaram enquanto ela estava aberta.
 
+Outras recusas do mesmo tipo:
+
+- **Linhas cruas.** `Motor::novo` passa tudo por `carregar`. O arquivo gravado guarda "trocar", mas entregue
+  direto ao motor ele volta como "sugerir".
+- **Desligar com o disco falhando.** O JS devolve a preferência antiga e segue trocando de hunt (prova em
+  `divergencias` da fixture). Aqui o que a pessoa desligou vale já, na memória, e o erro continua sendo
+  devolvido. Ligar ou mudar outro campo continua exigindo a gravação. Ao reabrir, a troca vem sempre
+  desligada; as sugestões voltam como estavam no disco.
+- **Desligar as sugestões com o modo ainda em "trocar".** É o que a tela manda ao desmarcar a caixa. O
+  `main.js` recusa com erro e a troca continua ligada. Aqui isso desliga as duas, sem pedir consentimento.
+
 `revogar_troca` é o que o `main.js` faz por fora ao desligar o Auto-hunt da conta. Conta inexistente
 devolve erro ou nulo; o JS lançaria `TypeError`.
 

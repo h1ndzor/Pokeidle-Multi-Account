@@ -50,3 +50,104 @@ fn trocar_sem_consentimento_da_propria_conta_e_recusado() {
     assert_eq!(carregar(&a.m.log.last().unwrap()[1])[0]["pref"]["modo"], "sugerir");
     assert!(a.motor.configurar(&mut a.m, 9, &sugerir, None).is_err());
 }
+
+/// Trinta segundos depois, lê a `/hunt` e a página indica outra hunt.
+fn ler(a: &mut Caca) {
+    passo(a, &json!({ "op": "tempo", "ms": 30_000 }));
+    passo(a, &json!({ "op": "tique", "id": 0 }));
+    let resta = 5000 - (a.m.at - INICIO) / 1000;
+    passo(a, &json!({ "op": "responder", "valor": {
+        "evento": { "texto": "Evento! +500% XP", "tempo": format!("{}:{:02}:{:02}", resta / 3600, resta / 60 % 60, resta % 60) },
+        "ranking": [{ "regiao": "outland-1", "slug": "ilha", "liberada": 1, "inviavel": 0, "nivel": 1, "xpH": 12, "abatesH": 10 }]
+    } }));
+}
+
+fn na_hunt() -> Caca {
+    criar(&json!({ "contas": [{ "place": "hunt", "slug": "rota" }], "motor": true, "trocaPelaPreferencia": true }))
+}
+
+fn navegou(a: &Caca) -> bool {
+    a.m.log.iter().any(|x| x[0] == "navegar")
+}
+
+fn pref(sugerir: bool, modo: &str) -> Value {
+    let mut p = padroes();
+    p["sugerirHunt"] = sugerir.into();
+    p["modo"] = modo.into();
+    p
+}
+
+/// O arquivo gravado guarda "trocar"; entregue direto ao motor, não pode valer como consentimento.
+#[test]
+fn linhas_cruas_nao_trazem_consentimento() {
+    let mut a = na_hunt();
+    // Controle: com consentimento, as mesmas leituras trocam de hunt.
+    passo(&mut a, &json!({ "op": "configurar", "id": 0, "pref": pref(true, "trocar") }));
+    let gravadas = a.motor.linhas().to_vec();
+    ler(&mut a);
+    ler(&mut a);
+    assert!(navegou(&a), "controle");
+
+    let mut a = na_hunt();
+    assert_eq!(gravadas[0]["pref"]["modo"], "trocar");
+    a.motor = Motor::novo(gravadas);
+    assert!(a.motor.linhas().iter().all(|l| l["pref"]["modo"] == "sugerir"));
+    assert_eq!(a.motor.preferencia(0).unwrap()["sugerirHunt"], true, "o resto da preferência fica");
+    for _ in 0..4 {
+        ler(&mut a);
+    }
+    assert!(!navegou(&a));
+    // Linhas estragadas viram o padrão, sem derrubar o motor.
+    let a = Motor::novo(vec![Value::Null, json!({ "pref": { "modo": "trocar" } })]);
+    assert!(a.linhas().iter().all(|l| l["pref"] == padroes()));
+}
+
+/// O original devolve a preferência antiga e segue trocando de hunt; a fixture prova.
+#[test]
+fn desligar_vale_mesmo_com_o_disco_falhando() {
+    assert_eq!(recusar(&f()["divergencias"], criar, passo, |a| colher(a).0), 1);
+    for (sugerir, modo) in [(true, "sugerir"), (false, "sugerir"), (false, "trocar")] {
+        let mut a = na_hunt();
+        passo(&mut a, &json!({ "op": "configurar", "id": 0, "pref": pref(true, "trocar") }));
+        ler(&mut a);
+        passo(&mut a, &json!({ "op": "disco", "ok": false }));
+        let r = passo(&mut a, &json!({ "op": "configurar", "id": 0, "pref": pref(sugerir, modo) }));
+        assert_eq!(r, "ERRO", "a falha continua sendo devolvida");
+        assert_eq!(a.motor.preferencia(0).unwrap(), &pref(sugerir, "sugerir"));
+        for ok in [false, true] {
+            passo(&mut a, &json!({ "op": "disco", "ok": ok }));
+            ler(&mut a);
+            ler(&mut a);
+        }
+        assert!(!navegou(&a), "{sugerir} {modo}");
+    }
+}
+
+/// Só retirar vale sem o disco. Ligar, ou mudar outro campo, continua exigindo a gravação.
+#[test]
+fn ligar_com_o_disco_falhando_nao_liga() {
+    let mut a = na_hunt();
+    passo(&mut a, &json!({ "op": "disco", "ok": false }));
+    assert_eq!(passo(&mut a, &json!({ "op": "configurar", "id": 0, "pref": pref(true, "trocar") })), "ERRO");
+    assert_eq!(a.motor.preferencia(0).unwrap(), &padroes());
+    let mut outra = pref(true, "sugerir");
+    outra["carencia"] = 120.into();
+    assert_eq!(passo(&mut a, &json!({ "op": "configurar", "id": 0, "pref": outra })), "ERRO");
+    assert_eq!(a.motor.preferencia(0).unwrap(), &padroes());
+}
+
+/// É o que a tela manda ao desmarcar as sugestões com a troca ligada; o `main.js` recusa e a troca continua.
+#[test]
+fn desligar_as_sugestoes_retira_a_troca_sem_pedir_consentimento() {
+    let mut a = na_hunt();
+    passo(&mut a, &json!({ "op": "configurar", "id": 0, "pref": pref(true, "trocar") }));
+    ler(&mut a);
+    assert_eq!(a.motor.configurar(&mut a.m, 0, &pref(false, "trocar"), None), Ok(()));
+    assert_eq!(a.motor.preferencia(0).unwrap(), &pref(false, "sugerir"));
+    // Religar só as sugestões não traz a troca de volta.
+    assert_eq!(a.motor.configurar(&mut a.m, 0, &pref(true, "sugerir"), None), Ok(()));
+    for _ in 0..3 {
+        ler(&mut a);
+    }
+    assert!(!navegou(&a));
+}

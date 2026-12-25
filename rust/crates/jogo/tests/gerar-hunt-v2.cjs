@@ -2,6 +2,7 @@
 // Gera fixtures/hunt_v2.json rodando src/hunt-v2.js com o executor e o leitor ORIGINAIS juntos.
 // Uso: node gerar-hunt-v2.cjs
 const { INICIO, sorteio, rodar, gravar, clonar } = require('./gerar-comum.cjs');
+const { divergencia } = require('./gerar-paginas.cjs');
 const v2 = require('../../../../src/hunt-v2');
 
 const BASE = 'https://pokeidle.io/', ALVO = BASE + '?hunt=';
@@ -77,6 +78,9 @@ for (const [ms, fim] of [[5000, '0:05'], [4000, '0:05'], [6000, '0:05']]) r('eve
 r('navegou, mas não gravou o aceite', [cfg(), ...ler(), { op: 'disco', ok: false, so: 'linhas' }, ...ler(), { op: 'disco', ok: true }, ...ler()]);
 r('objetivo mudou na mesma hunt: não credita', [cfg(pref), conta({ slug: 'ilha' }), ...ler(semEvento), ...ler({}, 60000), ...ler({}, 60000), ...ler(semEvento, 60000), ...ler(semEvento, 60000)]);
 
+// Onde a porta recusa: desligar com o disco falhando. O original devolve a preferência antiga e troca de hunt mesmo assim.
+const D = [['disco falha ao desligar a troca', def(), [cfg(), ...ler(), { op: 'disco', ok: false }, cfg(pref), { op: 'disco', ok: true }, ...ler()], ['navegar', 'w0', ALVO + 'ilha']]];
+
 function acaso(s) {
   let n = 0, fila = [];
   const ruido = id => s.de([
@@ -113,8 +117,9 @@ const comandos = [null, [], {}, 5, 'x', pref, { id: 0 }, bom, { ...bom, id: 3 },
 const linha = { pref: troca, intervalo: { versao: 1, aceitas: [3, 1, 'x', -1] }, cotas: { versao: 1, dia: '2026-12-05', acumulado: { farm: 60000, xp: -1 }, ultimaAmostra: 5, ultimoObjetivo: 'xp' } };
 const cargas = [null, [], {}, 5, 'abcd', [linha], [null, linha, 5, []], { 1: linha }, [{ pref: { ...troca, carencia: 1 } }], [{ pref, cotas: [], intervalo: 'x' }, linha, linha, linha, linha]];
 (async () => {
-  const roteiros = [], sorteados = [];
+  const roteiros = [], sorteados = [], divergencias = [];
   for (const [nome, d, passos] of R) roteiros.push(await rodar(nome, d, passos));
+  for (const [nome, d, passos, item] of D) divergencias.push(divergencia(await rodar(nome, d, passos), item));
   for (let i = 0; i < 70; i++) sorteados.push(await rodar('sorteio ' + i, duas, acaso(sorteio(5000 + i))));
-  gravar('hunt_v2.json', { roteiros, sorteados, comandos: comandos.map(v => ({ v, ok: v2.comando(v) })), cargas: cargas.map(v => ({ v, linhas: clonar(v2.carregar(v)) })), padroes: clonar(v2.defaults) });
+  gravar('hunt_v2.json', { roteiros, sorteados, divergencias, comandos: comandos.map(v => ({ v, ok: v2.comando(v) })), cargas: cargas.map(v => ({ v, linhas: clonar(v2.carregar(v)) })), padroes: clonar(v2.defaults) });
 })();
