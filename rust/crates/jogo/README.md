@@ -11,6 +11,7 @@ não está ligado a nenhum app: o app em uso continua sendo o Electron.
 | `hunt_leitor` | `src/hunt-leitor.js` | `tests/fixtures/hunt_leitor.json` |
 | `hunt_v2` | `src/hunt-v2.js` | `tests/fixtures/hunt_v2.json` (com executor e leitor originais juntos) |
 | `passe` | `src/passe.js` | `tests/fixtures/passe.json` |
+| `ultra` | `src/ultra.js` | `tests/fixtures/ultra.json` |
 
 As regras puras (ranking, evento, cotas, intervalo, decisão, auto-hunt) vêm do crate `hunt`, e o
 leitor de endereço (`gameURL`, origem) vem do crate `regras`. Dependência direta de fora: só
@@ -29,6 +30,7 @@ node rust/crates/jogo/tests/gerar-hunt-executor.cjs
 node rust/crates/jogo/tests/gerar-hunt-leitor.cjs
 node rust/crates/jogo/tests/gerar-hunt-v2.cjs
 node rust/crates/jogo/tests/gerar-passe.cjs
+node rust/crates/jogo/tests/gerar-ultra.cjs
 cd rust && cargo test --locked --offline -p jogo
 ```
 
@@ -56,6 +58,8 @@ O Rust diz qual script e com quais dados; o texto continua no JS.
 | `Limpar` | `hunt-executor.js`, `clean` + `STRIP_HUNT_PARAM` de `torre-auto.js` | isolado 1 | `true` só se tirou o `?hunt=` | `history.replaceState`, e só se carimbo e `href` conferirem |
 | `RoteiroPasse::Consultar` | `passe.js`, `QUERY` | da página, com gesto | 'pronto', 'nada' ou 'fora' | não: só lê |
 | `RoteiroPasse::Pegar` | `passe.js`, `(${pageClaim})()` | da página, com gesto | `{status: ok, nada, fora, ocupada ou falhou, title, prizes, note}` | sim: abre o Passe, clica em Resgatar (até 2 vezes) e fecha o que abriu |
+| `RoteiroUltra::Consultar` | `ultra.js`, `QUERY` | da página, com gesto | `{on, saved}` | não: só lê |
+| `RoteiroUltra::Aplicar` | `ultra.js`, `(${pageAction})(true)` ou `(false)` | da página, com gesto | 'on', 'saved' ou 'off' | sim: usa o interruptor do próprio jogo ou só salva a escolha |
 
 O carimbo e o `href` precisam entrar no texto do script por `JSON.stringify`, como hoje, e a
 conferência `__huntDoc === carimbo && location.href === href` tem de ficar **dentro** do script.
@@ -118,3 +122,24 @@ naquele dia.
 
 A casca precisa responder **toda** consulta, inclusive com erro quando a página morre ou não responde. Se
 uma resposta nunca chegar, o Passe fica ocupado, como no original, que também não tem prazo aqui.
+
+## `ultra`
+
+Liga ou desliga o ULTRA do jogo em todas as contas, uma de cada vez, só quando a pessoa usa o botão, e
+relê tudo no fim. Depois de uma página carregar, relê em 8 s e em 25 s.
+
+Diferença, para o lado de recusar: o JS montava a lista uma vez e só conferia se a página ainda estava
+viva. Aqui, se a conta fechou ou trocou de página enquanto as anteriores eram atendidas, a página antiga
+não recebe clique, e a resposta de uma página antiga não vira estado da conta nova. A prova de que o
+original fazia isso está em `divergencias` e `trocadas` da fixture.
+
+Vale o mesmo aviso do Passe: consulta sem resposta deixa o ULTRA ocupado, como no original.
+
+## O que esta porta não prova
+
+- Os scripts de página não foram portados nem executados aqui: a resposta deles é simulada.
+- Nada foi testado com o jogo de verdade, com rede ou dentro de um app em Rust.
+- A trava que impede Passe e ULTRA durante a navegação da caça fica hoje no `main.js`
+  (`huntExecutor.busy()`); a casca em Rust precisa refazê-la com `Executor::ocupado` e `pular`.
+- O bloqueio do aplicativo chega à caça pela amostra (`locked`). O Passe sozinho e o ULTRA não o
+  consultam, como no original.
