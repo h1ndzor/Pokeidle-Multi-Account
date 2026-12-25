@@ -1,5 +1,7 @@
 //! O mesmo mundo simulado de `gerar-comum.cjs`, agora repetindo os passos congelados em Rust.
 #![allow(dead_code)]
+use jogo::hunt_executor::*;
+use jogo::hunt_v2::{self, Consentimento, Motor};
 use jogo::mundo::*;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -71,6 +73,8 @@ pub struct MundoCaca {
     sobre: Vec<Value>,
     carimbos: u32,
     disco: bool,
+    /// Só esta gravação falha (vazio = todas).
+    so: String,
     troca_pela_preferencia: bool,
     /// Preferências atuais do motor, para `switchEnabled`.
     pub prefs: Vec<Value>,
@@ -101,14 +105,16 @@ impl MundoCaca {
             sobre: vec![],
             carimbos: 0,
             disco: true,
+            so: String::new(),
             troca_pela_preferencia: def["trocaPelaPreferencia"] == true,
             prefs: vec![],
         }
     }
 
     fn gravar(&mut self, item: Value) -> Result<(), Falha> {
+        let falha = !self.disco && (self.so.is_empty() || item[0] == self.so.as_str());
         self.log.push(item);
-        if self.disco { Ok(()) } else { Err(Falha) }
+        if falha { Err(Falha) } else { Ok(()) }
     }
 
     /// Passos que só mexem no mundo. Devolve `false` se o passo é do código portado.
@@ -144,7 +150,10 @@ impl MundoCaca {
                     o["n"] = (self.leituras + n(o, "n")).into();
                 }
             }
-            "disco" => self.disco = p["ok"] == true,
+            "disco" => {
+                self.disco = p["ok"] == true;
+                self.so = s(p, "so").into();
+            }
             _ => return false,
         }
         true
@@ -239,6 +248,133 @@ impl Mundo for MundoCaca {
         self.scripts.push((roteiro == Roteiro::Coletar, pedido));
         Ok(())
     }
+}
+
+pub struct PedidoFalso<'a> {
+    p: &'a Value,
+    vez: usize,
+    aceitos: Vec<Value>,
+}
+impl Pedido for PedidoFalso<'_> {
+    fn destino(&self) -> &str {
+        s(self.p, "slug")
+    }
+    fn valido(&mut self, _: &Value, _: i64) -> bool {
+        self.vez += 1;
+        self.p["valido"].get(self.vez - 1).map_or(true, |v| v == true)
+    }
+    fn aceito(&mut self, m: &mut dyn Mundo, t: i64) -> Result<(), Falha> {
+        // O teste identifica o aceite no registro pela própria nota do mundo.
+        m.anotar(usize::MAX, &t.to_string());
+        self.aceitos.push(json!(["aceito", t]));
+        if self.p["falha"] == true { Err(Falha) } else { Ok(()) }
+    }
+}
+
+/// Executor e motor de verdade em cima do mundo simulado.
+pub struct Caca {
+    pub m: MundoCaca,
+    pub e: Executor,
+    pub motor: Motor,
+    com_motor: bool,
+    lidas: i64,
+}
+
+pub fn criar(def: &Value) -> Caca {
+    let motor = Motor::novo(hunt_v2::carregar(&def["linhas"]));
+    let com_motor = def["motor"] == true;
+    Caca { m: MundoCaca::novo(def), e: Executor::novo(), motor, com_motor, lidas: 0 }
+}
+
+pub fn passo(a: &mut Caca, p: &Value) -> Value {
+    let (m, e, motor, id) = (&mut a.m, &mut a.e, &mut a.motor, n(p, "id") as usize);
+    m.prefs = motor.linhas().iter().map(|l| l["pref"].clone()).collect();
+    let proprio = m.passo(p);
+    match s(p, "op") {
+        "tempo" => {
+            for al in m.vencidos() {
+                match al {
+                    Alarme::Vigia { ficha, prazo } => e.vigia_venceu(m, ficha, prazo),
+                    Alarme::Leitura { pedido } => motor.leitura_expirou(m, e, pedido),
+                }
+            }
+        }
+        "observar" => {
+            let mut falso = PedidoFalso { p: &p["pedido"], vez: 0, aceitos: vec![] };
+            let pedido = p["pedido"].is_object().then_some(&mut falso as &mut dyn Pedido);
+            let r = e.observar(m, id, p["manual"] == true, pedido);
+            for x in &mut m.log {
+                if x[1] == usize::MAX {
+                    *x = falso.aceitos.remove(0);
+                }
+            }
+            return match r {
+                Ok(r) => {
+                    let mut o = json!({ "paused": r.pausado, "reason": r.motivo });
+                    if !r.ligado.is_null() {
+                        o["enabled"] = r.ligado;
+                    }
+                    o
+                }
+                Err(Falha) => "ERRO".into(),
+            };
+        }
+        "documento" => {
+            m.contas[id]["document"] = p["documento"].clone();
+            let wc = s(&m.contas[id], "wc").to_string();
+            e.documento_trocado(m, &wc, s(p, "documento"));
+        }
+        "navegou" => {
+            if !m.navs.is_empty() {
+                let nav = m.navs.remove(0);
+                e.navegacao_terminou(m, nav, p["ok"] == true);
+            }
+        }
+        "parou" => e.parou_de_carregar(m, s(p, "wc")),
+        "recarregar" => return e.recarregar(m, id, s(p, "wc")).map_or(Value::Null, Value::from),
+        "responder" => {
+            if !m.scripts.is_empty() {
+                let (leitura, pedido) = m.scripts.remove((n(p, "indice") as usize).min(m.scripts.len() - 1));
+                let r = if p["falha"] == true { Err(Falha) } else { Ok(p["valor"].clone()) };
+                if leitura {
+                    motor.leitura_respondeu(m, e, pedido, r);
+                } else {
+                    e.script_respondeu(m, pedido, r);
+                }
+            }
+        }
+        "tique" => {
+            if motor.tique(m, e, id).is_err() {
+                m.log.push(json!(["tiqueFalhou", id]));
+            }
+        }
+        "configurar" => {
+            // No JS a confirmação acontece antes, no main.js; aqui ela é exigida pelo motor.
+            let sim = Some(Consentimento::confirmado_na_caixa(id));
+            return motor.configurar(m, id, &p["pref"], sim).map_or("ERRO".into(), |()| Value::Null);
+        }
+        "revogar" => motor.revogar_troca(id),
+        "interromper" => motor.interromper(id),
+        op => assert!(proprio, "passo desconhecido: {op}"),
+    }
+    Value::Null
+}
+
+pub fn colher(a: &mut Caca) -> (Vec<Value>, i64, Value) {
+    let ids: Vec<usize> = (0..a.m.contas.len()).collect();
+    let e = &a.e;
+    let mut estado = json!({
+        "ocupado": e.ocupado(),
+        "ocupadas": ids.iter().map(|i| e.ocupada(*i)).collect::<Vec<_>>(),
+        "livres": ids.iter().map(|i| e.disponivel(*i)).collect::<Vec<_>>(),
+        "pausas": ids.iter().map(|i| e.motivo_pausa(*i)).collect::<Vec<_>>(),
+    });
+    if a.com_motor {
+        estado["motor"] = ids.iter().map(|i| a.motor.estado(&a.m, *i)).collect();
+    }
+    let lidas = a.m.leituras - a.lidas;
+    a.lidas = a.m.leituras;
+    (std::mem::take(&mut a.m.log), lidas, estado)
 }
 
 /// Repete todos os roteiros de uma lista da fixture e compara passo a passo: retorno, registro

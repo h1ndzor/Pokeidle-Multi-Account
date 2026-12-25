@@ -58,7 +58,7 @@ function mundoCaca(def) {
       else if (code.startsWith('(function coletar(')) h.log.push(['script', id, 'coletar']);
       else throw Error('script desconhecido');
       if (p.scriptLanca) throw Error('segredo');
-      const s = Promise.withResolvers(); h.scripts.push(s); return s.promise;
+      const s = Promise.withResolvers(); s.leitura = code.startsWith('(function coletar('); h.scripts.push(s); return s.promise;
     }
   }))({ url: 'https://pokeidle.io/', quadro: 'q0', carregando: false, destruida: false, navegarLanca: false, scriptLanca: false });
   const contas = def.contas.map((c, i) => ({
@@ -78,7 +78,7 @@ function mundoCaca(def) {
     if (x.wc && !dono(id) && !x.wc.isDestroyed() && x.wc.isLoadingMainFrame()) x.busy = true;
     return x;
   };
-  const gravar = item => { h.log.push(item); if (!h.disco) throw Error('segredo'); };
+  const gravar = item => { h.log.push(item); if (!h.disco && (!h.so || h.so === item[0])) throw Error('segredo'); };
   h.ex = createExecutor({
     read: ler, now: () => h.at, later: h.agendar,
     persist(id, v) { gravar(['tentativas', id, clonar(v)]); contas[id].attempts = v; },
@@ -105,7 +105,7 @@ function mundoCaca(def) {
       await h.vencer();
     },
     sobrepor: p => { h.sobre = p.em.map(o => ({ ...o, n: h.leituras + o.n })); },
-    disco: p => { h.disco = p.ok; },
+    disco: p => { h.disco = p.ok; h.so = p.so; }, // so: só esta gravação falha
     observar(p) {
       let n = 0;
       const pedido = p.pedido && {
@@ -125,8 +125,7 @@ function mundoCaca(def) {
     configurar: p => motor.configurar(p.id, clonar(p.pref)),
     // O que o main.js faz ao desligar o Auto-hunt da conta.
     revogar: p => { linhas[p.id].pref = { ...linhas[p.id].pref, modo: 'sugerir' }; motor.interromper(p.id); },
-    interromper: p => motor.interromper(p.id),
-    linhas: p => { Object.assign(linhas[p.id], clonar(p.campos)); }
+    interromper: p => motor.interromper(p.id)
   };
   h.passo = p => passos[p.op](p);
   return h;
@@ -140,7 +139,8 @@ async function rodar(nome, def, passos, criar = mundoCaca) {
   let antes = null, lidas = 0;
   try {
     for (let i = 0; ; i++) {
-      const p = typeof passos === 'function' ? passos(h, i) : passos[i];
+      let p = typeof passos === 'function' ? passos(h, i) : passos[i];
+      if (typeof p === 'function') p = p(h); // passo que depende da hora do mundo
       if (!p) break;
       h.log = [];
       let ret;

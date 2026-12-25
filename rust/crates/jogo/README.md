@@ -9,6 +9,7 @@ não está ligado a nenhum app: o app em uso continua sendo o Electron.
 | --- | --- | --- |
 | `hunt_executor` | `src/hunt-executor.js` | `tests/fixtures/hunt_executor.json` |
 | `hunt_leitor` | `src/hunt-leitor.js` | `tests/fixtures/hunt_leitor.json` |
+| `hunt_v2` | `src/hunt-v2.js` | `tests/fixtures/hunt_v2.json` (com executor e leitor originais juntos) |
 
 As regras puras (ranking, evento, cotas, intervalo, decisão, auto-hunt) vêm do crate `hunt`, e o
 leitor de endereço (`gameURL`, origem) vem do crate `regras`. Dependência direta de fora: só
@@ -25,6 +26,7 @@ e sequências sorteadas com semente fixa. O teste só lê o JSON; não precisa d
 ```sh
 node rust/crates/jogo/tests/gerar-hunt-executor.cjs
 node rust/crates/jogo/tests/gerar-hunt-leitor.cjs
+node rust/crates/jogo/tests/gerar-hunt-v2.cjs
 cd rust && cargo test --locked --offline -p jogo
 ```
 
@@ -76,3 +78,18 @@ continuam sendo hipótese no original; esta porta não os confirma.
 
 Diferenças, para o lado de recusar: `texto` do evento e número de Outland só valem como texto ou
 número. O JS converteria uma lista (`["sem evento"]`) em texto; `coletar` nunca manda lista ali.
+
+## `hunt_v2`
+
+O motor do Auto-hunt V2: lê a `/hunt` (a casca chama `tique` a cada 30 s, como o `main.js`), sugere e,
+com consentimento, troca. Só troca depois de duas leituras coerentes, com 15 a 45 s entre elas, mesmo
+destino, mesmo evento e relógio do evento andando; o executor confere tudo de novo antes de navegar.
+
+**Diferença de segurança (versão que recusa):** no JS, `configurar` aceita `modo: "trocar"` de quem
+chamar; a pergunta à pessoa fica só no `main.js`. Aqui `configurar` exige um `Consentimento` daquela
+conta, usado uma vez só. Sem ele nada muda e nada é gravado. Isso protege contra quem chama esquecer a
+caixa; não prova que a caixa apareceu. Quem cria o `Consentimento` tem de ser só o código da caixa,
+depois do clique e de conferir que conta e preferência não mudaram enquanto ela estava aberta.
+
+`revogar_troca` é o que o `main.js` faz por fora ao desligar o Auto-hunt da conta. Conta inexistente
+devolve erro ou nulo; o JS lançaria `TypeError`.
