@@ -66,7 +66,15 @@ pub fn ler(texto: &str) -> Option<Endereco> {
     let (antes, consulta) = antes.split_once('?').map_or((antes, None), |(a, c)| (a, Some(c)));
     if !especial {
         let pathname = match antes.strip_prefix("//") {
-            Some(a) => caminho(&a[a.find('/').unwrap_or(a.len())..], false),
+            Some(a) => {
+                let corte = a.find('/').unwrap_or(a.len());
+                // WHATWG: em esquema que não é da web, host vazio com "@" na autoridade é
+                // `Invalid URL` no Node (`foo://:@/...`); a biblioteca `url` aceita, aqui não.
+                if url.hostname.is_empty() && a[..corte].contains('@') {
+                    return None;
+                }
+                caminho(&a[corte..], false)
+            }
             None if antes.starts_with('/') => caminho(antes, false),
             None => antes.to_string(), // Caminho opaco: nunca começa com "/".
         };
