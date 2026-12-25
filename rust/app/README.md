@@ -10,10 +10,14 @@ Janela com as telas atuais, 4 contas do jogo separadas e preferências. **Não t
 | `capabilities/telas.json` | Só as telas podem chamar o comando. **Nunca citar a janela** |
 | `src/app.rs` | Janela, webviews e a fila de pedidos |
 | `src/navegador.rs` | Travas do WebView2, trazidas do app de teste revisado |
-| `src/sistema.rs` | Avisos do Windows, abertura única, relógio |
+| `src/sistema.rs` | Mensagens do Windows, abertura única, relógio |
 | `src/autoteste.rs`, `ci/` | Conferência da CI com páginas sintéticas |
+| `LEIA-ME.md` | Guia de quem testa. A CI o publica junto do `.exe`, só se todas as conferências passarem |
 
 Dados em `%LOCALAPPDATA%\PokeIdleMultiRust`. A pasta do app atual (`%APPDATA%\PokeIdleMulti`) nunca é lida nem escrita.
+
+Site bloqueado e conta sem proteção aparecem no título da janela e numa mensagem (`ponte/src/avisos.rs`). O `.status` da
+barra só tem 1 pixel: serve ao leitor de tela, não prova que alguém viu.
 
 ## Conferir no Linux
 

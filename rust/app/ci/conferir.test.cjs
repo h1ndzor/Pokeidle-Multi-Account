@@ -26,6 +26,23 @@ test('todo passo exigido pelo script existe no autoteste.rs', () => {
   for (const p of [...PORCONTA, ...gerais('gravar'), ...gerais('reler'), 'carrega e recebe o estado']) assert.ok(fonte.includes(p), p);
 });
 
+// O .exe só pode ser publicado depois de todas as conferências: nenhum passo pode ignorar a falha de outro.
+test('a CI publica o .exe e o guia por último, e só se tudo passou', () => {
+  const ler = p => fs.readFileSync(path.join(__dirname, p), 'utf8').replace(/\r/g, '');
+  const passosDaCi = ler('../../../.github/workflows/rust-montagem.yml').replace(/^ *#.*\n/gm, '').split(/\n(?=      - )/).slice(1);
+  const nomes = passosDaCi.map(p => /- (?:name|uses): (.+)/.exec(p)[1]);
+  assert.deepEqual(nomes.slice(2), ['Testes dos crates', 'Nomes dos passos conferidos', 'Clippy sem avisos', 'Compilar o .exe',
+    'Conferir o .exe (páginas sintéticas, sem abrir o jogo)', 'Guardar o resultado da conferência', 'Separar o .exe e o LEIA-ME', 'Guardar o .exe para baixar']);
+  for (const p of passosDaCi) {
+    assert.ok(!p.includes('continue-on-error'), p);
+    if (/^ +if:/m.test(p)) assert.match(p, /name: conferencia-montagem\n/, 'só o resultado da conferência sai mesmo com falha');
+  }
+  assert.ok(!passosDaCi.find(p => p.includes('conferencia-montagem')).includes('.exe'));
+  const guia = ler('../LEIA-ME.md');
+  for (const t of ['pokeidle-multi-rust.exe', '**Artifacts**, clique em **pokeidle-multi-rust**', '**PokeIdleMultiRust**', 'Feche o PokeIdle Multi', 'entrar de novo nas 4 contas', 'Não desligue essa proteção', 'Nunca mande a pasta de dados'])
+    assert.ok(guia.includes(t), t);
+});
+
 function rodar({ gravar = passos('gravar'), reler = passos('reler'), terminou = true, ...extra } = {}) {
   const t = fs.mkdtempSync(path.join(os.tmpdir(), 'conferir-'));
   try {

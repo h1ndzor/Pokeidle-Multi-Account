@@ -1,0 +1,102 @@
+# PokeIdle Multi em Rust, etapa 1 (para o Yuri testar)
+
+Esta é a primeira parte do novo PokeIdle Multi. Ela **ainda não substitui** o programa que você usa. O teste responde quatro perguntas:
+
+1. Dá para entrar no jogo nas 4 contas, cada uma separada?
+2. Os logins continuam depois de fechar e abrir?
+3. As telas e os botões funcionam como você espera?
+4. Quanta memória ele gasta?
+
+## Antes de começar
+
+- Use o Windows 11 (ou o 10 atualizado).
+- **Feche o PokeIdle Multi.** A mesma conta aberta em dois lugares pode derrubar uma delas.
+- **Você vai precisar entrar de novo nas 4 contas.** Este programa não lê nem muda nada do PokeIdle Multi, e por isso não conhece os seus logins.
+- As preferências também começam do zero: nomes, cores e aparência.
+
+## Onde baixar
+
+Use **só o link da execução que eu te mandar**. Não escolha outra na lista do GitHub, nem a mais recente: ela pode ser de uma versão que ninguém revisou.
+
+1. Entre no GitHub com a sua conta e abra o link.
+2. Confira o título no alto, **Montagem em Rust**, e o sinal verde.
+3. No fim da página, em **Artifacts**, clique em **pokeidle-multi-rust**. O download fica disponível por 14 dias.
+4. Clique com o botão direito no arquivo baixado e escolha **Extrair tudo**.
+
+**Antes de abrir, confira se o arquivo é o certo:**
+
+1. Abra a pasta extraída, clique na barra de endereço dela, escreva `powershell` e aperte Enter.
+2. Na janela que abriu, cole `Get-FileHash pokeidle-multi-rust.exe` e aperte Enter.
+3. Compare o código da coluna **Hash** com o SHA-256 que eu te mandei e com o que aparece na página da execução. Os três precisam ser iguais.
+4. Se algum for diferente, **não abra** o programa e me conte.
+
+Tudo igual? Abra **pokeidle-multi-rust.exe**.
+
+### Se o Windows barrar o programa
+
+O Windows pode mostrar "O Windows protegeu o computador", porque o programa não tem assinatura paga. Só continue se você baixou pelo caminho acima e os códigos bateram: clique em **Mais informações** e em **Executar assim mesmo**.
+
+Não apareceu "Executar assim mesmo"? No Windows 11, o **Controle Inteligente de Aplicativos** pode barrar o programa de vez. Nesse caso, pare aqui e me conte. **Não desligue essa proteção nem o antivírus**: em muitos computadores ela não volta a ligar sem reinstalar o Windows.
+
+## O teste, passo a passo
+
+### 1. Entrar nas contas
+1. Na primeira vez aparece um assistente. Siga os passos ou clique em **Pular assistente**.
+2. As 4 contas abrem na janela. Clique no nome de uma conta, na barra de cima, para ver só ela, e faça o login. Clique no nome de novo para voltar às 4.
+3. Repita com as outras e confira se cada quadro mostra a conta certa.
+4. Feche no X e **espere uns 15 segundos**: o programa ainda grava os logins depois que a janela some. Se você abrir antes, a janela pode demorar uns 20 segundos para aparecer.
+5. Abra de novo. As 4 contas continuam dentro do jogo?
+
+**A página do login não andou?** O programa só abre o jogo e as páginas de login que conhece. Se o login passar por outro site, ele bloqueia e avisa: aparece uma mensagem com o nome do site, e o nome fica no alto da janela por uns 2 minutos. Me mande **só esse nome** (por exemplo, `id.kick.com`). Se ele tiver o seu nome ou apelido no meio, troque essa parte por "xxx". Não é erro seu, e não há como liberar por aí. Perdeu a mensagem? O nome também fica em **Ajustes > Registro de erros**.
+
+**Apareceu "o jogo não foi aberto"?** As proteções não ligaram naquela conta. Feche, atualize o Windows e abra de novo. Se continuar, me mande uma foto da mensagem.
+
+**Apareceu um erro na própria página?** O Google pode recusar o login dentro de programas. Isso também é uma resposta: anote a mensagem.
+
+### 2. Usar as telas
+Experimente e anote o que estranhar:
+- **Grid**, **Colunas** e **Foco**, na barra de cima.
+- O botão **Mais opções**, ao lado do nome de cada conta: som, zoom, recarregar, nome e lugar.
+- Em **Ajustes**: cor das contas, modo leve e aparência.
+- Ligar e desligar uma conta.
+- Fechar e abrir: tudo voltou como você deixou?
+
+### 3. Medir a memória
+1. Deixe as 4 contas no jogo por uns 10 minutos.
+2. Abra o Gerenciador de Tarefas (Ctrl+Shift+Esc) e anote a memória do grupo **PokeIdle Multi em Rust** ou **pokeidle-multi-rust**. Se houver itens **WebView2** separados com esse nome, some.
+3. Feche este programa, abra o PokeIdle Multi com as mesmas contas por uns 10 minutos e anote a memória dele também.
+
+Os números servem para comparar por alto. Diferença pequena não quer dizer nada.
+
+## O que ainda não existe
+
+Isto **não é defeito**. O lugar aparece apagado ou com o aviso "Ainda não disponível nesta versão em Rust":
+- **Toda automação**: ULTRA, Passe, caça e Torre. O programa não clica, não compra, não vota e não troca de caça.
+- Números do jogo (XP, ouro, estoque) e avisos.
+- Extensões, como o Rotom Sniper e a /hunt.
+- Lives, celular, backup, senha, bandeja e atualização automática.
+
+Outras diferenças:
+- Votação, downloads e links para outros sites ficam bloqueados.
+- Arrastar e soltar não funciona, nem dentro do jogo.
+- O botão de copiar do jogo pode não funcionar.
+- Os atalhos de teclado só valem depois de clicar numa parte do programa fora do jogo.
+
+## O que me mandar
+
+- O login funcionou nas 4? Continuou depois de fechar e abrir?
+- O nome de cada site bloqueado, se houve algum.
+- O que estranhou nas telas. Foto ajuda, mas confira antes se ela não mostra e-mail ou outro dado seu.
+- Os dois números de memória.
+
+**Nunca mande a pasta de dados, nem parte dela.** A pasta **PokeIdleMultiRust** guarda os seus logins: quem tiver uma cópia pode conseguir entrar nas suas contas.
+
+## Como apagar tudo depois
+
+1. Se quiser encerrar as sessões, saia das contas dentro do jogo, neste programa.
+2. Feche o programa e espere uns 15 segundos.
+3. Aperte **Windows+R**, cole `%LOCALAPPDATA%` e aperte Enter.
+4. Apague a pasta **PokeIdleMultiRust**. Ali ficam os logins e as preferências deste programa.
+5. Apague o **pokeidle-multi-rust.exe** e o arquivo que você baixou.
+
+Cuidado para não apagar outra pasta: a do programa de verdade se chama **PokeIdleMulti** e fica em outro lugar. Este programa não instala nada e não abre junto com o Windows.
