@@ -99,7 +99,10 @@ destino, mesmo evento e relógio do evento andando; o executor confere tudo de n
 chamar; a pergunta à pessoa fica só no `main.js`. Aqui `configurar` exige um `Consentimento` daquela
 conta, usado uma vez só. Sem ele nada muda e nada é gravado. O caminho é `abrir_caixa(id)` ao mostrar o
 aviso e `Caixa::permitir` depois do clique. Se a preferência mudou ou a troca foi retirada com a caixa
-aberta, o consentimento não vale mais.
+aberta, o consentimento não vale mais. Ele também só vale no motor que abriu a caixa: recriar o `Motor`,
+mesmo com as linhas do anterior, invalida toda caixa e todo consentimento de antes.
+Ao recriar, a casca também descarta as respostas e os alarmes de leitura do motor anterior: os números dos
+pedidos recomeçam. Isso não dá consentimento, mas uma leitura velha poderia ser tomada por nova.
 
 Isso protege contra quem chama esquecer a caixa; não prova que ela apareceu. O motor também não sabe se a
 conta trocou de página, se o Auto-hunt dela foi desligado sem `revogar_troca`, se o app está bloqueado ou

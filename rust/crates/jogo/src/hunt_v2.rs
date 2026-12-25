@@ -10,6 +10,7 @@ use hunt::decisao::{decidir, CARENCIA_MAX, CARENCIA_MIN, PADROES};
 use hunt::{cotas, evento, intervalo, ranking};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 const CONTAS: usize = 4;
 const VALIDADE_LEITURA: i64 = 10_000;
@@ -179,19 +180,40 @@ struct Resultado {
 struct Vaga {
     avisos: HashSet<String>,
     rev: u64,
-    /// Muda quando a preferência muda ou a troca é retirada: invalida caixa aberta antes disso.
-    permissao: u64,
+    /// Senha desta conta **neste motor**, trocada quando a preferência muda ou a troca é retirada.
+    permissao: Senha,
     nulas: u64,
     pendente: Option<Inicio>,
     resultado: Option<Resultado>,
     anterior: Option<Anterior>,
 }
 
+/// Identidade que não se repete: vale o endereço, não o conteúdo. Enquanto uma caixa ou um
+/// consentimento guardar a senha, nenhuma outra (nem de outro motor) pode ter o mesmo endereço.
+/// Um contador não serve: todo motor novo começaria do mesmo número.
+#[derive(Clone, Debug)]
+struct Senha(Arc<()>);
+
+impl Senha {
+    fn nova() -> Self {
+        Senha(Arc::new(()))
+    }
+
+    fn mesma(&self, outra: &Senha) -> bool {
+        Arc::ptr_eq(&self.0, &outra.0)
+    }
+}
+
+impl Default for Senha {
+    fn default() -> Self {
+        Senha::nova()
+    }
+}
+
 /// A caixa de aviso da troca automática aberta para uma conta, com a preferência daquele instante.
 #[derive(Debug)]
 pub struct Caixa {
-    id: usize,
-    permissao: u64,
+    permissao: Senha,
 }
 
 impl Caixa {
@@ -203,8 +225,8 @@ impl Caixa {
     }
 }
 
-/// Prova de que a pessoa confirmou a troca automática **desta** conta. Vale uma vez, e só enquanto
-/// a preferência da conta for a mesma de quando a caixa abriu.
+/// Prova de que a pessoa confirmou a troca automática **desta** conta. Vale uma vez, só no motor que
+/// abriu a caixa e só enquanto a preferência da conta for a mesma de quando ela abriu.
 #[derive(Debug)]
 pub struct Consentimento(Caixa);
 
@@ -289,12 +311,12 @@ impl Motor {
 
     /// Abre a pergunta da troca automática. `None` = conta inexistente.
     pub fn abrir_caixa(&self, id: usize) -> Option<Caixa> {
-        self.vagas.get(id).map(|s| Caixa { id, permissao: s.permissao })
+        self.vagas.get(id).map(|s| Caixa { permissao: s.permissao.clone() })
     }
 
     /// A preferência mudou: descarta o que estava em curso e as caixas abertas.
     fn preferencia_mudou(&mut self, id: usize) {
-        self.vagas[id].permissao += 1;
+        self.vagas[id].permissao = Senha::nova();
         self.interromper(id);
     }
 
@@ -318,7 +340,7 @@ impl Motor {
             pref["modo"] = "sugerir".into();
         }
         let trocar = texto(&pref, "modo") == Some("trocar");
-        let vale = |c: Consentimento| c.0.id == id && c.0.permissao == self.vagas[id].permissao;
+        let vale = |c: Consentimento| c.0.permissao.mesma(&self.vagas[id].permissao);
         if trocar && !consentimento.is_some_and(vale) {
             return Err("Confirme a troca automática nesta conta.".into());
         }

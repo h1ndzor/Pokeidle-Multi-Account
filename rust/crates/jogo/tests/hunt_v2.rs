@@ -200,3 +200,61 @@ fn consentimento_velho_nao_vale() {
     assert!(a.motor.configurar(&mut a.m, 0, &trocar, caixa.map(Caixa::permitir)).is_ok());
     assert!(a.motor.abrir_caixa(9).is_none());
 }
+
+/// A autorização pertence ao motor que abriu a caixa. Outro motor, mesmo recriado com as linhas do
+/// primeiro e para a mesma conta e página, recusa sem gravar e não troca de hunt.
+#[test]
+fn autorizacao_de_outro_motor_nao_vale() {
+    let trocar = pref(true, "trocar");
+    let consentir = |a: &mut Caca| {
+        let c = a.motor.abrir_caixa(0).map(Caixa::permitir);
+        a.motor.configurar(&mut a.m, 0, &pref(true, "trocar"), c).unwrap();
+    };
+    let nada: fn(&mut Caca) = |_| {};
+    let revogar: fn(&mut Caca) = |a| a.motor.revogar_troca(0);
+    // (nome, antes de abrir a caixa, com ela aberta, no motor novo). `antes` e `novo` iguais deixam os
+    // dois motores com a mesma história.
+    let casos: [(&str, fn(&mut Caca), fn(&mut Caca), fn(&mut Caca)); 5] = [
+        ("revogada e recriado", nada, revogar, nada),
+        ("só recriado", nada, nada, nada),
+        ("recriado e revogado", nada, nada, revogar),
+        ("mesma história nos dois", revogar, nada, revogar),
+        ("revogada nos dois", revogar, revogar, revogar),
+    ];
+    for (nome, antes, aberta, novo) in casos {
+        for clicou_antes in [true, false] {
+            let mut a = na_hunt();
+            antes(&mut a);
+            let caixa = a.motor.abrir_caixa(0).unwrap();
+            let (mut caixa, mut velho) = (Some(caixa), None);
+            if clicou_antes {
+                velho = caixa.take().map(Caixa::permitir);
+            }
+            aberta(&mut a);
+            // O motor antigo deixa de existir antes de o consentimento ser entregue.
+            a.motor = Motor::novo(a.motor.linhas().to_vec());
+            novo(&mut a);
+            let velho = velho.or_else(|| caixa.map(Caixa::permitir));
+            a.m.log.clear();
+            assert!(a.motor.configurar(&mut a.m, 0, &trocar, velho).is_err(), "{nome}");
+            assert!(a.m.log.is_empty(), "{nome}: gravou {:?}", a.m.log);
+            assert_eq!(a.motor.preferencia(0).unwrap()["modo"], "sugerir", "{nome}");
+            a.motor.configurar(&mut a.m, 0, &pref(true, "sugerir"), None).unwrap();
+            for _ in 0..3 {
+                ler(&mut a);
+            }
+            assert!(!navegou(&a), "{nome}");
+            // Controle: a autorização do próprio motor vale, e as mesmas leituras trocam de hunt.
+            consentir(&mut a);
+            ler(&mut a);
+            ler(&mut a);
+            assert!(navegou(&a), "{nome}: controle");
+        }
+    }
+    // Dois motores vivos ao mesmo tempo, nos dois sentidos.
+    let (mut a, mut b) = (na_hunt(), na_hunt());
+    let (de_a, de_b) = (a.motor.abrir_caixa(0).map(Caixa::permitir), b.motor.abrir_caixa(0).map(Caixa::permitir));
+    assert!(a.motor.configurar(&mut a.m, 0, &trocar, de_b).is_err());
+    assert!(b.motor.configurar(&mut b.m, 0, &trocar, de_a).is_err());
+    assert!(a.m.log.is_empty() && b.m.log.is_empty());
+}
