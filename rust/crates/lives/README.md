@@ -47,7 +47,11 @@ Os de `lives_view` rodam no mundo isolado e **começam por** `if (location.href 
 
 ## O que NÃO é igual
 
-Em entrada de fora, o Rust recusa a mais; não achamos caso em que aceite algo que o JS recusa.
+Em entrada de fora, o Rust é feito para recusar a mais do que o JS. Isso não é uma promessa de paridade
+exaustiva: a paridade medida é a dos roteiros e fixtures deste crate, não uma prova para qualquer entrada.
+Os casos conhecidos em que o Rust aceitava algo que o JS recusa (autoridade com `@` e host vazio fora da
+web, como `foo://:@/...`, e host `.playback.live-video.net` sem rótulo, nas regras) foram corrigidos e
+têm teste dirigido.
 
 1. **Corpo da ponte da Kick:** `1e400`, metade de par (`"\ud800"`) e mais de 128 níveis são lidos pelo `JSON.parse` e recusados aqui com 400.
    Aquele relatório se perde e a aba manda outro em 30 s. O leitor completo existe (`remoto::jsjson`), mas traria a cripto para este crate.
