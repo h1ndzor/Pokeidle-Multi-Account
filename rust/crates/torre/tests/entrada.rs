@@ -1,18 +1,19 @@
 //! Entrada diária. O prefixo do nome diz de onde veio o cenário:
-//! `a` auditoria de 23/12 · `g1`/`g2` revisões G8 · `d` D2 · `o1`/`o2` Opus r1/r2.
+//! `a` auditoria de 23/12 · `g1`/`g2` revisões G8 · `d` D2 · `o1`/`o2` Opus r1/r2 ·
+//! `p` pré-revisão de 25/12 do Rust.
 mod comum;
 use comum::*;
 use torre::intencao::Acao;
 use torre::registro::{Registro, Situacao};
 use torre::relogio::{DIA as DIA_MS, HORA, MINUTO};
 use torre::retrato::*;
-use torre::{Fase, Pedido, Torre};
+use torre::{Fase, Homologacao, Pedido, Torre};
 
-const ENTRAR: Pedido = Pedido::Entrar { apesar_da_duvida: false };
-const TUDO: [&str; 9] = ["abrir", "fechar", "centro", "abrir", "andar 30", "entrar", "marca", "sim 30", "feita"];
+const ENTRAR: Pedido = Pedido::Entrar { apesar_de: None };
+const TUDO: [&str; 10] = ["abrir", "fechar", "ensaio", "centro", "abrir", "andar 30", "entrar", "marca", "sim 30", "feita"];
 
 fn pedir(j: &mut Jogo, p: Pedido) -> Result<(), &'static str> {
-    j.torre.pedir(p, &j.r, &j.reg)
+    j.pedir(p)
 }
 
 /// Roda dois minutos e exige zero confirmações.
@@ -28,6 +29,14 @@ fn sem_sim(nome: &str, prepara: impl FnOnce(&mut Jogo)) -> Jogo {
 /// Muda algo com a caixa aberta, logo antes de autorizar `acao`.
 fn mudando(nome: &str, acao: &'static str, f: impl FnOnce(&mut Jogo) + 'static) -> Jogo {
     sem_sim(nome, |j| j.antes = quando(acao, f))
+}
+
+/// Marca sem resposta do dia, se houver.
+fn tentada(reg: &Registro) -> Option<String> {
+    match reg.consultar("ana", DIA) {
+        Situacao::Tentada(id) => Some(id.to_owned()),
+        _ => None,
+    }
 }
 
 fn na_torre() -> Jogo {
@@ -47,9 +56,10 @@ fn positivo_entra_uma_vez_e_volta_para_a_hunt() {
     assert_eq!(j.log, TUDO);
     assert_eq!(j.tokens, 7);
     assert_eq!(j.reg.consultar("ana", DIA), Situacao::Feita);
+    j.curar_todos(); // o jogo continua dizendo a vida
     j.centro();
     j.rodar(DIA_MS - 4 * HORA);
-    assert_eq!(j.log[9..], ["recarga rota-1"]);
+    assert_eq!(j.log[10..], ["recarga rota-1"]);
 }
 
 #[test]
@@ -61,7 +71,7 @@ fn positivo_cura_antes_de_entrar_e_antes_de_voltar() {
     j.hp(11, Some(0.0));
     j.centro();
     j.rodar(30_000);
-    assert_eq!(j.log[10..], ["curar", "recarga rota-1"]);
+    assert_eq!(j.log[11..], ["curar", "recarga rota-1"]);
 }
 
 #[test]
@@ -296,7 +306,10 @@ fn a03_conta_nova_no_mesmo_numero_nao_herda_nada() {
     assert_eq!(j.log.len(), ate_aqui);
     assert_eq!(j.fase(), Fase::Ociosa);
     j.rodar(120_000);
-    assert_eq!(j.sim(), 1, "Bia tem a vez dela");
+    assert_eq!(j.log.len(), ate_aqui, "quem ligou foi Ana");
+    j.ligar_para("Bia");
+    j.rodar(120_000);
+    assert_eq!(j.sim(), 1, "Bia ligou: tem a vez dela");
     assert_eq!(j.reg.consultar("ana", DIA), Situacao::Livre);
     assert_eq!(j.reg.consultar("bia", DIA), Situacao::Feita);
     j.centro();
@@ -497,6 +510,7 @@ fn g1_marca_de_ana_nao_vale_para_bia() {
     j.estado = Some(EstadoEntrada::Livre);
     j.tokens = 10;
     j.reconectar("Bia");
+    j.ligar_para("Bia");
     j.rodar(120_000);
     assert_eq!(j.sim(), 1, "{:?}", j.log);
     assert_eq!(j.reg.consultar("bia", DIA), Situacao::Feita);
@@ -531,7 +545,7 @@ fn g1_entrada_manual_com_automatica_desligada_tambem_volta() {
     j.rodar(20_000);
     assert_eq!(j.sim(), 1);
     j.centro();
-    j.rodar(20_000);
+    j.rodar(80_000);
     assert_eq!(j.conta("recarga rota-1"), 1);
 }
 
@@ -622,7 +636,9 @@ fn g2_n4_depois_da_duvida_so_a_pessoa_libera() {
     j.rodar(2 * HORA);
     assert_eq!(j.sim(), 1, "conferir livre não solta a automática");
     assert_eq!(pedir(&mut j, ENTRAR), Err("entrada já tentada hoje: confira a conta"));
-    pedir(&mut j, Pedido::Entrar { apesar_da_duvida: true }).unwrap();
+    let Situacao::Tentada(vista) = j.reg.consultar("ana", DIA) else { panic!() };
+    let apesar_de = Some(vista.to_owned());
+    pedir(&mut j, Pedido::Entrar { apesar_de }).unwrap();
     j.rodar(20_000);
     assert_eq!(j.sim(), 2);
 }
@@ -795,13 +811,14 @@ fn o1_a3_mesmo_jogador_em_outra_conta_nao_tenta_de_novo() {
     // App reiniciado: registro lido do disco, Ana agora na conta 1.
     let mut b = Jogo::em(a.r.agora);
     b.reg = Registro::ler(a.reg.para_json().as_ref(), None);
-    b.torre = Torre::com_versoes(1, &[VERSAO]);
+    b.torre = Torre::com_versoes(1, &[HOMOLOGADA]);
     b.r.conta = 1;
     b.r.jogador_conexao = Some(" ANA".into());
     b.rodar(2 * HORA);
     assert!(b.log.is_empty(), "{:?}", b.log);
     // Bia, no mesmo registro, tem a vez dela.
     b.reconectar("Bia");
+    b.ligar_para("Bia");
     b.rodar(120_000);
     assert_eq!(b.sim(), 1);
 }
@@ -809,7 +826,7 @@ fn o1_a3_mesmo_jogador_em_outra_conta_nao_tenta_de_novo() {
 #[test]
 fn o1_a3_duas_contas_ao_mesmo_tempo_so_uma_confirma() {
     let (mut a, mut b) = (Jogo::novo(), Jogo::novo());
-    b.torre = Torre::com_versoes(1, &[VERSAO]);
+    b.torre = Torre::com_versoes(1, &[HOMOLOGADA]);
     b.r.conta = 1;
     for _ in 0..600 {
         for (x, y) in [(true, false), (false, true)] {
@@ -827,7 +844,7 @@ fn o1_a3_duas_contas_ao_mesmo_tempo_so_uma_confirma() {
 fn o1_a3_registro_de_outra_posicao_apos_a_caixa_veta() {
     for quando_ in ["GravarTentativa", "ApertarSim"] {
         mudando("outra conta gravou", quando_, |j| {
-            let a = Acao::GravarTentativa { jogador: "ana".into(), dia: DIA.into(), tentativa: "outra".into(), refazer: true };
+            let a = Acao::GravarTentativa { jogador: "ana".into(), dia: DIA.into(), tentativa: "outra".into(), refazer: tentada(&j.reg) };
             j.reg = j.reg.com(&a).unwrap();
         });
     }
@@ -843,8 +860,9 @@ fn o1_a4_sinal_de_vida_nao_reabilita_estado_antigo() {
         j.r.toques += 1; // a conta só fica "parada" depois do limite do silêncio
         j.avancar(250);
         j.passo();
+        let vista = j.torre.sessao().unwrap().clone();
         j.avancar(61_000);
-        assert_eq!(pedir(j, ENTRAR), Err("o jogo parou de mandar o estado"));
+        assert_eq!(j.torre.pedir(ENTRAR, &vista, &j.r, &j.reg), Err("o jogo parou de mandar o estado"));
     });
     assert!(j.log.is_empty(), "{:?}", j.log);
 }
@@ -873,8 +891,10 @@ fn o1_m1_toque_entre_a_saida_e_o_passo_seguinte() {
     j.pagina().toques += 2;
     j.rodar(1_000);
     j.centro();
+    j.rodar(50_000);
+    assert!(j.log.is_empty(), "p_b3: espera um minuto sem toque: {:?}", j.log);
     j.rodar(20_000);
-    assert_eq!(j.log, ["recarga rota-1"]);
+    assert_eq!(j.log, ["curar", "recarga rota-1"], "a vida lida já tinha mais de 2 min");
 }
 
 #[test]
@@ -1024,7 +1044,9 @@ fn o2_m1_documento_novo_apos_a_saida_nao_herda_a_volta() {
 
 #[test]
 fn disco_que_falha_impede_o_sim() {
-    let j = sem_sim("disco", |j| j.disco_falha = true);
+    let j = sem_sim("disco parado desde o começo", |j| j.disco_falha = true);
+    assert_eq!(j.log, ["abrir", "fechar", "ensaio"], "p_b5: nem sai da hunt");
+    let j = sem_sim("disco parou depois do ensaio", |j| j.depois = quando("IrAoCentro", |j| j.disco_falha = true));
     assert_eq!(j.conta("marca"), 1);
 }
 
@@ -1058,7 +1080,7 @@ fn falha_no_centro_fecha_a_propria_janela_e_volta() {
         }
     }));
     j.rodar(120_000);
-    assert_eq!(j.log, ["abrir", "fechar", "centro", "abrir", "fechar", "recarga rota-1"]);
+    assert_eq!(j.log, ["abrir", "fechar", "ensaio", "centro", "abrir", "fechar", "recarga rota-1"]);
 }
 
 #[test]
@@ -1101,9 +1123,15 @@ fn caixa_certa_mas_tela_ou_estado_mudou() {
 #[test]
 fn sim_exige_leitura_do_ultimo_segundo() {
     let mut j = Jogo::novo();
-    j.antes = quando("ApertarSim", |j| j.pagina().em -= 1_001);
-    j.rodar(120_000);
-    assert_eq!((j.recusas.as_slice(), j.sim()), (["o jogo mudou desde a decisão"].as_slice(), 1));
+    while j.conta("marca") == 0 {
+        j.rodar(250);
+    }
+    j.avancar(1); // leitura depois da marca…
+    j.r.agora += 1_001; // …que já envelheceu
+    j.r.ultimo_estado_em = j.r.agora;
+    assert!(j.torre.passo(Some(&j.r), &j.reg).is_none());
+    j.avancar(1);
+    assert!(j.torre.passo(Some(&j.r), &j.reg).unwrap().acao().gasta());
 }
 
 #[test]
@@ -1140,5 +1168,250 @@ fn janela_que_sobra_na_subida_so_fecha_se_ninguem_mexeu() {
         });
         j.rodar(120_000);
         assert_eq!((j.sim(), j.conta("fechar")), (1, espera), "toque {toque}: {:?}", j.log);
+    }
+}
+
+// ---- Pré-revisão de 25/12 ----
+
+#[test]
+fn p_a1_versao_que_deixa_de_ser_a_homologada_para_tudo() {
+    for acao in ["AbrirTorre", "GravarEnsaio", "IrAoCentro", "SelecionarAndar", "ApertarEntrar", "GravarTentativa", "ApertarSim"] {
+        for versao in [Some("teste-2"), None] {
+            let mut j = Jogo::novo();
+            let feitas = std::rc::Rc::new(std::cell::Cell::new(0));
+            let f = feitas.clone();
+            j.antes = quando(acao, move |j| {
+                f.set(j.log.len());
+                j.pagina().versao_jogo = versao.map(str::to_owned);
+            });
+            j.rodar(HORA);
+            assert_eq!((j.sim(), j.log.len()), (0, feitas.get()), "{versao:?} em {acao}: {:?}", j.log);
+        }
+    }
+}
+
+#[test]
+fn p_a2_automatica_so_vale_para_quem_ligou() {
+    for de in [None, Some("Bia".to_owned())] {
+        let j = sem_sim("ligada por outro", |j| j.r.preferencias.entrada_de = de);
+        assert!(j.log.is_empty());
+        assert!(j.torre.aviso_entrada().contains("ligue de novo"));
+    }
+    // Bia entra na conta sem ninguém mexer na opção.
+    let j = sem_sim("Bia no lugar de Ana", |j| j.reconectar("Bia"));
+    assert!(j.log.is_empty());
+    // Maiúscula e espaço não fazem outro jogador.
+    let mut j = Jogo::novo();
+    j.r.preferencias.entrada_de = Some(" ANA ".into());
+    j.rodar(120_000);
+    assert_eq!(j.sim(), 1);
+}
+
+#[test]
+fn p_a2_botao_so_vale_para_a_sessao_da_tela() {
+    type Muda = fn(&mut Jogo);
+    let casos: [Muda; 3] = [|j| j.reconectar("Bia"), |j| j.reconectar("Ana"), |j| j.r.epoca += 1];
+    for muda in casos {
+        for pedido in [ENTRAR, Pedido::Conferir] {
+            let mut j = Jogo::novo();
+            j.pref(|p| p.entrada = false);
+            j.rodar(1_000);
+            let vista = j.torre.sessao().unwrap().clone();
+            muda(&mut j);
+            assert_eq!(j.torre.pedir(pedido, &vista, &j.r, &j.reg), Err("a conta mudou desde que você apertou"));
+            j.rodar(60_000);
+            assert!(j.log.is_empty());
+        }
+    }
+}
+
+#[test]
+fn p_m1_jogador_novo_na_mesma_conexao_nao_herda_lugar_nem_vida() {
+    let mut j = Jogo::novo();
+    j.rodar(1_000);
+    j.r.jogador_conexao = Some("Bia".into());
+    j.r.jogador_pagina = Some("Bia".into());
+    j.ligar_para("Bia");
+    j.rodar(5 * MINUTO);
+    assert!(j.log.is_empty(), "o lugar era de Ana: {:?}", j.log);
+    j.local(Local::Hunt { hunt: "rota-9".into() });
+    j.rodar(20_000);
+    assert_eq!((j.conta("curar"), j.sim()), (1, 1), "a vida também: {:?}", j.log);
+    j.centro();
+    j.rodar(20_000);
+    assert_eq!(j.log.last().unwrap(), "recarga rota-9");
+}
+
+#[test]
+fn p_m2_vida_ou_lugar_de_horas_atras_passa_pela_enfermeira() {
+    for no_centro in [false, true] {
+        let mut j = Jogo::novo();
+        j.pref(|p| p.hora = 23);
+        if no_centro {
+            j.centro();
+        }
+        j.rodar(4 * HORA + 2 * MINUTO); // o jogo fala, mas não repete a vida
+        assert_eq!((j.conta("curar"), j.sim()), (1, 1), "{:?}", j.log);
+        assert!(pos(&j, "curar") < pos(&j, "sim 30"));
+    }
+    // Vida nova não basta se o Centro foi dito há horas.
+    let mut j = Jogo::novo();
+    j.centro();
+    j.pref(|p| p.hora = 20);
+    j.rodar(HORA - 250);
+    j.curar_todos();
+    j.rodar(MINUTO);
+    assert_eq!((j.conta("curar"), j.sim()), (1, 1), "{:?}", j.log);
+}
+
+#[test]
+fn p_m2_vida_que_envelhece_com_a_caixa_aberta_para() {
+    mudando("vida velha", "ApertarSim", |j| {
+        let em = j.r.agora - 120_001;
+        j.r.equipe.as_mut().unwrap().membros[1].hp_em = em;
+    });
+}
+
+#[test]
+fn p_m3_duas_maquinas_da_mesma_conta_nao_se_confundem() {
+    let (mut a, mut b) = (Jogo::novo(), Jogo::novo());
+    // Mesmos retratos no mesmo milissegundo; a marca das duas sai antes de o disco responder.
+    for j in [&mut a, &mut b] {
+        j.depois = quando("GravarEnsaio", |j| j.disco_falha = true);
+    }
+    let marca = |j: &Jogo| j.ordens.iter().find(|o| matches!(o.acao, Acao::GravarTentativa { .. })).map(|o| o.acao.clone());
+    while marca(&a).is_none() || marca(&b).is_none() {
+        a.avancar(250);
+        b.avancar(250);
+        let (x, y) = (a.torre.passo(Some(&a.r), &a.reg), b.torre.passo(Some(&b.r), &b.reg));
+        assert_eq!(x.is_some(), y.is_some());
+        let (Some(x), Some(y)) = (x, y) else { continue };
+        assert_ne!(x, y, "a intenção de uma não é a da outra");
+        for (j, i) in [(&mut a, x), (&mut b, y)] {
+            j.avancar(1);
+            let o = j.torre.autorizar(i, &j.r, &j.reg).unwrap();
+            let acao = o.acao.clone();
+            j.executar(&o);
+            j.ordens.push(o);
+            if let Some(mut f) = j.depois.take() {
+                f(j, &acao);
+                j.depois = Some(f);
+            }
+        }
+    }
+    let disco = a.reg.com(&marca(&a).unwrap()).unwrap();
+    assert!(disco.com(&marca(&b).unwrap()).is_err());
+    (a.reg, b.reg) = (disco.clone(), disco);
+    a.rodar(60_000);
+    b.rodar(60_000);
+    assert_eq!((a.sim(), b.sim()), (1, 0), "{:?} {:?}", a.log, b.log);
+}
+
+#[test]
+fn p_m4_apesar_da_duvida_so_vale_para_a_tentativa_vista() {
+    let refazer = |id: &str| Pedido::Entrar { apesar_de: Some(id.into()) };
+    let gravar = |id: &str, refazer| Acao::GravarTentativa { jogador: "ana".into(), dia: DIA.into(), tentativa: id.into(), refazer };
+    // Sem marca nenhuma, não há dúvida a passar por cima.
+    let mut j = Jogo::novo();
+    assert_eq!(pedir(&mut j, refazer("t1")), Err("a tentativa que você viu não é mais a do dia"));
+    // A marca é outra: a pessoa não viu essa.
+    j.reg = j.reg.com(&gravar("t2", None)).unwrap();
+    assert!(pedir(&mut j, refazer("t1")).is_err());
+    assert!(j.reg.com(&gravar("t3", Some("t1".into()))).is_err(), "nem na gravação");
+    // Outra conta tenta no meio do pedido.
+    for acao in ["ApertarEntrar", "GravarTentativa", "ApertarSim"] {
+        let mut j = Jogo::novo();
+        j.reg = j.reg.com(&gravar("t1", None)).unwrap();
+        j.antes = quando(acao, |j| {
+            let a = Acao::GravarTentativa { jogador: "ana".into(), dia: DIA.into(), tentativa: "t2".into(), refazer: tentada(&j.reg) };
+            j.reg = j.reg.com(&a).unwrap();
+        });
+        pedir(&mut j, refazer("t1")).unwrap();
+        j.rodar(60_000);
+        assert_eq!(j.sim(), 0, "{acao}: {:?}", j.log);
+        assert_eq!(j.reg.consultar("ana", DIA), Situacao::Tentada("t2"));
+    }
+}
+
+#[test]
+fn p_m5_preco_fora_da_tabela_homologada_nao_e_pago() {
+    let mut j = Jogo::novo();
+    (j.custo_por_dez, j.tokens) = (1_000, 100_000);
+    j.rodar(5 * MINUTO);
+    assert_eq!(j.log, ["abrir", "fechar"]);
+    // Um só andar diferente, mesmo que não seja o escolhido, já é outra tabela.
+    let mut j = Jogo::novo();
+    j.depois = quando("AbrirTorre", |j| j.pagina().janela.as_mut().unwrap().andares[6].custo = Some(11));
+    j.rodar(5 * MINUTO);
+    assert_eq!(j.log, ["abrir", "fechar"]);
+    // Mais barato também não foi conferido.
+    let mut j = Jogo::novo();
+    j.torre = Torre::com_versoes(0, &[Homologacao { precos: &[(10, 2), (20, 4), (30, 6)], ..HOMOLOGADA }]);
+    j.rodar(5 * MINUTO);
+    assert_eq!(j.sim(), 0);
+}
+
+#[test]
+fn p_b1_entrada_nao_comeca_perto_das_18h() {
+    for (falta, espera) in [(5 * MINUTO, false), (1_000, false), (6 * MINUTO, true)] {
+        let mut j = Jogo::em(INICIO - HORA - falta);
+        j.pref(|p| p.entrada = false);
+        assert_eq!(pedir(&mut j, ENTRAR).is_ok(), espera, "faltando {falta} ms");
+        j.rodar(20_000);
+        assert_eq!(j.sim(), usize::from(espera));
+        assert!(pedir(&mut Jogo::em(INICIO - HORA - falta), Pedido::Conferir).is_ok());
+    }
+}
+
+#[test]
+fn p_b2_cura_que_nunca_confirma_desiste_na_quinta_vez() {
+    let mut j = Jogo::novo();
+    j.hp(12, Some(40.0));
+    j.cura_funciona = false;
+    j.depois = Some(Box::new(|j, a| {
+        if matches!(a, Acao::RecarregarNaHunt { .. }) {
+            j.local(Local::Hunt { hunt: "rota-1".into() });
+        }
+    }));
+    j.rodar(20 * HORA);
+    assert_eq!((j.conta("centro"), j.conta("recarga")), (5, 5));
+    j.pref(|_| ()); // mexer em opção não zera o limite
+    j.rodar(HORA);
+    assert_eq!(j.conta("centro"), 5);
+    j.rodar(3 * HORA);
+    assert!(j.conta("centro") > 5, "dia novo, limite novo");
+}
+
+#[test]
+fn p_b7_usada_com_o_disco_parado_abre_a_janela_uma_vez() {
+    let mut j = Jogo::novo();
+    j.estado = Some(EstadoEntrada::Usada);
+    j.disco_falha = true;
+    j.rodar(12 * HORA);
+    assert_eq!(j.conta("abrir"), 1);
+    assert!(j.conta("feita") > 1, "continua tentando gravar");
+}
+
+#[test]
+fn p_b8_subida_que_atravessa_as_18h_nao_marca_o_dia_novo() {
+    type Pisca = fn(&mut Jogo);
+    let casos: [(&str, Pisca); 3] = [
+        ("outro lugar", |j| j.local(Local::Outro)),
+        ("centro por um instante, mesma subida", |j| j.centro()),
+        ("outro lugar depois de reconectar", |j| {
+            j.reconectar("Ana");
+            j.local(Local::Outro);
+        }),
+    ];
+    for (nome, pisca) in casos {
+        let mut j = Jogo::em(INICIO - HORA - MINUTO);
+        j.pref(|p| p.entrada = false);
+        j.na_torre(3);
+        j.rodar(2 * MINUTO);
+        pisca(&mut j);
+        j.rodar(1_000);
+        j.na_torre(4);
+        j.rodar(MINUTO);
+        assert_eq!(j.reg.consultar("ana", DIA), Situacao::Livre, "{nome}");
     }
 }

@@ -90,7 +90,7 @@ fn g2_n5_bloqueio_antes_do_envio_nao_consome() {
 fn d3_o1_m3_leitura_de_ana_nao_fala_de_bia() {
     let mut j = jogo(DEZESSEIS - MINUTO);
     j.rodar(1_000);
-    j.torre.pedir(Pedido::Conferir, &j.r, &j.reg).unwrap();
+    j.pedir(Pedido::Conferir).unwrap();
     j.antes = quando("FecharTorre", |j| {
         j.fechar();
         j.reconectar("Bia");
@@ -139,7 +139,7 @@ fn quem_ja_fez_esta_subindo_ou_sem_tokens_nao_recebe() {
         let mut j = jogo(DEZESSEIS - 30_000);
         j.tokens = tokens;
         j.rodar(1_000);
-        j.torre.pedir(Pedido::Conferir, &j.r, &j.reg).unwrap();
+        j.pedir(Pedido::Conferir).unwrap();
         j.rodar(MINUTO);
         assert_eq!(j.conta("lembrar ana true"), espera, "{:?}", j.log);
         assert_eq!(j.conta("lembrar"), espera);
@@ -154,7 +154,7 @@ fn g2_n2_conferencia_de_ontem_nao_fala_de_hoje() {
         j.estado = Some(estado);
         entregar(&mut j);
         j.rodar(1_000);
-        j.torre.pedir(Pedido::Conferir, &j.r, &j.reg).unwrap();
+        j.pedir(Pedido::Conferir).unwrap();
         j.rodar(2 * MINUTO);
         j.log.clear();
         j.rodar(20 * MINUTO);

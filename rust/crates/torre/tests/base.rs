@@ -108,21 +108,21 @@ fn hunt_e_membro_repetido_invalidos() {
 
 #[test]
 fn registro_por_jogador_sobrevive_ao_disco() {
-    let tentar = |j: &str, id: &str, refazer| Acao::GravarTentativa {
+    let tentar = |j: &str, id: &str, refazer: Option<&str>| Acao::GravarTentativa {
         jogador: j.into(),
         dia: DIA.into(),
         tentativa: id.into(),
-        refazer,
+        refazer: refazer.map(str::to_owned),
     };
-    let r = Registro::default().com(&tentar("ana", "t1", false)).unwrap();
+    let r = Registro::default().com(&tentar("ana", "t1", None)).unwrap();
     let r = Registro::ler(r.para_json().as_ref(), None);
     assert_eq!(r.consultar("ana", DIA), Situacao::Tentada("t1"));
     assert_eq!(r.consultar("bia", DIA), Situacao::Livre);
-    assert!(r.com(&tentar("ana", "t2", false)).is_err());
-    assert_eq!(r.com(&tentar("ana", "t2", true)).unwrap().consultar("ana", DIA), Situacao::Tentada("t2"));
+    assert!(r.com(&tentar("ana", "t2", None)).is_err());
+    assert_eq!(r.com(&tentar("ana", "t2", Some("t1"))).unwrap().consultar("ana", DIA), Situacao::Tentada("t2"));
     let feita = r.com(&Acao::GravarFeita { jogador: "ana".into(), dia: DIA.into() }).unwrap();
     assert_eq!(feita.consultar("ana", DIA), Situacao::Feita);
-    assert!(feita.com(&tentar("ana", "t3", true)).is_err(), "feita nunca volta atrás");
+    assert!(feita.com(&tentar("ana", "t3", Some("t1"))).is_err(), "feita nunca volta atrás");
     assert!(r.com(&Acao::IrAoCentro).is_err());
 }
 
@@ -139,7 +139,7 @@ fn registro_ilegivel_ou_antigo_e_duvida() {
     let r = Registro::ler(None, Some(&antigo));
     assert_eq!(r.consultar("ana", DIA), Situacao::Desconhecida);
     assert_eq!(r.consultar("ana", "2026-12-06"), Situacao::Livre);
-    let a = Acao::GravarTentativa { jogador: "ana".into(), dia: DIA.into(), tentativa: "t".into(), refazer: true };
+    let a = Acao::GravarTentativa { jogador: "ana".into(), dia: DIA.into(), tentativa: "t".into(), refazer: None };
     assert!(r.com(&a).is_err(), "nem com a pessoa insistindo");
     assert_eq!(Registro::ler(None, Some(&json!("x"))).consultar("ana", DIA), Situacao::Desconhecida);
 }
@@ -156,11 +156,24 @@ fn registro_guarda_so_os_dias_recentes() {
 
 /// Deixa uma intenção viva de `AbrirTorre` na mão.
 fn proposta() -> (Torre, Retrato, Registro, torre::intencao::Intencao) {
-    let (mut t, r, reg) = (Torre::nova(0), retrato(INICIO), Registro::default());
-    t.pedir(Pedido::Conferir, &r, &reg).unwrap();
+    let (mut t, mut r, reg) = (Torre::nova(0), retrato(INICIO), Registro::default());
+    conferir(&mut t, &r, &reg);
     let i = t.passo(Some(&r), &reg).unwrap();
     assert_eq!(i.acao(), &Acao::AbrirTorre);
+    // Quem recebe já tem na mão uma leitura nova, igual à anterior.
+    reler(&mut r, 1);
     (t, r, reg, i)
+}
+
+fn conferir(t: &mut Torre, r: &Retrato, reg: &Registro) {
+    assert!(t.passo(Some(r), reg).is_none());
+    let vista = t.sessao().unwrap().clone();
+    t.pedir(Pedido::Conferir, &vista, r, reg).unwrap();
+}
+
+fn reler(r: &mut Retrato, ms: u64) {
+    r.agora += ms;
+    r.pagina.as_mut().unwrap().em = r.agora;
 }
 
 #[test]
@@ -192,7 +205,7 @@ fn intencao_antiga_nao_vale_depois_de_outra_nem_em_outra_conta() {
     // Conta recriada no mesmo número: a intenção da anterior não serve.
     let (_, r, reg, da_velha) = proposta();
     let mut recriada = Torre::nova(0);
-    recriada.pedir(Pedido::Conferir, &r, &reg).unwrap();
+    conferir(&mut recriada, &r, &reg);
     assert!(recriada.autorizar(da_velha, &r, &reg).is_err());
 }
 
@@ -248,11 +261,51 @@ fn relogio_que_volta_invalida_mesmo_com_o_resto_coerente() {
 
 #[test]
 fn intencao_de_outra_maquina_nao_serve_nem_com_a_mesma_acao() {
-    let (_, mut r, reg, alheia) = proposta();
+    let (_, r, reg, alheia) = proposta();
     let mut t = Torre::nova(0);
-    r.agora += 250;
-    t.pedir(Pedido::Conferir, &r, &reg).unwrap();
+    conferir(&mut t, &r, &reg);
     let minha = t.passo(Some(&r), &reg).unwrap();
     assert_eq!(minha.acao(), alheia.acao());
     assert_eq!(t.autorizar(alheia, &r, &reg), Err("intenção de outra decisão"));
+}
+
+#[test]
+fn p_b4_o_mesmo_retrato_nao_propoe_e_autoriza() {
+    let (mut t, mut r, reg) = (Torre::nova(0), retrato(INICIO), Registro::default());
+    conferir(&mut t, &r, &reg);
+    let i = t.passo(Some(&r), &reg).unwrap();
+    assert_eq!(t.autorizar(i, &r, &reg), Err("a página não foi lida de novo"));
+    // O relógio andar sem nova leitura da página também não basta.
+    r.agora += 2_001;
+    r.pagina.as_mut().unwrap().em = r.agora;
+    let i = t.passo(Some(&r), &reg).unwrap();
+    r.agora += 1;
+    assert_eq!(t.autorizar(i, &r, &reg), Err("a página não foi lida de novo"));
+}
+
+#[test]
+fn p_b6_dias_no_futuro_nao_apagam_a_marca_de_agora() {
+    let mut r = Registro::default();
+    for d in 1..=7 {
+        r = r.com(&Acao::GravarFeita { jogador: "ana".into(), dia: format!("2027-01-0{d}") }).unwrap();
+    }
+    let a = Acao::GravarTentativa { jogador: "ana".into(), dia: DIA.into(), tentativa: "t".into(), refazer: None };
+    assert_eq!(r.com(&a).unwrap().consultar("ana", DIA), Situacao::Tentada("t"));
+}
+
+#[test]
+fn ensaio_nao_marca_nem_apaga_nada() {
+    let ensaio = Acao::GravarEnsaio { jogador: "ana".into(), dia: DIA.into(), tentativa: "e".into() };
+    let r = Registro::default().com(&ensaio).unwrap();
+    let r = Registro::ler(r.para_json().as_ref(), None);
+    assert_eq!(r.consultar("ana", DIA), Situacao::Livre);
+    // Com a data sem dono da 1.x, o ensaio não vira permissão.
+    let r = Registro::ler(r.para_json().as_ref(), Some(&json!([DIA])));
+    assert_eq!(r.consultar("ana", DIA), Situacao::Desconhecida);
+    for a in [
+        Acao::GravarFeita { jogador: "ana".into(), dia: DIA.into() },
+        Acao::GravarTentativa { jogador: "ana".into(), dia: DIA.into(), tentativa: "t".into(), refazer: None },
+    ] {
+        assert!(Registro::default().com(&a).unwrap().com(&ensaio).is_err());
+    }
 }

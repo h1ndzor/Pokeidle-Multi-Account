@@ -3,12 +3,15 @@
 use crate::registro::Registro;
 use crate::relogio::Ms;
 use crate::retrato::{normalizar_jogador, Confirmacao, Equipe, EscolhaPendente, Local, Membro, Modal, Pagina, Recompensa, Retrato};
-use crate::Motivo;
+use crate::{Homologacao, Motivo};
 
 /// Silêncio de estado maior que isso: o que se sabia deixa de valer.
 pub const SILENCIO: Ms = 60_000;
 /// Leitura da página mais velha que isso não serve para agir.
 pub const PAGINA_FRESCA: Ms = 2_000;
+/// Vida ou lugar dito há mais que isso não basta para gastar nem para dispensar
+/// a enfermeira.
+pub const PROVA_FRESCA: Ms = 120_000;
 
 /// Qualquer campo diferente é outra sessão, e nada da anterior continua.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,7 +110,8 @@ impl Vigia {
         if let Some(velha) = &self.sessao {
             let mesma_conexao = velha.conexao == nova.conexao;
             if velha.epoca != nova.epoca
-                || (mesma_conexao && (velha.view, velha.documento) != (nova.view, nova.documento))
+                || (mesma_conexao
+                    && (velha.view, velha.documento, &velha.jogador) != (nova.view, nova.documento, &nova.jogador))
             {
                 self.barreira = r.agora;
             }
@@ -140,7 +144,7 @@ pub(crate) struct Ctx<'a> {
     pub jogador: &'a str,
     pub barreira: Ms,
     pub parada_desde: Ms,
-    pub versoes: &'a [String],
+    pub homologadas: &'a [Homologacao],
 }
 
 impl Ctx<'_> {
@@ -154,6 +158,14 @@ impl Ctx<'_> {
 
     pub fn local(&self) -> Option<(&Local, Ms)> {
         self.r.local.as_ref().filter(|l| self.provado(l.em)).map(|l| (&l.valor, l.em))
+    }
+
+    pub fn recente(&self, em: Ms) -> bool {
+        self.agora().saturating_sub(em) <= PROVA_FRESCA
+    }
+
+    pub fn homologada(&self, p: &Pagina) -> Option<&Homologacao> {
+        self.homologadas.iter().find(|h| Some(h.versao) == p.versao_jogo.as_deref())
     }
 
     pub fn no_centro(&self) -> bool {
@@ -177,9 +189,9 @@ impl Ctx<'_> {
         .then_some(membros.as_slice())
     }
 
-    /// Todos de vida cheia, com a prova de cada um dita depois de `desde`.
+    /// Todos de vida cheia, com a prova de cada um recente e dita depois de `desde`.
     pub fn equipe_inteira(&self, desde: Ms) -> bool {
-        self.equipe().is_some_and(|e| e.iter().all(|m| m.hp == m.hp_max && m.hp_em > desde))
+        self.equipe().is_some_and(|e| e.iter().all(|m| m.hp == m.hp_max && m.hp_em > desde && self.recente(m.hp_em)))
     }
 
     /// Página do jogo, na rota certa e lida agora há pouco.

@@ -14,8 +14,11 @@ pub enum Acao {
     Curar,
     SelecionarAndar { janela: u64, alvo: u32 },
     ApertarEntrar { janela: u64, alvo: u32, custo: u64, saldo: u64 },
+    /// Disco: prova que a gravação funciona antes de a conta sair da hunt.
+    GravarEnsaio { jogador: String, dia: String, tentativa: String },
     /// Disco. A máquina só segue quando vê a própria marca no `Registro`.
-    GravarTentativa { jogador: String, dia: String, tentativa: String, refazer: bool },
+    /// `refazer`: a tentativa sem resposta que a pessoa viu e mandou repetir.
+    GravarTentativa { jogador: String, dia: String, tentativa: String, refazer: Option<String> },
     /// A única que gasta Boss Tokens.
     ApertarSim { janela: u64, caixa: u64, alvo: u32, custo: u64, saldo: u64, textos: Vec<String>, tentativa: String },
     /// Disco: o jogo mostrou que a entrada do dia foi usada.
@@ -39,7 +42,7 @@ impl Acao {
     pub fn mexe_no_jogo(&self) -> bool {
         !matches!(
             self,
-            Acao::GravarTentativa { .. } | Acao::GravarFeita { .. } | Acao::Lembrar { .. } | Acao::AvaliarAndar { .. }
+            Acao::GravarEnsaio { .. } | Acao::GravarTentativa { .. } | Acao::GravarFeita { .. } | Acao::Lembrar { .. } | Acao::AvaliarAndar { .. }
         )
     }
 }
@@ -50,6 +53,8 @@ pub struct Intencao {
     pub(crate) id: u64,
     pub(crate) sessao: Sessao,
     pub(crate) toques: (u64, Option<u64>),
+    /// Hora da leitura da página em que a proposta se baseou.
+    pub(crate) pagina_em: Option<Ms>,
     pub(crate) expira_em: Ms,
     pub(crate) acao: Acao,
 }
@@ -66,6 +71,7 @@ impl Intencao {
             id: self.id,
             sessao: self.sessao.clone(),
             toques: self.toques,
+            pagina_em: self.pagina_em,
             expira_em: self.expira_em,
             acao: self.acao.clone(),
         }

@@ -15,6 +15,11 @@ pub fn desde_renovacao(t: Ms) -> Ms {
     (t % DIA + DIA - RENOVACAO) % DIA
 }
 
+/// Quanto falta para a próxima renovação.
+pub fn ate_renovacao(t: Ms) -> Ms {
+    DIA - desde_renovacao(t)
+}
+
 /// `AAAA-MM-DD` do dia da Torre.
 pub fn dia_da_torre(t: Ms) -> String {
     // Dias civis a partir da época (algoritmo de Howard Hinnant).

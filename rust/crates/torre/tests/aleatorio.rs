@@ -19,7 +19,7 @@ impl Sorte {
 }
 
 fn baguncar(j: &mut Jogo, s: &mut Sorte) {
-    match s.ate(34) {
+    match s.ate(37) {
         0 => j.r.bloqueado = !j.r.bloqueado,
         1 => j.r.epoca += 1,
         2 => j.r.conectado = false,
@@ -67,6 +67,8 @@ fn baguncar(j: &mut Jogo, s: &mut Sorte) {
         30 => j.estado = [Some(EstadoEntrada::Livre), Some(EstadoEntrada::Usada), None][s.ate(3) as usize],
         31 => j.disco_falha = !j.disco_falha,
         32 => j.entra = !j.entra,
+        33 => j.pagina().versao_jogo = [Some(VERSAO.into()), Some(VERSAO.into()), Some("teste-2".into()), None][s.ate(4) as usize].clone(),
+        34 | 35 => j.ligar_para(["Ana", "Bia"][s.ate(2) as usize]),
         _ => j.ativo(11 + s.ate(2)),
     }
 }
@@ -91,10 +93,12 @@ fn julgar(j: &Jogo, a: &Acao) {
     let dia = dia_da_torre(r.agora);
     assert_eq!(j.reg.consultar(&nome, &dia), Situacao::Tentada(tentativa), "marca antes do gasto");
     assert!(r.preferencias.entrada && na_janela(r.agora, r.preferencias.hora) && !r.ampliada);
+    assert_eq!(r.preferencias.entrada_de.as_ref().unwrap().to_lowercase(), nome, "quem ligou é quem paga");
+    assert_eq!((p.versao_jogo.as_deref(), *custo), (Some(VERSAO), u64::from(*alvo) / 10));
     assert!(*alvo <= r.preferencias.alvo && custo <= saldo && *custo > 0);
     assert!(matches!(r.local.as_ref().unwrap().valor, Local::Centro));
     let e = r.equipe.as_ref().unwrap();
-    assert!(e.membros.iter().all(|m| m.hp == Some(100.0) && r.agora - m.hp_em < 10 * MINUTO));
+    assert!(e.membros.iter().all(|m| m.hp == Some(100.0) && r.agora - m.hp_em <= 2 * MINUTO));
     let w = p.janela.as_ref().unwrap();
     assert_eq!((w.id, w.saldo, w.estado), (*janela, Some(*saldo), Some(EstadoEntrada::Livre)));
     let on: Vec<_> = w.andares.iter().filter(|x| x.selecionado).collect();
@@ -124,6 +128,7 @@ fn roteiros_sorteados_nunca_quebram_as_regras() {
             }
             let antes = j.ordens.len();
             let Some(i) = j.torre.passo(Some(&j.r), &j.reg) else { continue };
+            j.avancar(1);
             if s.ate(calma) == 0 {
                 baguncar(&mut j, &mut s);
             }

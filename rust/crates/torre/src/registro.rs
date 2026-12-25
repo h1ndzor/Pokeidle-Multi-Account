@@ -11,6 +11,8 @@ const DIAS_GUARDADOS: usize = 7;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Marca {
+    /// Só prova que o disco grava; para todo o resto, o dia continua livre.
+    Ensaiada(String),
     /// Gravada antes do "Sim"; vale mesmo que a resposta se perca.
     Tentada(String),
     Feita,
@@ -41,8 +43,13 @@ fn ler_marca(v: &Value) -> Option<Marca> {
     match v {
         Value::String(s) if s == "feita" => Some(Marca::Feita),
         Value::Object(m) if m.len() == 1 => {
-            let id = m.get("tentada")?.as_str().filter(|s| !s.is_empty())?;
-            Some(Marca::Tentada(id.to_owned()))
+            let (chave, id) = m.iter().next()?;
+            let id = id.as_str().filter(|s| !s.is_empty())?.to_owned();
+            match chave.as_str() {
+                "tentada" => Some(Marca::Tentada(id)),
+                "ensaiada" => Some(Marca::Ensaiada(id)),
+                _ => None,
+            }
         }
         _ => None,
     }
@@ -99,6 +106,7 @@ impl Registro {
                     let v = match m {
                         Marca::Feita => json!("feita"),
                         Marca::Tentada(id) => json!({ "tentada": id }),
+                        Marca::Ensaiada(id) => json!({ "ensaiada": id }),
                     };
                     (j.clone(), v)
                 })
@@ -115,22 +123,32 @@ impl Registro {
         match self.dias.get(dia).and_then(|js| js.get(jogador)) {
             Some(Marca::Feita) => Situacao::Feita,
             Some(Marca::Tentada(id)) => Situacao::Tentada(id),
-            None if self.sem_dono.contains(dia) => Situacao::Desconhecida,
-            None => Situacao::Livre,
+            Some(Marca::Ensaiada(_)) | None if self.sem_dono.contains(dia) => Situacao::Desconhecida,
+            Some(Marca::Ensaiada(_)) | None => Situacao::Livre,
         }
+    }
+
+    pub(crate) fn ensaiou(&self, jogador: &str, dia: &str, tentativa: &str) -> bool {
+        matches!(self.dias.get(dia).and_then(|js| js.get(jogador)), Some(Marca::Ensaiada(id)) if id == tentativa)
     }
 
     /// O registro com a marca pedida. Não toca no disco.
     pub fn com(&self, acao: &Acao) -> Result<Self, Motivo> {
         let (jogador, dia, marca) = match acao {
             Acao::GravarTentativa { jogador, dia, tentativa, refazer } => {
-                match self.consultar(jogador, dia) {
-                    Situacao::Livre => {}
-                    Situacao::Tentada(_) if *refazer => {}
-                    Situacao::Desconhecida => return Err("registro da Torre em dúvida"),
+                match (self.consultar(jogador, dia), refazer) {
+                    (Situacao::Livre, None) => {}
+                    (Situacao::Tentada(atual), Some(vista)) if atual == vista => {}
+                    (Situacao::Desconhecida, _) => return Err("registro da Torre em dúvida"),
                     _ => return Err("entrada já tentada hoje"),
                 }
                 (jogador, dia, Marca::Tentada(tentativa.clone()))
+            }
+            Acao::GravarEnsaio { jogador, dia, tentativa } => {
+                if self.consultar(jogador, dia) != Situacao::Livre {
+                    return Err("o dia não está livre");
+                }
+                (jogador, dia, Marca::Ensaiada(tentativa.clone()))
             }
             Acao::GravarFeita { jogador, dia } => (jogador, dia, Marca::Feita),
             _ => return Err("ação que não é de registro"),
@@ -144,7 +162,9 @@ impl Registro {
         let mut novo = self.clone();
         novo.dias.entry(dia.clone()).or_default().insert(jogador.clone(), marca);
         while novo.dias.len() > DIAS_GUARDADOS {
-            novo.dias.pop_first();
+            // Datas futuras (relógio que esteve errado) não expulsam a de agora.
+            let Some(velho) = novo.dias.keys().find(|d| *d != dia).cloned() else { break };
+            novo.dias.remove(&velho);
         }
         Ok(novo)
     }

@@ -5,9 +5,12 @@
 use torre::intencao::{Acao, Ordem};
 use torre::registro::Registro;
 use torre::retrato::*;
-use torre::{Fase, Torre};
+use torre::{Fase, Homologacao, Pedido, Torre};
 
 pub const VERSAO: &str = "teste-1";
+/// Um Boss Token a cada dez andares.
+pub const HOMOLOGADA: Homologacao =
+    Homologacao { versao: VERSAO, precos: &[(10, 1), (20, 2), (30, 3), (40, 4), (50, 5), (60, 6), (100, 10)] };
 /// 05/12/2026 22:00 UTC = 19h de Brasília.
 pub const INICIO: u64 = 1_796_508_000_000;
 pub const DIA: &str = "2026-12-05";
@@ -62,6 +65,7 @@ pub fn retrato(agora: u64) -> Retrato {
         preferencias: Preferencias {
             revisao: 1,
             entrada: true,
+            entrada_de: Some("Ana".into()),
             alvo: 30,
             hora: 18,
             troca: false,
@@ -132,7 +136,7 @@ impl Jogo {
     pub fn em(agora: u64) -> Self {
         Self {
             r: retrato(agora),
-            torre: Torre::com_versoes(0, &[VERSAO]),
+            torre: Torre::com_versoes(0, &[HOMOLOGADA]),
             reg: Registro::default(),
             log: vec![],
             ordens: vec![],
@@ -308,6 +312,14 @@ impl Jogo {
                     }
                 }
             }
+            Acao::GravarEnsaio { .. } => {
+                self.log.push("ensaio".into());
+                if !self.disco_falha {
+                    if let Ok(novo) = self.reg.com(&o.acao) {
+                        self.reg = novo;
+                    }
+                }
+            }
             Acao::ApertarSim { alvo, custo, .. } => {
                 self.log.push(format!("sim {alvo}"));
                 self.pagina().confirmacao = Some(Confirmacao::Nenhuma);
@@ -353,6 +365,7 @@ impl Jogo {
     pub fn passo(&mut self) {
         let Some(i) = self.torre.passo(Some(&self.r), &self.reg) else { return };
         let acao = i.acao().clone();
+        self.avancar(1); // a autorização usa outra leitura
         if let Some(mut f) = self.antes.take() {
             f(self, &acao);
             if self.antes.is_none() {
@@ -372,6 +385,21 @@ impl Jogo {
             }
             Err(m) => self.recusas.push(m),
         }
+    }
+
+    /// A pessoa aperta o botão da tela, desenhada com a sessão de agora.
+    pub fn pedir(&mut self, p: Pedido) -> Result<(), &'static str> {
+        self.torre.passo(Some(&self.r), &self.reg);
+        let vista = self.torre.sessao().ok_or("conta sem sessão")?.clone();
+        self.torre.pedir(p, &vista, &self.r, &self.reg)
+    }
+
+    /// Outra pessoa liga a automática para ela mesma.
+    pub fn ligar_para(&mut self, jogador: &str) {
+        self.pref(|p| {
+            p.entrada = true;
+            p.entrada_de = Some(jogador.into());
+        });
     }
 
     pub fn rodar(&mut self, ms: u64) {

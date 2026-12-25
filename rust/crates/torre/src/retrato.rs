@@ -12,6 +12,8 @@ use serde::Deserialize;
 /// Andares que o jogo oferece como alvo.
 pub const ALVOS: [u32; 7] = [10, 20, 30, 40, 50, 60, 100];
 const MAIOR_SEGURO: u64 = 9_007_199_254_740_991;
+/// Ano 2100. Os números de ordem partem da hora: hora absurda não entra.
+const RELOGIO_MAX: Ms = 4_102_444_800_000;
 
 /// Valor com a hora em que o JOGO o disse (não a hora em que foi relido).
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -62,6 +64,9 @@ pub struct Preferencias {
     /// Aumenta a cada mudança, inclusive desligar e religar.
     pub revisao: u64,
     pub entrada: bool,
+    /// Jogador que estava na conta quando a pessoa ligou a entrada automática.
+    /// Ela gasta Boss Tokens, então não vale para mais ninguém.
+    pub entrada_de: Option<String>,
     pub alvo: u32,
     pub hora: u8,
     pub troca: bool,
@@ -313,7 +318,7 @@ impl Retrato {
         if p.hora > 23 || p.hora_lembrete > 23 || !ALVOS.contains(&p.alvo) {
             return Err("preferências inválidas");
         }
-        if self.agora > MAIOR_SEGURO {
+        if self.agora > RELOGIO_MAX {
             return Err("relógio impossível");
         }
         let horas = [

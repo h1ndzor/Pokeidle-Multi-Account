@@ -13,7 +13,8 @@ mod torre;
 mod troca;
 
 pub use entrada::{Consulta, Fase, Pedido};
-pub use torre::{Torre, VERSOES_HOMOLOGADAS};
+pub use sessao::Sessao;
+pub use torre::{Homologacao, Torre, VERSOES_HOMOLOGADAS};
 pub use troca::escolher_troca;
 
 /// Texto curto, em português, do porquê de não agir.

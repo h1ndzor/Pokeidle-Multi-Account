@@ -6,9 +6,11 @@
 
 use crate::intencao::Acao;
 use crate::registro::Situacao;
-use crate::relogio::{dia_da_torre, na_janela, Ms, HORA, MINUTO};
+use crate::relogio::{ate_renovacao, dia_da_torre, na_janela, Ms, HORA, MINUTO};
 use crate::retrato::{Caixa, Confirmacao, Controle, EstadoEntrada, JanelaTorre, Local, Modal, Pagina, Recompensa, ALVOS};
+use crate::retrato::normalizar_jogador;
 use crate::sessao::{tela_limpa, toques, Ctx};
+use crate::torre::numero_novo;
 use crate::Motivo;
 use std::collections::BTreeMap;
 
@@ -20,14 +22,20 @@ const CONTA_PARADA: Ms = MINUTO;
 const SIM_FRESCO: Ms = 1_000;
 const ESPERA_FIM: Ms = 8_000;
 const VOLTA_MAX: Ms = 3 * MINUTO;
+/// Não começa tão perto das 18h: somados todos os prazos, a tentativa dura no
+/// máximo uns 3 min e meio, e a Torre tem de aparecer no dia que foi marcado.
+const FOLGA: Ms = 5 * MINUTO;
+/// Vezes por dia que a automática mexe na conta de um jogador sem conseguir entrar.
+const TENTATIVAS_POR_DIA: u32 = 5;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pedido {
     /// Só abre, lê e fecha a janela da Torre. Nunca confirma nada.
     Conferir,
-    /// GASTA Boss Tokens. `apesar_da_duvida`: a pessoa conferiu a conta e quer
-    /// tentar de novo depois de uma tentativa sem resposta.
-    Entrar { apesar_da_duvida: bool },
+    /// GASTA Boss Tokens. `apesar_de`: a tentativa sem resposta que a pessoa viu
+    /// na tela (`Situacao::Tentada`), conferiu na conta e quer repetir. Só vale
+    /// para essa: se a marca for outra, ou nenhuma, o pedido é recusado.
+    Entrar { apesar_de: Option<String> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +44,7 @@ pub enum Fase {
     Abrindo,
     Lendo,
     Fechando,
+    Ensaiando,
     IndoCentro,
     Curando,
     Selecionando,
@@ -127,7 +136,10 @@ pub(crate) struct Entrada {
     feita: Option<(String, String)>,
     feita_apos: Ms,
     consulta: Option<Consulta>,
+    ultima_subida: Option<u64>,
     proxima: BTreeMap<String, Ms>,
+    /// Por jogador: dia e quantas tentativas automáticas já mexeram na conta.
+    mexidas: BTreeMap<String, (String, u32)>,
     pub aviso: Motivo,
 }
 
@@ -183,6 +195,13 @@ fn planejar(j: &JanelaTorre, desejado: u32) -> Option<Option<Plano>> {
     )
 }
 
+fn marca_esperada(pedido: Option<&Pedido>, s: &Situacao) -> bool {
+    match (pedido, s) {
+        (Some(Pedido::Entrar { apesar_de: Some(vista) }), s) => *s == Situacao::Tentada(vista),
+        (_, s) => *s == Situacao::Livre,
+    }
+}
+
 impl Tentativa {
     fn automatica(&self) -> bool {
         self.pedido.is_none()
@@ -190,8 +209,15 @@ impl Tentativa {
     fn so_confere(&self) -> bool {
         self.pedido == Some(Pedido::Conferir)
     }
-    fn refaz(&self) -> bool {
-        self.pedido == Some(Pedido::Entrar { apesar_da_duvida: true })
+    /// A marca do dia está como esta tentativa espera antes de gravar a dela.
+    fn pode_marcar(&self, s: &Situacao) -> bool {
+        marca_esperada(self.pedido.as_ref(), s)
+    }
+    fn refaz(&self) -> Option<&String> {
+        match &self.pedido {
+            Some(Pedido::Entrar { apesar_de }) => apesar_de.as_ref(),
+            _ => None,
+        }
     }
 
     /// A janela que ESTA tentativa abriu, e nenhuma outra.
@@ -255,7 +281,9 @@ impl Default for Entrada {
             feita: None,
             feita_apos: 0,
             consulta: None,
+            ultima_subida: None,
             proxima: BTreeMap::new(),
+            mexidas: BTreeMap::new(),
             aviso: "",
         }
     }
@@ -270,15 +298,16 @@ impl Entrada {
         self.consulta.as_ref()
     }
 
-    /// Sessão invalidada: nada em andamento continua. Só o intervalo entre
-    /// tentativas, que é por jogador, sobrevive.
+    /// Sessão invalidada: nada em andamento continua. Só os limites entre
+    /// tentativas, que são por jogador, sobrevivem.
     pub fn zerar(&mut self, motivo: Motivo) {
         let aviso = match self.fase {
             Fase::Ociosa => self.aviso,
             Fase::Confirmando if self.ordem.is_some() => DUVIDA,
             _ => motivo,
         };
-        *self = Self { proxima: std::mem::take(&mut self.proxima), aviso, ..Self::default() };
+        let (proxima, mexidas) = (std::mem::take(&mut self.proxima), std::mem::take(&mut self.mexidas));
+        *self = Self { proxima, mexidas, aviso, ..Self::default() };
     }
 
     fn ir(&mut self, fase: Fase, agora: Ms) {
@@ -301,12 +330,16 @@ impl Entrada {
             *t = (*t).min(agora + SEM_TOKENS); // relógio que voltou não prende para sempre
         }
         let Some((local, em)) = c.local() else { return };
-        if !matches!(local, Local::Torre { .. }) {
-            self.fora_em = Some(c.r.ultimo_estado_em.max(em));
+        let Local::Torre { subida, .. } = local else {
+            // `Outro` não prova que saiu.
+            if matches!(local, Local::Hunt { .. } | Local::Centro) {
+                self.fora_em = Some(c.r.ultimo_estado_em.max(em));
+            }
             return;
-        }
+        };
+        let nova = self.ultima_subida.replace(*subida) != Some(*subida);
         // "Feita" só com a entrada vista, e só se as duas pontas são do mesmo dia.
-        if let Some(fora) = self.fora_em.take() {
+        if let Some(fora) = self.fora_em.take().filter(|_| nova) {
             let dia = dia_da_torre(em);
             if dia_da_torre(fora) == dia {
                 self.feita = Some((c.jogador.to_owned(), dia));
@@ -325,12 +358,12 @@ impl Entrada {
         if self.fase != Fase::Ociosa {
             return Err("a Torre já está ocupada nesta conta");
         }
-        self.pode_comecar(Some(pedido), c, restaurando)?;
+        self.pode_comecar(Some(&pedido), c, restaurando)?;
         self.comecar(Some(pedido), c);
         Ok(())
     }
 
-    fn pode_comecar(&self, pedido: Option<Pedido>, c: &Ctx, restaurando: bool) -> Result<(), Motivo> {
+    fn pode_comecar(&self, pedido: Option<&Pedido>, c: &Ctx, restaurando: bool) -> Result<(), Motivo> {
         let p = c.pagina().ok_or("a página do jogo não está pronta")?;
         if !tela_limpa(p) {
             return Err("há uma janela do jogo aberta");
@@ -341,14 +374,22 @@ impl Entrada {
         if !matches!(c.local(), Some((Local::Hunt { .. } | Local::Centro, _))) {
             return Err("não sei se a conta está na hunt ou no Centro");
         }
-        if pedido != Some(Pedido::Conferir) {
+        if pedido != Some(&Pedido::Conferir) {
             // Sem leitor homologado, nem sai da hunt.
-            if !p.versao_jogo.as_ref().is_some_and(|v| c.versoes.contains(v)) {
-                return Err("entrada paga indisponível nesta versão do jogo");
+            if c.homologada(p).is_none() {
+                return Err(SEM_HOMOLOGACAO);
             }
-            match c.reg.consultar(c.jogador, &dia_da_torre(c.agora())) {
-                Situacao::Livre => {}
-                Situacao::Tentada(_) if pedido == Some(Pedido::Entrar { apesar_da_duvida: true }) => {}
+            if ate_renovacao(c.agora()) <= FOLGA {
+                return Err("perto demais da renovação das 18h");
+            }
+            let dia = dia_da_torre(c.agora());
+            // Vista na tela, mesmo que o disco ainda não tenha aceitado a marca.
+            if self.feita.as_ref().is_some_and(|(j, d)| j == c.jogador && *d == dia) {
+                return Err("Torre de hoje já feita");
+            }
+            match c.reg.consultar(c.jogador, &dia) {
+                s if marca_esperada(pedido, &s) => {}
+                Situacao::Livre => return Err("a tentativa que você viu não é mais a do dia"),
                 Situacao::Tentada(_) => return Err("entrada já tentada hoje: confira a conta"),
                 Situacao::Feita => return Err("Torre de hoje já feita"),
                 Situacao::Desconhecida => return Err("não sei se a Torre de hoje já foi feita"),
@@ -357,6 +398,9 @@ impl Entrada {
         if pedido.is_none() {
             if !c.r.preferencias.entrada {
                 return Err("entrada automática desligada");
+            }
+            if !autorizou(c) {
+                return Err(LIGADA_POR_OUTRO);
             }
             if !na_janela(c.agora(), c.r.preferencias.hora) {
                 return Err("fora do horário de entrada");
@@ -367,6 +411,10 @@ impl Entrada {
             if self.proxima.get(c.jogador).is_some_and(|t| c.agora() < *t) {
                 return Err("esperando para tentar de novo");
             }
+            let hoje = dia_da_torre(c.agora());
+            if self.mexidas.get(c.jogador).is_some_and(|(d, n)| *d == hoje && *n >= TENTATIVAS_POR_DIA) {
+                return Err("não consegui entrar em várias tentativas hoje: confira a conta");
+            }
         }
         Ok(())
     }
@@ -375,7 +423,7 @@ impl Entrada {
         let agora = c.agora();
         let Some(p) = c.pagina() else { return };
         self.tentativa = Some(Tentativa {
-            id: format!("{}-{agora}-{}", c.r.conta, c.r.conexao),
+            id: format!("{}-{}-{}", c.r.conta, numero_novo(agora), c.r.conexao),
             pedido,
             dia: dia_da_torre(agora),
             toques: (c.r.toques, p.toques),
@@ -407,8 +455,12 @@ impl Entrada {
                 self.feita = None;
             }
         }
-        if self.fase == Fase::Ociosa && self.pode_comecar(None, c, restaurando).is_ok() {
-            self.comecar(None, c);
+        if self.fase == Fase::Ociosa {
+            match self.pode_comecar(None, c, restaurando) {
+                Ok(()) => self.comecar(None, c),
+                Err(m) if m == LIGADA_POR_OUTRO => self.aviso = m,
+                Err(_) => {}
+            }
         }
         for _ in 0..16 {
             let passo = match self.fase {
@@ -482,8 +534,11 @@ impl Entrada {
         if dia_da_torre(agora) != t.dia {
             return Err("a Torre renovou no meio da tentativa");
         }
+        if !t.so_confere() && c.r.pagina.as_ref().is_some_and(|p| c.homologada(p).is_none()) {
+            return Err(SEM_HOMOLOGACAO);
+        }
         if t.automatica() {
-            if !c.r.preferencias.entrada || !na_janela(agora, c.r.preferencias.hora) {
+            if !autorizou(c) || !c.r.preferencias.entrada || !na_janela(agora, c.r.preferencias.hora) {
                 return Err("fora do horário de entrada");
             }
             if c.r.ampliada {
@@ -496,7 +551,7 @@ impl Entrada {
         let certo = match c.local() {
             Some((Local::Centro, _)) => true,
             Some((Local::Hunt { hunt }, _)) => {
-                matches!(self.fase, Fase::Abrindo | Fase::Lendo | Fase::Fechando | Fase::IndoCentro)
+                matches!(self.fase, Fase::Abrindo | Fase::Lendo | Fase::Fechando | Fase::Ensaiando | Fase::IndoCentro)
                     && !t.segunda
                     && t.hunt.as_ref() == Some(hunt)
             }
@@ -616,6 +671,12 @@ impl Entrada {
                     self.proxima.insert(c.jogador.to_owned(), agora + SEM_TOKENS);
                     return Err(Falha("sem Boss Tokens para entrar"));
                 };
+                let certo = |a: &crate::retrato::Andar| {
+                    c.homologada(p).is_some_and(|h| h.precos.iter().any(|&(alvo, custo)| (alvo, Some(custo)) == (a.alvo, a.custo)))
+                };
+                if !j.andares.iter().all(certo) {
+                    return Err(Falha("o preço mudou: não é o conferido para esta versão do jogo"));
+                }
                 if segunda {
                     if antes != Some(plano) {
                         return Err(Falha("o preço ou o saldo mudou desde a conferência"));
@@ -640,11 +701,28 @@ impl Entrada {
                 }
                 if t.so_confere() {
                     self.fim("Torre conferida");
-                } else if c.no_centro() {
-                    self.ir(Fase::Curando, agora);
                 } else {
-                    self.ir(Fase::IndoCentro, agora);
+                    self.ir(Fase::Ensaiando, agora);
                 }
+                Ok(Passo::Mudou)
+            }
+            Fase::Ensaiando => {
+                // Repetição pedida pela pessoa: o dia já tem marca, e o ensaio a apagaria.
+                if t.refaz().is_none() && !c.reg.ensaiou(c.jogador, &t.dia, &t.id) {
+                    if mandado {
+                        return espera("não deu para gravar no disco: a conta nem saiu do lugar");
+                    }
+                    let (jogador, dia, tentativa) = (c.jogador.to_owned(), t.dia.clone(), t.id.clone());
+                    return Ok(Passo::Pede(Acao::GravarEnsaio { jogador, dia, tentativa }));
+                }
+                if t.automatica() {
+                    let conta = self.mexidas.entry(c.jogador.to_owned()).or_default();
+                    if conta.0 != t.dia {
+                        *conta = (t.dia.clone(), 0);
+                    }
+                    conta.1 += 1;
+                }
+                self.ir(if c.no_centro() { Fase::Curando } else { Fase::IndoCentro }, agora);
                 Ok(Passo::Mudou)
             }
             Fase::IndoCentro => {
@@ -664,7 +742,9 @@ impl Entrada {
                 Ok(Passo::Pede(Acao::IrAoCentro))
             }
             Fase::Curando => {
-                if c.equipe_inteira(if mandado { self.desde } else { 0 }) {
+                // Lugar dito há muito tempo: só a resposta da enfermeira prova o Centro.
+                let lugar = mandado || matches!(c.local(), Some((_, em)) if c.recente(em));
+                if lugar && c.equipe_inteira(if mandado { self.desde } else { 0 }) {
                     self.tentativa.as_mut().ok_or(Cancelada("sem tentativa"))?.segunda = true;
                     self.ir(Fase::Abrindo, agora);
                     return Ok(Passo::Mudou);
@@ -732,16 +812,16 @@ impl Entrada {
                         return Ok(Passo::Mudou);
                     }
                     return match c.reg.consultar(c.jogador, &t.dia) {
-                        Situacao::Tentada(_) if !t.refaz() => Err(Falha("entrada já tentada hoje: confira a conta")),
-                        Situacao::Livre | Situacao::Tentada(_) if mandado => {
+                        s if t.pode_marcar(&s) && mandado => {
                             espera("não deu para gravar a tentativa no disco: nada foi confirmado")
                         }
-                        Situacao::Livre | Situacao::Tentada(_) => Ok(Passo::Pede(Acao::GravarTentativa {
+                        s if t.pode_marcar(&s) => Ok(Passo::Pede(Acao::GravarTentativa {
                             jogador: c.jogador.to_owned(),
                             dia: t.dia.clone(),
                             tentativa: t.id.clone(),
-                            refazer: t.refaz(),
+                            refazer: t.refaz().cloned(),
                         })),
+                        Situacao::Tentada(_) => Err(Falha("entrada já tentada hoje: confira a conta")),
                         _ => Err(Falha("não sei se a Torre de hoje já foi feita")),
                     };
                 }
@@ -819,7 +899,8 @@ impl Entrada {
             self.ir(Fase::NaTorre, agora);
             return Passo::Mudou;
         }
-        if c.r.outra_automacao {
+        // Quem mexeu durante a subida pode estar no meio de algo.
+        if c.r.outra_automacao || (v.subiu && agora - c.parada_desde < CONTA_PARADA) {
             return Passo::Espera;
         }
         let Some(p) = c.pagina().filter(|p| !mandado || p.em > self.desde) else { return Passo::Espera };
@@ -902,7 +983,14 @@ impl Entrada {
     }
 }
 
+const LIGADA_POR_OUTRO: Motivo = "a entrada automática foi ligada com outro jogador: ligue de novo para este";
+const SEM_HOMOLOGACAO: Motivo = "entrada paga indisponível nesta versão do jogo";
 const DUVIDA: Motivo = "confirmei a entrada, mas o jogo não mostrou a Torre: confira a conta (hoje o app não tenta de novo sozinho)";
+
+/// A automática foi ligada com este jogador na conta.
+fn autorizou(c: &Ctx) -> bool {
+    c.r.preferencias.entrada_de.as_deref().and_then(normalizar_jogador).as_deref() == Some(c.jogador)
+}
 
 fn exigir_equipe(c: &Ctx) -> Result<(), Parada> {
     c.equipe_inteira(0).then_some(()).ok_or(Parada::Falha("a equipe não está mais inteira"))
