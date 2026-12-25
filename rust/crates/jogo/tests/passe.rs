@@ -195,3 +195,14 @@ fn veto_de_fechamento_para_a_fila() {
     assert!(!a.0.p.log.iter().any(|x| x[2] == "pegar"));
     assert!(!a.1.ocupado());
 }
+
+/// Esquecer uma conta que continua aberta não encerra o que ela está fazendo (igual ao original).
+#[test]
+fn esquecer_conta_aberta_nao_encerra_o_pedido() {
+    let mut a = criar(&json!({ "contas": 1 }));
+    passo(&mut a, &json!({ "op": "uma", "id": 0, "nome": "x" }));
+    passo(&mut a, &json!({ "op": "esquecer", "id": 0 }));
+    assert!(a.1.ocupado());
+    passo(&mut a, &json!({ "op": "responder", "valor": { "status": "ok", "title": "Dia 2" } }));
+    assert!(a.0.p.log.iter().any(|x| x[0] == "historico"));
+}

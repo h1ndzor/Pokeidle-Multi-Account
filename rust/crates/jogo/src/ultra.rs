@@ -235,12 +235,12 @@ impl Ultra {
     }
 
     /// A conta foi fechada ou trocada. Chamar **depois** de ela sair de `abertas`: o que ainda
-    /// esperava resposta da página antiga termina aqui, para não prender as outras contas.
+    /// esperava resposta de página que já saiu termina aqui, para não prender as outras contas.
     pub fn esquecer(&mut self, m: &mut dyn MundoUltra, id: usize) {
         self.estados.remove(&id);
         m.mudou();
         let abertas = m.abertas();
-        let orfaos = self.pedidos.iter().filter(|(_, p)| p.conta.id == id && !abertas.contains(&p.conta));
+        let orfaos = self.pedidos.iter().filter(|(_, p)| !abertas.contains(&p.conta));
         let mut orfaos: Vec<u64> = orfaos.map(|(n, _)| *n).collect();
         orfaos.sort_unstable();
         self.nulos.extend(orfaos);

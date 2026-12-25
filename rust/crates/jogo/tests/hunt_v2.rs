@@ -166,7 +166,7 @@ fn consentimento_velho_nao_vale() {
             a.motor.configurar(&mut a.m, 0, &pref(true, "trocar"), c).unwrap();
             a.motor.revogar_troca(0);
         },
-        // Desligou e o disco falhou.
+        // Desligou, o disco falhou, e a caixa era de antes de desligar.
         |a| {
             let c = a.motor.abrir_caixa(0).map(Caixa::permitir);
             a.motor.configurar(&mut a.m, 0, &pref(true, "trocar"), c).unwrap();
@@ -183,6 +183,16 @@ fn consentimento_velho_nao_vale() {
         assert!(a.motor.configurar(&mut a.m, 0, &trocar, velho).is_err());
         assert_eq!(a.motor.preferencia(0).unwrap()["modo"], "sugerir");
     }
+    // Caixa aberta com a troca já ligada (mudando outro campo), e a pessoa desliga com o disco falhando.
+    let mut a = na_hunt();
+    let c = a.motor.abrir_caixa(0).map(Caixa::permitir);
+    a.motor.configurar(&mut a.m, 0, &trocar, c).unwrap();
+    let velho = a.motor.abrir_caixa(0).map(Caixa::permitir);
+    passo(&mut a, &json!({ "op": "disco", "ok": false }));
+    a.motor.configurar(&mut a.m, 0, &pref(true, "sugerir"), None).unwrap_err();
+    passo(&mut a, &json!({ "op": "disco", "ok": true }));
+    assert!(a.motor.configurar(&mut a.m, 0, &trocar, velho).is_err());
+
     // Leitura interrompida com a caixa aberta (a cada 30 s fora da hunt) não derruba a resposta da pessoa.
     let mut a = na_hunt();
     let caixa = a.motor.abrir_caixa(0);
