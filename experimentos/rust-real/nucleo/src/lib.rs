@@ -1,4 +1,5 @@
 //! Partes puras do app de teste: nada aqui abre janela, rede ou navegador.
+pub mod bloqueios;
 pub mod extensao;
 pub mod medicao;
 pub mod navegacao;

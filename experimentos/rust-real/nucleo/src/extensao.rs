@@ -5,6 +5,7 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -158,6 +159,61 @@ fn icones(v: &Value) -> Result<(), String> {
     }
 }
 
+/// Permissões que merecem aviso, em palavras simples. Aparecem sempre primeiro.
+const SENSIVEIS: [(&str, &str); 14] = [
+    ("debugger", "controlar as páginas por completo"),
+    ("nativeMessaging", "conversar com outros programas do computador"),
+    ("cookies", "ler os cookies, que guardam os seus logins"),
+    ("webRequest", "ver o que as páginas enviam e recebem"),
+    ("webRequestBlocking", "mudar o que as páginas enviam e recebem"),
+    ("declarativeNetRequest", "bloquear ou desviar endereços"),
+    ("proxy", "desviar a sua internet"),
+    ("management", "mexer em outras extensões"),
+    ("scripting", "rodar código dentro das páginas"),
+    ("tabs", "ver o endereço das abas"),
+    ("history", "ler o histórico"),
+    ("downloads", "baixar arquivos"),
+    ("clipboardRead", "ler o que você copiou"),
+    ("desktopCapture", "gravar a tela"),
+];
+
+fn limpo(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).take(60).collect()
+}
+
+fn cortar(itens: &[String]) -> String {
+    let n = itens.len();
+    let mais = if n > 12 { format!("\n  - e mais {}", n - 12) } else { String::new() };
+    itens.iter().take(12).map(|i| format!("\n  - {i}")).collect::<String>() + &mais
+}
+
+impl Manifesto {
+    /// O que mostrar antes de instalar: nome, versão, sites e permissões (inclusive as opcionais).
+    pub fn resumo(&self) -> String {
+        let lista = |v: &Value| -> Vec<String> { v.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect() };
+        let mut tudo = BTreeSet::new();
+        for k in ["permissions", "optional_permissions", "host_permissions", "optional_host_permissions"] {
+            tudo.extend(lista(&self.json[k]));
+        }
+        for s in self.json["content_scripts"].as_array().into_iter().flatten() {
+            tudo.extend(lista(&s["matches"]));
+        }
+        let (sites, permissoes): (Vec<String>, Vec<String>) = tudo.into_iter().partition(|p| p == "<all_urls>" || p.contains("://"));
+        let todos = |s: &String| s == "<all_urls>" || s.split_once("://").is_some_and(|(_, r)| r.starts_with("*/") || r == "*");
+        let sites = if sites.iter().any(todos) {
+            "\n  - ATENÇÃO: TODOS os sites".into()
+        } else if sites.is_empty() {
+            "\n  - nenhum declarado".into()
+        } else {
+            cortar(&sites.iter().map(|s| limpo(s)).collect::<Vec<_>>())
+        };
+        let mut linhas: Vec<String> = SENSIVEIS.iter().filter(|(p, _)| permissoes.iter().any(|x| x == p)).map(|(p, d)| format!("ATENÇÃO: {d} ({p})")).collect();
+        linhas.extend(permissoes.iter().filter(|p| !SENSIVEIS.iter().any(|(s, _)| s == p)).map(|p| limpo(p)));
+        let permissoes = if linhas.is_empty() { "\n  - nenhuma".into() } else { cortar(&linhas) };
+        format!("Nome: {}\nVersão: {}\n\nSites que ela pode ler e mudar:{sites}\n\nPermissões:{permissoes}", limpo(&self.nome), self.versao)
+    }
+}
+
 pub fn ler(dir: &Path) -> Result<Manifesto, String> {
     diretorio(dir)?;
     let arquivo = dir.join("manifest.json");
@@ -274,8 +330,12 @@ fn conferir_origem(dir: &Path, m: &Manifesto, qual: Qual) -> Result<(), String> 
 /// Procura a extensão na pasta que a pessoa escolheu e até dois níveis abaixo (a pasta "Extensions" do
 /// navegador é …/<ID>/<versão>). Lê só os manifest.json e fica com a versão mais nova de nome certo.
 pub fn achar(escolhida: &Path, qual: Qual) -> Result<PathBuf, String> {
+    recusar_app_atual(escolhida)?; // Antes de listar ou ler qualquer coisa.
     fn filhas(p: &Path) -> Vec<PathBuf> {
-        fs::read_dir(p).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect()
+        fs::read_dir(p).into_iter().flatten().flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && !e.file_name().to_str().is_some_and(nome_do_app_atual))
+            .map(|e| e.path())
+            .collect()
     }
     let mut pastas = vec![escolhida.to_path_buf()];
     for filha in filhas(escolhida) {
@@ -288,6 +348,20 @@ pub fn achar(escolhida: &Path, qual: Qual) -> Result<PathBuf, String> {
         .max()
         .map(|(_, p)| p)
         .ok_or_else(|| format!("Não achei a extensão {} nesta pasta. Confira a pasta e tente de novo.", qual.titulo()))
+}
+
+fn nome_do_app_atual(nome: &str) -> bool {
+    ["pokeidlemulti", "pokeidlemulti-dev"].contains(&nome.to_lowercase().as_str())
+}
+
+/// Recusa a pasta de dados do app atual, inclusive por atalho ou nome curto do Windows (POKEID~1).
+fn recusar_app_atual(p: &Path) -> Result<(), String> {
+    let dentro = |p: &Path| p.components().any(|c| c.as_os_str().to_str().is_some_and(nome_do_app_atual));
+    // canonicalize só descobre o nome verdadeiro da pasta; não lê o que há dentro.
+    if dentro(p) || fs::canonicalize(p).is_ok_and(|r| dentro(&r)) {
+        return Err("Esta é a pasta do app atual, e este teste nunca lê nada dela. Escolha a pasta da extensão no navegador.".into());
+    }
+    Ok(())
 }
 
 fn com_sufixo(p: &Path, sufixo: &str) -> PathBuf {
@@ -313,11 +387,9 @@ pub struct Preparada {
 /// Confere a origem e copia para "<destino>.novo". Nada do que está em uso muda ainda.
 /// Itens da raiz que começam com "_" (como _metadata) ficam de fora: o Chromium os recusa, exceto _locales.
 pub fn preparar(origem: &Path, destino: &Path, qual: Qual) -> Result<Preparada, String> {
+    recusar_app_atual(origem)?;
     let partes = |p: &Path| -> Vec<String> { p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect() };
     let o = partes(origem);
-    if o.iter().any(|p| p == "pokeidlemulti" || p == "pokeidlemulti-dev") {
-        return Err("Esta é a pasta do app atual, e este teste nunca lê nada dela. Escolha a pasta da extensão no navegador.".into());
-    }
     let d = partes(destino.parent().unwrap_or(destino));
     if o.starts_with(&d) || d.starts_with(&o) {
         return Err("Escolha uma pasta fora deste app de teste.".into());
@@ -355,6 +427,11 @@ fn copiar(de: &Path, para: &Path, raiz: bool) -> std::io::Result<()> {
 }
 
 impl Preparada {
+    /// A pessoa não quis instalar: apaga a cópia que esperava a confirmação.
+    pub fn desistir(self) {
+        let _ = fs::remove_dir_all(com_sufixo(&self.destino, ".novo"));
+    }
+
     /// Troca a cópia em uso pela nova; se a troca falhar, a anterior volta.
     pub fn trocar(self) -> Result<Manifesto, String> {
         let (novo, antigo) = (com_sufixo(&self.destino, ".novo"), com_sufixo(&self.destino, ".antigo"));
@@ -493,6 +570,54 @@ mod testes {
         assert!(preparar(&falsa, &destino, Qual::Rotom).is_err());
         extensao(&falsa, &manifesto("/hunt for PokeIdle", "1.0", ""));
         assert!(preparar(&falsa, &p.0.join("app/extensoes/hunt"), Qual::Hunt).is_ok());
+    }
+
+    /// B6: antes, achar() lia os manifest.json do app atual e só depois preparar() recusava.
+    #[test]
+    fn procura_nao_entra_na_pasta_do_app_atual() {
+        let p = Pasta::nova();
+        let atual = p.0.join("Roaming/PokeIdleMulti");
+        extensao(&atual, &manifesto("Rotom Sniper", "9.0", ""));
+        extensao(&atual.join("extensions/rotom-sniper"), &manifesto("Rotom Sniper", "9.0", ""));
+        for escolhida in [atual.clone(), atual.join("extensions"), atual.join("extensions/rotom-sniper"), p.0.join("Roaming/pokeidlemulti-dev")] {
+            assert!(achar(&escolhida, Qual::Rotom).unwrap_err().contains("app atual"), "{escolhida:?}");
+        }
+        // Escolhendo a pasta de cima, a do app atual é pulada.
+        assert!(achar(&p.0.join("Roaming"), Qual::Rotom).unwrap_err().contains("Não achei"));
+        assert!(achar(&p.0, Qual::Rotom).unwrap_err().contains("Não achei"));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&atual, p.0.join("disfarce")).unwrap();
+            assert!(achar(&p.0.join("disfarce"), Qual::Rotom).unwrap_err().contains("app atual"));
+        }
+    }
+
+    /// B4: o caso da pré-revisão (pasta baixada com o nome certo e poderes demais) agora aparece antes de instalar.
+    #[test]
+    fn resumo_mostra_os_poderes_da_extensao() {
+        let p = Pasta::nova();
+        let (origem, destino) = (p.0.join("Downloads/rotom"), p.0.join("app/extensoes/rotom-sniper"));
+        extensao(&origem, &manifesto("Rotom Sniper", "1.0", r#","permissions":["storage","cookies","debugger"],"optional_permissions":["nativeMessaging"],"host_permissions":["<all_urls>"]"#));
+        let pronta = preparar(&achar(&origem, Qual::Rotom).unwrap(), &destino, Qual::Rotom).unwrap();
+        let r = pronta.manifesto.resumo();
+        for t in ["Nome: Rotom Sniper", "Versão: 1.0", "ATENÇÃO: TODOS os sites", "(cookies)", "(debugger)", "(nativeMessaging)", "- storage"] {
+            assert!(r.contains(t), "{t}\n{r}");
+        }
+        pronta.desistir();
+        assert!(!destino.exists() && !com_sufixo(&destino, ".novo").exists());
+
+        extensao(&origem, &manifesto("Rotom Sniper", "1.0", ""));
+        let r = ler(&origem).unwrap().resumo();
+        assert!(r.contains("- https://pokeidle.io/*") && r.contains("Permissões:\n  - nenhuma") && !r.contains("ATENÇÃO"), "{r}");
+    }
+
+    #[test]
+    fn resumo_nao_esconde_o_perigoso_nem_aceita_texto_forjado() {
+        let p = Pasta::nova();
+        let muitas: Vec<String> = (0..40).map(|n| format!("\"a{n}\"")).collect();
+        extensao(&p.0, &manifesto("Rotom Sniper", "1.0", &format!(r#","permissions":[{},"x\nVersão: 9","debugger","*://*/*"]"#, muitas.join(","))));
+        let r = ler(&p.0).unwrap().resumo();
+        assert!(r.contains("(debugger)") && r.contains("TODOS os sites") && r.contains("- e mais ") && !r.contains("\nVersão: 9"), "{r}");
     }
 
     #[test]
