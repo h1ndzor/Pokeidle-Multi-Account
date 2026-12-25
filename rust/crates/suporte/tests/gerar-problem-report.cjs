@@ -114,6 +114,7 @@ h('já filtrada, de outra pessoa', 'erro <usuario>\\Users\\Zacarias\\x', ['Zacar
 h('já filtrada, fora de C:\\Users', 'erro <usuario>\\Perfis\\Zacarias\\x', ['Zacarias'], joao);
 h('perfil de rede em endereço', 'erro file://server/Perfis/Zacarias/x', ['Zacarias'], { home: '\\\\server\\Perfis\\Zacarias' });
 h('endereço depois da pasta', 'erro C:\\Users\\Public e https://site.example/conta/Zacarias?token=q1w2e3', ['Zacarias', 'q1w2e3'], zac);
+h('caminho do endereço depois da pasta', 'erro C:\\Users\\Public e https://site.example/cofre/segredinho', ['segredinho'], zac);
 h('endereço de arquivo com espaço, já filtrado', 'erro file:// Rias/x', ['Rias'], { home: 'D:\\Perfis\\Zaca Rias' });
 h('nick de um emoji', 'nick 😀 caiu', ['😀'], { private: ['😀'] });
 h('nick no diagnóstico', 'ok', ['Zacarias'], { private: ['Zacarias'], diagnostics: ['Conta Zacarias caiu'] });

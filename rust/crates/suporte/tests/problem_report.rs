@@ -57,6 +57,9 @@ fn so_letra_colada_diz_que_e_outra_pasta() {
     assert!(d("em D:\\Perfis\\João da Silva2").contains("Silva2"));
     // Noutra unidade o caminho fica, sem o nome.
     assert!(d("em E:\\Perfis\\João da Silva\\x").contains("em E:\\Perfis\\<usuario>\\x"));
+    // Pasta de uma letra só não apaga pedaço de qualquer caminho.
+    let um = Js::obj([("home", "D:\\a".into()), ("log", Js::Arr(vec!["em x/a/b e D:\\a\\b".into()]))]);
+    assert!(build_problem_report(&um, Some(0.0), 0).contains("em x/a/b e %USERPROFILE%\\b"));
     // Fora de caminho, a palavra fica: a pasta pode se chamar "app" ou "erro".
     assert!(d("oi João da Silva").contains("oi João da Silva"));
 }

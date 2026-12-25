@@ -39,16 +39,20 @@ Fixtures: `node tests/gerar-<modulo>.cjs` roda o JS original com dados inventado
 - **Extensões, manifesto.** Lido com `serde_json`: número que estoura (`1e400`), metade de par substituto e aninhamento acima de
   128 são recusados.
 - **Erros sem caminho.** O JS repassa o texto do sistema (`ENOENT ... C:\Users\...`). Aqui a mensagem é fixa.
-- **Relatório de problema.** O original deixa passar o nome da pasta do usuário quando ela aparece com barras dobradas (texto em
-  JSON, **inclusive em `C:\\Users`**) e, fora de `C:\Users`, quando vem seguida de espaço ou pontuação, quando o nome tem espaço
-  duplo ou caractere invisível, em endereço (`file:///D:/Perfis/Ana%20Maria`) ou cortada pelo limite do registro (`Zac…`). Também
-  deixa passar nick com espaço duplo, tabulação, caractere invisível ou cortado. Aqui tudo isso é apagado, e a pasta também sai
-  das linhas de diagnóstico. Na dúvida apaga a mais: `D:\Perfis\Ana Junior` vira `%USERPROFILE% Junior`, e I, i e ı são a mesma letra.
-  **Continua passando, nos dois:** nome acentuado escrito com o acento em caractere separado (`a` + U+0301) quando a lista o traz
-  junto, ou o contrário; nome curto do Windows (`ZACARI~1`) fora de `C:\Users`; e outra pasta que começa com o nome do perfil
-  colado em letra, número ou `_` (`Zacarias_bak`).
-- **O filtro do registro é outro crate.** `registro::app_log` não reconhece `C:\\Users\\nome` com barras dobradas, como o original:
-  a linha fica assim no arquivo de registro do PC. O relatório a limpa ao copiar.
+- **Relatório de problema.** O original deixa passar o nome da pasta do usuário, **inclusive em `C:\Users`**, quando a linha tem duas
+  pastas (`C:\Users\Public e C:\Users\Ana\x`: a primeira leva junto o começo da segunda) ou barras dobradas (texto em JSON). Fora de
+  `C:\Users`, também quando a pasta vem seguida de espaço ou pontuação, tem espaço duplo ou caractere invisível, está em endereço
+  (`file:///D:/Perfis/Ana%20Maria`) ou foi cortada pelo limite do registro (`Zac…`). E deixa passar nick com espaço duplo, tabulação,
+  caractere invisível ou cortado. Aqui tudo isso é apagado, também nas linhas de diagnóstico.
+  - São duas defesas: a pasta reconhecida pelo caminho e, depois do filtro, `Users\<nome>` e o último nome da pasta do perfil depois
+    de qualquer barra. A segunda não depende do começo do caminho, que o registro pode já ter tirado.
+  - Na dúvida apaga a mais: `D:\Perfis\Ana Junior` vira `%USERPROFILE% Junior`, `E:\x\Ana` vira `E:\x\<usuario>`, e I, i e ı são a mesma letra.
+  - **Continua passando:** o nome da pasta fora de um caminho (`usuário Ana entrou`), porque a pasta pode se chamar `app` ou `erro`;
+    acento em caractere separado (`a` + U+0301) quando a pasta ou o nick o traz junto, ou o contrário; nome curto do Windows
+    (`ZACARI~1`) fora de `C:\Users`; e outra pasta que começa com o nome colado em letra ou número (`Zacarias2`). Sem a pasta do
+    perfil informada, só `Users\<nome>` é reconhecido; o app sempre a informa.
+- **O filtro do registro é outro crate.** `registro::app_log`, igual ao original, não reconhece `C:\\Users\\nome` com barras dobradas e
+  também engole o começo da segunda pasta: o nome fica no arquivo de registro do PC. O relatório o limpa ao copiar.
 - **Links.** Endereço com host internacionalizado é recusado, como já faz `regras`, nas duas escritas (`bücher.example` e
   `xn--bcher-kva.example`).
 - **Controlador do celular em passos.** Cada `await` virou um `Passo` que o app devolve depois (`responder`, `ligado`, `conferido`).

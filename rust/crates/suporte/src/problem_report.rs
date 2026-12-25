@@ -179,9 +179,9 @@ fn literal(t: &[char], p: usize, texto: &str) -> Option<usize> {
 fn outro_caminho(t: &[char], i: usize) -> bool {
     let em = |i: usize| t.get(i).copied().unwrap_or(' ');
     let solto = !palavra(t[i - 1]);
-    let fim = i + t[i..].iter().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')).count();
+    let esquema = || i + t[i..].iter().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-')).count();
     let endereco = |fim: usize| em(fim) == ':' && em(fim + 1) == '/' && em(fim + 2) == '/';
-    t[i].is_ascii_alphabetic() && ((solto && endereco(fim)) || (em(i + 1) == ':' && barra(em(i + 2)) && (solto || !endereco(i + 1))))
+    t[i].is_ascii_alphabetic() && ((solto && endereco(esquema())) || (em(i + 1) == ':' && barra(em(i + 2)) && (solto || !endereco(i + 1))))
 }
 
 /// Fim do nome de pasta que começa em `p`. O nome pode ter espaço, então "C:\Users\Ana e D:\x" só se
