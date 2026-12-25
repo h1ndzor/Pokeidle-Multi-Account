@@ -51,8 +51,9 @@ pub fn dentro_da_pagina(quadro: RECT) -> Result<(), String> {
   arrastar((x, quadro.top + meio), (x, quadro.bottom - meio))
 }
 
-/// Arrasta um arquivo de fora, como o Explorador faz, e solta na metade de baixo da página.
-pub fn arquivo_de_fora(arquivo: &Path, quadro: RECT) -> Result<(), String> {
+/// Arrasta um arquivo de fora, como o Explorador faz, e solta na metade de baixo da página. Com `clicar_antes`, dá um
+/// clique na página logo antes de pegar o arquivo.
+pub fn arquivo_de_fora(arquivo: &Path, quadro: RECT, clicar_antes: bool) -> Result<(), String> {
   const CANTO: Ponto = (4, 4);
   let (pronta, esperar_pronta) = mpsc::channel::<Result<(), String>>();
   let (fim, esperar_fim) = mpsc::channel::<Result<(), String>>();
@@ -96,6 +97,12 @@ pub fn arquivo_de_fora(arquivo: &Path, quadro: RECT) -> Result<(), String> {
   let espera = Duration::from_secs(10);
   esperar_pronta.recv_timeout(espera).map_err(|_| "a janela de origem não abriu".to_string())??;
   let meio = (quadro.bottom - quadro.top) / 4;
-  arrastar(CANTO, ((quadro.left + quadro.right) / 2, quadro.bottom - meio))?;
+  let alvo = ((quadro.left + quadro.right) / 2, quadro.bottom - meio);
+  if clicar_antes {
+    mouse(alvo, MOUSEEVENTF_LEFTDOWN)?;
+    std::thread::sleep(Duration::from_millis(60));
+    mouse(alvo, MOUSEEVENTF_LEFTUP)?;
+  }
+  arrastar(CANTO, alvo)?;
   esperar_fim.recv_timeout(espera).map_err(|_| "o arraste de fora não terminou".to_string())?
 }

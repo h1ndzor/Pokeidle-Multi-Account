@@ -2,9 +2,9 @@
 //! NUNCA abre o jogo nem um site de login: as contas ficam na página vazia e a pasta de dados é a da saída.
 use crate::app::{abrir_painel, fechar, Conta, Contexto, CONTAS};
 use crate::sistema::{self, abrir_ou_mostrar};
-use crate::{arraste, navegador, teste};
+use crate::{arraste, navegador, porta, teste};
 use nucleo_real::navegacao::Politica;
-use nucleo_real::prova::{self, Leituras};
+use nucleo_real::prova::{self, Arrastes, Leituras};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -99,32 +99,36 @@ fn tentar_abrir(ctx: &Contexto, i: usize, painel: &impl navegador::Nativa) -> Re
   prova::julgar_aberturas(&nonce, &relato, &leituras).resultado(format!("{relato} {leituras:?}"))
 }
 
-/// Médio 2: arquivo de fora com a trava como o programa a deixou, o mesmo arquivo sem a trava (controle) e um item
-/// da própria página com a trava de volta. A página já precisa ser a de arraste.
+/// Médio 2: seis arrastes com o mouse; o que cada um prova está em prova::Arrastes. A página já precisa ser a de arraste.
 fn provar_arraste(wv: &impl navegador::Nativa, arquivo: &Path) -> Result<String, String> {
   if navegador::aceita_arraste_de_fora(wv)? {
     return Err("FALHOU: a página aceita arraste de fora".into());
   }
   let lugar = navegador::lugar_na_tela(wv)?;
-  let ler = |arrastar: &dyn Fn() -> Result<(), String>| -> Result<Value, String> {
-    if avaliar(wv, "zerarArraste()")? != true {
-      return Err("a página de arraste não respondeu".into());
-    }
-    arrastar()?;
-    avaliar(wv, "lerArraste()")
+  // Um arraste que nem aconteceu vira uma leitura com erro: os outros ainda rodam e aparecem na anotação.
+  let ler = |arrastar: &dyn Fn() -> Result<(), String>| -> Value {
+    let r = avaliar(wv, "zerarArraste()").and_then(|z| if z == true { arrastar() } else { Err("a página de arraste não respondeu".into()) });
+    r.and_then(|_| avaliar(wv, "lerArraste()")).unwrap_or_else(|e| json!({ "erro": e }))
   };
-  let externo = ler(&|| arraste::arquivo_de_fora(arquivo, lugar))?;
+  let de_fora = |clicar| ler(&|| arraste::arquivo_de_fora(arquivo, lugar, clicar));
+  let interno = || ler(&|| arraste::dentro_da_pagina(lugar));
   // A troca passa para o processo do navegador: um instante para valer antes do arraste seguinte.
   let trocar = |aceitar| navegador::trocar_arraste_de_fora_no_autoteste(wv, aceitar).map(|_| std::thread::sleep(Duration::from_millis(500)));
-  trocar(true)?;
-  let controle = ler(&|| arraste::arquivo_de_fora(arquivo, lugar));
-  trocar(false)?;
-  let controle = controle?;
-  let interno = ler(&|| arraste::dentro_da_pagina(lugar))?;
+
+  let externo = de_fora(false);
+  porta::pausar_no_autoteste(true);
+  let sem_trava = trocar(true).map(|_| (de_fora(false), interno()));
+  let voltou = trocar(false);
+  let interno_so_trava = voltou.as_ref().map(|_| interno()).unwrap_or_default();
+  porta::pausar_no_autoteste(false);
+  voltou?;
+  let (controle_externo, controle_interno) = sem_trava?;
+  // Daqui em diante, tudo como no uso normal.
+  let a = Arrastes { externo, controle_externo, controle_interno, interno_so_trava, interno: interno(), externo_depois: de_fora(true) };
   if navegador::aceita_arraste_de_fora(wv)? {
-    return Err("NÃO CONFIRMADO: a trava de arraste não voltou depois do controle".into());
+    return Err(format!("FALHOU: a trava de arraste não voltou a fechar; {}", a.texto()));
   }
-  prova::julgar_arraste(&externo, &controle, &interno).resultado(format!("de fora {externo}; controle {controle}; interno {interno}"))
+  prova::julgar_arraste(&a).resultado(a.texto())
 }
 
 pub fn rodar(ctx: &Contexto, auto: &Auto, preparar: impl Fn(usize) -> Vec<String>, liberar: impl Fn(&Conta)) {

@@ -16,8 +16,8 @@ if ($modo -eq '--autoteste-segunda') {
   "{`"resultado`":`"$r`",`"ms`":$($relogio.ElapsedMilliseconds)}" | Set-Content (Join-Path $saida 'segunda.json')
   [Environment]::Exit(0)
 }
-New-Item -ItemType Directory -Force $dados | Out-Null
 $null = Pegar 0
+New-Item -ItemType Directory -Force $dados | Out-Null # Depois da trava: é o sinal de que o navegador falso já existe.
 Remove-Item -Force -ErrorAction SilentlyContinue $marca
 $fim = (Get-Date).AddSeconds(6)
 while ((Get-Date) -lt $fim) { Remove-Item -Force -ErrorAction SilentlyContinue $marca; Start-Sleep -Milliseconds 200 }

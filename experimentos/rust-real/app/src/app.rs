@@ -1,7 +1,7 @@
 //! Janela, menu, contas e extensões.
 use crate::navegador::{self, Avisos, Contagem};
 use crate::sistema::{self, Abertura, Dona};
-use crate::{autoteste, teste};
+use crate::{autoteste, porta, teste};
 use nucleo_real::bloqueios::{self, Bloqueados, Vigia};
 use nucleo_real::extensao::{self, Qual};
 use nucleo_real::navegacao::{self, Politica, JOGO};
@@ -121,7 +121,7 @@ macro_rules! configurar {
       .profile_identifier(perfil)
       .devtools(false)
       // Sem isto o Tauri toma o arrastar-e-soltar e a página não consegue arrastar os próprios itens. O que vem de
-      // fora do programa é recusado em navegador::proteger (AllowExternalDrop).
+      // fora do programa é recusado em navegador::proteger (AllowExternalDrop) e porta.rs.
       .disable_drag_drop_handler()
       // Mesma regra das travas de navegador.rs. O Tauri sempre registra um ouvinte de navegação que grava
       // "pode" ou "não pode"; com a mesma regra nos dois, a ordem entre eles não muda o resultado.
@@ -218,6 +218,9 @@ fn preparar_conta(ctx: &Contexto, i: usize, pedidos: &Sender<Pedido>) -> Vec<Str
   }
   if let Err(e) = navegador::impedir_fechamento(wv) {
     problemas.push(format!("Conta {}: se a página pedir para fechar, a conta some até você reabrir o programa ({e}).", i + 1));
+  }
+  if let Err(e) = porta::permitir_arraste_interno(wv) {
+    problemas.push(format!("Conta {}: arrastar itens dentro do jogo não vai funcionar ({e}). Arquivos de fora continuam recusados.", i + 1));
   }
   if let Err(e) = navegador::contar_mensagens(wv, conta.contagem.clone()) {
     problemas.push(format!("Conta {}: a contagem de mensagens não ligou ({e}); o teste escondido não vai conseguir avaliar.", i + 1));
@@ -337,6 +340,8 @@ pub fn abrir_painel(ctx: &Contexto, i: usize, id: &str, pagina: &str) -> Result<
     let _ = j.destroy();
     return Err(e);
   }
+  // Se falhar, o painel abre com a trava fechada: só não dá para arrastar itens dentro dele.
+  let _ = porta::permitir_arraste_interno(&j);
   Ok(j)
 }
 

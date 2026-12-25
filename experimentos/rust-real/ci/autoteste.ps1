@@ -123,7 +123,10 @@ Etapa 'passos do programa' {
     }
   }
   $motor = @($passos | Where-Object { $_.detalhe -like 'WebView2 *' } | Select-Object -First 1).detalhe
-  Anotar 'notice' 'App de teste em Rust' "$(@($passos | Where-Object { $_.ok -eq $true }).Count) de $($passos.Count) passos ok. $motor"
+  # Sai também quando tudo passa: diz se quem impedia o arraste interno era a trava ou o mouse simulado.
+  $causas = @($passos | ForEach-Object { if ("$($_.detalhe)" -match 'CAUSA: ([^;]+);') { $Matches[1] } } | Group-Object | ForEach-Object { "$($_.Name) ($($_.Count)x)" })
+  $arraste = if ($causas) { "`nArraste: $($causas -join '; ')" } else { '' }
+  Anotar 'notice' 'App de teste em Rust' "$(@($passos | Where-Object { $_.ok -eq $true }).Count) de $($passos.Count) passos ok. $motor$arraste"
   if ($r.ok -ne $true -and -not $script:erros.Count) { Reprovar 'autoteste sem sucesso' '' }
 }
 if ($script:erros.Count) { Anotar-Erros; exit 1 }

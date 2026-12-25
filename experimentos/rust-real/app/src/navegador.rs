@@ -101,6 +101,7 @@ pub fn proteger(wv: &impl Nativa, politica: Arc<Mutex<Politica>>, avisos: Arc<dy
     // SAFETY: chamadas COM na thread dona do WebView2; os ouvintes pertencem ao próprio WebView2.
     unsafe {
       // Arquivos e textos arrastados de fora não entram: a página poderia ler um arquivo solto nela sem navegar.
+      // Isto recusa também os itens da própria página; quem abre a exceção para eles é porta.rs.
       let controle = pw.controller().cast::<ICoreWebView2Controller4>()?;
       controle.SetAllowExternalDrop(false)?;
       let mut aceita = Default::default();
@@ -234,11 +235,44 @@ pub fn aceita_arraste_de_fora(wv: &impl Nativa) -> Result<bool, String> {
   })
 }
 
-/// SÓ para o arraste de controle do autoteste, na página sintética. O uso normal nunca chama isto.
+/// Põe a trava de arraste como `aberta` manda NA HORA em que a thread principal atende, sem esperar por ela.
+/// Se a trava não puder ser confirmada fechada, a página é encerrada: antes sem a conta do que aceitando arquivos.
+pub fn acertar_arraste(wv: &impl Nativa, aberta: impl Fn() -> bool + Send + 'static) {
+  let _ = wv.nativa(move |pw| {
+    let controle = pw.controller();
+    let por = |aceitar: bool| -> Com<bool> {
+      let c = controle.cast::<ICoreWebView2Controller4>()?;
+      let mut aceita = Default::default();
+      unsafe {
+        c.SetAllowExternalDrop(aceitar)?;
+        c.AllowExternalDrop(&mut aceita)?;
+      }
+      Ok(aceita.as_bool())
+    };
+    if aberta() && por(true).is_ok() {
+      return;
+    }
+    if !matches!(por(false), Ok(false)) {
+      let _ = unsafe { controle.Close() };
+    }
+  });
+}
+
+/// SÓ para os arrastes de controle do autoteste, na página sintética. O uso normal nunca chama isto.
 pub fn trocar_arraste_de_fora_no_autoteste(wv: &impl Nativa, aceitar: bool) -> Result<(), String> {
   pedir(wv, move |pw, tx| {
     unsafe { pw.controller().cast::<ICoreWebView2Controller4>()?.SetAllowExternalDrop(aceitar)? };
     let _ = tx.send(Ok(()));
+    Ok(())
+  })
+}
+
+/// A janela do Windows que contém a página.
+pub fn quadro(wv: &impl Nativa) -> Result<isize, String> {
+  pedir(wv, |pw, tx| {
+    let mut quadro = HWND::default();
+    unsafe { pw.controller().ParentWindow(&mut quadro)? };
+    let _ = tx.send(Ok(quadro.0 as isize));
     Ok(())
   })
 }

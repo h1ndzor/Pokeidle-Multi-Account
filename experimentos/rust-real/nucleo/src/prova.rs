@@ -91,21 +91,71 @@ pub fn julgar_aberturas(nonce: &str, relato: &Value, l: &Leituras) -> Prova {
     Prova::Confirmado
 }
 
-/// Três arrastes reais com o mouse: arquivo de fora com a trava, o mesmo arquivo SEM a trava (controle: prova que o
-/// método funciona) e um item da própria página com a trava de volta. Cada leitura vem de lerArraste().
-pub fn julgar_arraste(externo: &Value, controle: &Value, interno: &Value) -> Prova {
-    let n = |v: &Value, k: &str| v[k].as_u64();
-    if n(externo, "arquivos").is_some_and(|x| x > 0) || n(externo, "soltou").is_some_and(|x| x > 0) {
-        return Prova::Falhou("a página recebeu algo vindo de fora".into());
+/// Seis arrastes reais com o mouse, na ordem em que acontecem. Cada leitura vem de lerArraste().
+pub struct Arrastes {
+    /// Arquivo de fora, com o programa como no uso normal: nada pode chegar.
+    pub externo: Value,
+    /// O mesmo arquivo SEM a trava: prova que o método de fora funciona.
+    pub controle_externo: Value,
+    /// Item da própria página SEM a trava: prova que o mouse simulado arrasta dentro da página.
+    pub controle_interno: Value,
+    /// Item da própria página com a trava sempre fechada (porta.rs em pausa). Só diz a causa; não aprova nem reprova.
+    pub interno_so_trava: Value,
+    /// Item da própria página, com o programa como no uso normal: precisa funcionar.
+    pub interno: Value,
+    /// Arquivo de fora logo depois do arraste interno e de um clique na página: nada pode chegar.
+    pub externo_depois: Value,
+}
+
+fn chegou(v: &Value, arquivos: u64, texto: Option<&str>) -> bool {
+    v["soltou"] == 1 && v["arquivos"] == arquivos && texto.is_none_or(|t| v["texto"] == t)
+}
+
+fn nada(v: &Value) -> bool {
+    v["soltou"] == 0 && v["arquivos"] == 0
+}
+
+impl Arrastes {
+    /// Quem impede o arraste interno: a trava ou o mouse simulado da CI?
+    pub fn causa(&self) -> &'static str {
+        let item = |v| chegou(v, 0, Some("interno"));
+        match (item(&self.controle_interno), item(&self.interno_so_trava)) {
+            (true, true) => "a trava sempre fechada NÃO impede o arraste interno",
+            (true, false) if nada(&self.interno_so_trava) => "a trava sempre fechada impede o arraste interno",
+            (false, _) if nada(&self.controle_interno) => "o mouse simulado não arrasta dentro da página nem sem a trava",
+            _ => "não deu para saber",
+        }
     }
-    if n(externo, "arquivos") != Some(0) || n(externo, "soltou") != Some(0) {
-        return Prova::NaoConfirmado("não deu para ler a página depois do arraste de fora".into());
+
+    pub fn texto(&self) -> String {
+        format!(
+            "CAUSA: {}; de fora {}; controle de fora sem trava {}; controle interno sem trava {}; interno só com a trava {}; interno {}; de fora depois {}",
+            self.causa(), self.externo, self.controle_externo, self.controle_interno, self.interno_so_trava, self.interno, self.externo_depois
+        )
     }
-    if n(controle, "arquivos") != Some(1) || n(controle, "soltou") != Some(1) {
-        return Prova::NaoConfirmado("o arraste de controle não chegou à página, então o de fora não prova nada".into());
+}
+
+pub fn julgar_arraste(a: &Arrastes) -> Prova {
+    for v in [&a.externo, &a.externo_depois] {
+        if ["arquivos", "soltou"].iter().any(|k| v[*k].as_u64().is_some_and(|x| x > 0)) {
+            return Prova::Falhou("a página recebeu algo vindo de fora".into());
+        }
     }
-    if n(interno, "soltou") != Some(1) || n(interno, "arquivos") != Some(0) || interno["texto"] != "interno" {
-        return Prova::NaoConfirmado("o arraste dentro da página não funcionou com a trava ligada".into());
+    let falta = |m: &str| Prova::NaoConfirmado(m.into());
+    if !nada(&a.externo) || !nada(&a.externo_depois) {
+        return falta("não deu para ler a página depois do arraste de fora");
+    }
+    if !chegou(&a.controle_externo, 1, None) {
+        return falta("o arraste de controle não chegou à página, então o de fora não prova nada");
+    }
+    if !chegou(&a.controle_interno, 0, Some("interno")) {
+        return falta("o arraste interno não funcionou nem sem a trava, então o método não prova nada");
+    }
+    if nada(&a.interno) {
+        return Prova::Falhou("o arraste dentro da página não funciona com o programa no uso normal".into());
+    }
+    if !chegou(&a.interno, 0, Some("interno")) {
+        return falta("não deu para ler a página depois do arraste interno");
     }
     Prova::Confirmado
 }
@@ -123,17 +173,48 @@ mod testes {
     use super::*;
     use serde_json::json;
 
-    #[test]
-    fn arraste_so_aprova_com_controle_e_interno() {
-        let l = |s: u64, a: u64, t: &str| json!({ "soltou": s, "arquivos": a, "texto": t });
+    fn l(soltou: u64, arquivos: u64, texto: &str) -> Value {
+        json!({ "soltou": soltou, "arquivos": arquivos, "texto": texto })
+    }
+    fn bons() -> Arrastes {
         let (nada, arquivo, item) = (l(0, 0, ""), l(1, 1, ""), l(1, 0, "interno"));
-        assert_eq!(julgar_arraste(&nada, &arquivo, &item), Prova::Confirmado);
-        assert!(matches!(julgar_arraste(&arquivo, &arquivo, &item), Prova::Falhou(_)));
-        assert!(matches!(julgar_arraste(&l(1, 0, "https://x"), &arquivo, &item), Prova::Falhou(_)));
-        for (e, c, i) in [(&Value::Null, &arquivo, &item), (&nada, &nada, &item), (&nada, &Value::Null, &item), (&nada, &arquivo, &nada),
-            (&nada, &arquivo, &Value::Null), (&nada, &arquivo, &arquivo)] {
-            assert!(matches!(julgar_arraste(e, c, i), Prova::NaoConfirmado(_)), "{e} {c} {i}");
+        Arrastes { externo: nada.clone(), controle_externo: arquivo, controle_interno: item.clone(), interno_so_trava: nada.clone(), interno: item, externo_depois: nada }
+    }
+
+    #[test]
+    fn arraste_so_aprova_com_os_controles_e_o_interno() {
+        assert_eq!(julgar_arraste(&bons()), Prova::Confirmado);
+        assert_eq!(julgar_arraste(&Arrastes { interno_so_trava: l(1, 0, "interno"), ..bons() }), Prova::Confirmado);
+        for ruim in [l(1, 1, ""), l(1, 0, "https://x"), l(0, 1, "")] {
+            assert!(matches!(julgar_arraste(&Arrastes { externo: ruim.clone(), ..bons() }), Prova::Falhou(_)));
+            assert!(matches!(julgar_arraste(&Arrastes { externo_depois: ruim, ..bons() }), Prova::Falhou(_)));
         }
+        assert!(matches!(julgar_arraste(&Arrastes { interno: l(0, 0, ""), ..bons() }), Prova::Falhou(_)));
+        let erro = json!({ "erro": "x" });
+        for a in [
+            Arrastes { externo: Value::Null, ..bons() },
+            Arrastes { externo_depois: erro.clone(), ..bons() },
+            Arrastes { controle_externo: l(0, 0, ""), ..bons() },
+            Arrastes { controle_externo: erro.clone(), ..bons() },
+            Arrastes { controle_interno: l(0, 0, ""), ..bons() },
+            Arrastes { controle_interno: l(1, 1, "interno"), ..bons() },
+            Arrastes { interno: erro, ..bons() },
+            Arrastes { interno: l(1, 1, ""), ..bons() },
+            Arrastes { interno: l(1, 0, "outro"), ..bons() },
+        ] {
+            assert!(matches!(julgar_arraste(&a), Prova::NaoConfirmado(_)), "{}", a.texto());
+        }
+    }
+
+    #[test]
+    fn a_causa_so_sai_com_leitura_de_verdade() {
+        let causa = |controle_interno, interno_so_trava| Arrastes { controle_interno, interno_so_trava, ..bons() }.causa();
+        let (nada, item) = (l(0, 0, ""), l(1, 0, "interno"));
+        assert_eq!(causa(item.clone(), nada.clone()), "a trava sempre fechada impede o arraste interno");
+        assert_eq!(causa(item.clone(), item.clone()), "a trava sempre fechada NÃO impede o arraste interno");
+        assert_eq!(causa(nada.clone(), nada), "o mouse simulado não arrasta dentro da página nem sem a trava");
+        assert_eq!(causa(item, Value::Null), "não deu para saber");
+        assert_eq!(causa(Value::Null, Value::Null), "não deu para saber");
     }
 
     #[test]

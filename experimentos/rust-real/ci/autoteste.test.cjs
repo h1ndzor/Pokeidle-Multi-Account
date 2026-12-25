@@ -31,10 +31,13 @@ function rodar(lista, extra = {}) {
 }
 
 test('tudo certo: chega ao fim mesmo com a trava abandonada (a causa do run 51762683885)', { skip }, () => {
-  const r = rodar(passos());
+  const lista = passos();
+  for (const p of lista) if (p.passo.includes('arquivo de fora')) p.detalhe = 'CAUSA: a trava sintética; de fora {}';
+  const r = rodar(lista);
   assert.equal(r.codigo, 0, r.tudo);
   assert.deepEqual(r.erros, []);
   assert.match(r.avisos[0], /20 de 20 passos ok/);
+  assert.match(r.avisos[0], /%0AArraste: a trava sintética \(8x\)/);
   assert.match(r.tudo, /trava nunca solta: Presa/);
 });
 
