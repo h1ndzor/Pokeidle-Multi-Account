@@ -34,6 +34,10 @@ jobs:
         working-directory: experimentos/rust-real/nucleo
         run: cargo test --locked
 
+      # Scripts reais da extensão com um navegador simulado: silêncio, worker ausente e contagem que falha.
+      - name: Testes dos scripts da extensão sintética
+        run: node --test experimentos/rust-real/ci/extensao.test.cjs
+
       - name: Clippy sem avisos
         working-directory: experimentos/rust-real/app
         run: cargo clippy --locked -- -D warnings

@@ -66,6 +66,13 @@ if (Test-Path $json) {
   $r = Get-Content -Raw -Encoding utf8 $json | ConvertFrom-Json
   foreach ($x in $r.passos) { Write-Output ("{0} {1} [{2}]" -f $(if ($x.ok) { 'ok   ' } else { 'FALHA' }), $x.passo, $x.detalhe) }
   foreach ($x in $r.passos | Where-Object { -not $_.ok }) { $erros += "$($x.passo): $($x.detalhe)" }
+  # Um passo que não rodou também é "não confirmado": a lista precisa estar completa nas 4 contas.
+  foreach ($n in 1..4) {
+    foreach ($passo in 'extensão não abre janela nem aba', 'painel recusa arquivo de fora e mantém o arraste interno',
+      'conta recusa arquivo de fora e mantém o arraste interno', 'página da conta não alcança comandos do programa', 'continua viva depois de window.close()') {
+      if (@($r.passos | Where-Object { $_.passo -eq "conta ${n}: $passo" }).Count -ne 1) { $erros += "NÃO CONFIRMADO: conta ${n}: $passo não rodou" }
+    }
+  }
   if (-not $r.ok -and -not $erros) { $erros += 'autoteste sem sucesso' }
 } else { $erros += 'autoteste.json não foi gravado' }
 foreach ($e in $erros) { Write-Output "::error title=App de teste em Rust::$e" }

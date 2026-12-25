@@ -3,6 +3,7 @@ pub mod bloqueios;
 pub mod extensao;
 pub mod medicao;
 pub mod navegacao;
+pub mod prova;
 pub mod relatorio;
 
 // Copiados de exp/rust-nucleo-regras (2bcab3d, já revisado) sem mexer no código, para poder comparar com o

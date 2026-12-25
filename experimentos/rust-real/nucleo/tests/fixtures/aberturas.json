@@ -1,0 +1,392 @@
+{
+ "api ausente": {
+  "nonce": "n1",
+  "worker": {
+   "worker": true,
+   "nonce": "n1"
+  },
+  "abas": {
+   "antes": 2,
+   "depois": 2
+  },
+  "operacoes": {
+   "open-pagina.invalid": {
+    "api": true,
+    "fim": "aceitou",
+    "nonce": "n1"
+   },
+   "janela-pagina.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "nonce": "n1"
+   },
+   "aba-pagina.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "nonce": "n1"
+   },
+   "janela-worker.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "worker": true,
+    "nonce": "n1"
+   },
+   "aba-worker.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "worker": true,
+    "nonce": "n1"
+   }
+  }
+ },
+ "api ausente sem contagem de abas": {
+  "nonce": "n1",
+  "worker": {
+   "worker": true,
+   "nonce": "n1"
+  },
+  "abas": {
+   "antes": null,
+   "depois": null
+  },
+  "operacoes": {
+   "open-pagina.invalid": {
+    "api": true,
+    "fim": "aceitou",
+    "nonce": "n1"
+   },
+   "janela-pagina.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "nonce": "n1"
+   },
+   "aba-pagina.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "nonce": "n1"
+   },
+   "janela-worker.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "worker": true,
+    "nonce": "n1"
+   },
+   "aba-worker.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "worker": true,
+    "nonce": "n1"
+   }
+  }
+ },
+ "aceitou": {
+  "nonce": "n1",
+  "worker": {
+   "worker": true,
+   "nonce": "n1"
+  },
+  "abas": {
+   "antes": 2,
+   "depois": 2
+  },
+  "operacoes": {
+   "open-pagina.invalid": {
+    "api": true,
+    "fim": "aceitou",
+    "nonce": "n1"
+   },
+   "janela-pagina.invalid": {
+    "api": true,
+    "fim": "aceitou",
+    "nonce": "n1"
+   },
+   "aba-pagina.invalid": {
+    "api": true,
+    "fim": "aceitou",
+    "nonce": "n1"
+   },
+   "janela-worker.invalid": {
+    "api": true,
+    "fim": "aceitou",
+    "worker": true,
+    "nonce": "n1"
+   },
+   "aba-worker.invalid": {
+    "api": true,
+    "fim": "aceitou",
+    "worker": true,
+    "nonce": "n1"
+   }
+  }
+ },
+ "recusou": {
+  "nonce": "n1",
+  "worker": {
+   "worker": true,
+   "nonce": "n1"
+  },
+  "abas": {
+   "antes": 2,
+   "depois": 2
+  },
+  "operacoes": {
+   "open-pagina.invalid": {
+    "api": true,
+    "fim": "aceitou",
+    "nonce": "n1"
+   },
+   "janela-pagina.invalid": {
+    "api": true,
+    "fim": "recusou",
+    "erro": "No current window",
+    "nonce": "n1"
+   },
+   "aba-pagina.invalid": {
+    "api": true,
+    "fim": "recusou",
+    "erro": "No current window",
+    "nonce": "n1"
+   },
+   "janela-worker.invalid": {
+    "api": true,
+    "fim": "recusou",
+    "erro": "No current window",
+    "worker": true,
+    "nonce": "n1"
+   },
+   "aba-worker.invalid": {
+    "api": true,
+    "fim": "recusou",
+    "erro": "No current window",
+    "worker": true,
+    "nonce": "n1"
+   }
+  }
+ },
+ "sem resposta": {
+  "nonce": "n1",
+  "worker": {
+   "worker": true,
+   "nonce": "n1"
+  },
+  "abas": {
+   "antes": 2,
+   "depois": 2
+  },
+  "operacoes": {
+   "open-pagina.invalid": {
+    "api": true,
+    "fim": "aceitou",
+    "nonce": "n1"
+   },
+   "janela-pagina.invalid": {
+    "api": true,
+    "fim": "sem resposta",
+    "nonce": "n1"
+   },
+   "aba-pagina.invalid": {
+    "api": true,
+    "fim": "sem resposta",
+    "nonce": "n1"
+   },
+   "janela-worker.invalid": {
+    "api": true,
+    "fim": "sem resposta",
+    "worker": true,
+    "nonce": "n1"
+   },
+   "aba-worker.invalid": {
+    "api": true,
+    "fim": "sem resposta",
+    "worker": true,
+    "nonce": "n1"
+   }
+  }
+ },
+ "worker ausente": {
+  "nonce": "n1",
+  "worker": {
+   "erro": "sem comunicação: Could not establish connection. Receiving end does not exist."
+  },
+  "abas": {
+   "antes": 2,
+   "depois": 2
+  },
+  "operacoes": {
+   "open-pagina.invalid": {
+    "api": true,
+    "fim": "aceitou",
+    "nonce": "n1"
+   },
+   "janela-pagina.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "nonce": "n1"
+   },
+   "aba-pagina.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "nonce": "n1"
+   },
+   "janela-worker.invalid": {
+    "erro": "sem comunicação: Could not establish connection. Receiving end does not exist."
+   },
+   "aba-worker.invalid": {
+    "erro": "sem comunicação: Could not establish connection. Receiving end does not exist."
+   }
+  }
+ },
+ "worker mudo": {
+  "nonce": "n1",
+  "worker": {
+   "erro": "sem resposta do worker"
+  },
+  "abas": {
+   "antes": 2,
+   "depois": 2
+  },
+  "operacoes": {
+   "open-pagina.invalid": {
+    "api": true,
+    "fim": "aceitou",
+    "nonce": "n1"
+   },
+   "janela-pagina.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "nonce": "n1"
+   },
+   "aba-pagina.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "nonce": "n1"
+   },
+   "janela-worker.invalid": {
+    "erro": "sem resposta do worker"
+   },
+   "aba-worker.invalid": {
+    "erro": "sem resposta do worker"
+   }
+  }
+ },
+ "worker falso": {
+  "nonce": "n1",
+  "worker": {
+   "worker": false,
+   "nonce": "n1"
+  },
+  "abas": {
+   "antes": 2,
+   "depois": 2
+  },
+  "operacoes": {
+   "open-pagina.invalid": {
+    "api": true,
+    "fim": "aceitou",
+    "nonce": "n1"
+   },
+   "janela-pagina.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "nonce": "n1"
+   },
+   "aba-pagina.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "nonce": "n1"
+   },
+   "janela-worker.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "worker": false,
+    "nonce": "n1"
+   },
+   "aba-worker.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "worker": false,
+    "nonce": "n1"
+   }
+  }
+ },
+ "contagem falhou": {
+  "nonce": "n1",
+  "worker": {
+   "worker": true,
+   "nonce": "n1"
+  },
+  "abas": {
+   "antes": null,
+   "depois": null
+  },
+  "operacoes": {
+   "open-pagina.invalid": {
+    "api": true,
+    "fim": "aceitou",
+    "nonce": "n1"
+   },
+   "janela-pagina.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "nonce": "n1"
+   },
+   "aba-pagina.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "nonce": "n1"
+   },
+   "janela-worker.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "worker": true,
+    "nonce": "n1"
+   },
+   "aba-worker.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "worker": true,
+    "nonce": "n1"
+   }
+  }
+ },
+ "contagem sem resposta": {
+  "nonce": "n1",
+  "worker": {
+   "worker": true,
+   "nonce": "n1"
+  },
+  "abas": {
+   "antes": null,
+   "depois": null
+  },
+  "operacoes": {
+   "open-pagina.invalid": {
+    "api": true,
+    "fim": "aceitou",
+    "nonce": "n1"
+   },
+   "janela-pagina.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "nonce": "n1"
+   },
+   "aba-pagina.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "nonce": "n1"
+   },
+   "janela-worker.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "worker": true,
+    "nonce": "n1"
+   },
+   "aba-worker.invalid": {
+    "api": false,
+    "fim": "indisponível",
+    "worker": true,
+    "nonce": "n1"
+   }
+  }
+ }
+}

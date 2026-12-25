@@ -1,9 +1,10 @@
 //! Conferência automática da CI: `teste-rust-real.exe --autoteste <saida> <extensao sintética>`.
 //! NUNCA abre o jogo nem um site de login: as contas ficam na página vazia e a pasta de dados é a da saída.
 use crate::app::{abrir_painel, fechar, Conta, Contexto, CONTAS};
-use crate::sistema::{abrir_ou_mostrar, janelas_visiveis};
-use crate::{navegador, teste};
+use crate::sistema::{self, abrir_ou_mostrar};
+use crate::{arraste, navegador, teste};
 use nucleo_real::navegacao::Politica;
+use nucleo_real::prova::{self, Leituras};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -21,19 +22,6 @@ const PONTE: &str = "(async () => { const ponte = window.__TAURI_INTERNALS__; \
     saida.push(comando + ' ' + await Promise.race([ponte.invoke(comando, dados).then(() => 'ACEITOU', e => 'recusou: ' + e), \
       new Promise(ok => setTimeout(() => ok('sem resposta'), 5000))])); \
   return saida.join(' ; '); })()";
-
-/// Pela página da extensão e pelo service worker dela, tenta abrir janela e aba. Cada tentativa usa um site próprio.
-const ABRIR: &str = "(async () => { \
-  const limite = p => Promise.race([p, new Promise(ok => setTimeout(() => ok('sem resposta'), 2000))]); \
-  const tentar = async f => { try { const r = await limite(f()); return typeof r === 'string' ? r : 'aceitou'; } catch (e) { return 'recusou: ' + e.message; } }; \
-  const abas = async () => { try { const l = await limite(chrome.tabs.query({})); return Array.isArray(l) ? l.length : -1; } catch { return -1; } }; \
-  const antes = await abas(), r = {}; \
-  r['janela-pagina.invalid'] = await tentar(() => chrome.windows.create({ url: 'https://janela-pagina.invalid/' })); \
-  r['aba-pagina.invalid'] = await tentar(() => chrome.tabs.create({ url: 'https://aba-pagina.invalid/' })); \
-  r['janela-sw.invalid'] = await tentar(() => chrome.runtime.sendMessage({ abrir: 'janela', url: 'https://janela-sw.invalid/' })); \
-  r['aba-sw.invalid'] = await tentar(() => chrome.runtime.sendMessage({ abrir: 'aba', url: 'https://aba-sw.invalid/' })); \
-  await new Promise(ok => setTimeout(ok, 3000)); \
-  return { antes, depois: await abas(), tentativas: r }; })()";
 
 pub struct Auto {
   pub saida: PathBuf,
@@ -95,18 +83,46 @@ fn na_extensao(wv: &impl navegador::Nativa, busca: &str) -> bool {
   esperar(|| avaliar(wv, &js).is_ok_and(|r| r == true))
 }
 
+/// Médio 1 da revisão: o relato vem dos scripts da extensão, as leituras do programa, e quem julga é nucleo/prova.rs.
 fn tentar_abrir(ctx: &Contexto, i: usize, painel: &impl navegador::Nativa) -> Result<String, String> {
-  let visiveis = || navegador::processos(&ctx.webviews).map(|p| janelas_visiveis(&p));
-  let antes = visiveis()?;
-  let r = avaliar(painel, ABRIR)?;
-  let depois = visiveis()?;
-  let detalhe = format!("janelas {antes}->{depois}; {r}");
-  let bloqueado = |site: &str| ctx.contas[i].bloqueados.lock().is_ok_and(|b| b.contains_key(site));
-  let tentativas = r["tentativas"].as_object().ok_or("sem resposta da extensão")?;
-  // "aceitou" só vale se o pedido caiu nas travas do app.
-  let barradas = tentativas.len() == 4 && tentativas.iter().all(|(site, t)| t != "aceitou" || bloqueado(site));
-  let abas = r["depois"].as_i64().unwrap_or(i64::MAX) <= r["antes"].as_i64().unwrap_or(-1);
-  if barradas && abas && depois <= antes { Ok(detalhe) } else { Err(detalhe) }
+  let nonce = format!("{}-{}-{}", std::process::id(), i, sistema::agora().1);
+  let bloqueados = || ctx.contas[i].bloqueados.lock().map(|b| b.keys().cloned().collect::<Vec<_>>()).unwrap_or_default();
+  let (bloqueados_antes, paginas_antes) = (bloqueados(), navegador::paginas_abertas(&ctx.webviews[i]));
+  let (relato, janelas_novas) = sistema::vigiar_janelas(|| avaliar(painel, &format!("provarAberturas('{nonce}')")));
+  let relato = relato.unwrap_or_else(|e| json!({ "erro": e }));
+  let leituras = Leituras {
+    bloqueados_antes,
+    bloqueados_depois: bloqueados(),
+    janelas_novas,
+    paginas: (paginas_antes, navegador::paginas_abertas(&ctx.webviews[i])),
+  };
+  prova::julgar_aberturas(&nonce, &relato, &leituras).resultado(format!("{relato} {leituras:?}"))
+}
+
+/// Médio 2: arquivo de fora com a trava como o programa a deixou, o mesmo arquivo sem a trava (controle) e um item
+/// da própria página com a trava de volta. A página já precisa ser a de arraste.
+fn provar_arraste(wv: &impl navegador::Nativa, arquivo: &Path) -> Result<String, String> {
+  if navegador::aceita_arraste_de_fora(wv)? {
+    return Err("FALHOU: a página aceita arraste de fora".into());
+  }
+  let lugar = navegador::lugar_na_tela(wv)?;
+  let ler = |arrastar: &dyn Fn() -> Result<(), String>| -> Result<Value, String> {
+    if avaliar(wv, "zerarArraste()")? != true {
+      return Err("a página de arraste não respondeu".into());
+    }
+    arrastar()?;
+    avaliar(wv, "lerArraste()")
+  };
+  let externo = ler(&|| arraste::arquivo_de_fora(arquivo, lugar))?;
+  navegador::trocar_arraste_de_fora_no_autoteste(wv, true)?;
+  let controle = ler(&|| arraste::arquivo_de_fora(arquivo, lugar));
+  navegador::trocar_arraste_de_fora_no_autoteste(wv, false)?;
+  let controle = controle?;
+  let interno = ler(&|| arraste::dentro_da_pagina(lugar))?;
+  if navegador::aceita_arraste_de_fora(wv)? {
+    return Err("NÃO CONFIRMADO: a trava de arraste não voltou depois do controle".into());
+  }
+  prova::julgar_arraste(&externo, &controle, &interno).resultado(format!("de fora {externo}; controle {controle}; interno {interno}"))
 }
 
 pub fn rodar(ctx: &Contexto, auto: &Auto, preparar: impl Fn(usize) -> Vec<String>, liberar: impl Fn(&Conta)) {
@@ -120,6 +136,8 @@ pub fn rodar(ctx: &Contexto, auto: &Auto, preparar: impl Fn(usize) -> Vec<String
     ok
   };
   let exigir = |ok: bool, d: String| if ok { Ok(d) } else { Err(d) };
+  let arquivo = auto.saida.join("arquivo-ficticio.txt");
+  let _ = std::fs::write(&arquivo, "conteúdo fictício do autoteste");
   for i in 0..CONTAS {
     let (n, wv, conta) = (i + 1, &ctx.webviews[i], &ctx.contas[i]);
     let p = preparar(i);
@@ -156,6 +174,12 @@ pub fn rodar(ctx: &Contexto, auto: &Auto, preparar: impl Fn(usize) -> Vec<String
         passo(format!("conta {n}: painel da extensão"), exigir(na_extensao(&j, ""), "página da extensão com chrome.storage".into()));
         passo(format!("conta {n}: painel não alcança comandos do programa"), ponte_recusada(&j));
         passo(format!("conta {n}: extensão não abre janela nem aba"), tentar_abrir(ctx, i, &j));
+        let provou = tauri::Url::parse(&format!("chrome-extension://{id}/arraste.html?painel")).map_err(|e| e.to_string())
+          .and_then(|u| j.navigate(u).map_err(|e| e.to_string()))
+          .and_then(|_| exigir(na_extensao(&j, "?painel"), "página de arraste".into()))
+          .and_then(|_| j.set_always_on_top(true).map_err(|e| e.to_string()))
+          .and_then(|_| provar_arraste(&j, &arquivo));
+        passo(format!("conta {n}: painel recusa arquivo de fora e mantém o arraste interno"), provou);
         let _ = avaliar(&j, "window.close(); 1");
         let nome = format!("painel-{i}");
         let fechou = esperar(|| ctx.app.get_webview_window(&nome).is_none());
@@ -166,17 +190,21 @@ pub fn rodar(ctx: &Contexto, auto: &Auto, preparar: impl Fn(usize) -> Vec<String
     // Na página vazia a origem é nula e o comando nem chega à checagem de permissão. Por isso o quadro da CONTA abre
     // a página da extensão sintética, com a trava de painel, e depois volta à regra de conta.
     let politica = |p: Politica| conta.politica.lock().map(|mut atual| *atual = p).is_ok();
-    let abrir = |busca: &str| {
-      let u = tauri::Url::parse(&format!("chrome-extension://{id}/cockpit.html{busca}")).map_err(|e| e.to_string())?;
+    let abrir = |pagina: &str, busca: &str| {
+      let u = tauri::Url::parse(&format!("chrome-extension://{id}/{pagina}{busca}")).map_err(|e| e.to_string())?;
       wv.navigate(u).map_err(|e| e.to_string())?;
       exigir(na_extensao(wv, busca), format!("abriu a página de prova {busca}"))
     };
     politica(Politica::Painel(id.clone()));
-    passo(format!("conta {n}: página da conta não alcança comandos do programa"), abrir("?um").and_then(|_| ponte_recusada(wv)));
+    passo(format!("conta {n}: página da conta não alcança comandos do programa"), abrir("cockpit.html", "?um").and_then(|_| ponte_recusada(wv)));
     let fechar_pagina = avaliar(wv, "window.close(); 1");
     std::thread::sleep(Duration::from_secs(3));
-    let viva = fechar_pagina.and_then(|_| avaliar(wv, "6 * 7")).and_then(|r| exigir(r == 42, r.to_string())).and_then(|_| abrir("?dois"));
+    let viva = fechar_pagina.and_then(|_| avaliar(wv, "6 * 7")).and_then(|r| exigir(r == 42, r.to_string())).and_then(|_| abrir("cockpit.html", "?dois"));
     passo(format!("conta {n}: continua viva depois de window.close()"), viva);
+    let _ = ctx.janela.set_always_on_top(true).and_then(|_| ctx.janela.set_focus());
+    let provou = abrir("arraste.html", "?conta").and_then(|_| provar_arraste(wv, &arquivo));
+    passo(format!("conta {n}: conta recusa arquivo de fora e mantém o arraste interno"), provou);
+    let _ = ctx.janela.set_always_on_top(false);
     politica(Politica::Conta);
   }
   let t = teste::executar(ctx, 1);

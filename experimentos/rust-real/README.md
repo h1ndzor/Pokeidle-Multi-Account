@@ -97,6 +97,7 @@ Cuidado para não apagar outra pasta: a do app de verdade se chama **PokeIdleMul
 - Não lê, não copia e não muda os dados do PokeIdle Multi. Por isso você precisa fazer login de novo.
 - Não leva você para outros sites: cada conta só abre o jogo e as páginas de login do Google, Discord, Twitch e Kick. O resto é bloqueado, inclusive votação e downloads. Como em qualquer navegador, a página do jogo ainda pode carregar pedaços de outros sites dentro dela, como imagens e quadros.
 - Não deixa as páginas usarem câmera, microfone, localização nem notificações.
+- Não aceita arquivos arrastados de fora para dentro das contas ou dos painéis. Arrastar itens dentro do jogo continua valendo.
 - **Não controla o que as extensões fazem.** Elas têm aqui os mesmos poderes que têm no navegador, inclusive sobre a conta logada, e podem falar com outros sites.
 - Não guarda senha e não anota cookies nem endereços completos.
 - Não tem as funções do PokeIdle Multi: avisos, Torre, estoque, modo leve, atualizações e acesso pelo celular.
@@ -112,5 +113,6 @@ Cuidado para não apagar outra pasta: a do app de verdade se chama **PokeIdleMul
 - Diferenças para o app atual: navegação sempre no modo estrito; votação bloqueada; **todas** as permissões negadas (o WebView2 não tem um pedido separado para "copiar texto do jogo"); endereço com alguns caracteres raros é recusado mesmo quando o JS aceita.
 - As contas usam o protocolo DevTools por chamada interna, sem porta. O app pede só os avisos de mensagem de WebSocket e soma quantas passaram, sem ler o conteúdo.
 - `window.close()`: o wry destrói o quadro da conta ao receber esse pedido. `sistema::proteger_quadro` faz o Windows recusar a destruição (gancho `WH_CBT` só na thread da janela).
-- Arrastar e soltar: o tratador do Tauri fica desligado para a página poder arrastar os próprios itens. Arquivo ou link solto na janela vira navegação e cai nas travas.
+- Arrastar e soltar: o tratador do Tauri fica desligado para a página poder arrastar os próprios itens. O que vem de fora do programa é recusado pelo WebView2 (`AllowExternalDrop` desligado nas contas e nos painéis; sem isso a conta não abre). As travas de navegação **não** cobririam esse caso: uma página pode ler um arquivo solto nela sem mudar de endereço.
+- Provas da CI: quem julga é `nucleo/src/prova.rs`. Só há aprovação com evidência positiva; silêncio, falha de comunicação ou leitura que não veio viram "não confirmado", e o `.exe` não é publicado. `node --test experimentos/rust-real/ci/extensao.test.cjs` testa os scripts da extensão sintética em qualquer sistema.
 - Limite conhecido: políticas do Windows (registro) podem acrescentar argumentos ao WebView2 e o app não as desfaz. Variáveis de ambiente `WEBVIEW2_*` são ignoradas.

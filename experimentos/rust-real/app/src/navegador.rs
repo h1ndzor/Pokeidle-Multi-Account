@@ -20,6 +20,8 @@ use webview2_com::{
   ProfileGetBrowserExtensionsCompletedHandler, ScreenCaptureStartingEventHandler, ServerCertificateErrorDetectedEventHandler,
   WindowCloseRequestedEventHandler,
 };
+use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
 use windows::core::{Error, IUnknown, Interface, Result as Com, HRESULT, HSTRING, PWSTR};
 
 const PRAZO: Duration = Duration::from_secs(20);
@@ -98,6 +100,14 @@ pub fn proteger(wv: &impl Nativa, politica: Arc<Mutex<Politica>>, avisos: Arc<dy
     let atual = move || politica.lock().map(|p| p.clone()).unwrap_or(Politica::Preparando);
     // SAFETY: chamadas COM na thread dona do WebView2; os ouvintes pertencem ao próprio WebView2.
     unsafe {
+      // Arquivos e textos arrastados de fora não entram: a página poderia ler um arquivo solto nela sem navegar.
+      let controle = pw.controller().cast::<ICoreWebView2Controller4>()?;
+      controle.SetAllowExternalDrop(false)?;
+      let mut aceita = Default::default();
+      controle.AllowExternalDrop(&mut aceita)?;
+      if aceita.as_bool() {
+        return Err(Error::from_hresult(HRESULT(0x80004005u32 as i32)));
+      }
       let ajustes = core.Settings()?;
       ajustes.SetAreDevToolsEnabled(false)?;
       ajustes.SetAreDefaultScriptDialogsEnabled(false)?; // Como o disableDialogs do app atual.
@@ -211,6 +221,44 @@ pub fn impedir_fechamento(wv: &impl Nativa) -> Result<(), String> {
     let _ = tx.send(Ok(()));
     Ok(())
   })
+}
+
+/// A página aceita coisas arrastadas de fora do programa?
+pub fn aceita_arraste_de_fora(wv: &impl Nativa) -> Result<bool, String> {
+  pedir(wv, |pw, tx| {
+    let mut aceita = Default::default();
+    unsafe { pw.controller().cast::<ICoreWebView2Controller4>()?.AllowExternalDrop(&mut aceita)? };
+    let _ = tx.send(Ok(aceita.as_bool()));
+    Ok(())
+  })
+}
+
+/// SÓ para o arraste de controle do autoteste, na página sintética. O uso normal nunca chama isto.
+pub fn trocar_arraste_de_fora_no_autoteste(wv: &impl Nativa, aceitar: bool) -> Result<(), String> {
+  pedir(wv, move |pw, tx| {
+    unsafe { pw.controller().cast::<ICoreWebView2Controller4>()?.SetAllowExternalDrop(aceitar)? };
+    let _ = tx.send(Ok(()));
+    Ok(())
+  })
+}
+
+/// Onde o quadro da página está na tela.
+pub fn lugar_na_tela(wv: &impl Nativa) -> Result<RECT, String> {
+  pedir(wv, |pw, tx| {
+    let (mut quadro, mut r) = (HWND::default(), RECT::default());
+    unsafe {
+      pw.controller().ParentWindow(&mut quadro)?;
+      GetWindowRect(quadro, &mut r)?;
+    }
+    let _ = tx.send(Ok(r));
+    Ok(())
+  })
+}
+
+/// Páginas abertas no navegador embutido inteiro, segundo ele mesmo.
+pub fn paginas_abertas(wv: &impl Nativa) -> Option<u64> {
+  let r: serde_json::Value = serde_json::from_str(&protocolo(wv, "Target.getTargets", "{}").ok()?).ok()?;
+  Some(r["targetInfos"].as_array()?.iter().filter(|t| t["type"] == "page" || t["type"] == "tab").count() as u64)
 }
 
 /// Mensagens de WebSocket da página. Só somas: o conteúdo e o endereço nem são pedidos ao WebView2.

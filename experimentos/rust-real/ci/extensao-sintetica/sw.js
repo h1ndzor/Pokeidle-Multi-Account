@@ -1,11 +1,11 @@
 'use strict';
-// Tenta abrir janela ou aba a partir do service worker, onde não há página nenhuma por perto.
+// Tenta abrir janela ou aba a partir do service worker. Toda resposta repete o código da rodada e diz se saiu
+// mesmo de um service worker, para uma falha de comunicação nunca parecer uma recusa.
+importScripts('tentar.js');
 chrome.runtime.onMessage.addListener((pedido, _remetente, responder) => {
-  const { abrir, url } = pedido || {};
-  (async () => {
-    if (abrir === 'janela') await chrome.windows.create({ url });
-    else if (abrir === 'aba') await chrome.tabs.create({ url });
-    else throw new Error('pedido desconhecido');
-  })().then(() => responder('aceitou'), e => responder('recusou: ' + e.message));
+  const quem = { worker: typeof ServiceWorkerGlobalScope === 'function' && self instanceof ServiceWorkerGlobalScope, nonce: pedido?.nonce };
+  if (pedido?.prova === 'ola') { responder(quem); return false; }
+  if (pedido?.prova !== 'abrir') return false;
+  tentarAbrir(pedido.tipo, pedido.url).then(r => responder({ ...r, ...quem }));
   return true;
 });

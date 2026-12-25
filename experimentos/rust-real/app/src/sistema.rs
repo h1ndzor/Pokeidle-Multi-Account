@@ -1,15 +1,17 @@
 //! Windows: avisos, escolha de pasta, memória dos processos, hora e abertura única.
 use nucleo_real::medicao::Memoria;
-use std::collections::HashSet;
+use nucleo_real::prova::e_navegador;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use windows::core::{BOOL, HSTRING};
+use windows::core::{BOOL, HSTRING, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX, PROCESS_MEMORY_COUNTERS_EX2};
 use windows::Win32::System::SystemInformation::GetLocalTime;
-use windows::Win32::System::Threading::{CreateMutexW, GetCurrentThreadId, OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE};
+use windows::Win32::System::Threading::{CreateMutexW, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE};
 use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
 use windows::Win32::UI::WindowsAndMessaging::{
   CallNextHookEx, EnumWindows, GetWindowThreadProcessId, IsWindowVisible, MessageBoxW, SetWindowsHookExW, HCBT_DESTROYWND, IDOK, MB_DEFBUTTON2, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, WH_CBT,
@@ -181,21 +183,63 @@ pub fn liberar_quadros() {
   }
 }
 
-/// Janelas visíveis destes processos (o autoteste confere que nenhuma apareceu por fora do app).
-pub fn janelas_visiveis(pids: &HashSet<u32>) -> usize {
+/// Janelas visíveis agora: (janela, processo dono).
+fn janelas_visiveis() -> Result<Vec<(isize, u32)>, String> {
   unsafe extern "system" fn cada(h: HWND, l: LPARAM) -> BOOL {
     // SAFETY: `l` é o endereço da lista abaixo, viva durante o EnumWindows, que só chama nesta thread.
-    let donos = unsafe { &mut *(l.0 as *mut Vec<u32>) };
+    let lista = unsafe { &mut *(l.0 as *mut Vec<(isize, u32)>) };
     if unsafe { IsWindowVisible(h) }.as_bool() {
       let mut pid = 0u32;
       unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
-      donos.push(pid);
+      lista.push((h.0 as isize, pid));
     }
     true.into()
   }
-  let mut donos: Vec<u32> = Vec::new();
-  let _ = unsafe { EnumWindows(Some(cada), LPARAM(&raw mut donos as isize)) };
-  donos.iter().filter(|p| pids.contains(p)).count()
+  let mut lista = Vec::new();
+  unsafe { EnumWindows(Some(cada), LPARAM(&raw mut lista as isize)) }.map_err(|e| e.message())?;
+  Ok(lista)
+}
+
+fn programa(pid: u32) -> Option<String> {
+  let mut nome = [0u16; 1024];
+  let mut n = nome.len() as u32;
+  unsafe {
+    let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+    let r = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(nome.as_mut_ptr()), &mut n);
+    let _ = CloseHandle(h);
+    r.ok()?;
+  }
+  Path::new(&String::from_utf16_lossy(&nome[..n as usize])).file_name().map(|f| f.to_string_lossy().into_owned())
+}
+
+/// Roda `f` olhando a tela o tempo todo (a cada 100 ms), e não só antes e depois. Devolve as janelas de navegador
+/// que apareceram, de QUALQUER navegador do computador. None = alguma leitura falhou.
+pub fn vigiar_janelas<T>(f: impl FnOnce() -> T) -> (T, Option<Vec<String>>) {
+  let parar = AtomicBool::new(false);
+  let Ok(antes) = janelas_visiveis() else { return (f(), None) };
+  std::thread::scope(|s| {
+    let olho = s.spawn(|| -> Option<Vec<String>> {
+      let mut novas = BTreeMap::new();
+      loop {
+        let ultima = parar.load(Ordering::SeqCst);
+        for (h, pid) in janelas_visiveis().ok()? {
+          if !antes.iter().any(|(a, _)| *a == h) && pid != std::process::id() {
+            novas.entry(h).or_insert_with(|| programa(pid));
+          }
+        }
+        if ultima {
+          break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+      }
+      // Dono desconhecido: não dá para garantir que não era um navegador.
+      let nomes: Vec<String> = novas.into_values().collect::<Option<_>>()?;
+      Some(nomes.into_iter().filter(|n| e_navegador(n)).collect())
+    });
+    let r = f();
+    parar.store(true, Ordering::SeqCst);
+    (r, olho.join().unwrap_or(None))
+  })
 }
 
 /// Processo do navegador, aberto antes de fechar as contas para esperar ele gravar tudo e sair.

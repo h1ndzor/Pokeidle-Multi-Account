@@ -11,6 +11,8 @@
 #[cfg(windows)]
 mod app;
 #[cfg(windows)]
+mod arraste;
+#[cfg(windows)]
 mod autoteste;
 #[cfg(windows)]
 mod navegador;

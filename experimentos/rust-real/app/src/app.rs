@@ -120,8 +120,8 @@ macro_rules! configurar {
       .data_directory($base.join("navegador"))
       .profile_identifier(perfil)
       .devtools(false)
-      // Sem isto o Tauri toma o arrastar-e-soltar e a página não consegue arrastar os próprios itens. Soltar um
-      // arquivo ou link na janela vira navegação, e as travas recusam o que não for jogo ou login.
+      // Sem isto o Tauri toma o arrastar-e-soltar e a página não consegue arrastar os próprios itens. O que vem de
+      // fora do programa é recusado em navegador::proteger (AllowExternalDrop).
       .disable_drag_drop_handler()
       // Mesma regra das travas de navegador.rs. O Tauri sempre registra um ouvinte de navegação que grava
       // "pode" ou "não pode"; com a mesma regra nos dois, a ordem entre eles não muda o resultado.
