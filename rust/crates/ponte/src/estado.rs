@@ -69,7 +69,8 @@ impl Nucleo {
     fn conta_na_tela(&self, i: usize) -> Value {
         let (c, f) = (&self.contas[i], &self.config);
         let mut v = json!({
-            "id": i, "manualEnabled": f["enabled"][i], "hibernated": false, "name": f["names"][i], "color": f["colors"][i], "recovery": null,
+            "id": i, "manualEnabled": f["enabled"][i], "hibernated": false, "name": f["names"][i], "color": f["colors"][i],
+            "recovery": self.caidas[i].as_ref().map(|(motivo, desde)| json!({ "reason": motivo, "since": numero(*desde) })),
             "health": saude(c), "enabled": c.aberta, "muted": f["muted"][i], "zoom": numero(self.zoom_de(i)),
             "zoomMode": if self.selecionada.is_none() { "grid" } else { "ampliada" }, "status": c.situacao, "linkStatus": c.aviso, "browser": "default",
             "sniper": { "enabled": f["sniper"]["enabled"][i], "loaded": false }, "hunt": { "enabled": f["hunt"]["enabled"][i], "loaded": false },
@@ -113,7 +114,7 @@ impl Nucleo {
             "objectives": objectives::view_of(&c["objectives"]["tasks"], &objectives::autos_of(&diarias.into()).into(), agora),
             "alertRules": [], "periodSummary": { "daily": false, "weekly": false, "hour": c["periodSummary"]["hour"] },
             "remote": { "channel": "off", "hasSecret": false, "chat": "", "types": desligados(&c["remote"]["types"]), "status": { "ok": null, "text": "", "at": 0 } },
-            "rareLines": [], "memory": memoria,
+            "rareLines": self.guardados.linhas(), "memory": memoria,
             "game": { "lives": [], "livesKnown": false, "recent": self.recentes, "recentKick": [], "nextDaily": numero(monitor::monitor::next_daily(18.0, agora)) },
             "usage": null, "update": { "phase": "disabled", "version": versao, "channel": "stable", "nextVersion": "", "percent": 0, "message": NAO_DISPONIVEL, "waiting": false },
             "url": c["url"], "selected": self.selecionada, "page": self.pagina, "addressOpen": self.pagina != "contas", "headerHidden": self.barra_oculta,
@@ -124,6 +125,9 @@ impl Nucleo {
     fn cartao(&self, i: usize) -> Value {
         let aparencia = &self.config["appearance"];
         let nome = |i: usize| self.config["names"][i].clone();
+        if let (None, Some((motivo, desde))) = (self.selecionada, &self.caidas[i]) {
+            return json!({ "appearance": aparencia, "issue": { "reason": motivo, "since": numero(*desde), "name": nome(i), "id": i } });
+        }
         if self.selecionada == Some(i) && !self.barra_oculta {
             let recolhida = sim(&self.config["focusColumn"]["collapsed"]);
             let outras: Vec<Value> = self

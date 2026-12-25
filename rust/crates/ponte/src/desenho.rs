@@ -80,7 +80,7 @@ impl Nucleo {
                         "left": conteudo["x"], "top": conteudo["y"], "width": conteudo["width"], "height": conteudo["height"],
                     }));
                     let vaga = vaga.ok().as_ref().and_then(area);
-                    if cartao.contains(&i) {
+                    if self.caidas[i].is_some() || cartao.contains(&i) {
                         cartoes[i] = vaga;
                     } else if desenhar.contains(&i) {
                         d.contas[i] = vaga;

@@ -28,19 +28,31 @@ fn existe_ou_nao(r: io::Result<()>) -> io::Result<()> {
     }
 }
 
+/// Cria o arquivo de novo, só para o dono, e espera os dados chegarem ao disco. O que havia com esse nome é apagado antes.
+pub fn novo_restrito(caminho: &str, dados: &[u8]) -> io::Result<()> {
+    existe_ou_nao(fs::remove_file(caminho))?;
+    let mut f = criar_restrito(caminho)?;
+    f.write_all(dados)?;
+    f.sync_all()
+}
+
+/// Só cria arquivo novo. No Unix nasce 0600; no Windows vale a permissão da pasta do usuário.
+fn criar_restrito(caminho: &str) -> io::Result<File> {
+    let mut o = OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    o.open(caminho)
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Disco;
 
 impl DiscoGravacao for Disco {
     type Arquivo = File;
 
-    /// Só cria arquivo novo. No Unix nasce 0600; no Windows vale a permissão da pasta do usuário.
     fn criar_exclusivo(&mut self, caminho: &str) -> Result<File, ErroDisco> {
-        let mut o = OpenOptions::new();
-        o.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-        o.open(caminho).map_err(erro)
+        criar_restrito(caminho).map_err(erro)
     }
     fn escrever(&mut self, arquivo: &mut File, dados: &[u8]) -> Result<(), ErroDisco> {
         arquivo.write_all(dados).map_err(erro)

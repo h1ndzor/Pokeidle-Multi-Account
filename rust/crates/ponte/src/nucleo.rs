@@ -4,6 +4,7 @@ use crate::avisos::{venceu, Avisos};
 use crate::catalogo::{self, NAO_DISPONIVEL};
 use crate::config;
 use crate::disco::Disco;
+use crate::guardados::Guardados;
 use crate::js::{conta, numero, sim};
 use crate::leitura::{self, Acontecimento, Leitura};
 use crate::preferencias_app::Preferencias;
@@ -23,6 +24,7 @@ const INVALIDO: &str = "Comando inválido";
 const CARREGANDO: &str = "Carregando…";
 /// Avisos guardados na lista de Atividade.
 const RECENTES: usize = 150;
+const GRAVAR_MS: f64 = 5_000.0;
 
 /// O que a janela deve fazer depois de um pedido ou aviso.
 #[derive(Debug, Clone, PartialEq)]
@@ -72,6 +74,8 @@ pub struct Conta {
     pub saude: Saude,
     /// O que se sabe do jogo. Some quando a conta é desligada.
     pub(crate) leitura: Leitura,
+    /// Muda a cada vez que a conta é ligada: o histórico não soma uma sessão com a outra.
+    abertura: u64,
 }
 
 /// Pedido de seção para a tela: ela só abre a seção quando o número cresce.
@@ -101,6 +105,14 @@ pub struct Nucleo {
     pub(crate) recentes: VecDeque<Value>,
     ultima_consulta: Option<f64>,
     fichas: u64,
+    /// Histórico por dia e contadores de raros.
+    pub(crate) guardados: Guardados,
+    ultima_gravacao: f64,
+    gravacao_falhou: bool,
+    /// Página ou conexão caída: motivo e desde quando. O cartão com "Recarregar" fica no lugar do jogo.
+    pub(crate) caidas: [Option<(String, f64)>; CONTAS],
+    /// A pessoa pode estar vendo a janela (não está minimizada).
+    visivel: bool,
     preferencias: Preferencias,
     registro: Registro<Disco>,
     avisos: Avisos,
@@ -181,6 +193,11 @@ impl Nucleo {
             recentes: VecDeque::new(),
             ultima_consulta: None,
             fichas: 0,
+            guardados: Guardados::abrir(pasta),
+            ultima_gravacao: 0.0,
+            gravacao_falhou: false,
+            caidas: Default::default(),
+            visivel: true,
             preferencias: aberta.preferencias,
             registro,
             avisos: Avisos::default(),
@@ -208,7 +225,33 @@ impl Nucleo {
 
     /// Os efeitos pendentes, na ordem em que surgiram.
     pub fn tomar_efeitos(&mut self) -> Vec<Efeito> {
+        if self.efeitos.contains(&Efeito::Publicar) {
+            self.conferir_caidas();
+        }
         std::mem::take(&mut self.efeitos)
+    }
+
+    /// `recoveryOf`: só falha de página ou de conexão confirmada. Login e avisos do jogo continuam na tela, para a pessoa agir.
+    fn conferir_caidas(&mut self) {
+        let agora = self.mundo.agora();
+        let mut mudou = false;
+        for i in 0..CONTAS {
+            let c = &self.contas[i];
+            let saude = c.saude.estado();
+            let motivo = match c.leitura.problema() {
+                _ if !c.aberta || i >= self.quantas() => None,
+                _ if saude.problem => Some(saude.message.to_string()),
+                Some(("offline" | "silent", texto)) => Some(texto.to_string()),
+                _ => None,
+            };
+            let antes = self.caidas[i].take();
+            mudou |= antes.is_some() != motivo.is_some();
+            self.caidas[i] = motivo.map(|m| (m.chars().take(120).collect(), antes.map_or(agora, |(_, desde)| desde)));
+        }
+        if mudou {
+            self.pedir(Efeito::Organizar);
+            self.pedir(Efeito::Publicar);
+        }
     }
 
     fn pedir(&mut self, e: Efeito) {
@@ -291,6 +334,7 @@ impl Nucleo {
     }
 
     pub fn encerrar(&mut self) {
+        self.gravar_guardados();
         self.anotar("info", "app", "Fim");
     }
 
@@ -423,7 +467,9 @@ impl Nucleo {
         if self.contas[i].aberta {
             let (agora, mono) = (self.mundo.agora(), self.mundo.mono());
             let novos = self.contas[i].leitura.rede(metodo, dados, agora, mono);
-            self.contas[i].leitura.tomar_gravacoes();
+            for tipo in self.contas[i].leitura.tomar_gravacoes() {
+                self.guardados.registrar(i, tipo, agora, self.mundo.fuso());
+            }
             self.lembrar(i, novos);
         }
     }
@@ -435,6 +481,25 @@ impl Nucleo {
         if agora - *self.ultima_consulta.get_or_insert(agora) >= leitura::CONSULTA_MS {
             self.consultar_todas();
         }
+        if agora - self.ultima_gravacao >= GRAVAR_MS {
+            self.ultima_gravacao = agora;
+            self.gravar_guardados();
+        }
+    }
+
+    fn gravar_guardados(&mut self) {
+        let sorteio = self.mundo.sorteio(6);
+        let r = self.guardados.descarregar(&sorteio);
+        // Tenta de novo a cada 5 s; o registro recebe só a primeira falha.
+        if let (Err(e), false) = (&r, self.gravacao_falhou) {
+            self.anotar("aviso", "resumo", &format!("Falha ao salvar o histórico ou os raros ({e})"));
+        }
+        self.gravacao_falhou = r.is_err();
+    }
+
+    /// Minimizada, a janela não conta como tempo assistido no histórico.
+    pub fn janela_visivel(&mut self, visivel: bool) {
+        self.visivel = visivel;
     }
 
     fn consultar_todas(&mut self) {
@@ -452,6 +517,8 @@ impl Nucleo {
         let agora = self.mundo.agora();
         if let Some(novos) = self.contas[i].leitura.resposta(ficha, texto, agora) {
             self.lembrar(i, novos);
+            let vendo = self.visivel && self.desenho().contas[i].is_some();
+            self.guardados.amostra(i, texto.unwrap_or_default(), vendo, agora, self.contas[i].abertura, self.mundo.fuso());
             if self.contas[i].leitura.tomar_voto() {
                 // A pessoa votou no site: só a hora é guardada, nas preferências desta versão. Falha já vai para o registro.
                 let _ = self.mudar(|c| c["votedAt"][i] = numero(agora));
@@ -615,6 +682,11 @@ impl Nucleo {
         if self.pagina != "contas" || self.menu.is_some() {
             return invalido("Cartão inativo");
         }
+        if self.selecionada.is_none() && self.caidas[dele].is_some() && command_guard::allowed("recovery", &nome.into(), valor, false) {
+            self.no_ar(Some(&dele.into())).ok_or("Conta indisponível")?;
+            self.recarregar(dele, false);
+            return Ok(Value::Null);
+        }
         if self.selecionada == Some(dele) && !self.barra_oculta && command_guard::allowed("focus-column", &nome.into(), valor, false) {
             if nome == "focus-collapse" {
                 self.recolher("focusColumn", valor)?;
@@ -628,7 +700,7 @@ impl Nucleo {
                 _ => invalido("Conta inválida"),
             };
         }
-        let vale = nome == "light-focus" && self.selecionada.is_none() && self.no_ar(valor) == Some(dele) && self.plano_leve().1.contains(&dele);
+        let vale = nome == "light-focus" && self.caidas[dele].is_none() && self.selecionada.is_none() && self.no_ar(valor) == Some(dele) && self.plano_leve().1.contains(&dele);
         if !vale {
             return invalido(INVALIDO);
         }
@@ -725,6 +797,17 @@ impl Nucleo {
                     return invalido("Não foi possível limpar o registro. Feche o arquivo de log aberto em outro programa e tente de novo.");
                 }
                 return Ok(self.registro.read(Some(LINHAS_DO_REGISTRO)).join("\n").into());
+            }
+            "history-read" => {
+                let privado = sim(&self.config["privateAlerts"]);
+                return self.guardados.ler_historico(valor, privado, self.quantas(), self.mundo.agora(), self.mundo.fuso());
+            }
+            "rare-reset" => {
+                if !permitido("ui") {
+                    return invalido(INVALIDO);
+                }
+                let sorteio = self.mundo.sorteio(6);
+                self.guardados.zerar_raros(&sorteio)?;
             }
             // A captura só importa para o atalho global, que ainda não existe.
             "shortcut-capture" => return if permitido("ui") { Ok(Value::Null) } else { invalido("Valor inválido.") },
@@ -885,7 +968,8 @@ impl Nucleo {
             c["accountCount"] = quantas.into();
         })?;
         if self.contas[i].aberta != liga || self.contas[i].sem_protecao {
-            self.contas[i] = Conta { aberta: liga, situacao: if liga { CARREGANDO } else { "Desativada" }.into(), ..Conta::default() };
+            self.fichas += 1;
+            self.contas[i] = Conta { aberta: liga, situacao: if liga { CARREGANDO } else { "Desativada" }.into(), abertura: self.fichas, ..Conta::default() };
             if liga {
                 self.conta_pronta(i);
             } else {

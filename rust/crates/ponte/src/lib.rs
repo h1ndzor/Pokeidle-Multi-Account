@@ -7,6 +7,7 @@ pub mod config;
 pub mod desenho;
 pub mod disco;
 pub mod estado;
+mod guardados;
 pub mod js;
 pub mod leitura;
 pub mod navegacao;

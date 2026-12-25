@@ -219,6 +219,7 @@ impl Contexto {
 
   fn janela_mudou(&self) {
     self.janela_na_fila.store(false, Ordering::SeqCst);
+    self.nucleo().janela_visivel(!self.janela.is_minimized().unwrap_or(false));
     let Some((largura, altura)) = self.medida() else { return };
     let normal = !self.janela.is_maximized().unwrap_or(true) && !self.janela.is_minimized().unwrap_or(true);
     if let (true, Ok(p), Ok(escala)) = (normal, self.janela.outer_position(), self.janela.scale_factor()) {

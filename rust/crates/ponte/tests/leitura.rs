@@ -60,6 +60,7 @@ impl App {
             let texto = resposta.filter(|_| conta == i).map(Value::to_string);
             self.n.consulta(conta, ficha, texto.as_deref());
         }
+        self.n.comando(Tela::Trilho, "close-panels", None).unwrap();
     }
     fn rede(&mut self, i: usize, metodo: &str, dados: Value) {
         self.n.rede(i, metodo, &dados.to_string());
@@ -259,4 +260,115 @@ fn leitura_que_nao_liga_fica_no_registro() {
     assert!(log.as_str().unwrap().contains("Conta 04: a leitura do jogo não ligou (código 0x1)"), "{log}");
     app.sonda(3, Some(&pagina(json!({}))));
     assert_eq!(app.jogo(3)["watching"], false);
+}
+
+impl App {
+    fn ui(&mut self, nome: &str, valor: Option<Value>) -> Result<Value, String> {
+        self.n.comando(Tela::Principal, nome, valor.as_ref())
+    }
+    fn ler(&self, arquivo: &str) -> Option<String> {
+        std::fs::read_to_string(self.pasta.join(arquivo)).ok()
+    }
+    fn conectar(&mut self, i: usize) {
+        self.rede(i, "Network.webSocketCreated", json!({ "requestId": "a", "url": "wss://pokeidle.io/ws" }));
+        self.quadro(i, json!({ "t": "welcome", "estado": { "nick": "Ana", "huntSlug": "rota-1" } }));
+    }
+}
+
+/// O cartão de queda só aparece com falha confirmada, e só a pessoa recarrega.
+#[test]
+fn conexao_caida_vira_cartao_e_so_o_clique_recarrega() {
+    let mut app = App::novo(1_766_600_000_000);
+    app.ui("setup-finish", None).unwrap();
+    app.conectar(1);
+    app.rede(1, "Network.webSocketClosed", json!({ "requestId": "a" }));
+    let refazer = |a: &mut App| a.n.comando(Tela::Cartao(1), "recovery-refresh", None);
+    let mut efeitos = Vec::new();
+    for _ in 0..3 {
+        assert!(app.n.publicacao(Tela::Cartao(1))["issue"].is_null());
+        assert_eq!(refazer(&mut app), Err("Comando inválido".into()), "sem queda não há cartão");
+        app.passar(35_000);
+        app.sonda(1, Some(&pagina(json!({}))));
+        efeitos.extend(app.n.tomar_efeitos());
+    }
+    let cartao = app.n.publicacao(Tela::Cartao(1))["issue"].clone();
+    assert_eq!((&cartao["reason"], &cartao["id"]), (&json!("Sem conexão com o servidor do jogo há mais de 1 minuto."), &json!(1)));
+    assert_eq!(app.n.estado()["accounts"][1]["recovery"]["since"], cartao["since"]);
+    let d = app.n.desenho();
+    assert!(d.contas[1].is_none() && d.contas[0].is_some());
+    assert!(d.telas.iter().any(|(t, a)| *t == Tela::Cartao(1) && a.is_some()));
+    assert!(!efeitos.iter().any(|e| matches!(e, Efeito::Recarregar { .. } | Efeito::Abrir(_))), "{efeitos:?}");
+    // O cartão de outra conta não recarrega esta, e o de foco não vale no lugar do de queda.
+    assert!(app.n.comando(Tela::Cartao(0), "recovery-refresh", None).is_err());
+    assert!(app.n.comando(Tela::Cartao(1), "recovery-refresh", Some(&json!(1))).is_err());
+    refazer(&mut app).unwrap();
+    assert!(app.n.tomar_efeitos().contains(&Efeito::Recarregar { conta: 1, sem_cache: false }));
+    app.n.pagina_abriu(1, 200);
+    app.conectar(1);
+    app.sonda(1, Some(&pagina(json!({}))));
+    app.n.tomar_efeitos();
+    assert!(app.n.publicacao(Tela::Cartao(1))["issue"].is_null() && app.n.desenho().contas[1].is_some());
+    // Tela de login continua à vista: é nela que a pessoa resolve.
+    for _ in 0..3 {
+        app.sonda(2, Some(&json!({ "inGame": false })));
+    }
+    app.n.tomar_efeitos();
+    assert_eq!(app.jogo(2)["problem"], "Na tela de login: entre de novo nesta conta.");
+    assert!(app.n.desenho().contas[2].is_some());
+}
+
+#[test]
+fn historico_soma_so_o_que_leu_e_volta_na_abertura_seguinte() {
+    let mut app = App::novo(1_766_600_000_000);
+    app.ui("setup-finish", None).unwrap();
+    let sessao = |min: u64, xp: u64| pagina(json!({ "session": { "ms": min * 60_000, "xpTreinador": xp, "gold": 5, "abates": 1 } }));
+    app.conectar(0);
+    app.sonda(0, Some(&sessao(1, 100)));
+    app.passar(20_000);
+    app.sonda(0, Some(&sessao(2, 350)));
+    app.quadro(0, json!({ "t": "batalha", "ev": [{ "k": "capturado", "pokemon": { "nome": "Raro", "level": 9, "shiny": true } }, { "k": "morte", "quem": "selvagem" }] }));
+    assert!(app.ler("period-stats.json").is_none(), "só grava a cada 5 s");
+    app.passar(5_000);
+    app.n.bater();
+    let visao = app.ui("history-read", None).unwrap();
+    let hoje = visao["daily"].as_array().unwrap().iter().find(|d| d["accounts"][0]["xp"] == 250).unwrap_or_else(|| panic!("{visao}"));
+    assert_eq!((&hoje["accounts"][0]["shinies"], &hoje["accounts"][1]["xp"]), (&json!(1), &Value::Null), "sem leitura não é zero");
+    assert!(app.ui("history-read", Some(json!(1))).is_err());
+    assert!(app.n.comando(Tela::Trilho, "history-read", None).is_err());
+    assert_eq!(app.ler("rare-tracker.json").unwrap(), "[[1,0,1],[0,0,0],[0,0,0],[0,0,0]]");
+    assert!(app.n.estado()["rareLines"][0].as_str().unwrap().starts_with("1 shinies · 0 lendários · 1 abates"));
+    let nomes: Vec<_> = std::fs::read_dir(&app.pasta).unwrap().map(|e| e.unwrap().file_name()).filter(|n| n.to_string_lossy().contains("tmp")).collect();
+    assert!(nomes.is_empty(), "{nomes:?}");
+
+    // O app atual lê o mesmo arquivo com o mesmo formato, e a abertura seguinte também.
+    let relogio = app.relogio.clone();
+    let mut outra = Nucleo::abrir(&app.pasta, "0.1.0", Box::new(Relogio(relogio)));
+    assert_eq!(outra.comando(Tela::Principal, "history-read", None).unwrap(), visao);
+    outra.comando(Tela::Principal, "rare-reset", None).unwrap();
+    assert_eq!(app.ler("rare-tracker.json").unwrap(), "[[0,0,0],[0,0,0],[0,0,0],[0,0,0]]");
+}
+
+#[test]
+fn arquivo_ilegivel_de_historico_ou_raros_fica_intocado() {
+    let pasta = std::env::temp_dir().join(format!("leitura-ruim-{}", std::process::id()));
+    std::fs::create_dir_all(&pasta).unwrap();
+    for nome in ["period-stats.json", "rare-tracker.json"] {
+        std::fs::write(pasta.join(nome), "{quebrado").unwrap();
+    }
+    let relogio = Arc::new(AtomicU64::new(1_766_600_000_000));
+    let mut app = App { n: Nucleo::abrir(&pasta, "0.1.0", Box::new(Relogio(relogio.clone()))), relogio, pasta };
+    app.conectar(0);
+    app.quadro(0, json!({ "t": "batalha", "ev": [{ "k": "morte", "quem": "selvagem" }] }));
+    app.sonda(0, Some(&pagina(json!({}))));
+    app.passar(60_000);
+    app.n.bater();
+    app.n.encerrar();
+    for nome in ["period-stats.json", "rare-tracker.json"] {
+        assert_eq!(app.ler(nome).unwrap(), "{quebrado");
+    }
+    assert!(app.ui("history-read", None).is_err());
+    assert!(app.n.estado()["rareLines"][0].as_str().unwrap().contains("Arquivo inválido"));
+    // Só a pessoa, na tela, recomeça os contadores.
+    app.ui("rare-reset", None).unwrap();
+    assert!(app.ler("rare-tracker.json").unwrap().starts_with("[[0,0,0]"));
 }
