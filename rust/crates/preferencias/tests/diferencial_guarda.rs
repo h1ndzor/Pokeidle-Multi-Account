@@ -136,3 +136,30 @@ fn suspende_com_nome_herdado_do_prototipo() {
     g.suspend("unreadable");
     assert_eq!(g.reason(), "unreadable");
 }
+
+/// Os três casos adversários da pré-revisão, agora na decisão de gravação:
+/// JSON inválido continua suspendendo (e preservando o original), o texto da
+/// pessoa não vira `null` e chave repetida fica com o último valor.
+#[test]
+fn casos_adversarios_da_prerevisao() {
+    let marcador = "\\u00070:0\\u0007"; // texto escapado no JSON, como no JS
+    let cru_invalido = format!("{{1e999:\"{marcador}\"}}");
+    let invalido = start_read(Ok(cru_invalido.as_bytes()));
+    assert_eq!(invalido.decisao.outcome, "suspended", "{}", como_js(&invalido));
+    assert!(invalido.decisao.preserve);
+
+    let cru_normal = format!("{{\"a\":1e999,\"a\":1,\"b\":\"{marcador}\"}}");
+    let normal = start_read(Ok(cru_normal.as_bytes()));
+    assert_eq!(normal.decisao.outcome, "normal", "{}", como_js(&normal));
+    assert_eq!(
+        como_js(&normal),
+        "{\"outcome\":\"normal\",\"reason\":\"\",\"preserve\":false,\"exists\":true,\"saved\":{\"a\":1,\"b\":\"\\u00070:0\\u0007\"}}"
+    );
+
+    let repetida = start_read(Ok(br#"{"a":1e999,"a":1}"#));
+    assert_eq!(repetida.decisao.outcome, "normal");
+    assert_eq!(
+        como_js(&repetida),
+        "{\"outcome\":\"normal\",\"reason\":\"\",\"preserve\":false,\"exists\":true,\"saved\":{\"a\":1}}"
+    );
+}
