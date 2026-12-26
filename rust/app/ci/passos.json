@@ -37,11 +37,15 @@
       "desistir à espera da resposta ou no meio dela derruba a conexão na hora",
       "desistir no meio de muitos envios responde uma vez a cada um e solta tudo",
       "o envio não segue redirecionamento",
+      "o relatório de problema chega à área de transferência, sem texto livre",
+      "cópia recusada avisa a tela e não apaga o que já estava na área de transferência",
+      "as novidades desta versão aparecem, e só dispensar as marca como vistas",
       "mudanças nas telas vão para o arquivo"
     ],
     "reler": [
       "preferências voltam na segunda abertura",
-      "o link cifrado abre na segunda abertura, e o aviso sai"
+      "o link cifrado abre na segunda abertura, e o aviso sai",
+      "novidades dispensadas não voltam na segunda abertura"
     ]
   },
   "telas": [
