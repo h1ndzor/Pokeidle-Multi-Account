@@ -40,6 +40,8 @@ $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $Saida 'pasta-errada'
 $script:visto = $false
 
 function Rodar($fase) {
+  # Um relatório de outra rodada não vale por esta.
+  Remove-Item -Force -ErrorAction Ignore (Join-Path $Saida "$fase.json")
   $p = Start-Process -FilePath $Exe -ArgumentList '--autoteste', "`"$Saida`"", $fase -PassThru
   $null = $p.Handle # Sem isto o ExitCode pode vir vazio.
   $fim = (Get-Date).AddMinutes(8)
@@ -54,15 +56,15 @@ function Rodar($fase) {
   elseif ($p.ExitCode -ne 0) { Reprovar "$fase`: o programa saiu com erro" ("código {0} (0x{0:X8})" -f $p.ExitCode) }
 }
 
-# Um passo que não rodou também é "não confirmado": o que importa precisa aparecer em todas as contas.
-$porConta = 'abre no endereço do jogo com a página sintética', 'só enxerga os próprios dados', 'página do jogo não alcança comandos',
-  'página do jogo não recebe a ponte das telas', 'quadro do jogo não abre as telas do app', 'site de fora bloqueado', 'site bloqueado aparece no título da janela', 'janela nova bloqueada',
-  'continua viva depois de window.close()', 'números lidos da própria página', 'conexão do jogo é vista abrir e cair, e só ela'
-$gerais = @{
-  gravar = 'a janela abre', 'controle: a tela alcança o comando do app, e só ele', 'site bloqueado aparece numa mensagem na tela', 'conta sem proteção aparece no título da janela', 'conta sem proteção aparece numa mensagem na tela', 'conta sem proteção não abre o jogo', 'com painel aberto, ele fica por cima do jogo', 'automação responde que ainda não está disponível', 'mudanças nas telas vão para o arquivo'
-  reler  = 'a janela abre', 'controle: a tela alcança o comando do app, e só ele', 'site bloqueado aparece numa mensagem na tela', 'preferências voltam na segunda abertura'
+# Tudo que o autoteste relata em cada fase, um nome por passo (ver passos.json).
+function Exigidos($fase) {
+  $l = Get-Content -Raw -Encoding utf8 (Join-Path $PSScriptRoot 'passos.json') | ConvertFrom-Json
+  foreach ($quando in 'sempre', $fase) {
+    $l.gerais.$quando
+    foreach ($n in 1..4) { foreach ($p in $l.porConta.$quando) { "conta $n`: $p" } }
+  }
+  foreach ($t in $l.telas) { foreach ($p in $l.porTela) { "$t`: $p" } }
 }
-$telas = 'rail.html', 'status.html', 'index.html', 'toggle.html', 'grid-shortcut.html', 'cards.html'
 function Conferir($fase) {
   $arquivo = Join-Path $Saida "$fase.json"
   if (-not (Test-Path $arquivo)) { Reprovar "$fase`: o programa não gravou resultado" ''; return }
@@ -75,9 +77,18 @@ function Conferir($fase) {
       if ($x.passo -match '^conta (\d): (.+)$') { Reprovar "$fase`: $($Matches[2])" $x.detalhe $Matches[1] } else { Reprovar "$fase`: $($x.passo)" $x.detalhe }
     }
   }
-  $exigidos = @($gerais[$fase]) + @($telas | ForEach-Object { "tela $_`: carrega e recebe o estado" }) + @(foreach ($n in 1..4) { $porConta | ForEach-Object { "conta $n`: $_" } })
-  foreach ($e in $exigidos) { if (-not @($passos | Where-Object { $_.passo -eq $e }).Count) { Reprovar "$fase`: NÃO CONFIRMADO, não rodou: $e" '' } }
-  Anotar 'notice' "Montagem em Rust: $fase" "$(@($passos | Where-Object { $_.ok -eq $true }).Count) de $($passos.Count) passos ok. WebView2 $($r.motor)"
+  # O relatório precisa ter exatamente os passos exigidos, um de cada: um que não rodou é "não confirmado", e um repetido ou
+  # desconhecido não ocupa o lugar dele. Maiúsculas e acentos contam.
+  $vezes = [System.Collections.Generic.Dictionary[string, int]]::new([StringComparer]::Ordinal)
+  foreach ($x in $passos) { $vezes["$($x.passo)"] += 1 }
+  $exigidos = @(Exigidos $fase)
+  foreach ($e in $exigidos) {
+    if (-not $vezes[$e]) { Reprovar "$fase`: NÃO CONFIRMADO, não rodou: $e" '' }
+    elseif ($vezes[$e] -gt 1) { Reprovar "$fase`: REPETIDO, apareceu $($vezes[$e]) vezes: $e" '' }
+    $null = $vezes.Remove($e)
+  }
+  foreach ($x in $passos) { if ($x.ok -eq $true -and $vezes.Remove("$($x.passo)")) { Reprovar "$fase`: FORA DA LISTA de passos.json: $($x.passo)" '' } }
+  Anotar 'notice' "Montagem em Rust: $fase" "$(@($passos | Where-Object { $_.ok -eq $true }).Count) passos ok de $($exigidos.Count) exigidos. WebView2 $($r.motor)"
 }
 
 foreach ($fase in 'gravar', 'reler') {

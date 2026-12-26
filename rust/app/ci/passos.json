@@ -1,0 +1,66 @@
+{
+  "leia": "Lista COMPLETA do que o autoteste.rs precisa relatar. conferir.ps1 exige cada passo exatamente uma vez por fase, tela e conta. Passo novo ou renomeado no autoteste.rs entra aqui também.",
+  "gerais": {
+    "sempre": [
+      "a janela abre",
+      "as 4 contas aparecem prontas na barra",
+      "controle: a tela alcança o comando do app, e só ele",
+      "site bloqueado aparece numa mensagem na tela",
+      "registro tem o nome do site e nenhum segredo"
+    ],
+    "gravar": [
+      "assistente aparece na primeira abertura",
+      "concluir o assistente grava as preferências",
+      "sem painel, o jogo recebe o clique",
+      "o trilho abre os Ajustes",
+      "com painel aberto, ele fica por cima do jogo",
+      "painel fechado, o jogo recebe o clique de novo",
+      "automação responde que ainda não está disponível",
+      "desligar a conta 3 fecha o jogo dela",
+      "conta sem proteção aparece no título da janela",
+      "conta sem proteção aparece numa mensagem na tela",
+      "conta sem proteção não abre o jogo",
+      "religar a conta 3 traz os dados dela",
+      "mudanças nas telas vão para o arquivo"
+    ],
+    "reler": [
+      "preferências voltam na segunda abertura"
+    ]
+  },
+  "telas": [
+    "tela-cartao-0 (cards.html)",
+    "tela-cartao-1 (cards.html)",
+    "tela-cartao-2 (cards.html)",
+    "tela-cartao-3 (cards.html)",
+    "tela-trilho (rail.html)",
+    "tela-rodape (status.html)",
+    "tela-principal (index.html)",
+    "tela-controles (toggle.html)",
+    "tela-voltar (grid-shortcut.html)"
+  ],
+  "porTela": [
+    "carrega e recebe o estado",
+    "nenhum erro de JavaScript"
+  ],
+  "porConta": {
+    "sempre": [
+      "abre no endereço do jogo com a página sintética",
+      "só enxerga os próprios dados",
+      "página do jogo não alcança comandos",
+      "página do jogo não recebe a ponte das telas",
+      "site de fora bloqueado",
+      "site bloqueado aparece no título da janela",
+      "janela nova bloqueada",
+      "quadro do jogo não abre as telas do app",
+      "continua viva depois de window.close()",
+      "não aceita arquivo arrastado de fora",
+      "números lidos da própria página",
+      "conexão do jogo é vista abrir e cair, e só ela",
+      "a leitura não deixa nada guardado na página"
+    ],
+    "gravar": [
+      "começa sem dados das outras"
+    ],
+    "reler": []
+  }
+}

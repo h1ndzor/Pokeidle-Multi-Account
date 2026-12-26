@@ -106,6 +106,7 @@ fn so_o_dela(v: &Vista, valor: &str) -> Result<String, String> {
 }
 
 pub fn rodar(ctx: &Contexto, auto: &Auto) {
+  // A CI exige exatamente os passos de ci/passos.json, um de cada. O nome diz a conta ou a tela (o rótulo separa os 4 cartões).
   let mut passos = Vec::new();
   let arquivo = auto.saida.join(if auto.reler { "reler.json" } else { "gravar.json" });
   let mut passo = |nome: String, r: Result<String, String>| {
@@ -163,7 +164,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       Tela::Cartao(_) => "typeof PokeCards === 'object'",
     };
     let js = format!("document.readyState === 'complete' && document.documentElement.dataset.palette !== undefined && ({pronto})");
-    passo(format!("tela {}: carrega e recebe o estado", t.arquivo()), ate(v, &js));
+    passo(format!("{} ({}): carrega e recebe o estado", t.rotulo(), t.arquivo()), ate(v, &js));
   }
 
   if auto.reler {
@@ -317,7 +318,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
 
   for (t, v) in &ctx.telas {
     let r = avaliar(v, "JSON.stringify(window.__pokeErros)").and_then(|r| exigir(r == "[]", r.to_string()));
-    passo(format!("tela {}: nenhum erro de JavaScript ({})", t.arquivo(), t.rotulo()), r);
+    passo(format!("{} ({}): nenhum erro de JavaScript", t.rotulo(), t.arquivo()), r);
   }
   let ok = passos.iter().all(|p| p["ok"] == true);
   let motor = navegador::versao_do_motor(&principal.webview).unwrap_or_default();

@@ -12,6 +12,7 @@ Janela com as telas atuais, 4 contas do jogo separadas, preferências e leitura 
 | `src/navegador.rs` | Travas do WebView2, trazidas do app de teste revisado |
 | `src/sistema.rs` | Mensagens do Windows, abertura única, relógio |
 | `src/autoteste.rs`, `ci/` | Conferência da CI com páginas sintéticas |
+| `ci/passos.json` | Lista completa do que o autoteste relata. A CI exige cada passo **uma vez**: faltou, repetiu ou sobrou, reprova |
 | `LEIA-ME.md` | Guia de quem testa. A CI o publica junto do `.exe`, só se todas as conferências passarem |
 
 Dados em `%LOCALAPPDATA%\PokeIdleMultiRust`. A pasta do app atual (`%APPDATA%\PokeIdleMulti`) nunca é lida nem escrita.

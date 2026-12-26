@@ -10,20 +10,31 @@ const { spawnSync } = require('node:child_process');
 
 const PWSH = process.env.PWSH || 'pwsh';
 const env = { ...process.env, DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: '1' };
-const skip = process.platform === 'win32' ? 'no Windows, a própria CI roda o script com o programa de verdade'
-  : spawnSync(PWSH, ['-NoProfile', '-Command', 'exit 0'], { env }).status !== 0 && 'PowerShell não encontrado (use PWSH=<caminho>)';
+const semPwsh = spawnSync(PWSH, ['-NoProfile', '-Command', 'exit 0'], { env }).status !== 0 && 'PowerShell não encontrado (use PWSH=<caminho>)';
+const skip = process.platform === 'win32' ? 'no Windows, a própria CI roda o script com o programa de verdade' : semPwsh;
+// A prova da lista completa roda também na CI: lá, ficar sem PowerShell reprova em vez de pular.
+const skipLote = process.platform !== 'win32' && semPwsh;
 
-// Os nomes vêm do próprio autoteste.rs: se um passo mudar de nome lá, o script passaria a exigir algo que não existe.
-const fonte = fs.readFileSync(path.join(__dirname, '../src/autoteste.rs'), 'utf8');
-const script = fs.readFileSync(path.join(__dirname, 'conferir.ps1'), 'utf8');
-const lista = marca => [...script.slice(script.indexOf(marca)).split('\n\n')[0].split(/\n(?=\S)/)[0].matchAll(/'([^']+)'/g)].map(m => m[1]);
-const PORCONTA = lista('$porConta = '), TELAS = lista('$telas = ');
-const gerais = fase => [...new RegExp(`^  ${fase}\\s*= (.+)$`, 'm').exec(script)[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
-const passos = fase => [...gerais(fase), ...TELAS.map(t => `tela ${t}: carrega e recebe o estado`), ...[1, 2, 3, 4].flatMap(n => PORCONTA.map(p => `conta ${n}: ${p}`))].map(passo => ({ passo, ok: true, detalhe: 'd' }));
+const LISTA = JSON.parse(fs.readFileSync(path.join(__dirname, 'passos.json'), 'utf8'));
+const PORCONTA = LISTA.porConta.sempre;
+const passos = fase => [
+  ...LISTA.gerais.sempre, ...LISTA.gerais[fase], ...LISTA.telas.flatMap(t => LISTA.porTela.map(p => `${t}: ${p}`)),
+  ...[1, 2, 3, 4].flatMap(n => [...PORCONTA, ...LISTA.porConta[fase]].map(p => `conta ${n}: ${p}`)),
+].map(passo => ({ passo, ok: true, detalhe: 'd' }));
 
-test('todo passo exigido pelo script existe no autoteste.rs', () => {
-  assert.deepEqual([PORCONTA.length, TELAS.length, gerais('gravar').length, gerais('reler').length], [11, 6, 9, 4]);
-  for (const p of [...PORCONTA, ...gerais('gravar'), ...gerais('reler'), 'carrega e recebe o estado']) assert.ok(fonte.includes(p), p);
+// Nos dois sentidos: um passo do autoteste.rs fora da lista, ou da lista fora do autoteste.rs, reprova aqui antes de compilar.
+test('a lista tem exatamente os passos do autoteste.rs, sem nome repetido', () => {
+  const fonte = fs.readFileSync(path.join(__dirname, '../src/autoteste.rs'), 'utf8');
+  const nomes = [...fonte.matchAll(/\bpasso\((?:format!\()?"([^"\\]+)"/g)].map(m => m[1].replace(/^conta \{n?\}: /, 'CONTA ').replace(/^\{\} \(\{\}\): /, 'TELA '));
+  assert.equal(nomes.length, [...fonte.matchAll(/\bpasso\(/g)].length, 'todo passo tem o nome escrito na chamada');
+  const { gerais, porConta, porTela } = LISTA;
+  const daLista = [...Object.values(gerais).flat(), ...Object.values(porConta).flat().map(p => 'CONTA ' + p), ...porTela.map(p => 'TELA ' + p)];
+  assert.deepEqual(nomes.sort(), daLista.sort());
+  // Conta feita à mão: gravar 18 gerais + 9 telas × 2 + 4 contas × 14; reler 6 + 9 × 2 + 4 × 13.
+  for (const [fase, total] of [['gravar', 92], ['reler', 76]]) {
+    assert.equal(passos(fase).length, total);
+    assert.equal(new Set(passos(fase).map(p => p.passo)).size, total);
+  }
 });
 
 // O .exe só pode ser publicado depois de todas as conferências: nenhum passo pode ignorar a falha de outro.
@@ -83,4 +94,61 @@ test('programa que sai com erro ou abre depuração reprova', { skip }, () => {
   const porta = rodar({ FALSO_LINHA: '--remote-debugging-port=9333' });
   assert.equal(porta.codigo, 1);
   assert.match(porta.erros.join('\n'), /depuração remota/);
+});
+
+/** Roda o conferir.ps1 real em cada caso, num processo só (simulacao/lote.ps1). Sem relatório de uma fase, ela não grava nada. */
+function lote(casos) {
+  const t = fs.mkdtempSync(path.join(os.tmpdir(), 'conferir-lote-'));
+  try {
+    casos.forEach((caso, i) => {
+      const pasta = path.join(t, 'casos', String(i).padStart(4, '0'));
+      fs.mkdirSync(path.join(pasta, 'saida'), { recursive: true });
+      for (const fase of ['gravar', 'reler']) {
+        const relatorio = l => JSON.stringify({ terminou: true, passos: l, motor: '150.0' });
+        if (caso[fase]) fs.writeFileSync(path.join(pasta, `${fase}.json`), relatorio(caso[fase]));
+        if (caso.velho) fs.writeFileSync(path.join(pasta, 'saida', `${fase}.json`), relatorio(caso.velho[fase]));
+      }
+    });
+    const saida = path.join(t, 'resultado.json');
+    const r = spawnSync(PWSH, ['-NoProfile', '-File', path.join(__dirname, 'simulacao/lote.ps1'), path.join(__dirname, 'conferir.ps1'), path.join(t, 'casos'), saida], {
+      encoding: 'utf8', timeout: 600000, env: { ...env, LOCALAPPDATA: path.join(t, 'l'), APPDATA: path.join(t, 'a') } });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const lidos = JSON.parse(fs.readFileSync(saida, 'utf8'));
+    assert.equal(lidos.length, casos.length);
+    return lidos.map(({ codigo, linhas }) => ({ codigo, resumo: linhas.find(l => l.startsWith('::error')) ?? '' }));
+  } finally { fs.rmSync(t, { recursive: true, force: true }); }
+}
+
+test('cada passo que falta reprova, mesmo com outro repetido no lugar', { skip: skipLote }, () => {
+  const completo = { gravar: passos('gravar'), reler: passos('reler') };
+  const casos = [completo], esperado = [[]];
+  const caso = (fase, lista, ...erros) => { casos.push({ ...completo, [fase]: lista }); esperado.push(erros.map(e => `${fase}: ${e}`)); };
+  for (const fase of ['gravar', 'reler']) {
+    const todos = completo[fase];
+    todos.forEach((p, i) => {
+      const resto = todos.filter(x => x !== p);
+      // O vizinho é o mais parecido: outra conferência da mesma tela ou conta.
+      const outro = todos[(i + 1) % todos.length];
+      const falta = `NÃO CONFIRMADO, não rodou: ${p.passo}`, repetido = `REPETIDO, apareceu 2 vezes: ${outro.passo}`;
+      caso(fase, resto, falta);
+      caso(fase, [...resto, outro], falta, repetido);
+      caso(fase, [...todos, outro], repetido);
+    });
+    // Um cartão no lugar do outro, na mesma conferência.
+    const cartao = n => todos.find(p => p.passo === `tela-cartao-${n} (cards.html): carrega e recebe o estado`);
+    caso(fase, todos.map(p => p === cartao(3) ? cartao(0) : p), `NÃO CONFIRMADO, não rodou: ${cartao(3).passo}`, `REPETIDO, apareceu 2 vezes: ${cartao(0).passo}`);
+    caso(fase, [...todos, { passo: 'passo novo', ok: true, detalhe: '' }], 'FORA DA LISTA de passos.json: passo novo');
+    caso(fase, todos.map(p => p.passo === 'a janela abre' ? { ...p, passo: 'A janela abre' } : p), 'NÃO CONFIRMADO, não rodou: a janela abre', 'FORA DA LISTA de passos.json: A janela abre');
+  }
+  // Relatório completo que sobrou de outra rodada, e o programa agora não gravou nada.
+  casos.push({ velho: completo });
+  esperado.push(['gravar: o programa não gravou resultado', 'reler: o programa não gravou resultado']);
+  // Fecha com outro completo: prova que nada passou de um caso para o seguinte.
+  casos.push(completo);
+  esperado.push([]);
+
+  lote(casos).forEach((r, i) => {
+    assert.equal(r.codigo, esperado[i].length ? 1 : 0, `caso ${i}: ${esperado[i]}\n${r.resumo}`);
+    assert.deepEqual(r.resumo.split('%0A- ').slice(1).sort(), [...esperado[i]].sort(), `caso ${i}`);
+  });
 });

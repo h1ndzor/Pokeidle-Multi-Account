@@ -92,4 +92,13 @@ mod testes {
             assert_eq!(Tela::de_rotulo(r), None);
         }
     }
+
+    /// A CI só libera o `.exe` com as conferências de cada webview desta lista (`app/ci/passos.json`).
+    #[test]
+    fn a_ci_confere_todas_as_telas_e_contas() {
+        let lista: serde_json::Value = serde_json::from_str(include_str!("../../../app/ci/passos.json")).unwrap();
+        let telas = Tela::TODAS.map(|t| format!("{} ({})", t.rotulo(), t.arquivo()));
+        assert_eq!(lista["telas"], serde_json::json!(telas));
+        assert_eq!(crate::nucleo::CONTAS, 4, "conferir.ps1 exige as contas 1 a 4");
+    }
 }
