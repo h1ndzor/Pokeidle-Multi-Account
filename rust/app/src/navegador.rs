@@ -32,7 +32,9 @@ pub enum Fato {
   Comecou,
   Abriu { http: i32 },
   Falhou { codigo: i32 },
-  Caiu,
+  /// Aviso `ProcessFailed`: o tipo de processo (`COREWEBVIEW2_PROCESS_FAILED_KIND`), o motivo e o código de saída.
+  /// Chega também da placa de vídeo e de auxiliares, com a página funcionando: quem decide é `ponte::processo`.
+  Processo { tipo: i32, motivo: Option<i32>, codigo: Option<i32> },
   Bloqueou(String),
   /// A página pediu outra janela para um endereço permitido: abre nela mesma.
   AbrirAqui(String),
@@ -214,8 +216,21 @@ pub fn proteger(wv: &Webview, politica: Arc<Mutex<Politica>>, ouvinte: Ouvinte) 
       )?;
       let o = ouvinte.clone();
       core.add_ProcessFailed(
-        &ProcessFailedEventHandler::create(Box::new(move |_, _| {
-          o(Fato::Caiu);
+        &ProcessFailedEventHandler::create(Box::new(move |_, args| {
+          let Some(args) = args else { return Ok(()) };
+          let mut tipo = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+          // Sem o tipo não dá para saber qual processo foi: vale o "desconhecido", que só vai para o registro.
+          if args.ProcessFailedKind(&mut tipo).is_err() {
+            tipo = COREWEBVIEW2_PROCESS_FAILED_KIND_UNKNOWN_PROCESS_EXITED;
+          }
+          // Motivo e código vêm da versão 2 dos argumentos; um WebView2 antigo não tem: ficam "desconhecido".
+          let (mut motivo, mut codigo) = (None, None);
+          if let Ok(a2) = args.cast::<ICoreWebView2ProcessFailedEventArgs2>() {
+            let (mut m, mut c) = (COREWEBVIEW2_PROCESS_FAILED_REASON::default(), 0i32);
+            motivo = a2.Reason(&mut m).ok().map(|_| m.0);
+            codigo = a2.ExitCode(&mut c).ok().map(|_| c);
+          }
+          o(Fato::Processo { tipo: tipo.0, motivo, codigo });
           Ok(())
         })),
         &mut token,

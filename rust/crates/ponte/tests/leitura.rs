@@ -454,3 +454,223 @@ fn raros_que_nao_gravam_avisam_tentam_de_novo_e_sao_gravados_ao_fechar() {
     app.n.encerrar();
     assert_eq!(app.ler("rare-tracker.json").unwrap(), "[[0,0,2],[0,0,0],[0,0,0],[0,0,0]]");
 }
+
+// ---- quedas de processo e de página (pré-revisão de 25/12, M1, M2 e B1) ----
+
+use ponte::processo::{self, Queda};
+
+impl App {
+    /// As 4 contas no jogo, com uma consulta respondida: os 4 jogos à vista.
+    fn quatro_no_jogo(&mut self) {
+        self.ui("setup-finish", None).unwrap();
+        for i in 0..4 {
+            self.conectar(i);
+        }
+        self.consultar_todas(1);
+        assert!((0..4).all(|i| self.n.desenho().contas[i].is_some()));
+    }
+    /// 20 s depois, consulta todas as contas e cada uma responde que está caçando.
+    fn consultar_todas(&mut self, abates: u64) {
+        self.n.bater(); // A primeira batida só começa a contar os 20 s.
+        self.passar(20_000);
+        self.n.bater();
+        for (conta, ficha) in self.fichas() {
+            let p = pagina(json!({ "session": { "ms": 3_600_000 + abates * 1000, "xpTreinador": 1000, "gold": 5, "abates": abates } }));
+            self.n.consulta(conta, ficha, Some(&p.to_string()));
+        }
+        self.n.tomar_efeitos();
+    }
+    fn registro(&mut self) -> String {
+        self.ui("log-read", None).unwrap().as_str().unwrap().to_string()
+    }
+}
+
+/// Os tipos de `COREWEBVIEW2_PROCESS_FAILED_KIND`. Os números são os do WebView2 (webview2-com-sys 0.39.1).
+#[test]
+fn cada_tipo_de_processo_tem_uma_decisao() {
+    let esperado = [
+        (0, Queda::Pagina),       // navegador inteiro: a página morreu com ele
+        (1, Queda::Pagina),       // a página principal da conta
+        (2, Queda::SemResponder), // a página principal travou
+        (3, Queda::SoRegistro),   // quadro dentro do jogo: a página continua
+        (4, Queda::SoRegistro),   // utilitário (áudio, rede…)
+        (5, Queda::SoRegistro),   // auxiliar do isolamento
+        (6, Queda::SoRegistro),   // placa de vídeo: volta sozinho
+        (7, Queda::SoRegistro),
+        (8, Queda::SoRegistro),
+        // Desconhecido, ou um tipo que o WebView2 venha a criar: só registro. A página principal tem tipos próprios
+        // (0, 1 e 2), e se ela tiver mesmo parado a conexão some e o cartão "Sem sinal" vem pela leitura.
+        (9, Queda::SoRegistro),
+        (10, Queda::SoRegistro),
+        (-1, Queda::SoRegistro),
+    ];
+    for (tipo, queda) in esperado {
+        assert_eq!(processo::queda(tipo), queda, "tipo {tipo}");
+    }
+}
+
+/// M1: a placa de vídeo cai, o WebView2 avisa as 4 contas, e os 4 jogos continuam à vista.
+#[test]
+fn processo_de_video_que_cai_nao_cobre_os_jogos() {
+    let mut app = App::novo(1_766_600_000_000);
+    app.quatro_no_jogo();
+    for i in 0..4 {
+        assert_eq!(app.n.processo_falhou(i, 6, Some(3), Some(-1)), Queda::SoRegistro);
+    }
+    app.n.tomar_efeitos();
+    for k in 0..30 {
+        for i in 0..4 {
+            app.quadro(i, json!({ "t": "estado", "estado": { "huntSlug": "rota-1" } }));
+        }
+        app.consultar_todas(2 + k);
+    }
+    let d = app.n.desenho();
+    assert!((0..4).all(|i| d.contas[i].is_some()), "{:?}", d.contas);
+    for i in 0..4 {
+        assert!(app.n.publicacao(Tela::Cartao(i))["issue"].is_null());
+        assert_ne!(app.n.estado()["accounts"][i]["status"], "Página interrompida. Use ↻.");
+    }
+    // Uma linha no registro, e não uma por conta.
+    let log = app.registro();
+    assert_eq!(log.matches("Processo auxiliar encerrado (tipo: gpu, motivo: crashed, código: -1)").count(), 1, "{log}");
+    assert!(!log.contains("Página interrompida"), "{log}");
+}
+
+/// M1: tipo desconhecido e quadro interno também só vão para o registro; o quadro diz de qual conta é.
+#[test]
+fn processo_desconhecido_ou_quadro_interno_so_registra() {
+    let mut app = App::novo(1_766_600_000_000);
+    app.quatro_no_jogo();
+    assert_eq!(app.n.processo_falhou(2, 9, None, None), Queda::SoRegistro);
+    assert_eq!(app.n.processo_falhou(3, 3, Some(5), Some(7)), Queda::SoRegistro);
+    app.n.tomar_efeitos();
+    assert!((0..4).all(|i| app.n.desenho().contas[i].is_some()));
+    let log = app.registro();
+    assert!(log.contains("Processo auxiliar encerrado (tipo: desconhecido, motivo: desconhecido, código: desconhecido)"), "{log}");
+    assert!(log.contains("Conta 04: quadro dentro do jogo encerrado (tipo: quadro, motivo: oom, código: 7)"), "{log}");
+}
+
+/// M1: a página principal que cai continua virando cartão, só na conta dela.
+#[test]
+fn pagina_principal_que_cai_vira_cartao_so_nela() {
+    let mut app = App::novo(1_766_600_000_000);
+    app.quatro_no_jogo();
+    assert_eq!(app.n.processo_falhou(1, 1, Some(3), Some(-1)), Queda::Pagina);
+    app.n.tomar_efeitos();
+    let d = app.n.desenho();
+    assert!(d.contas[1].is_none() && d.contas[0].is_some() && d.contas[2].is_some() && d.contas[3].is_some());
+    assert_eq!(app.n.publicacao(Tela::Cartao(1))["issue"]["reason"], "Página interrompida");
+    assert_eq!(app.n.estado()["accounts"][1]["status"], "Página interrompida. Use ↻.");
+    assert!(app.registro().contains("Conta 02: Página interrompida (tipo: pagina, motivo: crashed, código: -1)"));
+}
+
+/// M1: página sem responder vira problema, como no app atual, e sai sozinho quando ela volta a responder.
+#[test]
+fn pagina_sem_responder_vira_cartao_e_sai_quando_responde() {
+    let mut app = App::novo(1_766_600_000_000);
+    app.quatro_no_jogo();
+    assert_eq!(app.n.processo_falhou(0, 2, Some(1), None), Queda::SemResponder);
+    app.n.tomar_efeitos();
+    assert_eq!(app.n.publicacao(Tela::Cartao(0))["issue"]["reason"], "Página sem responder");
+    assert!(app.n.desenho().contas[0].is_none() && app.n.desenho().contas[1].is_some());
+    assert!(app.n.tomar_efeitos().iter().all(|e| !matches!(e, Efeito::Recarregar { .. })), "não recarrega sozinho");
+    // A página respondeu a uma consulta: voltou.
+    app.consultar_todas(5);
+    assert!(app.n.publicacao(Tela::Cartao(0))["issue"].is_null());
+    assert!(app.n.desenho().contas[0].is_some());
+    // Resposta vazia (a página não respondeu) não tira o cartão.
+    app.n.processo_falhou(0, 2, Some(1), None);
+    app.passar(20_000);
+    app.n.bater();
+    for (conta, ficha) in app.fichas() {
+        app.n.consulta(conta, ficha, None);
+    }
+    app.n.tomar_efeitos();
+    assert_eq!(app.n.publicacao(Tela::Cartao(0))["issue"]["reason"], "Página sem responder");
+}
+
+/// M2: a página cai sem avisar que a conexão fechou, e a conexão nova chega antes de a escuta voltar
+/// (sem webSocketCreated). O app atual apaga o estado e adota a conexão pela primeira mensagem; aqui também.
+#[test]
+fn depois_da_queda_a_leitura_adota_a_conexao_nova() {
+    let mut app = App::novo(1_766_600_000_000);
+    app.ui("setup-finish", None).unwrap();
+    app.conectar(0);
+    app.consultar_todas(1);
+    let abate = json!({ "t": "batalha", "ev": [{ "k": "morte", "quem": "selvagem" }] });
+    app.quadro(0, abate.clone());
+    assert_eq!(app.jogo(0)["hunt"], "rota-1");
+    app.n.pagina_caiu(0);
+    app.n.tomar_efeitos();
+    app.n.pagina_comecou(0);
+    app.n.pagina_abriu(0, 200);
+    app.n.tomar_efeitos();
+    // Nada da página que caiu fica na tela como se fosse de agora.
+    assert!(app.jogo(0).is_null() || app.jogo(0)["hunt"].is_null(), "{}", app.jogo(0));
+    // O jogo manda "t" primeiro; o json! ordenaria as chaves.
+    let quadro_b = |a: &mut App, m: &str| a.rede(0, "Network.webSocketFrameReceived", json!({ "requestId": "b", "response": { "opcode": 1, "payloadData": m } }));
+    quadro_b(&mut app, r#"{"t":"welcome","estado":{"nick":"Ana","huntSlug":"rota-2"}}"#);
+    for k in 0..9 {
+        for j in 0..5 {
+            quadro_b(&mut app, &format!(r#"{{"t":"estado","estado":{{"nick":"Ana","huntSlug":"rota-2","n":{j}}}}}"#));
+        }
+        app.consultar_todas(2 + k);
+    }
+    let jogo = app.jogo(0);
+    assert_eq!(jogo["hunt"], "rota-2", "{jogo}");
+    // 2 antes da queda (contadores não zeram, como no app atual) + 46 da conexão nova.
+    assert_eq!(jogo["stats"]["frames"], 48, "{jogo}");
+    assert!(jogo["problem"].is_null(), "{jogo}");
+    assert!(app.n.desenho().contas[0].is_some() && app.n.publicacao(Tela::Cartao(0))["issue"].is_null());
+    // O raro contado antes da queda não se perde, e a conexão velha não volta a valer.
+    quadro_b(&mut app, &abate.to_string()); // Já adotada: a ordem das chaves não importa mais.
+    app.n.encerrar();
+    assert_eq!(app.ler("rare-tracker.json").unwrap(), "[[0,0,2],[0,0,0],[0,0,0],[0,0,0]]");
+    app.quadro(0, json!({ "t": "estado", "estado": { "huntSlug": "rota-velha" } }));
+    assert_eq!(app.jogo(0)["hunt"], "rota-2");
+}
+
+/// M2: a queda de uma conta não apaga a leitura das outras.
+#[test]
+fn queda_de_uma_pagina_nao_mexe_nas_outras() {
+    let mut app = App::novo(1_766_600_000_000);
+    app.quatro_no_jogo();
+    app.n.pagina_caiu(2);
+    for i in [0, 1, 3] {
+        assert_eq!(app.jogo(i)["hunt"], "rota-1", "conta {i}");
+    }
+    assert!(app.jogo(2).is_null() || app.jogo(2)["hunt"].is_null());
+}
+
+/// B1: consulta que falha ou fica sem resposta aparece no registro, uma vez por mudança, como no app atual.
+#[test]
+fn consulta_que_falha_ou_nao_responde_fica_no_registro() {
+    let mut app = App::novo(1_766_600_000_000);
+    app.ui("setup-finish", None).unwrap();
+    app.conectar(0);
+    let linhas = |a: &mut App, s: &str| a.registro().lines().filter(|l| l.contains(&format!("Conta 01: {s};"))).count();
+    app.consultar_todas(1);
+    assert_eq!(linhas(&mut app, "sessão disponível"), 1);
+    // Falhou duas vezes seguidas: uma linha só.
+    for _ in 0..2 {
+        app.passar(20_000);
+        app.n.bater();
+        for (conta, ficha) in app.fichas() {
+            app.n.consulta(conta, ficha, if conta == 0 { None } else { Some("{\"inGame\":false}") });
+        }
+    }
+    assert_eq!(linhas(&mut app, "consulta falhou"), 1);
+    // Não respondeu a tempo da seguinte: "consulta pendente", uma vez.
+    app.passar(20_000);
+    app.n.bater();
+    app.fichas();
+    for _ in 0..2 {
+        app.passar(20_000);
+        app.n.bater();
+        app.fichas();
+    }
+    assert_eq!(linhas(&mut app, "consulta pendente"), 1);
+    let log = app.registro();
+    assert!(log.contains("Conta 02: fora do jogo;"), "{log}");
+    assert!(log.contains("vigia=true"), "{log}");
+}

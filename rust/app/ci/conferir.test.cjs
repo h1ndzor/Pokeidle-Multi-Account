@@ -50,7 +50,9 @@ test('a CI publica o .exe e o guia por último, e só se tudo passou', () => {
   }
   assert.ok(!passosDaCi.find(p => p.includes('conferencia-montagem')).includes('.exe'));
   const guia = ler('../LEIA-ME.md');
-  for (const t of ['pokeidle-multi-rust.exe', '**Artifacts**, clique em **pokeidle-multi-rust**', '**PokeIdleMultiRust**', 'Feche o PokeIdle Multi', 'entrar de novo nas 4 contas', 'Não desligue essa proteção', 'Nunca mande a pasta de dados'])
+  for (const t of ['pokeidle-multi-rust.exe', '**Artifacts**, clique em **pokeidle-multi-rust**', '**PokeIdleMultiRust**', 'Feche o PokeIdle Multi', 'entrar de novo nas 4 contas', 'Não desligue essa proteção', 'Nunca mande a pasta de dados',
+    // Pré-revisão de 25/12, B2: o que a Atividade ainda não mostra, para não virar defeito anotado.
+    'Em **Atividade** ainda não aparecem "Voto disponível", o lembrete das 18h, live que começou nem os avisos de estoque'])
     assert.ok(guia.includes(t), t);
 });
 

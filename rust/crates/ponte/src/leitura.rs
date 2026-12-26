@@ -68,6 +68,20 @@ pub struct Leitura {
     leu: bool,
     abertas: u64,
     fechadas: u64,
+    /// O resultado da última consulta, como no `diagnose` de `src/monitor.js`, e se ainda falta ir para o registro.
+    diagnostico: Option<&'static str>,
+    diagnostico_novo: bool,
+}
+
+/// O `!valor` do JavaScript, ao contrário.
+fn verdadeiro(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0 && !x.is_nan()),
+        Value::String(t) => !t.is_empty(),
+        _ => true,
+    }
 }
 
 impl Leitura {
@@ -77,6 +91,33 @@ impl Leitura {
             self.abertas += 1;
             self.jogo.socket_opened();
         }
+    }
+
+    fn diagnosticar(&mut self, situacao: &'static str) {
+        if self.diagnostico != Some(situacao) {
+            self.diagnostico = Some(situacao);
+            self.diagnostico_novo = true;
+        }
+    }
+
+    /// O resultado da consulta, só quando mudou: vai uma vez para o registro.
+    pub fn tomar_diagnostico(&mut self) -> Option<&'static str> {
+        std::mem::take(&mut self.diagnostico_novo).then_some(self.diagnostico).flatten()
+    }
+
+    /// A página da conta parou de verdade (não um processo auxiliar). Como o `attach` de `src/monitor.js` ao religar:
+    /// a conexão antiga é esquecida, mesmo sem o aviso de que fechou, e o estado do jogo começa do zero. A nova é
+    /// adotada quando nascer ou pela primeira mensagem do jogo. Raros e histórico ficam fora daqui e não se perdem;
+    /// o consumo do estoque também fica, como no app atual.
+    pub fn pagina_caiu(&mut self, agora: f64) {
+        self.jogo.reset(agora);
+        self.conexao = None;
+        self.alheias.clear();
+        self.esperando = None;
+        (self.visto, self.problema) = (None, None);
+        self.voto = None;
+        self.votou = false;
+        self.leu = false;
     }
 
     /// Um dos [`AVISOS_DE_REDE`], com os dados como o navegador os manda.
@@ -124,6 +165,8 @@ impl Leitura {
         let livre = self.esperando.is_none();
         if livre {
             self.esperando = Some(ficha);
+        } else {
+            self.diagnosticar("consulta pendente");
         }
         livre
     }
@@ -140,7 +183,17 @@ impl Leitura {
             return None;
         }
         self.esperando = None;
-        let r: Value = texto.filter(|t| t.len() <= CONSULTA_MAX).and_then(|t| serde_json::from_str(t).ok())?;
+        let Some(r) = texto.filter(|t| t.len() <= CONSULTA_MAX).and_then(|t| serde_json::from_str::<Value>(t).ok()) else {
+            self.diagnosticar("consulta falhou");
+            return None;
+        };
+        self.diagnosticar(if !verdadeiro(&r["inGame"]) {
+            "fora do jogo"
+        } else if !verdadeiro(&r["session"]) {
+            "sem sessão de caça"
+        } else {
+            "sessão disponível"
+        });
         if !r["inGame"].is_boolean() {
             return None;
         }

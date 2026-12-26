@@ -13,5 +13,6 @@ pub mod leitura;
 pub mod navegacao;
 pub mod nucleo;
 pub mod prazo;
+pub mod processo;
 pub mod preferencias_app;
 pub mod telas;

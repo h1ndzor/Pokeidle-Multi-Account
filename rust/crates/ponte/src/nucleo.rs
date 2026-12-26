@@ -8,6 +8,7 @@ use crate::guardados::Guardados;
 use crate::js::{conta, numero, sim};
 use crate::leitura::{self, Acontecimento, Leitura};
 use crate::preferencias_app::Preferencias;
+use crate::processo::{self, Queda};
 use crate::telas::Tela;
 use registro::app_log::{local_stamp, Opcoes, Registro};
 use registro::js::{comprimento, trim, Js};
@@ -25,6 +26,9 @@ const CARREGANDO: &str = "Carregando…";
 /// Avisos guardados na lista de Atividade.
 const RECENTES: usize = 150;
 const GRAVAR_MS: f64 = 5_000.0;
+/// A queda de um processo auxiliar chega a todas as páginas: o registro recebe uma linha só.
+const AUXILIAR_REPETIDO_MS: f64 = 5_000.0;
+const SEM_RESPONDER: &str = "Página sem responder";
 
 /// O que a janela deve fazer depois de um pedido ou aviso.
 #[derive(Debug, Clone, PartialEq)]
@@ -78,6 +82,9 @@ pub struct Conta {
     abertura: u64,
 }
 
+/// Processo auxiliar que caiu: conta (só se é de uma só), tipo, motivo e código.
+type Auxiliar = (Option<usize>, i32, Option<i32>, Option<i32>);
+
 /// Pedido de seção para a tela: ela só abre a seção quando o número cresce.
 pub struct PedidoDeSecao {
     pub secao: String,
@@ -113,6 +120,8 @@ pub struct Nucleo {
     pub(crate) caidas: [Option<(String, f64)>; CONTAS],
     /// A pessoa pode estar vendo a janela (não está minimizada).
     visivel: bool,
+    /// Último processo auxiliar anotado, e quando.
+    ultimo_auxiliar: Option<(Auxiliar, f64)>,
     preferencias: Preferencias,
     registro: Registro<Disco>,
     avisos: Avisos,
@@ -197,6 +206,7 @@ impl Nucleo {
             ultima_gravacao: 0.0,
             gravacao_falhou: false,
             caidas: Default::default(),
+            ultimo_auxiliar: None,
             visivel: true,
             preferencias: aberta.preferencias,
             registro,
@@ -377,11 +387,46 @@ impl Nucleo {
         }
     }
 
+    /// A página principal da conta parou. A leitura esquece a conexão e o estado de antes (M2 da pré-revisão de 25/12).
     pub fn pagina_caiu(&mut self, i: usize) {
+        self.pagina_parou(i, None);
+    }
+
+    fn pagina_parou(&mut self, i: usize, detalhe: Option<&str>) {
         if self.contas[i].aberta {
+            let agora = self.mundo.agora();
+            self.contas[i].leitura.pagina_caiu(agora);
             self.contas[i].situacao = "Página interrompida. Use ↻.".into();
-            self.cuidar(i, |s, ctx| s.falha(ctx, "Página interrompida", true, None));
+            self.cuidar(i, |s, ctx| s.falha(ctx, "Página interrompida", true, detalhe));
         }
+    }
+
+    /// Aviso `ProcessFailed` do WebView2 na página da conta. Devolve a decisão, para a janela saber se a escuta da rede
+    /// precisa ser pedida de novo quando a página voltar.
+    pub fn processo_falhou(&mut self, i: usize, tipo: i32, motivo: Option<i32>, codigo: Option<i32>) -> Queda {
+        let queda = processo::queda(tipo);
+        let detalhe = processo::detalhe(tipo, motivo, codigo);
+        match queda {
+            Queda::Pagina => self.pagina_parou(i, Some(&detalhe)),
+            // Como o `unresponsive` do app atual: problema, sem recarga. Sai quando a página responder de novo.
+            Queda::SemResponder if self.contas[i].aberta => self.cuidar(i, |s, ctx| s.falha(ctx, SEM_RESPONDER, false, None)),
+            Queda::SemResponder => {}
+            Queda::SoRegistro => {
+                let conta = processo::e_de_uma_conta(tipo).then_some(i);
+                let agora = self.mundo.mono();
+                let chave = (conta, tipo, motivo, codigo);
+                if self.ultimo_auxiliar.is_some_and(|(c, t)| c == chave && agora >= t && agora - t < AUXILIAR_REPETIDO_MS) {
+                    return queda;
+                }
+                self.ultimo_auxiliar = Some((chave, agora));
+                let nivel = if processo::grave(motivo) { "erro" } else { "aviso" };
+                match conta {
+                    Some(i) => self.anotar(nivel, "processo", &format!("Conta {:02}: quadro dentro do jogo encerrado ({detalhe})", i + 1)),
+                    None => self.anotar(nivel, "processo", &format!("Processo auxiliar encerrado ({detalhe})")),
+                }
+            }
+        }
+        queda
     }
 
     /// Uma trava barrou um site. Só o nome dele chega aqui.
@@ -509,13 +554,30 @@ impl Nucleo {
             if self.contas[i].aberta && self.contas[i].leitura.consultar(self.fichas) {
                 self.pedir(Efeito::Consultar { conta: i, ficha: self.fichas });
             }
+            self.diagnosticar(i);
+        }
+    }
+
+    /// O `diagnose` de `src/main.js`: o resultado da consulta vai para o registro quando muda. Explica um "—" na tela.
+    fn diagnosticar(&mut self, i: usize) {
+        if let Some(situacao) = self.contas[i].leitura.tomar_diagnostico() {
+            let visivel = self.desenho().contas[i].is_some();
+            let texto = format!("Conta {:02}: {situacao}; visível={visivel} leve={} vigia={}", i + 1, sim(&self.config["lightMode"]), self.vigiando[i]);
+            self.anotar("info", "vigia", &texto);
         }
     }
 
     /// Resposta de [`Efeito::Consultar`]; None = a página não respondeu.
     pub fn consulta(&mut self, i: usize, ficha: u64, texto: Option<&str>) {
         let agora = self.mundo.agora();
-        if let Some(novos) = self.contas[i].leitura.resposta(ficha, texto, agora) {
+        let resposta = self.contas[i].leitura.resposta(ficha, texto, agora);
+        self.diagnosticar(i);
+        if let Some(novos) = resposta {
+            // A página respondeu: se estava travada, voltou (o `responsive` do app atual).
+            let saude = self.contas[i].saude.estado();
+            if saude.problem && saude.message == SEM_RESPONDER {
+                self.cuidar(i, |s, ctx| s.carregada(ctx));
+            }
             self.lembrar(i, novos);
             let vendo = self.visivel && self.desenho().contas[i].is_some();
             self.guardados.amostra(i, texto.unwrap_or_default(), vendo, agora, self.contas[i].abertura, self.mundo.fuso());

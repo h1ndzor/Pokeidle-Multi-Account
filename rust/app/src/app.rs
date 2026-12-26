@@ -8,6 +8,7 @@ use ponte::desenho::{Area, JanelaSalva};
 use ponte::navegacao::{self, Politica};
 use ponte::nucleo::{Efeito, Nucleo, CONTAS};
 use ponte::prazo;
+use ponte::processo::Queda;
 use ponte::telas::Tela;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -250,10 +251,8 @@ impl Contexto {
         self.publicar();
       }
       Pedido::Pagina(i, fato) => {
-        match fato {
-          Fato::Caiu => self.contas[i].caiu.store(true, Ordering::SeqCst),
-          Fato::Abriu { .. } if self.contas[i].caiu.swap(false, Ordering::SeqCst) => navegador::escutar_de_novo(&self.contas[i].webview),
-          _ => {}
+        if matches!(fato, Fato::Abriu { .. }) && self.contas[i].caiu.swap(false, Ordering::SeqCst) {
+          navegador::escutar_de_novo(&self.contas[i].webview);
         }
         {
           let mut n = self.nucleo();
@@ -261,7 +260,12 @@ impl Contexto {
             Fato::Comecou => n.pagina_comecou(i),
             Fato::Abriu { http } => n.pagina_abriu(i, http),
             Fato::Falhou { codigo } => n.pagina_falhou(i, codigo),
-            Fato::Caiu => n.pagina_caiu(i),
+            Fato::Processo { tipo, motivo, codigo } => {
+              // Só a queda da própria página leva a escuta da rede junto; placa de vídeo e auxiliares, não.
+              if n.processo_falhou(i, tipo, motivo, codigo) == Queda::Pagina {
+                self.contas[i].caiu.store(true, Ordering::SeqCst);
+              }
+            }
             Fato::Bloqueou(site) => n.site_bloqueado(i, &site),
             Fato::Foco => n.conta_em_foco(i),
             Fato::Rede { metodo, dados } => n.rede(i, metodo, &dados),

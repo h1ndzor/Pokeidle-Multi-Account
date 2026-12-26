@@ -83,6 +83,7 @@ Isto **não é defeito**. O lugar aparece apagado ou com o aviso "Ainda não dis
 - Avisos do Windows e do celular, uso de CPU e memória, relatório flutuante e exportar o histórico.
 - Extensões, como o Rotom Sniper e a /hunt.
 - Lives, celular, backup, senha, bandeja e atualização automática.
+- Em **Atividade** ainda não aparecem "Voto disponível", o lembrete das 18h, live que começou nem os avisos de estoque. O app atual mostra.
 
 Outras diferenças:
 - Votação, downloads e links para outros sites ficam bloqueados.
