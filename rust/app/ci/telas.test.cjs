@@ -33,7 +33,8 @@ async function abrirTudo(usar) {
     rust.stdin.write(JSON.stringify(linha) + '\n');
     const r = await ler();
     aoResponder?.(r);
-    if (r.efeitos.includes('Publicar')) for (const [t, p] of Object.entries(paginas)) await p.evaluate(e => window.__pokeReceber('state', e), r.telas[t]);
+    const recebe = t => r.efeitos.includes('Publicar') || (r.efeitos.includes('PublicarMedida') && ['tela-rodape', 'tela-relatorio'].includes(t));
+    for (const [t, p] of Object.entries(paginas)) if (recebe(t)) await p.evaluate(e => window.__pokeReceber('state', e), r.telas[t]);
     return r;
   }));
   const { abrir } = require(path.join(ferramentas, 'navegador.js'));
@@ -119,7 +120,7 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
       await foto(principal, 'painel-' + id);
     }
   }
-  assert.deepEqual(semAviso, ['about-panel']);
+  assert.deepEqual(semAviso, ['summary-panel', 'about-panel']);
   assert.deepEqual(clicaveis, []);
 
   // Um botão de algo que não existe explica, e nada é gravado.
@@ -153,6 +154,13 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   assert.equal(await relatorio.locator('.account-row').count(), 4);
   assert.match(await texto(relatorio, '#report-account-0'), /01 · Ana Çã/);
   assert.match(await texto(relatorio, '#report-total'), /indisponível/);
+  // Medidas: antes da primeira, traço; depois, o rodapé e o relatório mudam sem esperar o resto das telas.
+  const rodape = async () => [await texto(paginas['tela-rodape'], '#cpu'), await texto(paginas['tela-rodape'], '#memory')];
+  assert.deepEqual(await rodape(), ['CPU —', 'RAM —']);
+  const medir = cpu => mandar({ medida: { todos: [[1, 0, 40], [2, cpu, 900], [3, 0, 310]], contas: [3, null, null, null] } });
+  await medir(0); await mandar({ passar: 3000 }); await medir(3000);
+  assert.match((await rodape()).join(' '), /^CPU 2[345](,\d)?% RAM 1\.250 MB$/);
+  assert.match(await texto(relatorio, '#report-total'), /1250 MB/);
   await foto(relatorio, '11-relatorio');
   await relatorio.click('#report-account-1'); await fez('MostrarJanela', 'FocarConta(1)');
   await relatorio.click('#report-mode'); await fez('FecharRelatorio', 'AbrirRelatorio');
@@ -192,6 +200,9 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   assert.equal(await aviso.count(), 0, 'abrir o Painel não pede nada que falte');
   assert.match(await texto(principal, '#home-rows'), /Ana Çã[^]*1,2/);
   assert.match(await texto(principal, '#home-news'), /Shiny capturado: Raro/);
+  await medir(3000); await quieto(principal);
+  assert.match(await texto(principal, '#home-measures'), /CPU: 0%[^]*Memória: 1\.?250 MB/);
+  assert.match(await texto(principal, '#home-rows'), /310 MB/);
   await foto(principal, '08-painel-com-leitura');
   await pedir('tela-trilho', 'open-section', 'activity'); await quieto(principal);
   assert.match(await texto(principal, '#activity-list'), /Shiny capturado: Raro/);

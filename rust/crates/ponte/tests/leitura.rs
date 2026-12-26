@@ -114,8 +114,9 @@ fn mesma_leitura_do_monitor_js() {
                 // Antes da primeira leitura o Rust diz "sem dado", e o JS mostra campos vazios.
                 assert!(p["ver"]["estado"]["summary"].is_null() && p["ver"]["estado"]["nick"] == "", "{onde}");
             } else {
-                for extra in ["memory", "memoryLimit", "reload"] {
-                    assert_eq!(jogo.as_object_mut().unwrap().remove(extra), Some(Value::Null));
+                // Aqui ninguém mede a memória (ver tests/uso.rs): sem dado, com o limite padrão.
+                for (extra, valor) in [("memory", Value::Null), ("memoryLimit", json!(500)), ("reload", Value::Null)] {
+                    assert_eq!(jogo.as_object_mut().unwrap().remove(extra), Some(valor));
                 }
                 assert_eq!(jogo, p["ver"]["estado"], "{onde}");
             }
@@ -214,7 +215,7 @@ fn ler_nao_age() {
             }
         }
     }
-    assert!(vistos.iter().all(|e| matches!(e, Efeito::Publicar | Efeito::Organizar)), "{vistos:?}");
+    assert!(vistos.iter().all(|e| matches!(e, Efeito::Publicar | Efeito::Organizar | Efeito::Medir)), "{vistos:?}");
     assert!(app.n.estado()["game"]["recent"].as_array().unwrap().len() <= 150);
 }
 

@@ -1,9 +1,11 @@
 //! Conversa por linhas de JSON, para conferir as telas reais num navegador comum sem o Tauri
 //! (ver rust/app/ci/telas.test.cjs): lê `{tela, nome, valor?}` e responde `{ok|erro, efeitos, telas}`.
+//! `{medida: {todos: [[pid, cpuMs, MB]], contas: [pid]}}` faz o papel dos contadores do Windows.
 //! `{conta, rede: [metodo, dados]}` e `{conta, consulta}` fazem o papel da página do jogo; `{passar}` adianta o relógio.
 use ponte::catalogo::NAO_DISPONIVEL;
 use ponte::nucleo::{Efeito, Mundo, Nucleo};
 use ponte::telas::Tela;
+use ponte::uso::{Processo, Processos};
 use serde_json::{json, Value};
 use std::io::{stdin, stdout, BufRead, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -65,6 +67,13 @@ fn main() {
                 n.leitura_ligada(i, Ok(())); // Pede a publicação que tomar_efeitos() levou.
                 Ok(Value::Null)
             }
+            _ if p["medida"].is_object() => {
+                let lista = p["medida"]["todos"].as_array().into_iter().flatten();
+                let todos = lista.map(|x| Processo { pid: x[0].as_u64().unwrap_or(0) as u32, criado: 1, cpu_ms: x[1].as_f64().unwrap_or(0.0), memoria: x[2].as_u64().map(|mb| mb << 20) });
+                let contas = [0, 1, 2, 3].map(|i| p["medida"]["contas"][i].as_u64().map(|pid| pid as u32));
+                n.medida(Ok(Processos { todos: todos.collect(), contas }), 4);
+                Ok(Value::Null)
+            }
             Some(t) => n.comando(t, p["nome"].as_str().unwrap_or_default(), p.get("valor")),
             None => Err("tela desconhecida".into()),
         };
@@ -73,7 +82,7 @@ fn main() {
             if let Efeito::Consultar { conta, ficha } = *e {
                 n.consulta(conta, ficha, None); // Aqui não há página para responder sozinha.
             }
-            !matches!(e, Efeito::Consultar { .. })
+            !matches!(e, Efeito::Consultar { .. } | Efeito::Medir)
         });
         let efeitos: Vec<String> = efeitos.iter().map(|e| format!("{e:?}")).collect();
         let telas: serde_json::Map<String, Value> = Tela::todas().map(|t| (t.rotulo().to_string(), n.publicacao(t))).collect();

@@ -52,7 +52,7 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 
 | Etapa | Pedidos | Pronto | Falta |
 | --- | --- | --- | --- |
-| 2. Ler o jogo (resto) | `history-export`, `recovery-browser` | `dados` (texto do CSV) | Medida de CPU e memória, diálogo de salvar, abrir o navegador |
+| 2. Ler o jogo (resto) | `history-export`, `recovery-browser` | `dados` (texto do CSV) | Diálogo de salvar, abrir o navegador |
 | 3. Avisos | `health-options`, `notify-options`, `notify-test`, `quiet-options`, `alert-rules`, `period-options`, `period-test`, `remote-options`, `remote-test`, `remote-discover`, `account-alerts` | `remoto` (`remote_alerts`), `util` (`quiet_hours`), `regras` (`alert_rules`), `dados` (`period_summary`) | Notificação do Windows; envio pela internet; cifrar o token no Windows |
 | 4. App no Windows | `keep-awake`, `tray-mode`, `start-with-windows`, `economy`, `hidden-economy`, `memory-options`, `profile-apply`, `profile-undo`, `backup-export`, `backup-preview`, `backup-apply`, `backup-restart`, `problem-report-copy`, `browsers`, `estrito-sites`, `open-live`, `close-popups`, `schedule-save`, `password-save`, `password-remove`, `password-now`, `password-unlock`, `release-notes-dismiss` | `preferencias` (backup e bloqueio), `util` (perfis, agenda), `updates` (novidades), `suporte`* (relatório) | Bandeja, abrir navegador, janelas de votação, atalhos dentro do jogo e global, diálogos de arquivo, **cálculo da senha** |
 | 5. Extensões | `sniper-import`, `sniper-folder`, `sniper-auto-update`, `sniper-remove`, `sniper-enabled`, `sniper-cockpit`, `sniper-copy`, `hunt-import`, `hunt-folder`, `hunt-auto-update`, `hunt-remove`, `hunt-enabled` | `suporte`* (conferência); instalação já provada no app de teste | Juntar os dois e a cópia de regras |
@@ -66,7 +66,7 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 ## Ordem e motivo
 
 1. **Janela, telas, 4 contas e preferências** (feita).
-2. **Ler o jogo, sem agir** (leitura e relatório flutuante feitos; faltam CPU e memória, exportar e abrir no navegador). Tudo que vem depois depende dessa leitura. Dá para comparar os números com o app atual.
+2. **Ler o jogo, sem agir** (leitura, relatório flutuante e CPU e memória feitos; faltam exportar e abrir no navegador). Tudo que vem depois depende dessa leitura. Dá para comparar os números com o app atual.
 3. **Avisos.** Usam só leitura e já dão utilidade diária.
 4. **App no Windows.** Fecha o que a pessoa espera de um programa: bandeja, backup, senha.
 5. **Extensões.** O caminho está provado no app de teste.

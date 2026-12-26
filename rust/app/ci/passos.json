@@ -4,6 +4,7 @@
     "sempre": [
       "a janela abre",
       "as 4 contas aparecem prontas na barra",
+      "CPU e memória medidas no total e em cada conta",
       "controle: a tela alcança o comando do app, e só ele",
       "site bloqueado aparece numa mensagem na tela",
       "registro tem o nome do site e nenhum segredo"

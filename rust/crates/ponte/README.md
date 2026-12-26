@@ -11,6 +11,7 @@ Junta os crates e atende às telas de `src/*.html`. Não abre janela, página ne
 | `guardados` | Histórico por dia e contadores de raros no disco | `flushRare`, `history-command.js` |
 | `estado` | O que as telas recebem | `state()`, `publishRail`, `publishCards` |
 | `desenho` | Onde fica cada webview | `layout()` |
+| `uso` | CPU e memória do programa e de cada conta, a cada 3 s | `measureUsage`, `process-usage.js` |
 | `relatorio` | Relatório flutuante: lugar da janela e modo mini | `report.js`, `openReport`, `changeMiniReport` |
 | `config` | Padrões e carga campo a campo das preferências | `let config` até `config = loaded` |
 | `preferencias_app`, `disco` | Abrir, preservar, gravar e recriar o arquivo | `save()`, `offerPreferencesReset()` |
@@ -28,4 +29,6 @@ Fixtures: `node tests/gerar-config.cjs` e depois `node tests/gerar-estado.cjs`. 
 - Antes da primeira leitura a conta fica "aguardando" (`game` nulo); o JavaScript mostra "em jogo" com campos vazios.
 - Um voto só é anotado se o jogo estava na tela antes e depois. No JavaScript, sair para o login também conta como voto.
 - A consulta não roda em páginas de login, e só a conexão de `pokeidle.io` é lida.
+- A memória é lida junto com a CPU, a cada 3 s; o JavaScript a renova a cada 20 s. Nos dois, a CPU é a parte da máquina
+  inteira (medido no Electron 44: um núcleo ocupado em 4 dá 25%), embora o painel Desempenho diga "100% equivale a um núcleo".
 - O que ainda não existe aparece desligado, mesmo que o arquivo diga "ligado". O valor do arquivo é preservado.

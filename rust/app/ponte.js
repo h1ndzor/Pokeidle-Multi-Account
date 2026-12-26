@@ -54,14 +54,13 @@
 
   // Painel → aviso e o que fica parado. Sem lista, o painel inteiro fica parado.
   const PAINEIS = {
-    'summary-panel': ['Ainda não disponível em Rust: uso de CPU e memória.', ['#home-monitor < section']],
     'objectives-panel': ['Os seus objetivos funcionam. O voto é lido do jogo; Passe e Torre automáticos ainda não estão disponíveis em Rust.', []],
     'identity-panel': ['Ainda não disponível em Rust: voltar à última hunt, agenda e atalhos de teclado dentro da página do jogo.', ['#auto-hunt-accounts < .card', '#schedule-list < .card']],
     'account-panel': ['Funcionam: nome, cor, lugar, ligar, som, modo leve e estoque. O resto ainda não está disponível em Rust.',
       ['#pa-torre-swap < .card', '#pa-passe-auto < .card', '#pa-alert-windows < .card', '#pa-sniper < .card', '#pa-hunt2']],
     'appearance-panel': ['Os atalhos funcionam com o foco nas telas do app. O atalho global ainda não está disponível em Rust.', ['#shortcut-global < label']],
-    'performance': ['Só o Modo leve funciona. O resto ainda não está disponível em Rust.',
-      ['#profile-list < .card', '#usage < .card', '#ultra-binding < .card', '#economy < label', '#hidden-economy < label', '#keep-awake < label', '#tray-mode < label',
+    'performance': ['Funcionam o Modo leve e o uso de CPU e memória. O resto ainda não está disponível em Rust.',
+      ['#profile-list < .card', '#ultra-binding < .card', '#economy < label', '#hidden-economy < label', '#keep-awake < label', '#tray-mode < label',
         '#start-with-windows < label', '#memory-enabled < .card', '#close-popups < .card']],
     'log-panel': ['O relatório de problema ainda não está disponível em Rust. Os arquivos ficam na pasta desta versão: use "Abrir pasta".', ['#problem-report-copy < .card']],
     'password-panel': [NAO + ' O modo estrito de sites está sempre ligado: só abrem o jogo e os logins.'],

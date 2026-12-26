@@ -17,3 +17,4 @@ pub mod processo;
 pub mod preferencias_app;
 pub mod relatorio;
 pub mod telas;
+pub mod uso;

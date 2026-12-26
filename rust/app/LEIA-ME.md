@@ -77,8 +77,9 @@ O programa agora **lê** o jogo a cada 20 segundos. Ele só olha: não clica nem
 
 ### 5. Medir a memória
 1. Deixe as 4 contas no jogo por uns 10 minutos.
-2. Abra o Gerenciador de Tarefas (Ctrl+Shift+Esc) e anote a memória do grupo **PokeIdle Multi em Rust** ou **pokeidle-multi-rust**. Se houver itens **WebView2** separados com esse nome, some.
-3. Feche este programa, abra o PokeIdle Multi com as mesmas contas por uns 10 minutos e anote a memória dele também.
+2. Anote a **RAM** que aparece no rodapé do programa.
+3. Abra o Gerenciador de Tarefas (Ctrl+Shift+Esc) e anote a memória do grupo **PokeIdle Multi em Rust** ou **pokeidle-multi-rust**. Se houver itens **WebView2** separados com esse nome, some.
+4. Feche este programa, abra o PokeIdle Multi com as mesmas contas por uns 10 minutos e anote a memória dele também.
 
 Os números servem para comparar por alto. Diferença pequena não quer dizer nada.
 
@@ -86,7 +87,7 @@ Os números servem para comparar por alto. Diferença pequena não quer dizer na
 
 Isto **não é defeito**. O lugar aparece apagado ou com o aviso "Ainda não disponível nesta versão em Rust":
 - **Toda automação**: ULTRA, Passe, caça e Torre. O programa não clica, não compra, não vota e não troca de caça.
-- Avisos do Windows e do celular, uso de CPU e memória e exportar o histórico.
+- Avisos do Windows e do celular e exportar o histórico.
 - Extensões, como o Rotom Sniper e a /hunt.
 - Lives, celular, backup, senha, bandeja e atualização automática.
 - Em **Atividade** ainda não aparecem "Voto disponível", o lembrete das 18h, live que começou nem os avisos de estoque. O app atual mostra.
@@ -103,7 +104,7 @@ Outras diferenças:
 - O nome de cada site bloqueado, se houve algum.
 - Os números do jogo apareceram? Algum estava errado ou ficou em "—" com a conta caçando?
 - O que estranhou nas telas. Foto ajuda, mas confira antes se ela não mostra e-mail ou outro dado seu.
-- Os dois números de memória.
+- Os números de memória: o do rodapé e os dois do Gerenciador de Tarefas. O do rodapé fica perto do Gerenciador?
 
 **Nunca mande a pasta de dados, nem parte dela.** A pasta **PokeIdleMultiRust** guarda os seus logins: quem tiver uma cópia pode conseguir entrar nas suas contas.
 

@@ -189,6 +189,12 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
   }
   passo("as 4 contas aparecem prontas na barra".into(), ate(principal, "[...document.querySelectorAll('#accounts .status')].every(s => s.textContent === 'Pronta')"));
 
+  // Uma medida nova a cada 3 s. Cada conta tem o próprio processo; o total passa da soma delas.
+  let medidas = "poke.command('state').then(({ usage: u }) => { const soma = u?.accounts.reduce((s, a) => s + (a?.memory ?? NaN), 0); \
+    return soma > 0 && u.accounts.every(a => a.memory > 0 && a.cpu >= 0) && u.total.memory > soma && u.total.cpu >= 0 && u.total.cpu <= 100 ? true : JSON.stringify(u); })";
+  let r = ate(principal, medidas).and_then(|_| ate(ctx.tela(Tela::Rodape), "/^CPU \\d/.test(document.querySelector('#cpu').textContent) && /^RAM \\d.* MB$/.test(document.querySelector('#memory').textContent)"));
+  passo("CPU e memória medidas no total e em cada conta".into(), r);
+
   // 4. Isolamento: todas guardam no mesmo endereço, e cada uma só vê o seu.
   let valor = |i: usize| format!("valor-da-conta-{}", i + 1);
   if !auto.reler {

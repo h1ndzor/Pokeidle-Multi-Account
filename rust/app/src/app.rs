@@ -1,6 +1,6 @@
 //! Janela, webviews e a fila que junta tudo: pedidos das telas, avisos das páginas e mudanças da janela passam por uma
 //! thread só, na ordem em que chegam. As decisões são do crate `ponte`; aqui só se executa.
-use crate::navegador::{self, Fato, Ouvinte};
+use crate::navegador::{self, Fato, Ouvinte, Pids};
 use crate::sistema::{self, Abertura, Dona, MundoReal};
 use crate::autoteste;
 use ponte::catalogo::NAO_DISPONIVEL;
@@ -11,6 +11,7 @@ use ponte::prazo;
 use ponte::processo::Queda;
 use ponte::relatorio::{self, Lugar};
 use ponte::telas::Tela;
+use ponte::uso::Processos;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -33,6 +34,8 @@ pub enum Pedido {
   Comando { tela: Tela, nome: String, valor: Option<Value>, feito_em: Instant, resposta: Sender<Result<Value, String>> },
   TelaCarregou(Tela),
   Pagina(usize, Fato),
+  /// Processos do navegador embutido, para medir CPU e memória.
+  Processos(Result<Pids, String>),
   /// A janela mudou de tamanho, lugar ou visibilidade.
   Janela,
   /// A janela do relatório mudou de tamanho ou lugar.
@@ -198,6 +201,8 @@ impl Contexto {
           }
         }
         Efeito::FecharRelatorio => self.fechar_relatorio(),
+        Efeito::Medir => self.medir(),
+        Efeito::PublicarMedida => self.publicar_em(|t| matches!(t, Tela::Rodape | Tela::Relatorio)),
       }
     }
   }
@@ -237,17 +242,31 @@ impl Contexto {
 
   /// Manda o estado para cada tela, se mudou desde o último envio.
   fn publicar(&self) {
+    self.publicar_em(|_| true);
+  }
+
+  fn publicar_em(&self, quais: impl Fn(Tela) -> bool) {
+    let telas: Vec<&(Tela, Vista)> = self.telas.iter().filter(|(t, _)| quais(*t)).collect();
     let estados: Vec<String> = {
       let n = self.nucleo();
-      self.telas.iter().map(|(t, _)| n.publicacao(*t).to_string()).collect()
+      telas.iter().map(|(t, _)| n.publicacao(*t).to_string()).collect()
     };
-    for ((_, v), estado) in self.telas.iter().zip(estados) {
+    for ((_, v), estado) in telas.into_iter().zip(estados) {
       v.receber(estado);
     }
-    if let Some(r) = self.relatorio() {
+    if let Some(r) = self.relatorio().filter(|_| quais(Tela::Relatorio)) {
       let estado = self.nucleo().publicacao(Tela::Relatorio).to_string();
       r.vista.receber(estado);
     }
+  }
+
+  /// Pergunta quais são os processos; a resposta volta pela fila e os contadores são lidos fora da thread da janela.
+  fn medir(&self) {
+    let fila = Mutex::new(self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone());
+    let contas: Vec<&Webview> = self.contas.iter().map(|v| &v.webview).collect();
+    navegador::processos(&contas, &self.tela(Tela::Principal).webview, move |r| {
+      let _ = fila.lock().map(|f| f.send(Pedido::Processos(r)));
+    });
   }
 
   /// Área de trabalho de cada monitor, com o principal na frente.
@@ -405,6 +424,13 @@ impl Contexto {
       }
       Pedido::Janela => {
         self.janela_mudou();
+        self.aplicar();
+      }
+      Pedido::Processos(r) => {
+        // O próprio programa não está na lista do navegador.
+        let r = r.map(|(pids, contas)| Processos { todos: pids.into_iter().chain([std::process::id()]).filter_map(sistema::medir).collect(), contas });
+        let nucleos = std::thread::available_parallelism().map_or(1, |n| n.get());
+        self.nucleo().medida(r, nucleos);
         self.aplicar();
       }
       Pedido::RelatorioMudou => self.relatorio_mudou(),

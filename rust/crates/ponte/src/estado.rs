@@ -53,7 +53,15 @@ impl Nucleo {
     /// O que se lê do jogo na conta; nulo com a conta desligada ou antes da primeira leitura.
     fn jogo(&self, i: usize) -> Value {
         let c = &self.contas[i];
-        if c.aberta { c.leitura.na_tela(self.vigiando[i], self.mundo.agora()) } else { Value::Null }
+        if !c.aberta {
+            return Value::Null;
+        }
+        let mut v = c.leitura.na_tela(self.vigiando[i], self.mundo.agora());
+        if v.is_object() {
+            v["memory"] = c.memoria.map_or(Value::Null, numero);
+            v["memoryLimit"] = monitor::monitor::memory_limit(Some(&self.config["memory"]["limitMb"]), c.memoria_base.map(numero).as_ref());
+        }
+        v
     }
 
     /// Voto do dia: 24 h desde o último. O Passe e a Torre dependem das automações da etapa 7.
@@ -117,7 +125,7 @@ impl Nucleo {
             "remote": { "channel": "off", "hasSecret": false, "chat": "", "types": desligados(&c["remote"]["types"]), "status": { "ok": null, "text": "", "at": 0 } },
             "rareLines": self.guardados.linhas(), "memory": memoria,
             "game": { "lives": [], "livesKnown": false, "recent": self.recentes, "recentKick": [], "nextDaily": numero(monitor::monitor::next_daily(18.0, agora)) },
-            "usage": null, "update": { "phase": "disabled", "version": versao, "channel": "stable", "nextVersion": "", "percent": 0, "message": NAO_DISPONIVEL, "waiting": false },
+            "usage": self.uso, "update": { "phase": "disabled", "version": versao, "channel": "stable", "nextVersion": "", "percent": 0, "message": NAO_DISPONIVEL, "waiting": false },
             "url": c["url"], "selected": self.selecionada, "page": self.pagina, "addressOpen": self.pagina != "contas", "headerHidden": self.barra_oculta,
             "browsers": [], "accounts": (0..CONTAS).map(|i| self.conta_na_tela(i)).collect::<Vec<_>>(),
         })
@@ -179,7 +187,7 @@ impl Nucleo {
                 json!({ "appearance": aparencia, "collapsed": self.config["rail"]["collapsed"], "active": ativo, "activity": self.atividade,
                     "objectives": objectives::due_today(&vista), "accounts": contas, "compact": self.compacta() })
             }
-            Tela::Rodape => json!({ "appearance": aparencia, "total": null, "count": self.contas.iter().filter(|c| c.aberta).count(),
+            Tela::Rodape => json!({ "appearance": aparencia, "total": self.uso["total"], "count": self.contas.iter().filter(|c| c.aberta).count(),
                 "version": env!("CARGO_PKG_VERSION"), "reportOpen": self.relatorio.is_some() }),
             Tela::Controles => json!({ "appearance": aparencia, "headerHidden": self.barra_oculta }),
             Tela::VoltarAoGrid => json!({ "appearance": aparencia }),
@@ -189,7 +197,7 @@ impl Nucleo {
                 let cartao = |i: usize| light_mode::card_of(&json!({ "id": i, "name": self.config["names"][i], "color": self.config["colors"][i], "state": self.jogo(i) }));
                 let contas: Vec<Value> = self.ordem().into_iter().filter(|&i| self.contas[i].aberta).map(cartao).collect();
                 json!({ "appearance": aparencia, "mini": self.config["miniReport"], "privateAlerts": self.config["privateAlerts"], "accounts": contas,
-                    "totalMb": relatorio::total_mb(&Value::Null) })
+                    "totalMb": relatorio::total_mb(&self.uso) })
             }
         }
     }

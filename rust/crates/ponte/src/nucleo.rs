@@ -11,6 +11,7 @@ use crate::preferencias_app::Preferencias;
 use crate::processo::{self, Queda};
 use crate::relatorio::{self, Lugar};
 use crate::telas::Tela;
+use crate::uso::{Medidor, Processos};
 use registro::app_log::{local_stamp, Opcoes, Registro};
 use registro::js::{comprimento, trim, Js};
 use regras::account_health::{Ctx, Saude, TimerAcao};
@@ -31,6 +32,9 @@ const GRAVAR_MS: f64 = 5_000.0;
 const AUXILIAR_REPETIDO_MS: f64 = 5_000.0;
 /// Espera depois do último movimento do relatório para gravar o lugar dele.
 const GRAVAR_RELATORIO_MS: f64 = 1_000.0;
+const MEDIR_MS: f64 = 3_000.0;
+/// A memória "de base" da conta é a de 5 min depois de a página abrir.
+const BASE_DE_MEMORIA_MS: f64 = 300_000.0;
 const SEM_RESPONDER: &str = "Página sem responder";
 
 /// O que a janela deve fazer depois de um pedido ou aviso.
@@ -57,6 +61,10 @@ pub enum Efeito {
     /// Criar a janela do relatório em [`Nucleo::lugar_do_relatorio`].
     AbrirRelatorio,
     FecharRelatorio,
+    /// Ler os contadores do Windows e chamar [`Nucleo::medida`].
+    Medir,
+    /// Mandar a medida nova para o rodapé e o relatório. As outras telas a recebem no próximo [`Efeito::Publicar`].
+    PublicarMedida,
 }
 
 /// Relógio e sorteio, para os testes poderem fixá-los.
@@ -86,6 +94,11 @@ pub struct Conta {
     pub(crate) leitura: Leitura,
     /// Muda a cada vez que a conta é ligada: o histórico não soma uma sessão com a outra.
     abertura: u64,
+    /// Memória da página na última medida e a "de base", em MB.
+    pub(crate) memoria: Option<f64>,
+    pub(crate) memoria_base: Option<f64>,
+    /// Quando a página terminou de abrir, no relógio que não volta.
+    aberta_em: Option<f64>,
 }
 
 /// Processo auxiliar que caiu: conta (só se é de uma só), tipo, motivo e código.
@@ -130,6 +143,11 @@ pub struct Nucleo {
     ultimo_auxiliar: Option<(Auxiliar, f64)>,
     /// O relatório flutuante, enquanto está aberto.
     pub(crate) relatorio: Option<relatorio::Aberto>,
+    /// Uso de CPU e memória; nulo sem medida.
+    pub(crate) uso: Value,
+    medidor: Medidor,
+    pedi_medida: Option<f64>,
+    medida_falhou: bool,
     preferencias: Preferencias,
     registro: Registro<Disco>,
     avisos: Avisos,
@@ -217,6 +235,10 @@ impl Nucleo {
             ultimo_auxiliar: None,
             visivel: true,
             relatorio: None,
+            uso: Value::Null,
+            medidor: Medidor::default(),
+            pedi_medida: None,
+            medida_falhou: false,
             preferencias: aberta.preferencias,
             registro,
             avisos: Avisos::default(),
@@ -275,7 +297,7 @@ impl Nucleo {
 
     fn pedir(&mut self, e: Efeito) {
         // Organizar e publicar valem pelo estado final: um de cada basta, e por último.
-        if matches!(e, Efeito::Organizar | Efeito::Publicar) {
+        if matches!(e, Efeito::Organizar | Efeito::Publicar | Efeito::PublicarMedida) {
             self.efeitos.retain(|x| *x != e);
         }
         self.efeitos.push(e);
@@ -386,6 +408,8 @@ impl Nucleo {
         }
         self.contas[i].situacao = "Pronta".into();
         self.contas[i].aviso.clear();
+        self.contas[i].memoria_base = None;
+        self.contas[i].aberta_em = Some(self.mundo.mono());
         self.cuidar(i, |s, ctx| s.carregada(ctx));
         self.pedir(Efeito::Zoom { conta: i, fator: self.zoom_de(i) });
     }
@@ -543,6 +567,56 @@ impl Nucleo {
         if self.relatorio.as_ref().and_then(|r| r.gravar_em).is_some_and(|t| agora >= t) {
             self.guardar_relatorio();
         }
+        if !self.medindo() {
+            self.pedi_medida = None;
+            self.esquecer_medida();
+        } else if self.pedi_medida.is_none_or(|t| agora - t >= MEDIR_MS) {
+            self.pedi_medida = Some(agora);
+            self.pedir(Efeito::Medir);
+        }
+    }
+
+    /// `updateMetrics`: só mede com alguém podendo ver o rodapé ou o relatório.
+    fn medindo(&self) -> bool {
+        self.relatorio.is_some() || (self.visivel && !self.barra_oculta)
+    }
+
+    fn esquecer_medida(&mut self) {
+        if !self.uso.is_null() {
+            self.uso = Value::Null;
+            self.contas.iter_mut().for_each(|c| c.memoria = None);
+            self.pedir(Efeito::PublicarMedida);
+        }
+    }
+
+    /// Resposta de [`Efeito::Medir`]. `nucleos`: processadores da máquina.
+    pub fn medida(&mut self, r: Result<Processos, String>, nucleos: usize) {
+        if !self.medindo() {
+            return; // Chegou depois de a janela sair da tela.
+        }
+        let mono = self.mundo.mono();
+        match r {
+            Ok(mut p) => {
+                // Conta desligada fica com uma página vazia aberta: não é uso da conta (o total a inclui).
+                p.contas.iter_mut().zip(&self.contas).filter(|(_, c)| !c.aberta).for_each(|(pid, _)| *pid = None);
+                self.uso = self.medidor.medir(&p, nucleos, mono, self.mundo.agora());
+                for (i, c) in self.contas.iter_mut().enumerate().filter(|(_, c)| c.aberta) {
+                    c.memoria = self.uso["accounts"][i]["memory"].as_f64().map(f64::round);
+                    if c.memoria_base.is_none() && c.aberta_em.is_some_and(|t| mono - t >= BASE_DE_MEMORIA_MS) {
+                        c.memoria_base = c.memoria;
+                    }
+                }
+                self.medida_falhou = false;
+            }
+            // O registro recebe só a primeira falha; a tela volta a dizer que está esperando.
+            Err(e) => {
+                self.esquecer_medida();
+                if !std::mem::replace(&mut self.medida_falhou, true) {
+                    self.anotar("aviso", "memoria", &format!("Não foi possível medir CPU e memória ({e})"));
+                }
+            }
+        }
+        self.pedir(if self.pagina == "contas" { Efeito::PublicarMedida } else { Efeito::Publicar });
     }
 
     fn gravar_guardados(&mut self) {

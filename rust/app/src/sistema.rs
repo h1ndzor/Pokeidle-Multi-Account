@@ -1,13 +1,17 @@
 //! Windows: avisos, abertura única, quadros das contas, relógio. Trazido do app de teste já revisado
 //! (experimentos/rust-real, 9b39f8c), sem o que esta etapa não usa.
 use ponte::nucleo::Mundo;
+use ponte::uso::Processo;
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::core::{w, HSTRING};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM};
-use windows::Win32::System::Threading::{CreateMutexW, GetCurrentThreadId, OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+use windows::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, HWND, LPARAM, LRESULT, POINT, WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM};
+use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2};
+use windows::Win32::System::Threading::{
+  CreateMutexW, GetCurrentThreadId, GetProcessTimes, OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_VM_READ,
+};
 use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
 use windows::Win32::UI::WindowsAndMessaging::{
   CallNextHookEx, FindWindowExW, FindWindowW, GetAncestor, GetWindowTextW, IsWindowVisible, MessageBoxW, PostMessageW, SetWindowsHookExW, WindowFromPoint,
@@ -137,6 +141,33 @@ impl Espera {
       let _ = CloseHandle(self.0);
     }
   }
+}
+
+/// CPU e memória de um processo. `None`: ele já saiu. Sem permissão ou sem o contador, a memória fica sem dado.
+pub fn medir(pid: u32) -> Option<Processo> {
+  let nada = Processo { pid, criado: 0, cpu_ms: 0.0, memoria: None };
+  let abrir = |direitos| unsafe { OpenProcess(direitos, false, pid) };
+  let h = match abrir(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ).or_else(|_| abrir(PROCESS_QUERY_LIMITED_INFORMATION)) {
+    Ok(h) => h,
+    Err(e) if e.code() == ERROR_INVALID_PARAMETER.to_hresult() => return None,
+    Err(_) => return Some(nada),
+  };
+  let (mut criado, mut saiu, mut nucleo, mut usuario) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+  let mut m = PROCESS_MEMORY_COUNTERS_EX2::default();
+  let tamanho = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32;
+  // SAFETY: os ponteiros são de variáveis desta função, e `tamanho` é o da estrutura passada.
+  let (tempos, memoria) = unsafe {
+    let r = (GetProcessTimes(h, &mut criado, &mut saiu, &mut nucleo, &mut usuario), GetProcessMemoryInfo(h, (&raw mut m).cast(), tamanho));
+    let _ = CloseHandle(h);
+    r
+  };
+  let cem_ns = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+  // Um Windows antigo não conhece a memória privada na RAM e deixa o campo em zero: isso é "sem dado".
+  let memoria = memoria.ok().map(|_| m.PrivateWorkingSetSize as u64).filter(|b| *b > 0);
+  Some(match tempos {
+    Ok(()) => Processo { criado: cem_ns(criado), cpu_ms: (cem_ns(nucleo) + cem_ns(usuario)) as f64 / 10_000.0, memoria, ..nada },
+    Err(_) => Processo { memoria, ..nada },
+  })
 }
 
 pub fn abrir_no_explorador(pasta: &Path) {

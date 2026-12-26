@@ -6,7 +6,8 @@
 //! consegue ler é LIBERADO (tauri-runtime-wry, `unwrap_or(true)`). Aqui o padrão é bloquear.
 use ponte::leitura::{do_jogo, AVISOS_DE_REDE, SONDA};
 use ponte::navegacao::{self, Politica};
-use std::sync::atomic::{AtomicU64, Ordering};
+use ponte::nucleo::CONTAS;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -14,7 +15,7 @@ use tauri::webview::PlatformWebview;
 use tauri::Webview;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
-  take_pwstr, CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler, ExecuteScriptCompletedHandler, FocusChangedEventHandler, LaunchingExternalUriSchemeEventHandler,
+  take_pwstr, CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler, ExecuteScriptCompletedHandler, FocusChangedEventHandler, GetProcessExtendedInfosCompletedHandler, LaunchingExternalUriSchemeEventHandler,
   NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
   ScreenCaptureStartingEventHandler, ServerCertificateErrorDetectedEventHandler, WebResourceRequestedEventHandler,
 };
@@ -44,6 +45,9 @@ pub enum Fato {
   /// Resposta da consulta à página; None = ela não respondeu.
   Consulta { ficha: u64, texto: Option<String> },
 }
+
+/// Números dos processos do navegador embutido e o que mostra a página de cada conta.
+pub type Pids = (Vec<u32>, [Option<u32>; CONTAS]);
 
 /// Quem ouve os fatos. Chamado na thread da janela: só pode guardar e voltar.
 pub type Ouvinte = Arc<dyn Fn(Fato) + Send + Sync>;
@@ -354,6 +358,66 @@ pub fn versao_do_motor(wv: &Webview) -> Result<String, String> {
     let _ = tx.send(Ok(v));
     Ok(())
   })
+}
+
+/// Pergunta ao WebView2 quais são os processos dele, sem esperar: a resposta chega em `pronto`, na thread da janela.
+/// Todas as páginas usam o mesmo navegador, então uma tela basta para perguntar por todas.
+pub fn processos(contas: &[&Webview], tela: &Webview, pronto: impl Fn(Result<Pids, String>) + Send + Sync + 'static) {
+  let pronto = Arc::new(pronto);
+  // Quadro principal de cada conta (0 = nenhum). Os pedidos rodam na ordem, antes do último.
+  let quadros: Arc<[AtomicU32; CONTAS]> = Arc::default();
+  for (i, wv) in contas.iter().enumerate().take(CONTAS) {
+    let quadros = quadros.clone();
+    let _ = wv.with_webview(move |pw| {
+      let mut id = 0u32;
+      if nucleo(&pw).and_then(|c| unsafe { c.cast::<ICoreWebView2_20>()?.FrameId(&mut id) }).is_ok() {
+        quadros[i].store(id, Ordering::SeqCst);
+      }
+    });
+  }
+  let falhou = pronto.clone();
+  let r = tela.with_webview(move |pw| {
+    let p = pronto.clone();
+    let fim = GetProcessExtendedInfosCompletedHandler::create(Box::new(move |r, lista| {
+      let pids = r.and_then(|_| ler_processos(lista.ok_or(Error::from_hresult(HRESULT(0x80004005u32 as i32)))?, &quadros));
+      p(pids.map_err(erro));
+      Ok(())
+    }));
+    if let Err(e) = pw.environment().cast::<ICoreWebView2Environment13>().and_then(|a| unsafe { a.GetProcessExtendedInfos(&fim) }) {
+      pronto(Err(erro(e)));
+    }
+  });
+  if r.is_err() {
+    falhou(Err("a página não existe mais".into()));
+  }
+}
+
+fn ler_processos(lista: ICoreWebView2ProcessExtendedInfoCollection, quadros: &[AtomicU32; CONTAS]) -> Com<Pids> {
+  let (mut pids, mut contas) = (Vec::new(), [None; CONTAS]);
+  // SAFETY: como em proteger().
+  unsafe {
+    let mut quantos = 0u32;
+    lista.Count(&mut quantos)?;
+    for n in 0..quantos {
+      let item = lista.GetValueAtIndex(n)?;
+      let mut pid = 0i32;
+      item.ProcessInfo()?.ProcessId(&mut pid)?;
+      let pid = pid as u32;
+      pids.push(pid);
+      let quadro = item.AssociatedFrameInfos()?.GetIterator()?;
+      let mut tem = Default::default();
+      quadro.HasCurrent(&mut tem)?;
+      while tem.as_bool() {
+        let mut id = 0u32;
+        quadro.GetCurrent()?.cast::<ICoreWebView2FrameInfo2>()?.FrameId(&mut id)?;
+        if let Some(i) = quadros.iter().position(|q| id != 0 && q.load(Ordering::SeqCst) == id) {
+          contas[i] = Some(pid);
+        }
+        quadro.MoveNext(&mut tem)?;
+      }
+    }
+  }
+  Ok((pids, contas))
 }
 
 pub fn processo_do_navegador(wv: &Webview) -> Result<u32, String> {

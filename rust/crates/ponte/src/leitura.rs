@@ -274,7 +274,7 @@ impl Leitura {
             "estoque": de_dados(&estoque.para_js()), "nick": self.jogo.nick(), "place": lugar, "placeName": lugar.and_then(place_name).unwrap_or(""),
             "hunt": self.jogo.hunt(), "summary": self.jogo.summary(), "vote": self.jogo.vote(), "slow": is_slow(self.jogo.pace(agora).as_ref()),
             "problem": self.problema.as_ref().map(|(_, t)| t), "stats": self.jogo.stats(), "watching": vigiando,
-            // A medida de memória ainda não existe em Rust: sem dado, e não zero.
+            // `estado.rs` completa a memória; recarregar sozinho para liberá-la é de outra etapa.
             "memory": null, "memoryLimit": null, "reload": null,
         })
     }
