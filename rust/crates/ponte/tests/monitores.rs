@@ -13,6 +13,11 @@ fn monitor(x: f64, y: f64, largura: f64, altura: f64, escala: f64) -> Monitor {
     Monitor { origem: (x, y), tamanho: (largura, altura), trabalho: [x, y, largura, altura - 48.0 * escala], escala }
 }
 
+/// O segundo monitor pode não ter barra de tarefas: a área de trabalho encosta na do vizinho.
+fn sem_barra(m: Monitor) -> Monitor {
+    Monitor { trabalho: [m.origem.0, m.origem.1, m.tamanho.0, m.tamanho.1], ..m }
+}
+
 /// (nome, monitores com o principal na frente)
 fn mesas() -> Vec<(&'static str, Monitores)> {
     let principal = monitor(0.0, 0.0, 1920.0, 1080.0, 1.0);
@@ -24,6 +29,11 @@ fn mesas() -> Vec<(&'static str, Monitores)> {
         ("100% + 150% embaixo", m(vec![principal, monitor(0.0, 1080.0, 3840.0, 2160.0, 1.5)])),
         ("150% + 100% à direita", m(vec![monitor(0.0, 0.0, 3840.0, 2160.0, 1.5), monitor(3840.0, 200.0, 1920.0, 1080.0, 1.0)])),
         ("100% + 100%", m(vec![principal, monitor(1920.0, 0.0, 1920.0, 1080.0, 1.0)])),
+        // Vizinhos encostados e na mesma escala lógica: aqui um tamanho maior alcança o outro monitor.
+        ("100% + 100% à esquerda", m(vec![principal, monitor(-1920.0, 0.0, 1920.0, 1080.0, 1.0)])),
+        ("150% + 100% à esquerda", m(vec![monitor(0.0, 0.0, 1920.0, 1080.0, 1.5), monitor(-1920.0, 0.0, 1920.0, 1080.0, 1.0)])),
+        ("100% + 100% em cima", m(vec![principal, sem_barra(monitor(0.0, -1080.0, 1920.0, 1080.0, 1.0))])),
+        ("150% + 100% em cima", m(vec![monitor(0.0, 0.0, 1920.0, 1080.0, 1.5), sem_barra(monitor(0.0, -1080.0, 1920.0, 1080.0, 1.0))])),
         ("100% + 150% + 200%", m(vec![principal, monitor(1920.0, 0.0, 3840.0, 2160.0, 1.5), monitor(5760.0, 0.0, 3840.0, 2160.0, 2.0)])),
     ]
 }
@@ -161,7 +171,75 @@ fn reabrir_e_trocar_de_modo_ficam_no_mesmo_monitor_e_lugar() {
             }
         }
     }
-    assert_eq!(casos, 7 * 4 * 15);
+    assert_eq!(casos, 7 * 4 * 23);
+}
+
+/// O caminho contrário: a faixa, baixa e larga, vira a janela normal, alta e estreita, e volta.
+#[test]
+fn da_faixa_para_o_normal_fica_no_mesmo_monitor() {
+    let mut casos = 0;
+    for (nome, m) in mesas() {
+        for (i, alvo) in m.0.iter().enumerate() {
+            let [ax, ay, al, aa] = alvo.trabalho;
+            let (largura, altura) = (686.0 * alvo.escala, 28.0 * alvo.escala);
+            for passo in 0..5 * 5 {
+                let (cx, cy) = ((passo % 5) as f64 / 4.0, (passo / 5) as f64 / 4.0);
+                let deixada = Lugar { x: (ax + (al - largura) * cx).round(), y: (ay + (aa - altura) * cy).round(), largura, altura };
+                let mut a = App::novo(json!({ "miniReport": true }));
+                a.pedir(Tela::Trilho, "report-toggle", None);
+                a.mover(&m, deixada);
+                for mini in [false, true] {
+                    a.pedir(Tela::Relatorio, "report-mini", Some(json!(mini)));
+                    let (onde_abriu, j) = a.abrir_relatorio(&m);
+                    assert_eq!(onde_abriu, Some(i), "{nome}, monitor {i}: {deixada:?}, mini={mini}");
+                    a.mover(&m, j);
+                }
+                casos += 1;
+            }
+        }
+    }
+    assert_eq!(casos, 5 * 5 * 23);
+}
+
+/// Os números da revisão: secundário a 100% à esquerda, relatório encostado na borda do principal.
+#[test]
+fn faixa_encostada_no_principal_continua_no_monitor_da_esquerda() {
+    for escala in [1.0, 1.5] {
+        let m = Monitores(vec![monitor(0.0, 0.0, 1920.0, 1080.0, escala), monitor(-1920.0, 0.0, 1920.0, 1080.0, 1.0)]);
+        let mut a = App::novo(json!({}));
+        a.pedir(Tela::Trilho, "report-toggle", None);
+        a.mover(&m, Lugar { x: -300.0, y: 100.0, largura: 300.0, altura: 260.0 });
+        for (mini, largura, altura) in [(true, 686.0, 28.0), (false, 300.0, 260.0)] {
+            a.pedir(Tela::Relatorio, "report-mini", Some(json!(mini)));
+            let (i, j) = a.abrir_relatorio(&m);
+            assert_eq!((i, j), (Some(1), Lugar { x: -686.0, y: 100.0, largura, altura }), "principal em {escala}, mini={mini}");
+            a.mover(&m, j);
+        }
+    }
+}
+
+/// Sem mudar de modo, a faixa também cresce: uma conta a mais na grade não pode levá-la para o vizinho.
+#[test]
+fn faixa_que_cresce_com_as_contas_nao_muda_de_monitor() {
+    let areas = [[0.0, 0.0, 1920.0, 1032.0], [-1920.0, 0.0, 1920.0, 1032.0]];
+    let salvo = json!({ "x": -546, "y": 100, "width": 546, "height": 28, "mini": true });
+    assert_eq!(normalizar(&salvo, &areas, true, 4), Lugar { x: -686.0, y: 100.0, largura: 686.0, altura: 28.0 });
+}
+
+#[test]
+fn monitor_que_sumiu_leva_o_relatorio_para_o_canto_do_principal() {
+    let principal = [0.0, 0.0, 1920.0, 1032.0];
+    for mini in [false, true] {
+        let salvo = json!({ "x": -300, "y": 100, "width": 300, "height": 260, "mini": false });
+        let l = normalizar(&salvo, &[principal], mini, 4);
+        assert_eq!((l.x + l.largura, l.y), (1920.0, 0.0), "mini={mini}");
+    }
+    // Arquivo sem o tamanho, ou com um que não serve: vale o do modo atual.
+    for largura in [Value::Null, json!(0), json!(-5), json!("300")] {
+        let salvo = json!({ "x": 100, "y": 50, "width": largura, "height": largura, "mini": false });
+        assert_eq!(normalizar(&salvo, &[principal], false, 4).x, 100.0, "{largura}");
+        assert_eq!(normalizar(&salvo, &[principal], true, 4).x, 100.0, "{largura}");
+    }
 }
 
 #[test]

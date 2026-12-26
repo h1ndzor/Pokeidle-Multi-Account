@@ -73,18 +73,33 @@ fn lugar(x: f64, y: f64, largura: f64, altura: f64) -> Lugar {
     Lugar { x, y, largura, altura }
 }
 
+/// Igual em tudo, menos na escolha do monitor quando o modo muda: ver [`normalizar`]. Os casos diferentes são contados, e em
+/// todos a janela fica no monitor que ela ocupava com o tamanho salvo (ou no principal, se não ocupava nenhum).
 #[test]
 fn lugar_da_janela_igual_ao_do_report_js() {
     let f: Value = serde_json::from_str(include_str!("fixtures/relatorio.json")).unwrap();
     let casos = f["lugares"].as_array().unwrap();
     assert!(casos.len() > 500);
+    let mut diferentes = 0;
     for c in casos {
         let areas: Vec<[f64; 4]> = serde_json::from_value(c["areas"].clone()).unwrap();
         let l = normalizar(&c["salvo"], &areas, c["mini"] == true, c["contas"].as_u64().unwrap() as usize);
         let e = &c["esperado"];
         let n = |k: &str| e[k].as_f64().unwrap();
-        assert_eq!(l, lugar(n("x"), n("y"), n("width"), n("height")), "{c}");
+        let js = lugar(n("x"), n("y"), n("width"), n("height"));
+        if l == js {
+            continue;
+        }
+        diferentes += 1;
+        let s = &c["salvo"];
+        assert!((s["mini"] == true) != (c["mini"] == true), "mesmo modo: {c} {l:?}");
+        assert_eq!((l.largura, l.altura), (js.largura, js.altura), "{c}");
+        let [x, y, largura, altura] = ["x", "y", "width", "height"].map(|k| s[k].as_f64().unwrap());
+        let ocupava = areas.iter().find(|[ax, ay, al, aa]| x < ax + al && x + largura > *ax && y < ay + aa && y + altura > *ay);
+        let [ax, ay, al, aa] = *ocupava.unwrap_or(&areas[0]);
+        assert!(l.x >= ax && l.x + l.largura <= ax + al && l.y >= ay && l.y + l.altura <= ay + aa, "{c} {l:?}");
     }
+    assert_eq!(diferentes, 36);
 }
 
 #[test]

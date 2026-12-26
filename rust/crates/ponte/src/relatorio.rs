@@ -44,6 +44,9 @@ fn largura_mini(contas: usize) -> f64 {
 
 /// `normalizeBounds`. Cada área é `[x, y, largura, altura]` sem a barra de tarefas, com a tela principal na frente. A janela
 /// nunca fica fora de uma tela ligada: sem lugar salvo que sirva, vai para o canto de cima, à direita, da principal.
+///
+/// Diferença de propósito para o app atual: o monitor é o que a janela ocupava com o tamanho **salvo**. O `report.js` usa o
+/// tamanho novo, e a troca de modo perto da borda levava a janela para o monitor vizinho.
 pub fn normalizar(salvo: &Value, areas: &[[f64; 4]], mini: bool, contas: usize) -> Lugar {
     let mesmo_modo = sim(&salvo["mini"]) == mini;
     let medida = |k: &str, padrao: f64, menor: f64, maior: f64| salvo[k].as_f64().filter(|_| mesmo_modo).map_or(padrao, |n| arredondar(n).clamp(menor, maior));
@@ -54,7 +57,9 @@ pub fn normalizar(salvo: &Value, areas: &[[f64; 4]], mini: bool, contas: usize) 
     };
     let inteiro = |k: &str| salvo[k].as_f64().filter(|n| n.fract() == 0.0);
     let posicao = inteiro("x").zip(inteiro("y"));
-    let achada = posicao.and_then(|(x, y)| areas.iter().find(|[ax, ay, al, aa]| x < ax + al && x + largura > *ax && y < ay + aa && y + altura > *ay));
+    let ocupava = |k: &str, padrao: f64| salvo[k].as_f64().filter(|n| *n > 0.0).unwrap_or(padrao);
+    let (era_larga, era_alta) = (ocupava("width", largura), ocupava("height", altura));
+    let achada = posicao.and_then(|(x, y)| areas.iter().find(|[ax, ay, al, aa]| x < ax + al && x + era_larga > *ax && y < ay + aa && y + era_alta > *ay));
     let &[ax, ay, al, aa] = achada.or(areas.first()).unwrap_or(&[0.0, 0.0, largura, altura]);
     // Na faixa, a largura calculada também cede para um monitor estreito.
     let (largura, altura) = if mini { (largura.min(al), altura.min(aa)) } else { (largura, altura) };
