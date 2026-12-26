@@ -3,6 +3,7 @@
 use ponte::nucleo::{Dialogo, Escolha, Mundo};
 use ponte::uso::{Processo, Tempo};
 use std::hash::{BuildHasher, Hasher, RandomState};
+use std::marker::PhantomData;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -10,7 +11,10 @@ use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, LocalFree, HLOCAL, ERROR_CANCELLED, ERROR_INVALID_PARAMETER, FILETIME, HWND, LPARAM, LRESULT, POINT, WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::Networking::WinInet::{InternetGetConnectedState, INTERNET_CONNECTION};
 use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
-use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
+use windows::Win32::System::Com::{
+  CoCreateInstance, CoGetApartmentType, CoInitializeEx, CoTaskMemFree, CoUninitialize, APTTYPE, APTTYPEQUALIFIER, APTTYPE_MAINSTA, APTTYPE_STA, CLSCTX_INPROC_SERVER,
+  COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+};
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2};
 use windows::Win32::System::Threading::{
   CreateMutexW, GetCurrentThreadId, GetProcessTimes, OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_VM_READ,
@@ -203,6 +207,30 @@ pub fn medir(pid: u32) -> Option<Processo> {
   Some(Processo { pid, tempo, memoria })
 }
 
+/// O COM (base das janelas do Windows) ligado nesta thread. Encerra nela mesma quando sai de cena: no fim, na desistência e
+/// em qualquer erro. Declarar antes dos objetos do COM, para eles serem soltos primeiro.
+pub struct Com(PhantomData<*const ()>); // Com ponteiro dentro, o compilador não deixa mudar de thread.
+impl Com {
+  pub fn iniciar() -> windows::core::Result<Com> {
+    // SAFETY: Drop faz o par. "Já estava ligado" (S_FALSE) também é sucesso e também precisa dele; uma falha, não.
+    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }.ok()?;
+    Ok(Com(PhantomData))
+  }
+}
+impl Drop for Com {
+  fn drop(&mut self) {
+    // SAFETY: só existe uma guarda por início que deu certo, sempre na thread dele.
+    unsafe { CoUninitialize() }
+  }
+}
+
+/// Só para a conferência automática: alguém deixou o COM ligado nesta thread?
+pub fn com_ligado() -> bool {
+  let (mut tipo, mut detalhe) = (APTTYPE::default(), APTTYPEQUALIFIER::default());
+  // SAFETY: os ponteiros são de variáveis desta função. Uma thread sem COM próprio responde erro ou o tipo compartilhado (MTA).
+  unsafe { CoGetApartmentType(&mut tipo, &mut detalhe) }.is_ok() && [APTTYPE_STA, APTTYPE_MAINSTA].contains(&tipo)
+}
+
 /// Janela de salvar do Windows. Bloqueia até a pessoa responder: chamar numa thread só para isto.
 pub fn escolher_arquivo(dona: Dona, d: &Dialogo) -> Result<Escolha, String> {
   escolher(dona, d).map_err(|e| format!("a janela de salvar falhou, código {:#010x}", e.code().0))
@@ -212,9 +240,9 @@ fn escolher(dona: Dona, d: &Dialogo) -> windows::core::Result<Escolha> {
   let extensao = HSTRING::from(d.extensoes[0]);
   let (nome, padrao) = (HSTRING::from(d.filtro_nome), HSTRING::from(format!("*.{}", d.extensoes[0])));
   let tipos = [COMDLG_FILTERSPEC { pszName: PCWSTR(nome.as_ptr()), pszSpec: PCWSTR(padrao.as_ptr()) }];
+  let _com = Com::iniciar()?;
   // SAFETY: a thread é só desta função, e os textos vivem até o fim dela.
   unsafe {
-    CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).ok()?;
     let janela: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
     janela.SetTitle(&HSTRING::from(d.titulo))?;
     janela.SetFileName(&HSTRING::from(&d.caminho_padrao))?;
@@ -236,11 +264,9 @@ fn escolher(dona: Dona, d: &Dialogo) -> windows::core::Result<Escolha> {
 /// Abre no navegador padrão. Só recebe endereço já conferido por `ponte::navegacao::para_o_navegador`, e nunca passa por
 /// um terminal. Pode demorar: chamar numa thread só para isto.
 pub fn abrir_no_navegador(endereco: &str) -> Result<(), String> {
+  let _com = Com::iniciar().map_err(|e| format!("Não foi possível iniciar o navegador (código {:#010x}).", e.code().0))?;
   // SAFETY: a thread é só desta função, e o texto vive até o fim da chamada.
-  let r = unsafe {
-    let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-    ShellExecuteW(None, w!("open"), &HSTRING::from(endereco), None, None, SW_SHOWNORMAL)
-  };
+  let r = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(endereco), None, None, SW_SHOWNORMAL) };
   // Até 32 é código de erro.
   if r.0 as usize > 32 { Ok(()) } else { Err(format!("Não foi possível iniciar o navegador (código {}).", r.0 as usize)) }
 }

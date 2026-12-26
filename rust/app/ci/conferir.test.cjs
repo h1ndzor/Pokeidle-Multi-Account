@@ -30,10 +30,28 @@ test('a lista tem exatamente os passos do autoteste.rs, sem nome repetido', () =
   const { gerais, porConta, porTela } = LISTA;
   const daLista = [...Object.values(gerais).flat(), ...Object.values(porConta).flat().map(p => 'CONTA ' + p), ...porTela.map(p => 'TELA ' + p)];
   assert.deepEqual(nomes.sort(), daLista.sort());
-  // Conta feita à mão: gravar 30 gerais + 9 telas × 2 + 4 contas × 14; reler 8 + 9 × 2 + 4 × 13.
-  for (const [fase, total] of [['gravar', 104], ['reler', 78]]) {
+  // Conta feita à mão: gravar 31 gerais + 9 telas × 2 + 4 contas × 14; reler 8 + 9 × 2 + 4 × 13.
+  for (const [fase, total] of [['gravar', 105], ['reler', 78]]) {
     assert.equal(passos(fase).length, total);
     assert.equal(new Set(passos(fase).map(p => p.passo)).size, total);
+  }
+});
+
+// O efeito é conferido no Windows (autoteste.rs). Aqui, que ninguém ligue o COM por fora da guarda nem a solte cedo demais.
+test('o COM só é ligado pela guarda, que o desliga', () => {
+  const pasta = path.join(__dirname, '../src');
+  const fontes = fs.readdirSync(pasta).map(f => fs.readFileSync(path.join(pasta, f), 'utf8').replace(/\r/g, ''));
+  const vezes = t => fontes.join('\n').split(t).length - 1;
+  assert.deepEqual(['CoInitializeEx(', 'CoInitialize(', 'OleInitialize(', 'CoUninitialize('].map(vezes), [1, 0, 0, 1]);
+  const sistema = fontes.find(f => f.includes('pub struct Com('));
+  const bloco = inicio => { const i = sistema.indexOf(inicio); assert.ok(i >= 0, inicio); return sistema.slice(i, sistema.indexOf('\n}\n', i)); };
+  assert.match(bloco('impl Com {'), /CoInitializeEx\(.*\.ok\(\)\?;/);
+  assert.match(bloco('impl Drop for Com {'), /CoUninitialize\(\)/);
+  // "let _ =" soltaria a guarda na mesma linha, antes do uso.
+  for (const [funcao, uso] of [['fn escolher(', 'CoCreateInstance('], ['pub fn abrir_no_navegador(', 'ShellExecuteW(']]) {
+    const [antes, depois] = bloco(funcao).split(uso);
+    assert.ok(/\n  let _com = Com::iniciar\(\)/.test(antes) && depois, funcao);
+    assert.equal(vezes(uso), 1, 'todo uso passa por ' + funcao);
   }
 });
 

@@ -2,17 +2,17 @@
 //! NUNCA abre o jogo nem um site de login. As contas usam o endereço e as travas de verdade, mas toda resposta é uma
 //! página sintética (navegador::responder_com_pagina_sintetica) e o navegador fica sem resolver nenhum nome de site.
 use crate::app::{fechar, Contexto, Relatorio, Vista};
-use crate::{internet, navegador, notificacoes, sistema};
+use crate::{internet, navegador, notificacoes, sistema::{self, Dona}};
 use ponte::catalogo::NAO_DISPONIVEL;
 use ponte::celular::{Pedido, RespostaLeitura};
-use ponte::nucleo::CONTAS;
+use ponte::nucleo::{Dialogo, CONTAS};
 use ponte::telas::Tela;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{Manager, Webview};
 
@@ -117,6 +117,38 @@ fn esperar(mut f: impl FnMut() -> bool) -> bool {
     std::thread::sleep(Duration::from_millis(200));
   }
   false
+}
+
+/// Roda numa thread nova, como o app faz com as janelas do Windows, e conta também se o COM ficou ligado nela. Enquanto a
+/// resposta não vem, fecha a janela de salvar deste teste como quem desiste.
+fn sobra_do_com<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<(T, bool), String> {
+  let (fim, chegou) = mpsc::channel();
+  std::thread::spawn(move || {
+    let r = f();
+    let _ = fim.send((r, sistema::com_ligado()));
+  });
+  let mut resposta = None;
+  esperar(|| {
+    resposta = chegou.try_recv().ok();
+    resposta.is_some() || {
+      sistema::fechar_dialogo(TITULO_DO_COM);
+      false
+    }
+  });
+  resposta.ok_or_else(|| "sem resposta".into())
+}
+const TITULO_DO_COM: &str = "Conferência da janela de salvar";
+
+/// Desistir, dar erro e não achar o que abrir: em nenhum caso o COM pode ficar ligado na thread.
+fn com_encerra(nao_existe: String) -> Result<String, String> {
+  // Controle: sem o encerramento, a conferência precisa enxergar o COM ligado.
+  let (_, sem_encerrar) = sobra_do_com(|| std::mem::forget(sistema::Com::iniciar()))?;
+  let salvar = |dona: isize| sobra_do_com(move || sistema::escolher_arquivo(Dona(dona), &Dialogo { titulo: TITULO_DO_COM, caminho_padrao: "x.csv".into(), filtro_nome: "CSV", extensoes: ["csv"] }));
+  let (desistiu, a) = salvar(0)?;
+  let (erro, b) = salvar(1)?; // Uma janela dona que não existe: o Windows recusa.
+  let (abrir, c) = sobra_do_com(move || sistema::abrir_no_navegador(&nao_existe))?;
+  let certos = desistiu.as_ref().is_ok_and(|e| e.cancelado) && erro.is_err() && abrir.is_err();
+  exigir(sem_encerrar && certos && !(a || b || c), format!("controle={sem_encerrar} ligado={:?} {:?} {:?} {abrir:?}", (a, b, c), desistiu.map(|e| e.cancelado), erro.map(|e| e.cancelado)))
 }
 
 /// Avalia na página, com gesto de usuário simulado. Aceita promessa.
@@ -431,6 +463,9 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       exigir(abriu && resposta == false, format!("abriu={abriu} resposta={resposta}"))
     });
     passo("exportar o histórico abre a janela de salvar, e desistir não grava".into(), r);
+
+    let r = com_encerra(auto.saida.join("nao-existe.exe").to_string_lossy().into());
+    passo("salvar e abrir no navegador desligam o COM ao terminar".into(), r);
 
     // 13. Notificação do Windows: a tela só recebe a resposta depois de o Windows aceitar, e ela fica na central dele.
     let r = avaliar(principal, "poke.command('notify-test').then(() => true, e => e.message)").and_then(|r| exigir(r == true, r.to_string())).and_then(|_| {
