@@ -25,9 +25,10 @@ struct Registro {
     infracoes: Vec<String>,
 }
 
-/// O lado do Windows de um envio.
+/// O lado do Windows de um envio. A segunda trava é de quem está entregando avisos de outra thread: como no Windows, o último
+/// não passa na frente de um que já estava a caminho.
 #[derive(Clone, Default)]
-struct Windows(Arc<Mutex<Registro>>);
+struct Windows(Arc<Mutex<Registro>>, Arc<Mutex<()>>);
 
 impl Windows {
     fn com<T>(&self, f: impl FnOnce(&mut Registro) -> T) -> T {
@@ -123,6 +124,7 @@ impl Falsa {
                 let (w, linha, demora) = (self.w.clone(), self.linha.clone(), self.demora);
                 thread::spawn(move || {
                     thread::sleep(demora);
+                    let _entrega = w.1.lock().unwrap();
                     // Se fecharam antes, quem avisa é o fechamento.
                     if let Some(s) = w.com(|r| if r.fechada { None } else { r.pendente.take() }) {
                         w.avisar(&linha, s);
@@ -171,6 +173,7 @@ impl Conexao for Falsa {
         let (w, linha, demora) = (self.w.clone(), self.linha.clone(), self.fecha_em);
         thread::spawn(move || {
             thread::sleep(demora);
+            let _entrega = w.1.lock().unwrap();
             if pendente {
                 w.avisar(&linha, Sinal::Falhou);
             }
