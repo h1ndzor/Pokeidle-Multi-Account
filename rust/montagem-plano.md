@@ -91,9 +91,12 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 ## Diferenças da etapa 3 para o app atual
 
 - **Envio:** não segue redirecionamento. Um servidor de ntfy próprio que redirecione aparece como "recusou (301)".
-- **Rede do computador:** quando ela volta e a página responde, o cartão de queda sai sozinho. No app atual, só recarregando.
+- **Desistir de um envio** (10 s sem resposta, ou destino, conta ou privacidade trocados) derruba a conexão, como no app atual. Limite: o que já saiu não volta. Se o serviço recebeu o resumo de estoque e a resposta se perdeu, ele pode chegar de novo 10 min depois.
+- **Rede do computador:** quando ela volta e a página responde, o cartão de queda sai sozinho. No app atual, só recarregando. Se a página não tinha aberto, o cartão fica até ela abrir: a página de erro do navegador também responde.
+- **Página travada:** o app pergunta a ela na hora, e a resposta cancela a recarga automática. Limite: nas páginas de login nada roda na página, então o app não sabe na hora se ela destravou. Com a recuperação automática ligada, ela pode ser recarregada depois de 15 s mesmo já tendo voltado.
 - **Link que não abre** (arquivo trazido de outro Windows): a tela pede outro, em vez de dizer "Salvo". O valor do arquivo fica.
-- **Falha ao mostrar uma notificação** aparece para quem clicou em Testar e no registro.
+- **Link antigo em claro no arquivo:** passa a cifrado na próxima gravação. Se o Windows não cifrar, ele continua em claro, como no app atual, e o registro avisa sem mostrar o valor. Link novo que não cifra não é salvo.
+- **Falha ao mostrar uma notificação** aparece para quem clicou em Testar e no registro, uma linha por motivo a cada hora.
 - A tela ainda não mostra a lista de lives no ar (etapa 6), mas o aviso de que uma começou ou acabou já sai.
 
 ## Diferenças da etapa 2 para o app atual
