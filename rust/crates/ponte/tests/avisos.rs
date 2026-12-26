@@ -445,26 +445,71 @@ fn pagina_que_travou_e_voltou_nao_recarrega() {
     assert!(consultas(&mut a).is_empty());
 }
 
-/// Fora do jogo (login) nada roda na página: quem responde é o app. Essa resposta, dada na hora, não prova que ela destravou.
+/// Fora do jogo (login) nada roda na página: quem responde às consultas pendentes da conta 0 é o app, na hora.
+fn responder_pelo_app(a: &mut App) -> usize {
+    let c: Vec<_> = consultas(a).into_iter().filter(|c| c.0 == 0).collect();
+    c.iter().for_each(|c| a.n.consulta_fora_do_jogo(0, c.1));
+    c.len()
+}
+
+/// Nenhuma resposta dada pelo app prova que a página de login destravou: nem a da pergunta imediata, nem as seguintes, que
+/// têm outra ficha (revisão final da etapa 3).
 #[test]
 fn resposta_do_app_no_login_nao_destrava_a_pagina() {
-    let mut a = App::novo(json!({ "autoRecover": true }));
-    a.passar(20_000);
-    a.ler(0, Some(json!({ "inGame": false })));
-    a.n.processo_falhou(0, 2, None, None);
-    let c = consultas(&mut a)[0];
-    a.n.consulta_fora_do_jogo(0, c.1);
-    assert_eq!(com_problema(&a, 0), true);
-    assert_eq!(recargas_em(&mut a, 16), [15], "travada de verdade, ainda é recuperada");
-    // Sem trava, a resposta serve como sempre: a queda de rede sai também no login.
+    let travar = |recuperar: bool| {
+        let mut a = App::novo(json!({ "autoRecover": recuperar }));
+        a.passar(20_000);
+        a.ler(0, Some(json!({ "inGame": false })));
+        consultas(&mut a);
+        a.passar(10_000);
+        a.n.processo_falhou(0, 2, None, None);
+        assert_eq!(responder_pelo_app(&mut a), 1, "a pergunta imediata");
+        assert_eq!(com_problema(&a, 0), true);
+        a
+    };
+    // A consulta dos 20 s vence 10 s depois da trava, antes da recarga dos 15 s.
+    let mut a = travar(true);
+    assert!(recargas_em(&mut a, 10).is_empty());
+    assert_eq!(responder_pelo_app(&mut a), 1, "a consulta periódica cai dentro do intervalo");
+    assert_eq!(com_problema(&a, 0), true, "a segunda resposta também é do app");
+    assert_eq!(recargas_em(&mut a, 6), [5], "travada de verdade, ainda é recuperada aos 15 s");
+    // A página que a recarga abriu encerra o caso.
     a.n.pagina_comecou(0);
     a.n.pagina_abriu(0, 200);
+    assert_eq!(com_problema(&a, 0), false);
+
+    // Abrir um painel consulta na hora: mesma regra. Sem a recuperação automática, o cartão também fica.
+    for recuperar in [true, false] {
+        let mut a = travar(recuperar);
+        a.passar(1_000);
+        a.n.comando(Tela::Trilho, "open-section", Some(&json!("summary"))).unwrap();
+        assert_eq!(responder_pelo_app(&mut a), 1, "o painel consulta");
+        assert_eq!(com_problema(&a, 0), true, "recuperar={recuperar}");
+    }
+
+    // A rede cai e volta com a página travada: o cartão passa a falar da rede, e a trava continua.
+    let mut a = travar(false);
+    a.mundo.online.store(false, Ordering::SeqCst);
+    a.passar(20_000);
+    a.mundo.online.store(true, Ordering::SeqCst);
+    assert_eq!(responder_pelo_app(&mut a), 1);
+    assert_eq!(com_problema(&a, 0), true, "a volta da rede não destrava a página");
+    // Agora a resposta é da página: ela destravou.
+    a.ler(0, Some(json!({ "inGame": false })));
+    assert_eq!(com_problema(&a, 0), false);
+}
+
+/// Sem trava, a resposta do app serve como sempre: a queda de rede sai também no login.
+#[test]
+fn queda_de_rede_no_login_sai_com_a_resposta_do_app() {
+    let mut a = App::novo(json!({ "autoRecover": true }));
+    a.n.pagina_abriu(0, 200);
+    a.passar(16_000);
     a.mundo.online.store(false, Ordering::SeqCst);
     a.passar(20_000);
     assert_eq!(com_problema(&a, 0), true);
     a.mundo.online.store(true, Ordering::SeqCst);
-    let c = consultas(&mut a).into_iter().rfind(|c| c.0 == 0).unwrap();
-    a.n.consulta_fora_do_jogo(0, c.1);
+    assert_eq!(responder_pelo_app(&mut a), 1);
     assert_eq!(com_problema(&a, 0), false);
 }
 

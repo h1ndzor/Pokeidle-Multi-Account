@@ -122,8 +122,9 @@ pub struct Conta {
     /// A última navegação não deu certo ou a página caiu: o que está na tela é uma página de erro, que também responde à
     /// consulta. Vale até uma página boa abrir.
     pagina_ruim: bool,
-    /// A consulta feita porque a página travou.
-    pergunta_da_trava: Option<u64>,
+    /// O navegador avisou que a página não responde, e nada veio dela desde então. Sai quando ela responde a uma consulta
+    /// ou quando outra página abre. A resposta que o app dá por ela no login não conta.
+    travada: bool,
     /// Memória da página na última medida e a "de base", em MB.
     pub(crate) memoria: Option<f64>,
     pub(crate) memoria_base: Option<f64>,
@@ -407,6 +408,7 @@ impl Nucleo {
             return;
         }
         self.contas[i].pagina_ruim = http >= 400;
+        self.contas[i].travada = false;
         if http >= 400 {
             self.contas[i].situacao = format!("Erro: o servidor respondeu {http}");
             return self.cuidar(i, |s, ctx| s.falha(ctx, &format!("Servidor respondeu HTTP {http}"), http >= 500, None));
@@ -453,10 +455,9 @@ impl Nucleo {
             // Pergunta já: a resposta só vem quando ela destravar, e cancela a recarga marcada (15 s). Esperar a consulta
             // dos 20 s recarregaria um jogo que já voltou. O navegador repete o aviso; a pergunta pendente serve.
             Queda::SemResponder if self.contas[i].aberta => {
+                self.contas[i].travada = true;
                 self.cuidar(i, |s, ctx| s.falha(ctx, SEM_RESPONDER, true, None));
-                if self.consultar(i) {
-                    self.contas[i].pergunta_da_trava = Some(self.fichas);
-                }
+                self.consultar(i);
             }
             Queda::SemResponder => {}
             Queda::SoRegistro => {
@@ -708,16 +709,17 @@ impl Nucleo {
         };
         // A página respondeu: se estava travada, voltou (o `responsive` do app atual). O mesmo com a rede de volta: sem
         // isto, o cartão de queda ficaria por cima do jogo até alguém recarregar. Uma página de erro também responde, e
-        // continua precisando da recarga: só o jogo na tela a desmente.
-        let c = &self.contas[i];
+        // continua precisando da recarga: só o jogo na tela a desmente. No login quem responde é o app, com a página travada
+        // ou não: nenhuma dessas respostas encerra uma trava, nem se a rede caiu e voltou no meio dela.
+        let c = &mut self.contas[i];
+        c.travada &= !pela_pagina;
         let saude = c.saude.estado();
         let voltou = match saude.message.as_str() {
-            // No login a resposta é do app e sai na hora, com a página travada ou não: a pergunta da trava não prova nada.
-            SEM_RESPONDER => pela_pagina || c.pergunta_da_trava != Some(ficha),
+            SEM_RESPONDER => true,
             SEM_REDE => self.mundo.online(),
             _ => false,
         };
-        if saude.problem && voltou && (!c.pagina_ruim || c.leitura.no_jogo()) {
+        if saude.problem && voltou && !c.travada && (!c.pagina_ruim || c.leitura.no_jogo()) {
             self.cuidar(i, |s, ctx| s.carregada(ctx));
         }
         self.avisar_estoque(i, estoque);
