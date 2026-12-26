@@ -106,6 +106,7 @@ Etapa 'pastas e navegador' {
   if (-not $script:visto) { Reprovar 'nenhum processo do navegador embutido foi visto na pasta do teste' '' }
   if (Test-Path (Join-Path $Saida 'pasta-errada')) { Reprovar 'o programa obedeceu a WEBVIEW2_USER_DATA_FOLDER' '' }
   if (Test-Path (Join-Path $env:LOCALAPPDATA 'PokeIdleMultiRust')) { Reprovar 'a conferência mexeu na pasta de uso real' '' }
+  if (Test-Path 'HKCU:\Software\Classes\AppUserModelId\PokeIdleMultiRust') { Reprovar 'a conferência usou o nome de uso real nas notificações' '' }
   foreach ($p in $env:APPDATA, $env:LOCALAPPDATA) { if (Test-Path (Join-Path $p 'PokeIdleMulti')) { Reprovar 'o programa criou a pasta do app atual' $p } }
 }
 if ($script:erros.Count) { Anotar-Erros; exit 1 }

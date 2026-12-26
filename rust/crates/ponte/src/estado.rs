@@ -2,6 +2,7 @@
 //!
 //! Regra desta versão: o que ainda não existe aparece DESLIGADO, mesmo que o arquivo de preferências diga "ligado".
 //! O valor guardado no arquivo não muda.
+use crate::avisador::TIPOS_QUE_FALTAM;
 use crate::catalogo::NAO_DISPONIVEL;
 use crate::js::{numero, sim};
 use crate::nucleo::{Conta, Nucleo, CONTAS};
@@ -87,7 +88,7 @@ impl Nucleo {
             "daily": { "vote": self.voto(i), "votedAt": f["votedAt"][i], "passe": "desconhecido", "torre": "desconhecida" }, "game": self.jogo(i),
             "torreAuto": { "enabled": false, "alvo": f["torreAuto"]["alvo"][i], "hour": f["torreAuto"]["hour"][i], "remind": false,
                 "remindHour": f["torreAuto"]["remindHour"][i], "status": NAO_DISPONIVEL },
-            "alerts": { "windows": false, "remote": false }, "torreEscolha": { "enabled": false, "status": "" }, "torre": { "enabled": false, "status": "" },
+            "alerts": { "windows": f["accountAlerts"]["windows"][i], "remote": false }, "torreEscolha": { "enabled": false, "status": "" }, "torre": { "enabled": false, "status": "" },
         });
         v["position"] = f["order"].as_array().and_then(|o| o.iter().position(|x| *x == i)).into();
         v
@@ -101,9 +102,14 @@ impl Nucleo {
         let mut memoria = c["memory"].clone();
         memoria["enabled"] = false.into();
         let mut silencio = c["quietHours"].clone();
-        silencio["enabled"] = false.into();
-        silencio["active"] = false.into();
+        silencio["active"] = self.em_silencio("").into();
         let desligados = |v: &Value| Value::Object(v.as_object().into_iter().flatten().map(|(k, _)| (k.clone(), false.into())).collect());
+        // Sniper, Kick e Torre automática são de outras etapas: nada avisa por eles ainda.
+        let avisos = |v: &Value| {
+            let mut v = v.clone();
+            TIPOS_QUE_FALTAM.iter().filter(|k| v.get(**k).is_some()).collect::<Vec<_>>().into_iter().for_each(|k| v[*k] = false.into());
+            v
+        };
         let diarias: Vec<Value> = (0..CONTAS)
             .map(|i| json!({ "enabled": self.contas[i].aberta, "inMode": i < self.quantas(), "daily": { "vote": self.voto(i), "passe": "desconhecido", "torre": "desconhecida" } }))
             .collect();
@@ -115,13 +121,13 @@ impl Nucleo {
             "rail": c["rail"], "sectionRequest": self.pedido_secao.as_ref().map(|p| json!({ "section": p.secao, "serial": p.serie })),
             "about": { "appVersion": versao, "electron": "não usado", "chrome": versao_limpa(&self.motor), "node": "não usado" }, "appVersion": versao,
             "releaseNotes": null, "twitch": TwitchFarm::novo().state().valor(), "livesApp": LivesRunner::novo().state(), "kick": self.kick(),
-            "reportOpen": self.relatorio.is_some(), "miniReport": c["miniReport"], "order": self.ordem(), "viewMode": c["viewMode"], "accountCount": self.quantas(), "alerts": false,
-            "autoRecover": false, "economy": false, "trayMode": false, "startWithWindows": false, "startWithWindowsSupported": false,
+            "reportOpen": self.relatorio.is_some(), "miniReport": c["miniReport"], "order": self.ordem(), "viewMode": c["viewMode"], "accountCount": self.quantas(), "alerts": c["alerts"],
+            "autoRecover": c["autoRecover"], "economy": false, "trayMode": false, "startWithWindows": false, "startWithWindowsSupported": false,
             "lightMode": c["lightMode"], "lightPinned": c["lightPinned"], "keepAwake": false, "sniper": self.extensao("sniper"), "hunt": self.extensao("hunt"),
             "ultra": { "total": 0, "on": 0, "saved": 0, "busy": false }, "passe": { "total": 0, "ready": 0, "busy": false },
-            "notify": desligados(&c["notify"]), "quietHours": silencio, "privateAlerts": false, "hiddenEconomy": false,
+            "notify": avisos(&c["notify"]), "quietHours": silencio, "privateAlerts": c["privateAlerts"], "hiddenEconomy": false,
             "objectives": objectives::view_of(&c["objectives"]["tasks"], &objectives::autos_of(&diarias.into()).into(), agora),
-            "alertRules": [], "periodSummary": { "daily": false, "weekly": false, "hour": c["periodSummary"]["hour"] },
+            "alertRules": c["alertRules"], "periodSummary": { "daily": false, "weekly": false, "hour": c["periodSummary"]["hour"] },
             "remote": { "channel": "off", "hasSecret": false, "chat": "", "types": desligados(&c["remote"]["types"]), "status": { "ok": null, "text": "", "at": 0 } },
             "rareLines": self.guardados.linhas(), "memory": memoria,
             "game": { "lives": [], "livesKnown": false, "recent": self.recentes, "recentKick": [], "nextDaily": numero(monitor::monitor::next_daily(18.0, agora)) },

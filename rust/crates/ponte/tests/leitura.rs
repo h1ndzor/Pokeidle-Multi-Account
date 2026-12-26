@@ -197,7 +197,7 @@ fn consulta_a_cada_20_s_sem_acumular_nem_aceitar_resposta_velha() {
     }
 }
 
-/// Ler nunca pede para a janela clicar, recarregar, abrir ou trocar nada, mesmo com o jogo caído.
+/// Ler nunca pede para a janela clicar, recarregar, abrir ou trocar nada, mesmo com o jogo caído. No máximo, avisa.
 #[test]
 fn ler_nao_age() {
     let mut app = App::novo(1_766_600_000_000);
@@ -216,7 +216,7 @@ fn ler_nao_age() {
             }
         }
     }
-    assert!(vistos.iter().all(|e| matches!(e, Efeito::Publicar | Efeito::Organizar | Efeito::Medir)), "{vistos:?}");
+    assert!(vistos.iter().all(|e| matches!(e, Efeito::Publicar | Efeito::Organizar | Efeito::Medir | Efeito::Notificar(_))), "{vistos:?}");
     assert!(app.n.estado()["game"]["recent"].as_array().unwrap().len() <= 150);
 }
 

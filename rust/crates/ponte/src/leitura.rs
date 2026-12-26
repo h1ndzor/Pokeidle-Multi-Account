@@ -77,6 +77,15 @@ fn de_dados(v: &Js) -> Value {
     serde_json::from_str(&v.stringify()).unwrap_or_default()
 }
 
+/// O que saiu de uma resposta de consulta.
+pub enum Lida {
+    /// De uma consulta que já não vale: ignorada.
+    Velha,
+    /// A página não respondeu, ou respondeu algo que não serve.
+    Falhou,
+    Nova(Vec<Acontecimento>),
+}
+
 #[derive(Default)]
 pub struct Leitura {
     jogo: EstadoJogo,
@@ -95,6 +104,8 @@ pub struct Leitura {
     votou: bool,
     /// Chegou alguma leitura desde que a conta abriu.
     leu: bool,
+    /// O jogo estava aberto na última consulta.
+    no_jogo: bool,
     abertas: u64,
     fechadas: u64,
     /// O resultado da última consulta, como no `diagnose` de `src/monitor.js`, e se ainda falta ir para o registro.
@@ -207,24 +218,27 @@ impl Leitura {
     }
 
     /// A consulta não foi feita porque outra página está abrindo. Não é falha nem "fora do jogo": a próxima tenta de novo.
-    pub fn abrindo(&mut self, ficha: u64) {
-        if self.esperando == Some(ficha) {
+    /// Devolve se a ficha ainda valia.
+    pub fn abrindo(&mut self, ficha: u64) -> bool {
+        let valia = self.esperando == Some(ficha);
+        if valia {
             self.esperando = None;
             self.diagnosticar("página abrindo");
         }
+        valia
     }
 
-    /// Resposta de uma consulta (None = a página não respondeu). Devolve None se não havia leitura para usar.
-    pub fn resposta(&mut self, ficha: u64, texto: Option<&str>, agora: f64) -> Option<Vec<Acontecimento>> {
+    /// Resposta de uma consulta (None = a página não respondeu).
+    pub fn resposta(&mut self, ficha: u64, texto: Option<&str>, agora: f64) -> Lida {
         if self.esperando != Some(ficha) {
-            return None;
+            return Lida::Velha;
         }
         self.esperando = None;
         // Um erro dentro da consulta chega como `null`. Sem dizer se está no jogo, a resposta não serve: não é "fora do jogo".
         let lida = texto.filter(|t| t.len() <= CONSULTA_MAX).and_then(|t| serde_json::from_str::<Value>(t).ok());
         let Some(r) = lida.filter(|r| r["inGame"].is_boolean()) else {
             self.diagnosticar("consulta falhou");
-            return None;
+            return Lida::Falhou;
         };
         self.diagnosticar(if r["inGame"] == false {
             "fora do jogo"
@@ -235,6 +249,7 @@ impl Leitura {
         });
         self.jogo.set_probe(&r, agora);
         self.leu = true;
+        self.no_jogo = r["inGame"] == true;
         // Só vale com o jogo na tela antes e depois: sair para o login também faz o botão sumir, e isso não é um voto.
         let voto = (r["inGame"] == true).then(|| self.jogo.vote());
         self.votou |= (self.voto, voto) == (Some(true), Some(false));
@@ -245,7 +260,23 @@ impl Leitura {
         let mut novos: Vec<_> = compras.filter_map(purchase_text).map(|t| aconteceu("sniper", t)).collect();
         novos.extend(self.conferir_problema(agora));
         novos.extend(self.conferir_ritmo(agora));
-        Some(novos)
+        Lida::Nova(novos)
+    }
+
+    /// O que as regras de aviso da pessoa olham depois de uma consulta: as taxas, ou que não há leitura do jogo.
+    pub fn para_as_regras(&self) -> Value {
+        let mut dados = if self.no_jogo { self.jogo.summary() } else { json!({}) };
+        dados["missing"] = (!self.no_jogo).into();
+        dados
+    }
+
+    /// Lives oficiais no ar, segundo o jogo (nulo = ele ainda não informou).
+    pub fn lives(&self) -> Value {
+        self.jogo.lives()
+    }
+
+    pub fn sinais_de_live(&self, agora: f64) -> Option<Value> {
+        self.jogo.live_signals(agora)
     }
 
     /// Conta tomada ou avisada pelo jogo vale na hora; o resto precisa aparecer em duas consultas seguidas.
@@ -317,6 +348,10 @@ impl Leitura {
 }
 
 /// Um item de "Atividade recente". `conta` nula: vale para todas.
-pub fn item(agora: f64, conta: usize, a: Acontecimento) -> Value {
-    json!({ "at": numero(agora), "account": conta, "type": a.tipo, "text": a.texto })
+pub fn item(agora: f64, conta: Option<usize>, tipo: &str, texto: &str, silenciado: bool) -> Value {
+    let mut v = json!({ "at": numero(agora), "account": conta, "type": tipo, "text": texto });
+    if silenciado {
+        v["silenced"] = true.into();
+    }
+    v
 }

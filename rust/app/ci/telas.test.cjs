@@ -77,11 +77,14 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   await principal.locator('#setup-body input').first().fill('Ana Çã');
   await principal.click('#setup-next'); await quieto(principal);
   await foto(principal, '01-assistente-passo-3');
-  assert.equal(await principal.locator('#setup-body label').evaluateAll(l => l.every(x => x.inert)), true, 'avisos e desempenho parados');
+  assert.deepEqual(await principal.locator('#setup-body label').evaluateAll(l => l.map(x => x.inert)), [false, true], 'avisos funcionam; desempenho parado');
+  assert.equal(await principal.locator('#setup-body input[type=checkbox]').isChecked(), true);
+  await principal.uncheck('#setup-body input[type=checkbox]');
   assert.match(await texto(principal, '#setup-body small'), /Ainda não disponível/);
   await principal.click('#setup-next'); await principal.click('#setup-next'); await quieto(principal);
   assert.equal(await principal.locator('#setup[open]').count(), 0);
   assert.equal(salvo().names[0], 'Ana Çã');
+  assert.equal(salvo().alerts, false);
 
   // Trilho, rodapé e barra mostram as contas.
   assert.match(await texto(paginas['tela-trilho'], '[data-id=account-0]'), /01 · Ana Çã/);
@@ -122,6 +125,29 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   }
   assert.deepEqual(semAviso, ['summary-panel', 'about-panel']);
   assert.deepEqual(clicaveis, []);
+
+  // Avisos do Windows: opções, regras, silêncio e privacidade chegam ao arquivo; o teste espera a resposta do Windows.
+  await pedir('tela-trilho', 'open-section', 'settings'); await principal.click('[data-panel="health-panel"]');
+  assert.equal(await principal.locator('#notify-options input:enabled').count(), 0, 'com os avisos desligados, os tipos não mudam');
+  await principal.check('#health-alerts'); await quieto(principal);
+  await principal.uncheck('#notify-options [data-key=shiny]'); await quieto(principal);
+  await principal.fill('#quiet-start', '22:30'); await principal.locator('#quiet-start').dispatchEvent('change'); await quieto(principal);
+  // Uma por vez: a resposta de cada pedido redesenha as outras.
+  const mudar = async (s, liga) => { await principal.locator(s).click(); await quieto(principal); assert.equal(await principal.locator(s).isChecked(), liga, s); };
+  for (const s of ['#quiet-enabled', '#private-alerts', '#health-recover']) await mudar(s, true);
+  await principal.selectOption('#rule-type', 'missing'); await principal.check('#rule-enabled'); await principal.click('#rules-form button'); await quieto(principal);
+  assert.equal(await texto(principal, '#rule-status'), 'Regra salva.');
+  let s = salvo();
+  assert.deepEqual([s.alerts, s.autoRecover, s.notify.shiny, s.notify.kick, s.quietHours, s.privateAlerts, s.alertRules[0].type], [true, true, false, true, { enabled: true, start: '22:30', end: '07:00' }, true, 'missing']);
+  assert.match(await texto(principal, '#quiet-status'), /22:30|até 07:00/); // Depende da hora em que o teste roda.
+  const mostradas = [];
+  aoResponder = r => mostradas.push(...r.efeitos.filter(e => e.startsWith('Notificar')));
+  await principal.click('#notify-test'); await quieto(principal);
+  assert.equal(mostradas.length, 1);
+  aoResponder = undefined;
+  await foto(principal, '13-avisos');
+  await mudar('#notify-options [data-key=shiny]', true); await mudar('#quiet-enabled', false); await mudar('#private-alerts', false);
+  await principal.uncheck('#rule-enabled'); await principal.click('#rules-form button'); await quieto(principal);
 
   // Um botão de algo que não existe explica, e nada é gravado.
   await pedir('tela-trilho', 'close-panels'); await quieto(principal);

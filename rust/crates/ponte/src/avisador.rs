@@ -1,0 +1,584 @@
+//! Avisos da etapa 3: o que vai para a Atividade, o que vira notificação do Windows e o que fica em silêncio. É a parte
+//! de avisar de `createMonitor` (`src/monitor.js`) e de `src/main.js`; as regras vêm de `regras` e `util`.
+//! Aqui nada clica, gasta ou troca de caça. A única ação é recarregar a página que FALHOU, e só com a opção da pessoa.
+use crate::js::{conta, sim};
+use crate::leitura::{self, Acontecimento};
+use crate::nucleo::{Efeito, Nucleo, CONTAS};
+use monitor::monitor::next_daily;
+use regras::account_health::{Ctx, Saude, TimerAcao};
+use regras::alert_rules::Alertas;
+use regras::command_guard;
+use regras::objective_alerts::AlertasObjetivos;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use util::quiet_hours;
+
+/// Eventos de uma conta em sequência viram uma notificação só.
+const LOTE_MS: f64 = 4_000.0;
+const LINHAS_DO_LOTE: usize = 4;
+const VOTO_MS: f64 = 24.0 * 3_600_000.0;
+const VEZ_MS: f64 = 20_000.0;
+const REDE_MS: f64 = 15_000.0;
+const DIA_MS: f64 = 86_400_000.0;
+/// Avisos guardados na lista de Atividade.
+const RECENTES: usize = 150;
+const APP: &str = "PokeIdle Multi";
+pub(crate) const SEM_REDE: &str = "Rede indisponível no Windows";
+const OPCOES_INVALIDAS: &str = "Opções inválidas";
+/// Os tipos que a tela pode ligar e desligar (`NOTIFY_KEYS` de `src/main.js`).
+const TIPOS: [&str; 12] = ["quedas", "lenta", "shiny", "p5", "drop", "sniper", "reminders", "lives", "liveEnded", "estoque", "kick", "objetivos"];
+/// Tipos de partes do app que ainda não existem em Rust: a tela os mostra desligados, e o valor do arquivo fica.
+pub(crate) const TIPOS_QUE_FALTAM: [&str; 3] = ["sniper", "kick", "torre-dia"];
+
+/// Uma notificação do Windows. O clique mostra a janela e, se houver, a conta.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Notificacao {
+    pub titulo: String,
+    pub texto: String,
+    pub conta: Option<usize>,
+    /// Pedido da tela que espera saber se ela saiu (só o teste).
+    pub espera: Option<u64>,
+}
+
+impl Notificacao {
+    /// O texto no formato que o Windows pede. Nomes vêm do jogo e da pessoa: nada neles pode virar marcação.
+    pub fn xml(&self) -> String {
+        let limpo = |t: &str, max: usize| {
+            let mut s = String::new();
+            for c in t.chars().filter(|c| *c == '\n' || !(c.is_control() || matches!(c, '\u{fffe}' | '\u{ffff}'))).take(max) {
+                match c {
+                    '&' => s += "&amp;",
+                    '<' => s += "&lt;",
+                    '>' => s += "&gt;",
+                    c => s.push(c),
+                }
+            }
+            s
+        };
+        let (titulo, texto) = (limpo(&self.titulo, 120), limpo(&self.texto, 800));
+        format!("<toast><visual><binding template=\"ToastGeneric\"><text>{titulo}</text><text>{texto}</text></binding></visual></toast>")
+    }
+}
+
+struct Lote {
+    linhas: Vec<String>,
+    quando: f64,
+}
+
+/// Votos disponíveis em várias contas viram um aviso só.
+struct Votos {
+    contas: BTreeSet<usize>,
+    texto: String,
+    quando: f64,
+}
+
+/// `setTimeout` da saúde da página, no relógio que não volta.
+struct Temporizador {
+    id: u64,
+    conta: usize,
+    acao: TimerAcao,
+    quando: f64,
+}
+
+pub(crate) struct Avisador {
+    regras: Alertas,
+    objetivos: AlertasObjetivos,
+    lotes: [Option<Lote>; CONTAS],
+    votos: Option<Votos>,
+    /// Voto disponível já avisado.
+    voto_mostrado: [bool; CONTAS],
+    /// Próximas 18h de Brasília.
+    diario: f64,
+    vez: Option<f64>,
+    rede: Option<f64>,
+    /// O Windows já disse que havia rede. Sem isto, um computador em que a resposta é sempre "não" cobriria os jogos.
+    ja_houve_rede: bool,
+    /// Lives oficiais já vistas; None antes da primeira informação do jogo.
+    lives: Option<BTreeSet<String>>,
+    /// Conexão do jogo → lives que ela via no ar.
+    lives_por_conexao: BTreeMap<(usize, u64, String), BTreeSet<String>>,
+    temporizadores: Vec<Temporizador>,
+    serie: u64,
+    /// O pedido que está sendo atendido só terá resposta depois.
+    adiada: Option<u64>,
+    notificacao_falhou: bool,
+}
+
+impl Avisador {
+    pub fn novo(agora: f64) -> Avisador {
+        Avisador {
+            regras: Alertas::default(),
+            objetivos: AlertasObjetivos::new(),
+            lotes: Default::default(),
+            votos: None,
+            voto_mostrado: [false; CONTAS],
+            diario: next_daily(18.0, agora),
+            vez: None,
+            rede: None,
+            ja_houve_rede: false,
+            lives: None,
+            lives_por_conexao: BTreeMap::new(),
+            temporizadores: Vec::new(),
+            serie: 0,
+            adiada: None,
+            notificacao_falhou: false,
+        }
+    }
+
+    fn proximo(&mut self) -> u64 {
+        self.serie += 1;
+        self.serie
+    }
+}
+
+/// O que a saúde da página decidiu, para aplicar depois de ela terminar.
+struct CtxDaSaude {
+    agora: i64,
+    alertas: bool,
+    auto_recuperar: bool,
+    online: bool,
+    serie: u64,
+    linhas: Vec<(bool, String)>,
+    avisos: Vec<String>,
+    agendados: Vec<(u64, TimerAcao, i64)>,
+    cancelados: Vec<u64>,
+    recarregar: bool,
+}
+
+impl Ctx for CtxDaSaude {
+    fn alertas(&self) -> bool {
+        self.alertas
+    }
+    fn auto_recuperar(&self) -> bool {
+        self.auto_recuperar
+    }
+    fn online(&self) -> bool {
+        self.online
+    }
+    fn recarregar(&mut self) {
+        self.recarregar = true;
+    }
+    fn notificar(&mut self, mensagem: &str) {
+        self.avisos.push(mensagem.into());
+    }
+    fn mudou(&mut self) {}
+    fn registrar(&mut self, tipo: &str, mensagem: &str, detalhe: Option<&str>) {
+        let detalhe = detalhe.filter(|d| !d.is_empty()).map(|d| format!(" ({d})")).unwrap_or_default();
+        self.linhas.push(if tipo == "falha" { (true, format!(": {mensagem}{detalhe}")) } else { (false, format!(" voltou: {mensagem}")) });
+    }
+    fn agora(&self) -> i64 {
+        self.agora
+    }
+    fn agendar(&mut self, acao: TimerAcao, delay_ms: i64) -> u64 {
+        self.serie += 1;
+        self.agendados.push((self.serie, acao, delay_ms));
+        self.serie
+    }
+    fn cancelar(&mut self, id: u64) {
+        self.cancelados.push(id);
+    }
+}
+
+/// `valor !== false`.
+fn nao_desligado(v: &Value) -> bool {
+    *v != Value::Bool(false)
+}
+
+/// Objeto em que toda chave é conhecida e todo valor é liga/desliga.
+pub(crate) fn so_chaves(v: &Value, conhecida: impl Fn(&str) -> bool) -> bool {
+    v.as_object().is_some_and(|o| o.iter().all(|(k, x)| conhecida(k) && x.is_boolean()))
+}
+
+impl Nucleo {
+    // ---- decisões ----
+
+    /// O "Não incomodar" vale agora para este tipo? Shiny e lendário nunca ficam em silêncio.
+    pub(crate) fn em_silencio(&self, tipo: &str) -> bool {
+        let minuto = ((self.mundo.agora() / 60_000.0).floor() as i64 + i64::from(self.mundo.fuso())).rem_euclid(1440);
+        quiet_hours::silences(&self.config["quietHours"], &json!([tipo]), &json!({ "h": minuto / 60, "m": minuto % 60 }))
+    }
+
+    fn conta_avisa_no_windows(&self, i: usize) -> bool {
+        nao_desligado(&self.config["accountAlerts"]["windows"][i])
+    }
+
+    /// `quietHolds(alertChannels(...))`: segura só o que avisaria em algum lugar com as opções da pessoa.
+    pub(crate) fn segura(&self, conta: Option<usize>, tipo: &str) -> bool {
+        let windows = conta.is_none_or(|i| self.conta_avisa_no_windows(i)) && nao_desligado(&self.config["alerts"]) && sim(&self.config["notify"][tipo]);
+        windows && self.em_silencio(tipo)
+    }
+
+    /// `allowed` de `src/monitor.js`.
+    fn notifica(&self, tipo: &str) -> bool {
+        let ligado = &self.config["notify"][tipo];
+        nao_desligado(&self.config["alerts"]) && if matches!(tipo, "liveEnded" | "estoque") { sim(ligado) } else { nao_desligado(ligado) }
+    }
+
+    // ---- saída ----
+
+    fn guardar_aviso(&mut self, conta: Option<usize>, tipo: &str, texto: &str, silenciado: bool) {
+        let item = leitura::item(self.mundo.agora(), conta, tipo, texto, silenciado);
+        self.recentes.push_front(item);
+        self.recentes.truncate(RECENTES);
+    }
+
+    /// `remember`: guarda na Atividade. Devolve se ficou em silêncio.
+    fn lembrar(&mut self, conta: Option<usize>, tipo: &str, texto: &str) -> bool {
+        let silenciado = self.segura(conta, tipo);
+        self.guardar_aviso(conta, tipo, texto, silenciado);
+        silenciado
+    }
+
+    /// `showNotification(..., alert = true)`: com avisos privados, sai sem detalhe nenhum.
+    fn notificar(&mut self, titulo: &str, texto: &str, conta: Option<usize>) {
+        if conta.is_some_and(|i| !self.conta_avisa_no_windows(i)) {
+            return;
+        }
+        let saida = quiet_hours::outing(&self.config["privateAlerts"], &titulo.into(), &texto.into());
+        let campo = |k: &str| saida[k].as_str().unwrap_or_default().to_string();
+        self.pedir(Efeito::Notificar(Notificacao { titulo: campo("title"), texto: campo("text"), conta, espera: None }));
+    }
+
+    /// `push`: Atividade e notificação, até 4 linhas por conta a cada 4 s.
+    fn avisar(&mut self, conta: Option<usize>, tipo: &str, texto: &str) {
+        if self.lembrar(conta, tipo, texto) || !self.notifica(tipo) {
+            return;
+        }
+        let Some(i) = conta else { return self.notificar(APP, texto, None) };
+        let quando = self.mundo.mono() + LOTE_MS;
+        self.avisador.lotes[i].get_or_insert_with(|| Lote { linhas: Vec::new(), quando }).linhas.push(texto.into());
+    }
+
+    fn nome(&self, i: usize) -> String {
+        self.config["names"][i].as_str().unwrap_or_default().into()
+    }
+
+    /// O que a leitura do jogo viu numa conta.
+    pub(crate) fn acontecimentos(&mut self, i: usize, novos: Vec<Acontecimento>) {
+        for a in novos {
+            // Problema confirmado sai na hora e com título próprio.
+            if a.tipo == "quedas" {
+                if !self.lembrar(Some(i), "quedas", &a.texto) && self.notifica("quedas") {
+                    self.notificar(&format!("{} precisa de atenção", self.nome(i)), &a.texto, Some(i));
+                }
+                continue;
+            }
+            self.avisar(Some(i), &a.tipo, &a.texto);
+            if a.tipo == "drop" {
+                self.avaliar_regras(i, &json!({ "drop": true }));
+            }
+        }
+    }
+
+    /// Regras de aviso da pessoa (`evaluateRules`).
+    pub(crate) fn avaliar_regras(&mut self, i: usize, dados: &Value) {
+        let mono = self.mundo.mono();
+        for a in self.avisador.regras.sample(&self.config["alertRules"], &i.into(), dados, mono) {
+            if !self.lembrar(Some(i), a.tipo, &a.texto) && self.notifica(a.tipo) {
+                self.notificar(&format!("Conta {}", i + 1), &a.texto, Some(i));
+            }
+        }
+    }
+
+    /// `checkVote`. A leitura já separa um voto de verdade de uma saída para o login.
+    pub(crate) fn conferir_voto(&mut self, i: usize) {
+        let agora = self.mundo.agora();
+        let (disponivel, votou) = (self.contas[i].leitura.voto_disponivel(), self.contas[i].leitura.tomar_voto());
+        if disponivel && !std::mem::replace(&mut self.avisador.voto_mostrado[i], true) {
+            self.avisar_voto(i, "🗳 Voto disponível no IdleHub");
+        }
+        if votou {
+            // A pessoa votou no site: só a hora é guardada.
+            self.avisador.voto_mostrado[i] = false;
+            self.mudar_mesmo_sem_gravar(|c| c["votedAt"][i] = crate::js::numero(agora));
+        }
+        if self.config["votedAt"][i].as_f64().is_some_and(|t| t > 0.0 && agora - t >= VOTO_MS) {
+            self.avisador.voto_mostrado[i] = true;
+            self.mudar_mesmo_sem_gravar(|c| c["votedAt"][i] = 0.into());
+            self.avisar_voto(i, "🗳 Voto liberado de novo no IdleHub (24 h desde o último)");
+        }
+    }
+
+    fn avisar_voto(&mut self, i: usize, texto: &str) {
+        if self.lembrar(Some(i), "reminders", &format!("{texto}.")) {
+            return; // Em silêncio: não entra no aviso do grupo.
+        }
+        let quando = self.mundo.mono() + LOTE_MS;
+        self.avisador.votos.get_or_insert_with(|| Votos { contas: BTreeSet::new(), texto: texto.into(), quando }).contas.insert(i);
+    }
+
+    /// `updateLives`: o jogo informa as lives oficiais no ar. Abrir uma live é de outra etapa.
+    pub(crate) fn conferir_lives(&mut self) {
+        let agora = self.mundo.agora();
+        let abertas: Vec<usize> = (0..CONTAS).filter(|&i| self.contas[i].aberta).collect();
+        self.conferir_lives_que_acabaram(&abertas, agora);
+        let (mut vistas, mut conhecidas) = (Vec::<(String, String)>::new(), false);
+        for &i in &abertas {
+            let lives = self.contas[i].leitura.lives();
+            for (chave, rede) in [("twitch", "Twitch"), ("kick", "Kick")] {
+                let Some(lista) = lives[chave].as_array() else { continue };
+                conhecidas = true;
+                for nome in lista.iter().filter_map(|c| c["name"].as_str()) {
+                    let id = format!("{chave}:{nome}");
+                    if !vistas.iter().any(|(k, _)| *k == id) {
+                        vistas.push((id, format!("🎥 {nome} entrou ao vivo na {rede} (live oficial do PokeIdle).")));
+                    }
+                }
+            }
+        }
+        if !conhecidas {
+            return;
+        }
+        let antes = self.avisador.lives.replace(vistas.iter().map(|(k, _)| k.clone()).collect());
+        if let Some(antes) = antes {
+            for (_, texto) in vistas.iter().filter(|(k, _)| !antes.contains(k)) {
+                self.avisar(None, "lives", texto);
+            }
+        }
+    }
+
+    /// `updateEnded`: a mesma conexão precisa ter visto a live no ar e depois fora do ar.
+    fn conferir_lives_que_acabaram(&mut self, abertas: &[usize], agora: f64) {
+        if !sim(&self.config["notify"]["liveEnded"]) && !self.celular_quer("liveEnded") {
+            self.avisador.lives_por_conexao.clear();
+            return;
+        }
+        let (mut novas, mut no_ar, mut acabaram) = (BTreeMap::new(), BTreeSet::new(), Vec::<String>::new());
+        for &i in abertas {
+            let Some(s) = self.contas[i].leitura.sinais_de_live(agora) else { continue };
+            let lista = |k: &str| s[k].as_array().into_iter().flatten().filter_map(Value::as_str).map(String::from).collect::<BTreeSet<_>>();
+            // O número da conexão recomeça quando a conta é ligada de novo: a abertura separa uma da outra.
+            let conexao = (i, self.contas[i].abertura, s["connection"].to_string());
+            let online = lista("online");
+            for id in lista("offline") {
+                if self.avisador.lives_por_conexao.get(&conexao).is_some_and(|a| a.contains(&id)) && !acabaram.contains(&id) {
+                    acabaram.push(id);
+                }
+            }
+            no_ar.extend(online.iter().cloned());
+            novas.insert(conexao, online);
+        }
+        self.avisador.lives_por_conexao = novas;
+        for id in acabaram.into_iter().filter(|id| !no_ar.contains(id)) {
+            let rede = if id.starts_with("kick:") { "Kick" } else { "Twitch" };
+            self.avisar(None, "liveEnded", &format!("🎥 Uma live oficial do PokeIdle terminou na {rede}."));
+        }
+    }
+
+    // ---- saúde da página ----
+
+    pub(crate) fn cuidar(&mut self, i: usize, f: impl FnOnce(&mut Saude, &mut dyn Ctx)) {
+        let mut ctx = CtxDaSaude {
+            agora: self.mundo.agora() as i64,
+            alertas: nao_desligado(&self.config["alerts"]),
+            auto_recuperar: sim(&self.config["autoRecover"]),
+            online: self.mundo.online(),
+            serie: self.avisador.serie,
+            linhas: Vec::new(),
+            avisos: Vec::new(),
+            agendados: Vec::new(),
+            cancelados: Vec::new(),
+            recarregar: false,
+        };
+        f(&mut self.contas[i].saude, &mut ctx);
+        let mono = self.mundo.mono();
+        self.avisador.serie = ctx.serie;
+        self.avisador.temporizadores.extend(ctx.agendados.into_iter().map(|(id, acao, ms)| Temporizador { id, conta: i, acao, quando: mono + ms as f64 }));
+        self.avisador.temporizadores.retain(|t| !ctx.cancelados.contains(&t.id));
+        for (falha, texto) in ctx.linhas {
+            // No registro a conta aparece pelo número, nunca pelo nome.
+            self.anotar(if falha { "erro" } else { "info" }, "conta", &format!("Conta {:02}{texto}", i + 1));
+        }
+        for texto in ctx.avisos {
+            if self.conta_avisa_no_windows(i) && self.em_silencio("quedas") {
+                self.guardar_aviso(Some(i), "quedas", &format!("⚠️ {texto}"), true);
+            } else {
+                self.notificar(&format!("{} precisa de atenção", self.nome(i)), &texto, Some(i));
+            }
+        }
+        if ctx.recarregar {
+            self.contas[i].aviso.clear();
+            self.contas[i].situacao = "Recarregando…".into();
+            self.pedir(Efeito::Recarregar { conta: i, sem_cache: false });
+        }
+        self.pedir(Efeito::Publicar);
+    }
+
+    fn vencer_temporizadores(&mut self, mono: f64) {
+        // Cada disparo só marca outro para daqui a 15 s ou mais: o laço termina.
+        while let Some(k) = self.avisador.temporizadores.iter().position(|t| t.quando <= mono) {
+            let t = self.avisador.temporizadores.remove(k);
+            self.cuidar(t.conta, |s, ctx| match t.acao {
+                TimerAcao::Tentativa => s.disparo_tentativa(ctx),
+                TimerAcao::Estavel => s.disparo_estavel(ctx),
+            });
+        }
+    }
+
+    /// A conta foi desligada, ligada ou ficou sem proteção: nada da página antiga pode agir ou avisar depois.
+    pub(crate) fn esquecer_avisos(&mut self, i: usize) {
+        self.avisador.temporizadores.retain(|t| t.conta != i);
+        self.avisador.regras.interrupt(Some(i as f64), None);
+        self.avisador.lotes[i] = None;
+        self.avisador.voto_mostrado[i] = false;
+    }
+
+    fn conferir_rede(&mut self) {
+        if self.mundo.online() {
+            self.avisador.ja_houve_rede = true;
+        } else if self.avisador.ja_houve_rede {
+            for i in (0..CONTAS).filter(|&i| self.contas[i].aberta).collect::<Vec<_>>() {
+                self.cuidar(i, |s, ctx| s.falha(ctx, SEM_REDE, true, None));
+            }
+        }
+    }
+
+    /// O que tem hora marcada. Chamado por [`Nucleo::bater`], cerca de uma vez por segundo.
+    pub(crate) fn bater_avisos(&mut self) {
+        let (agora, mono) = (self.mundo.agora(), self.mundo.mono());
+        self.vencer_temporizadores(mono);
+        if mono - *self.avisador.rede.get_or_insert(mono) >= REDE_MS {
+            self.avisador.rede = Some(mono);
+            self.conferir_rede();
+        }
+        for i in 0..CONTAS {
+            if let Some(l) = self.avisador.lotes[i].take_if(|l| mono >= l.quando) {
+                let mut texto = l.linhas[..l.linhas.len().min(LINHAS_DO_LOTE)].join("\n");
+                if l.linhas.len() > LINHAS_DO_LOTE {
+                    texto += &format!("\n+{} outros avisos", l.linhas.len() - LINHAS_DO_LOTE);
+                }
+                self.notificar(&self.nome(i), &texto, Some(i));
+            }
+        }
+        if let Some(v) = self.avisador.votos.take_if(|v| mono >= v.quando) {
+            if self.notifica("reminders") {
+                let nomes: Vec<String> = v.contas.iter().map(|&i| self.nome(i)).collect();
+                let unica = v.contas.first().copied().filter(|_| v.contas.len() == 1);
+                self.notificar(APP, &format!("{}: {}.", v.texto, nomes.join(", ")), unica);
+            }
+        }
+        if agora >= self.avisador.diario {
+            self.avisar(None, "reminders", "⏰ 18h: a Torre Eterna renovou (tentativa nova) e o prêmio do Boss trocou.");
+            self.avisador.diario = next_daily(18.0, agora);
+            self.pedir(Efeito::Publicar);
+        } else if self.avisador.diario - agora > DIA_MS + 1_000.0 {
+            self.avisador.diario = next_daily(18.0, agora); // O relógio do computador foi atrasado.
+        }
+        if mono - *self.avisador.vez.get_or_insert(mono) >= VEZ_MS {
+            self.avisador.vez = Some(mono);
+            for texto in self.avisador.objetivos.tick(agora, &self.config["objectives"]["tasks"]) {
+                self.avisar(None, "objetivos", &texto);
+                self.pedir(Efeito::Publicar);
+            }
+        }
+    }
+
+    // ---- pedidos que só têm resposta depois ----
+
+    /// O pedido em atendimento espera algo de fora. A resposta sai em [`Efeito::Responder`] com este número.
+    fn adiar(&mut self) -> u64 {
+        let id = self.avisador.proximo();
+        self.avisador.adiada = Some(id);
+        id
+    }
+
+    /// Depois de um [`Nucleo::comando`] aceito: se houver número, a tela só pode receber a resposta de [`Efeito::Responder`].
+    pub fn tomar_espera(&mut self) -> Option<u64> {
+        self.avisador.adiada.take()
+    }
+
+    fn responder(&mut self, espera: u64, r: Result<(), String>) {
+        let resposta = r.map(|_| self.estado());
+        self.pedir(Efeito::Responder { espera, resposta });
+    }
+
+    /// Resultado de [`Efeito::Notificar`]. O registro recebe só a primeira falha seguida.
+    pub fn notificacao_mostrada(&mut self, espera: Option<u64>, r: Result<(), String>) {
+        let falhou = r.is_err();
+        if let (Err(e), false) = (&r, self.avisador.notificacao_falhou) {
+            self.anotar("aviso", "avisos", &format!("O Windows não mostrou a notificação ({e})"));
+        }
+        self.avisador.notificacao_falhou = falhou;
+        if let Some(espera) = espera {
+            self.responder(espera, r.map_err(|e| format!("O Windows não mostrou a notificação: {e}.")));
+        }
+    }
+
+    /// A pessoa clicou numa notificação (`focusAccount`).
+    pub fn notificacao_clicada(&mut self, conta: Option<usize>) {
+        match conta.filter(|&i| i < self.quantas() && self.contas[i].aberta) {
+            Some(i) => self.mostrar_conta(i),
+            None => self.pedir(Efeito::MostrarJanela),
+        }
+    }
+
+    // ---- pedidos das telas ----
+
+    /// Os pedidos da etapa 3. Tudo que muda só vale depois de gravado.
+    pub(crate) fn de_avisos(&mut self, nome: &str, valor: Option<&Value>) -> Result<(), String> {
+        let nada = Value::Null;
+        let v = valor.unwrap_or(&nada);
+        let permitido = command_guard::allowed("ui", &nome.into(), valor, false);
+        match nome {
+            "health-options" => {
+                if !v["alerts"].is_boolean() || !v["autoRecover"].is_boolean() {
+                    return Err(OPCOES_INVALIDAS.into());
+                }
+                self.mudar(|c| ["alerts", "autoRecover"].into_iter().for_each(|k| c[k] = v[k].clone()))?;
+                for i in (0..CONTAS).filter(|&i| self.contas[i].aberta).collect::<Vec<_>>() {
+                    self.cuidar(i, |s, ctx| s.configurar(ctx));
+                }
+            }
+            "notify-options" => {
+                if !so_chaves(v, |k| TIPOS.contains(&k)) {
+                    return Err(OPCOES_INVALIDAS.into());
+                }
+                self.mudar(|c| copiar(&mut c["notify"], v))?;
+            }
+            "quiet-options" => {
+                if !permitido {
+                    return Err("Opções inválidas.".into());
+                }
+                let nova = quiet_hours::with_options(&self.config, v).ok_or("O início e o fim não podem ser iguais: a janela ficaria vazia.")?;
+                self.mudar(|c| copiar(c, &nova))?;
+            }
+            "alert-rules" => {
+                if !permitido {
+                    return Err("Regras inválidas.".into());
+                }
+                let antes = self.config["alertRules"].clone();
+                self.mudar(|c| c["alertRules"] = v.clone())?;
+                // Uma regra que mudou recomeça a contar; as outras continuam.
+                for k in (0..5).filter(|&k| antes.get(k) != v.get(k)) {
+                    self.avisador.regras.interrupt(None, Some(k as f64));
+                }
+            }
+            "account-alerts" => {
+                let chaves: Vec<&str> = ["windows", "remote"].into_iter().filter(|k| v.get(k).is_some()).collect();
+                let Some(i) = conta(&v["id"]).filter(|_| !chaves.is_empty() && chaves.iter().all(|k| v[k].is_boolean())) else {
+                    return Err("Opção inválida.".into());
+                };
+                self.mudar(|c| chaves.iter().for_each(|k| c["accountAlerts"][k][i] = v[k].clone()))?;
+            }
+            "notify-test" if valor.is_none() => {
+                let espera = Some(self.adiar());
+                // Teste pedido pela pessoa: funciona mesmo com os avisos desligados.
+                self.pedir(Efeito::Notificar(Notificacao { titulo: APP.into(), texto: "Teste: as notificações do Windows estão funcionando.".into(), conta: None, espera }));
+            }
+            _ => return Err("Comando inválido".into()),
+        }
+        Ok(())
+    }
+
+    /// O tipo está ligado nos avisos do celular?
+    fn celular_quer(&self, _tipo: &str) -> bool {
+        false
+    }
+}
+
+/// `Object.assign(destino, origem)`.
+pub(crate) fn copiar(destino: &mut Value, origem: &Value) {
+    for (k, v) in origem.as_object().into_iter().flatten() {
+        destino[k] = v.clone();
+    }
+}

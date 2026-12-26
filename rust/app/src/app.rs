@@ -2,7 +2,9 @@
 //! thread só, na ordem em que chegam. As decisões são do crate `ponte`; aqui só se executa.
 use crate::navegador::{self, Fato, Ouvinte, Pids};
 use crate::sistema::{self, Abertura, Dona, MundoReal};
+use crate::notificacoes::{self, Retorno};
 use crate::autoteste;
+use ponte::avisador::Notificacao;
 use ponte::catalogo::NAO_DISPONIVEL;
 use ponte::desenho::{Area, JanelaSalva};
 use ponte::monitores::{self, Monitores};
@@ -15,6 +17,7 @@ use ponte::telas::Tela;
 use ponte::uso::Processos;
 use ponte::vaga::Vaga;
 use serde_json::Value;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -25,6 +28,8 @@ use tauri::window::WindowBuilder;
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Monitor, PhysicalPosition, Rect, RunEvent, State, Webview, WebviewUrl, Window, WindowEvent};
 
 const TITULO: &str = "PokeIdle Multi em Rust (em montagem)";
+/// O nome do programa nas notificações do Windows.
+const ID_DO_PROGRAMA: &str = "PokeIdleMultiRust";
 /// Nome da janela do relatório flutuante. A principal se chama "principal".
 const RELATORIO: &str = "relatorio";
 /// Fundo das telas enquanto carregam (o mesmo do app atual).
@@ -37,6 +42,8 @@ type Resposta = Sender<Result<Value, String>>;
 /// Pedidos que dependem da pessoa ou de outro programa: a resposta sai de outra thread, quando eles terminam. Na fila,
 /// vencem como os outros.
 const DEMORADOS: [&str; 2] = ["history-export", "recovery-browser"];
+/// Pedidos que esperam o Windows ou a internet: o núcleo diz quando responder (`Efeito::Responder`).
+const ESPERAM: [&str; 1] = ["notify-test"];
 
 pub enum Pedido {
   Comando { tela: Tela, nome: String, valor: Option<Value>, feito_em: Instant, resposta: Resposta },
@@ -48,6 +55,7 @@ pub enum Pedido {
   Janela,
   /// A pessoa respondeu à janela de salvar.
   Escolheu(Result<Escolha, String>, Resposta),
+  Notificacao(Retorno),
   /// A janela do relatório mudou de tamanho ou lugar.
   RelatorioMudou,
   /// A pessoa fechou o relatório pelo X.
@@ -94,6 +102,9 @@ pub struct Contexto {
   relatorio_na_fila: AtomicBool,
   /// Resposta de um pedido demorado, a caminho da thread que vai atendê-lo.
   adiada: Mutex<Option<Resposta>>,
+  /// Telas esperando um `Efeito::Responder`.
+  esperas: Mutex<HashMap<u64, Resposta>>,
+  notificacoes: Sender<Notificacao>,
 }
 
 struct Fila(Mutex<Sender<Pedido>>);
@@ -105,7 +116,7 @@ async fn comando(webview: Webview, fila: State<'_, Fila>, nome: String, valor: V
   let tela = Tela::de_rotulo(webview.label()).filter(|t| webview.url().is_ok_and(|u| t.endereco_confere(u.as_str())));
   let tela = tela.ok_or("Origem inválida")?;
   let (resposta, chegou) = mpsc::channel();
-  let sem_prazo = DEMORADOS.contains(&nome.as_str());
+  let sem_prazo = DEMORADOS.contains(&nome.as_str()) || ESPERAM.contains(&nome.as_str());
   let pedido = Pedido::Comando { tela, nome, valor: tem_valor.then_some(valor), feito_em: Instant::now(), resposta };
   let enviado = fila.0.lock().map(|f| f.send(pedido).is_ok()).unwrap_or(false);
   if !enviado {
@@ -236,6 +247,14 @@ impl Contexto {
         }
         Efeito::FecharRelatorio => self.fechar_relatorio(),
         Efeito::Medir => self.medir(),
+        Efeito::Notificar(n) => {
+          let _ = self.notificacoes.send(n);
+        }
+        Efeito::Responder { espera, resposta } => {
+          if let Some(quem) = self.esperas.lock().ok().and_then(|mut e| e.remove(&espera)) {
+            let _ = quem.send(resposta);
+          }
+        }
         Efeito::EscolherArquivo(d) => self.escolher_arquivo(d),
         Efeito::AbrirNavegador(endereco) => self.abrir_navegador(endereco),
         Efeito::PublicarMedida => self.publicar_em(|t| matches!(t, Tela::Rodape | Tela::Relatorio)),
@@ -421,7 +440,16 @@ impl Contexto {
         if self.relatorio_na_fila.load(Ordering::SeqCst) {
           self.relatorio_mudou();
         }
-        let r = self.nucleo().comando(tela, &nome, valor.as_ref());
+        let (r, espera) = {
+          let mut n = self.nucleo();
+          let r = n.comando(tela, &nome, valor.as_ref());
+          (r, n.tomar_espera())
+        };
+        if let (Some(espera), Ok(mut esperas)) = (espera, self.esperas.lock()) {
+          esperas.insert(espera, resposta);
+          drop(esperas);
+          return self.aplicar();
+        }
         // A janela muda antes de a tela receber a resposta, como no app atual.
         if let (true, Ok(mut adiada)) = (r.is_ok() && DEMORADOS.contains(&nome.as_str()), self.adiada.lock()) {
           *adiada = Some(resposta);
@@ -434,6 +462,13 @@ impl Contexto {
       Pedido::Escolheu(escolha, resposta) => {
         let r = self.nucleo().exportar(escolha);
         let _ = resposta.send(r);
+        self.aplicar();
+      }
+      Pedido::Notificacao(retorno) => {
+        match retorno {
+          Retorno::Mostrada { espera, resultado } => self.nucleo().notificacao_mostrada(espera, resultado),
+          Retorno::Clicada(conta) => self.nucleo().notificacao_clicada(conta),
+        }
         self.aplicar();
       }
       Pedido::TelaCarregou(t) => {
@@ -582,7 +617,7 @@ fn por_no_canto(janela: &Window, canto: Option<(i32, i32)>) -> tauri::Result<()>
   canto.map_or(Ok(()), |(x, y)| janela.set_position(PhysicalPosition::new(x, y)))
 }
 
-fn abrir(app: &tauri::App, base: &Path, argumentos: &str, fila: &Sender<Pedido>) -> tauri::Result<Contexto> {
+fn abrir(app: &tauri::App, base: &Path, argumentos: &str, id: &'static str, fila: &Sender<Pedido>) -> tauri::Result<Contexto> {
   let nucleo = Nucleo::abrir(base, env!("CARGO_PKG_VERSION"), Box::new(MundoReal));
   let monitores = monitores(app.available_monitors()?, app.primary_monitor()?);
   let JanelaSalva { posicao, tamanho, maximizada } = nucleo.janela_salva(&monitores.areas());
@@ -610,6 +645,8 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, fila: &Sender<Pedido>)
   for t in Tela::DA_JANELA {
     telas.push((t, molde.tela(t, fila)?));
   }
+  let para_a_fila = fila.clone();
+  let notificacoes = notificacoes::ligar(id, move |r| drop(para_a_fila.send(Pedido::Notificacao(r))));
   Ok(Contexto {
     app: app.handle().clone(),
     janela,
@@ -625,6 +662,8 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, fila: &Sender<Pedido>)
     janela_na_fila: AtomicBool::new(false),
     relatorio_na_fila: AtomicBool::new(false),
     adiada: Mutex::default(),
+    esperas: Mutex::default(),
+    notificacoes,
   })
 }
 
@@ -827,7 +866,8 @@ pub fn rodar() {
       }
     })
     .setup(move |app| {
-      let ctx = match abrir(app, &base, &argumentos, &do_setup) {
+      let id = if auto.is_some() { autoteste::ID } else { ID_DO_PROGRAMA };
+      let ctx = match abrir(app, &base, &argumentos, id, &do_setup) {
         Ok(c) => Arc::new(c),
         Err(e) => {
           if auto.is_none() {

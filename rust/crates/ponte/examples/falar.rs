@@ -87,6 +87,16 @@ fn main() {
             Some(nome) => n.exportar(Ok(Escolha { cancelado: false, caminho: Some(format!("{pasta}/{nome}")) })),
             None => r,
         };
+        // E o do Windows: toda notificação aparece, e a resposta que esperava por isso sai.
+        let esperava = n.tomar_espera();
+        for e in efeitos.clone() {
+            if let Efeito::Notificar(x) = e {
+                n.notificacao_mostrada(x.espera, Ok(()));
+            }
+        }
+        let depois = n.tomar_efeitos();
+        let r = depois.iter().find_map(|e| if let Efeito::Responder { espera, resposta } = e { (Some(*espera) == esperava).then(|| resposta.clone()) } else { None }).unwrap_or(r);
+        efeitos.extend(depois.into_iter().filter(|e| !matches!(e, Efeito::Responder { .. })));
         efeitos.retain(|e| {
             if let Efeito::Consultar { conta, ficha } = *e {
                 n.consulta(conta, ficha, None); // Aqui não há página para responder sozinha.

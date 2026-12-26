@@ -26,6 +26,7 @@
       "relatório mini é uma faixa sem moldura, com 28 pixels de altura",
       "fechar o relatório guarda o lugar dele e não fecha o app",
       "exportar o histórico abre a janela de salvar, e desistir não grava",
+      "a notificação de teste chega à central do Windows",
       "mudanças nas telas vão para o arquivo"
     ],
     "reler": [

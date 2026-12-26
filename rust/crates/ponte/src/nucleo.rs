@@ -1,12 +1,13 @@
 //! Estado do app e atendimento dos pedidos das telas (`ipcMain.handle('command')` de `src/main.js`).
 //! O que mexe em janela ou página sai como [`Efeito`], para `rust/app` executar na ordem.
+use crate::avisador::{Avisador, Notificacao, SEM_REDE};
 use crate::avisos::{venceu, Avisos};
 use crate::catalogo::{self, NAO_DISPONIVEL};
 use crate::config;
 use crate::disco::Disco;
 use crate::guardados::Guardados;
 use crate::js::{conta, numero, sim};
-use crate::leitura::{self, Acontecimento, Leitura};
+use crate::leitura::{self, Leitura, Lida};
 use crate::navegacao;
 use crate::preferencias_app::Preferencias;
 use crate::processo::{self, Queda};
@@ -16,7 +17,7 @@ use crate::uso::{Medidor, Processos};
 pub use dados::history_command::{Dialogo, Escolha};
 use registro::app_log::{local_stamp, Opcoes, Registro};
 use registro::js::{comprimento, trim, Js};
-use regras::account_health::{Ctx, Saude, TimerAcao};
+use regras::account_health::Saude;
 use regras::{command_guard, objectives, url_policy};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
@@ -27,8 +28,6 @@ pub const CONTAS: usize = 4;
 const LINHAS_DO_REGISTRO: f64 = 150.0;
 const INVALIDO: &str = "Comando inválido";
 const CARREGANDO: &str = "Carregando…";
-/// Avisos guardados na lista de Atividade.
-const RECENTES: usize = 150;
 const GRAVAR_MS: f64 = 5_000.0;
 /// A queda de um processo auxiliar chega a todas as páginas: o registro recebe uma linha só.
 const AUXILIAR_REPETIDO_MS: f64 = 5_000.0;
@@ -69,6 +68,10 @@ pub enum Efeito {
     Medir,
     /// Mandar a medida nova para o rodapé e o relatório. As outras telas a recebem no próximo [`Efeito::Publicar`].
     PublicarMedida,
+    /// Mostrar uma notificação do Windows e chamar [`Nucleo::notificacao_mostrada`].
+    Notificar(Notificacao),
+    /// Responder à tela o pedido que ficou esperando (ver [`Nucleo::tomar_espera`]).
+    Responder { espera: u64, resposta: Result<Value, String> },
     /// Abrir a janela de salvar e chamar [`Nucleo::exportar`]. A tela só recebe a resposta depois disso.
     EscolherArquivo(Dialogo),
 }
@@ -83,6 +86,10 @@ pub trait Mundo: Send {
     fn fuso(&self) -> i32;
     /// `n` bytes sorteados, em hexadecimal.
     fn sorteio(&mut self, n: usize) -> String;
+    /// `false` só quando o Windows tem certeza de que não há rede.
+    fn online(&self) -> bool {
+        true
+    }
 }
 
 #[derive(Default)]
@@ -99,7 +106,7 @@ pub struct Conta {
     /// O que se sabe do jogo. Some quando a conta é desligada.
     pub(crate) leitura: Leitura,
     /// Muda a cada vez que a conta é ligada: o histórico não soma uma sessão com a outra.
-    abertura: u64,
+    pub(crate) abertura: u64,
     /// Memória da página na última medida e a "de base", em MB.
     pub(crate) memoria: Option<f64>,
     pub(crate) memoria_base: Option<f64>,
@@ -159,39 +166,8 @@ pub struct Nucleo {
     preferencias: Preferencias,
     registro: Registro<Disco>,
     avisos: Avisos,
+    pub(crate) avisador: Avisador,
     efeitos: Vec<Efeito>,
-}
-
-/// A saúde da página sem recarga automática nem notificação: as duas são de etapas seguintes.
-struct SaudeSimples {
-    agora: i64,
-    linhas: Vec<(bool, String)>,
-}
-
-impl Ctx for SaudeSimples {
-    fn alertas(&self) -> bool {
-        false
-    }
-    fn auto_recuperar(&self) -> bool {
-        false
-    }
-    fn online(&self) -> bool {
-        true
-    }
-    fn recarregar(&mut self) {}
-    fn notificar(&mut self, _: &str) {}
-    fn mudou(&mut self) {}
-    fn registrar(&mut self, tipo: &str, mensagem: &str, detalhe: Option<&str>) {
-        let detalhe = detalhe.filter(|d| !d.is_empty()).map(|d| format!(" ({d})")).unwrap_or_default();
-        self.linhas.push(if tipo == "falha" { (true, format!(": {mensagem}{detalhe}")) } else { (false, format!(" voltou: {mensagem}")) });
-    }
-    fn agora(&self) -> i64 {
-        self.agora
-    }
-    fn agendar(&mut self, _: TimerAcao, _: i64) -> u64 {
-        0
-    }
-    fn cancelar(&mut self, _: u64) {}
 }
 
 /// Seção pedida → página (`src/pages.js`).
@@ -251,6 +227,7 @@ impl Nucleo {
             preferencias: aberta.preferencias,
             registro,
             avisos: Avisos::default(),
+            avisador: Avisador::novo(agora),
             efeitos: Vec::new(),
         };
         n.anotar("info", "app", &format!("Início do PokeIdle Multi em Rust {versao}"));
@@ -304,7 +281,7 @@ impl Nucleo {
         }
     }
 
-    fn pedir(&mut self, e: Efeito) {
+    pub(crate) fn pedir(&mut self, e: Efeito) {
         // Organizar e publicar valem pelo estado final: um de cada basta, e por último.
         if matches!(e, Efeito::Organizar | Efeito::Publicar | Efeito::PublicarMedida) {
             self.efeitos.retain(|x| *x != e);
@@ -323,10 +300,17 @@ impl Nucleo {
     }
 
     /// Muda as preferências e grava; se a gravação falhar, volta ao que estava e devolve o erro.
-    fn mudar(&mut self, f: impl FnOnce(&mut Value)) -> Result<(), String> {
+    pub(crate) fn mudar(&mut self, f: impl FnOnce(&mut Value)) -> Result<(), String> {
         let antes = self.config.clone();
         f(&mut self.config);
         self.salvar().inspect_err(|_| self.config = antes)
+    }
+
+    /// Para o que o app anota sozinho (hora de um voto, de um envio): sem disco, vale até fechar, e não se repete a cada
+    /// volta. A falha já vai para o registro.
+    pub(crate) fn mudar_mesmo_sem_gravar(&mut self, f: impl FnOnce(&mut Value)) {
+        f(&mut self.config);
+        let _ = self.salvar();
     }
 
     fn salvar(&mut self) -> Result<(), String> {
@@ -389,16 +373,6 @@ impl Nucleo {
         self.anotar("info", "app", "Fim");
     }
 
-    fn cuidar(&mut self, i: usize, f: impl FnOnce(&mut Saude, &mut SaudeSimples)) {
-        let mut ctx = SaudeSimples { agora: self.mundo.agora() as i64, linhas: Vec::new() };
-        f(&mut self.contas[i].saude, &mut ctx);
-        for (falha, texto) in ctx.linhas {
-            // No registro a conta aparece pelo número, nunca pelo nome.
-            self.anotar(if falha { "erro" } else { "info" }, "conta", &format!("Conta {:02}{texto}", i + 1));
-        }
-        self.pedir(Efeito::Publicar);
-    }
-
     pub fn pagina_comecou(&mut self, i: usize) {
         if self.contas[i].aberta {
             self.contas[i].situacao = CARREGANDO.into();
@@ -451,8 +425,8 @@ impl Nucleo {
         let detalhe = processo::detalhe(tipo, motivo, codigo);
         match queda {
             Queda::Pagina => self.pagina_parou(i, Some(&detalhe)),
-            // Como o `unresponsive` do app atual: problema, sem recarga. Sai quando a página responder de novo.
-            Queda::SemResponder if self.contas[i].aberta => self.cuidar(i, |s, ctx| s.falha(ctx, SEM_RESPONDER, false, None)),
+            // Como o `unresponsive` do app atual. Sai quando a página responder de novo.
+            Queda::SemResponder if self.contas[i].aberta => self.cuidar(i, |s, ctx| s.falha(ctx, SEM_RESPONDER, true, None)),
             Queda::SemResponder => {}
             Queda::SoRegistro => {
                 let conta = processo::e_de_uma_conta(tipo).then_some(i);
@@ -536,6 +510,7 @@ impl Nucleo {
         self.contas[i].sem_protecao = true;
         self.contas[i].situacao = "Não abri o jogo: as proteções não ligaram.".into();
         self.avisos.sem_protecao(i);
+        self.esquecer_avisos(i);
         self.pedir(Efeito::Publicar);
     }
 
@@ -558,7 +533,7 @@ impl Nucleo {
             for tipo in self.contas[i].leitura.tomar_gravacoes() {
                 self.guardados.registrar(i, tipo, agora, self.mundo.fuso());
             }
-            self.lembrar(i, novos);
+            self.acontecimentos(i, novos);
         }
     }
 
@@ -576,6 +551,7 @@ impl Nucleo {
         if self.relatorio.as_ref().and_then(|r| r.gravar_em).is_some_and(|t| agora >= t) {
             self.guardar_relatorio();
         }
+        self.bater_avisos();
         if !self.medindo() {
             self.pedi_medida = None;
             self.esquecer_medida();
@@ -647,8 +623,12 @@ impl Nucleo {
         self.ultima_consulta = Some(self.mundo.mono());
         for i in 0..CONTAS {
             self.fichas += 1;
-            if self.contas[i].aberta && self.contas[i].leitura.consultar(self.fichas) {
-                self.pedir(Efeito::Consultar { conta: i, ficha: self.fichas });
+            if self.contas[i].aberta {
+                if self.contas[i].leitura.consultar(self.fichas) {
+                    self.pedir(Efeito::Consultar { conta: i, ficha: self.fichas });
+                } else {
+                    self.avaliar_regras(i, &json!({ "missing": true }));
+                }
             }
             self.diagnosticar(i);
         }
@@ -665,44 +645,40 @@ impl Nucleo {
 
     /// [`Efeito::Consultar`] não foi feito: a página da conta está trocando.
     pub fn consulta_adiada(&mut self, i: usize, ficha: u64) {
-        self.contas[i].leitura.abrindo(ficha);
-        self.diagnosticar(i);
+        if self.contas[i].leitura.abrindo(ficha) {
+            self.diagnosticar(i);
+            self.avaliar_regras(i, &json!({ "missing": true }));
+        }
     }
 
     /// Resposta de [`Efeito::Consultar`]; None = a página não respondeu.
     pub fn consulta(&mut self, i: usize, ficha: u64, texto: Option<&str>) {
         let agora = self.mundo.agora();
-        let resposta = self.contas[i].leitura.resposta(ficha, texto, agora);
+        let lida = self.contas[i].leitura.resposta(ficha, texto, agora);
         self.diagnosticar(i);
-        if let Some(novos) = resposta {
-            // A página respondeu: se estava travada, voltou (o `responsive` do app atual).
-            let saude = self.contas[i].saude.estado();
-            if saude.problem && saude.message == SEM_RESPONDER {
-                self.cuidar(i, |s, ctx| s.carregada(ctx));
-            }
-            self.lembrar(i, novos);
-            let vendo = self.visivel && self.desenho().contas[i].is_some();
-            self.guardados.amostra(i, texto.unwrap_or_default(), vendo, agora, self.contas[i].abertura, self.mundo.fuso());
-            if self.contas[i].leitura.tomar_voto() {
-                // A pessoa votou no site: só a hora é guardada, nas preferências desta versão. Falha já vai para o registro.
-                let _ = self.mudar(|c| c["votedAt"][i] = numero(agora));
-            }
-            self.pedir(Efeito::Publicar);
+        let novos = match lida {
+            Lida::Velha => return,
+            Lida::Falhou => return self.avaliar_regras(i, &json!({ "missing": true })),
+            Lida::Nova(novos) => novos,
+        };
+        // A página respondeu: se estava travada, voltou (o `responsive` do app atual). O mesmo com a rede de volta: sem
+        // isto, o cartão de queda ficaria por cima do jogo até alguém recarregar.
+        let saude = self.contas[i].saude.estado();
+        if saude.problem && (saude.message == SEM_RESPONDER || (saude.message == SEM_REDE && self.mundo.online())) {
+            self.cuidar(i, |s, ctx| s.carregada(ctx));
         }
+        self.avaliar_regras(i, &self.contas[i].leitura.para_as_regras());
+        let vendo = self.visivel && self.desenho().contas[i].is_some();
+        self.guardados.amostra(i, texto.unwrap_or_default(), vendo, agora, self.contas[i].abertura, self.mundo.fuso());
+        self.acontecimentos(i, novos);
+        self.conferir_voto(i);
+        self.conferir_lives();
+        self.pedir(Efeito::Publicar);
     }
 
     /// Conexões do jogo que abriram e fecharam na conta, para a conferência automática.
     pub fn conexoes(&self, i: usize) -> (u64, u64) {
         self.contas[i].leitura.conexoes()
-    }
-
-    /// Guarda na lista de Atividade. Notificação do Windows e celular são da etapa 3.
-    fn lembrar(&mut self, i: usize, novos: Vec<Acontecimento>) {
-        let agora = self.mundo.agora();
-        for a in novos {
-            self.recentes.push_front(leitura::item(agora, i, a));
-        }
-        self.recentes.truncate(RECENTES);
     }
 
     /// Resposta da janela de salvar: `true` se o CSV foi gravado, `false` se a pessoa desistiu.
@@ -895,7 +871,7 @@ impl Nucleo {
     }
 
     /// `focusAccount`: mostra a janela e amplia a conta.
-    fn mostrar_conta(&mut self, i: usize) {
+    pub(crate) fn mostrar_conta(&mut self, i: usize) {
         self.pedir(Efeito::MostrarJanela);
         self.fechar_paineis();
         self.selecionar(Some(i));
@@ -1203,6 +1179,7 @@ impl Nucleo {
                 }
             }
             "objective-add" | "objective-toggle" | "objective-remove" => self.objetivo(nome, v)?,
+            "health-options" | "notify-options" | "notify-test" | "quiet-options" | "alert-rules" | "account-alerts" => self.de_avisos(nome, valor)?,
             "focus" | "refresh" | "mute" | "zoom" => {
                 let Some(i) = conta(&v["id"]) else { return invalido("Conta inválida") };
                 if !self.contas[i].aberta {
@@ -1279,6 +1256,7 @@ impl Nucleo {
             } else {
                 self.pedir(Efeito::Fechar(i));
             }
+            self.esquecer_avisos(i);
         }
         if !liga && self.selecionada == Some(i) {
             self.selecionar(None);

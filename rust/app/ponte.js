@@ -56,17 +56,19 @@
   const PAINEIS = {
     'objectives-panel': ['Os seus objetivos funcionam. O voto é lido do jogo; Passe e Torre automáticos ainda não estão disponíveis em Rust.', []],
     'identity-panel': ['Ainda não disponível em Rust: voltar à última hunt, agenda e atalhos de teclado dentro da página do jogo.', ['#auto-hunt-accounts < .card', '#schedule-list < .card']],
-    'account-panel': ['Funcionam: nome, cor, lugar, ligar, som, modo leve e estoque. O resto ainda não está disponível em Rust.',
-      ['#pa-torre-swap < .card', '#pa-passe-auto < .card', '#pa-alert-windows < .card', '#pa-sniper < .card', '#pa-hunt2']],
+    'account-panel': ['Funcionam: nome, cor, lugar, ligar, som, modo leve, estoque e avisos do Windows. O resto ainda não está disponível em Rust.',
+      ['#pa-torre-swap < .card', '#pa-passe-auto < .card', '#pa-alert-remote < label', '#pa-sniper < .card', '#pa-hunt2']],
+    'health-panel': ['Os avisos do Windows funcionam. Os do celular, do Rotom Sniper e da Kick, e os lembretes do Passe e da Torre automática, ainda não estão disponíveis em Rust.',
+      ['#remote-card', '#period-card', '#notify-options [data-key=sniper] < label', '#notify-options [data-key=kick] < label']],
     'appearance-panel': ['Os atalhos funcionam com o foco nas telas do app. O atalho global ainda não está disponível em Rust.', ['#shortcut-global < label']],
     'performance': ['Funcionam o Modo leve e o uso de CPU e memória. O resto ainda não está disponível em Rust.',
       ['#profile-list < .card', '#ultra-binding < .card', '#economy < label', '#hidden-economy < label', '#keep-awake < label', '#tray-mode < label',
         '#start-with-windows < label', '#memory-enabled < .card', '#close-popups < .card']],
     'log-panel': ['O relatório de problema ainda não está disponível em Rust. Os arquivos ficam na pasta desta versão: use "Abrir pasta".', ['#problem-report-copy < .card']],
     'password-panel': [NAO + ' O modo estrito de sites está sempre ligado: só abrem o jogo e os logins.'],
-    'activity-panel': ['A lista, o histórico, o CSV e os raros funcionam. Avisos do Windows e do celular ainda não estão disponíveis em Rust.', []],
+    'activity-panel': ['A lista, o histórico, o CSV e os raros funcionam. Avisos do Rotom Sniper e da Kick ainda não estão disponíveis em Rust.', []],
     'dailies-panel': [NAO], 'twitch-panel': [NAO], 'lives-app-panel': [NAO], 'kick-panel': [NAO], 'lives-panel': [NAO], 'sniper-panel': [NAO],
-    'hunt-panel': [NAO], 'torre-panel': [NAO], 'passe-panel': [NAO], 'health-panel': [NAO], 'links-panel': [NAO], 'app-updates': [NAO], 'backup-panel': [NAO], 'mobile-panel': [NAO]
+    'hunt-panel': [NAO], 'torre-panel': [NAO], 'passe-panel': [NAO], 'links-panel': [NAO], 'app-updates': [NAO], 'backup-panel': [NAO], 'mobile-panel': [NAO]
   };
   function parar(el) { el.inert = true; el.style.opacity = '.45'; }
   function achar(regra) {
@@ -95,10 +97,10 @@
     // Uma tela que mudou de nome não pode perder o aviso em silêncio.
     if (faltou.length) erros.push('aviso sem lugar: ' + faltou.join(', '));
 
-    // O assistente desenha cada passo na hora: avisos do Windows e desempenho ainda não existem.
+    // O assistente desenha cada passo na hora: os perfis de desempenho ainda não existem.
     const corpo = document.getElementById('setup-body');
     new MutationObserver(() => {
-      const campos = [...corpo.querySelectorAll('input[type=checkbox], select')].filter(c => c.type === 'checkbox' || [...c.options].some(o => o.value === 'Equilibrado'));
+      const campos = [...corpo.querySelectorAll('select')].filter(c => [...c.options].some(o => o.value === 'Equilibrado'));
       for (const c of campos) {
         const linha = c.closest('label');
         if (linha.inert) continue;

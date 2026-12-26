@@ -2,7 +2,7 @@
 //! NUNCA abre o jogo nem um site de login. As contas usam o endereço e as travas de verdade, mas toda resposta é uma
 //! página sintética (navegador::responder_com_pagina_sintetica) e o navegador fica sem resolver nenhum nome de site.
 use crate::app::{fechar, Contexto, Relatorio, Vista};
-use crate::{navegador, sistema};
+use crate::{navegador, notificacoes, sistema};
 use ponte::catalogo::NAO_DISPONIVEL;
 use ponte::nucleo::CONTAS;
 use ponte::telas::Tela;
@@ -15,6 +15,8 @@ use tauri::{Manager, Webview};
 
 /// Segunda barreira: mesmo que a página sintética falhe, nenhum site de verdade abre.
 pub const SEM_INTERNET: &str = "--host-resolver-rules=\"MAP * ~NOTFOUND\"";
+/// O nome do programa nas notificações da conferência, para não se misturar com o de uso real.
+pub const ID: &str = "PokeIdleMultiRustAutoteste";
 const NOMES: [&str; CONTAS] = ["Sintética 1", "Sintética 2", "Sintética 3", "Sintética 4"];
 
 pub struct Auto {
@@ -364,7 +366,18 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     });
     passo("exportar o histórico abre a janela de salvar, e desistir não grava".into(), r);
 
-    // 13. Preferências para a segunda abertura.
+    // 13. Notificação do Windows: a tela só recebe a resposta depois de o Windows aceitar, e ela fica na central dele.
+    let r = avaliar(principal, "poke.command('notify-test').then(() => true, e => e.message)").and_then(|r| exigir(r == true, r.to_string())).and_then(|_| {
+      let mut central = Ok(Vec::new());
+      let ok = esperar(|| {
+        central = notificacoes::na_central(ID);
+        central.as_ref().is_ok_and(|l| l.iter().any(|t| t.contains("Teste: as notificações do Windows estão funcionando.")))
+      });
+      exigir(ok, format!("{central:?}"))
+    });
+    passo("a notificação de teste chega à central do Windows".into(), r);
+
+    // 14. Preferências para a segunda abertura.
     for (i, nome) in NOMES.iter().enumerate() {
       let _ = avaliar(principal, &format!("poke.command('identity', {}).then(() => true)", json!({ "id": i, "name": nome, "color": "#abcdef" })));
     }

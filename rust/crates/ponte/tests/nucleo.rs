@@ -162,13 +162,16 @@ fn automacao_ligada_no_arquivo_aparece_desligada_e_nao_se_perde() {
     let mut n = abrir(&p.0);
     let e = n.estado();
     for a in e["accounts"].as_array().unwrap() {
-        for campo in ["/torreAuto/enabled", "/torre/enabled", "/torreEscolha/enabled", "/passeAuto", "/autoHunt/enabled", "/alerts/windows", "/alerts/remote"] {
+        for campo in ["/torreAuto/enabled", "/torre/enabled", "/torreEscolha/enabled", "/passeAuto", "/autoHunt/enabled", "/alerts/remote"] {
             assert_eq!(a.pointer(campo), Some(&json!(false)), "{campo}");
         }
     }
-    for campo in ["/autoRecover", "/alerts", "/economy", "/keepAwake", "/trayMode", "/startWithWindows", "/hiddenEconomy", "/privateAlerts", "/quietHours/enabled",
-        "/quietHours/active", "/remote/hasSecret", "/kick/enabled", "/twitch/enabled", "/livesApp/enabled", "/memory/enabled", "/schedules/0/enabled", "/mobileAccess/available"] {
+    for campo in ["/economy", "/keepAwake", "/trayMode", "/startWithWindows", "/hiddenEconomy", "/notify/kick", "/notify/sniper", "/remote/hasSecret", "/kick/enabled", "/twitch/enabled", "/livesApp/enabled", "/memory/enabled", "/schedules/0/enabled", "/mobileAccess/available"] {
         assert_eq!(e.pointer(campo), Some(&json!(false)), "{campo}");
+    }
+    // Os avisos do Windows já existem: valem como estão no arquivo.
+    for campo in ["/autoRecover", "/alerts", "/privateAlerts", "/quietHours/enabled", "/notify/shiny", "/accounts/0/alerts/windows"] {
+        assert_eq!(e.pointer(campo), Some(&json!(true)), "{campo}");
     }
     assert_eq!((&e["remote"]["channel"], &e["estritoSites"]), (&json!("off"), &json!(true)));
     assert!(!e.to_string().contains("QUJD") && e["profile"].is_null());
