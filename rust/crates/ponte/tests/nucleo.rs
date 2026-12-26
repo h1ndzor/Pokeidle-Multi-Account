@@ -138,7 +138,7 @@ fn o_que_nao_existe_diz_que_nao_existe() {
     let (antes, arquivo) = (n.estado(), p.salvo());
     for nome in FALTAM.iter().flat_map(|(_, l)| l.iter()) {
         for valor in [None, Some(json!(true)), Some(json!({ "id": 0, "enabled": true })), Some(json!("download"))] {
-            for tela in Tela::TODAS {
+            for tela in Tela::todas() {
                 assert_eq!(n.comando(tela, nome, valor.as_ref()), Err(NAO_DISPONIVEL.into()), "{tela:?} {nome}");
             }
         }
@@ -334,7 +334,7 @@ fn valores_ruins_sao_recusados() {
 fn telas_auxiliares_nao_fazem_o_que_e_da_principal() {
     let p = Pasta::nova();
     let mut n = pronto(&p.0);
-    let dela: &[(Tela, &[&str])] = &[(Tela::Trilho, &["open-section", "close-panels", "report-focus", "rail-collapse"]), (Tela::Rodape, &[]),
+    let dela: &[(Tela, &[&str])] = &[(Tela::Trilho, &["open-section", "close-panels", "report-focus", "rail-collapse", "report-toggle"]), (Tela::Rodape, &["report-toggle"]),
         (Tela::Controles, &["state", "toggle-header"]), (Tela::VoltarAoGrid, &["back-grid"]), (Tela::Cartao(0), &["focus-collapse", "focus-switch", "light-focus"])];
     let valores = [None, Some(json!(true)), Some(json!(0)), Some(json!("settings")), Some(json!({ "id": 0, "enabled": false }))];
     for (tela, pode) in dela {
@@ -563,7 +563,7 @@ fn permissao_do_tauri_cita_so_as_telas() {
     let chaves: Vec<&String> = c.as_object().unwrap().keys().collect();
     assert_eq!(chaves, ["description", "identifier", "local", "permissions", "webviews"], "sem 'windows' e sem 'remote'");
     assert_eq!((&c["webviews"], &c["permissions"], &c["local"]), (&json!(["tela-*"]), &json!(["allow-comando"]), &json!(true)));
-    for tela in Tela::TODAS {
+    for tela in Tela::todas() {
         assert!(include_str!("../../../app/build.rs").contains(&format!("\"{}\"", tela.arquivo())), "build.rs não embute {}", tela.arquivo());
     }
     let t: Value = serde_json::from_str(include_str!("../../../app/tauri.conf.json")).unwrap();

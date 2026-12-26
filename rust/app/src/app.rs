@@ -9,6 +9,7 @@ use ponte::navegacao::{self, Politica};
 use ponte::nucleo::{Efeito, Nucleo, CONTAS};
 use ponte::prazo;
 use ponte::processo::Queda;
+use ponte::relatorio::{self, Lugar};
 use ponte::telas::Tela;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -18,9 +19,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tauri::webview::{Color, PageLoadEvent, WebviewBuilder};
 use tauri::window::WindowBuilder;
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Rect, RunEvent, State, Webview, WebviewUrl, Window, WindowEvent};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Monitor, Rect, RunEvent, State, Webview, WebviewUrl, Window, WindowEvent};
 
 const TITULO: &str = "PokeIdle Multi em Rust (em montagem)";
+/// Nome da janela do relatório flutuante. A principal se chama "principal".
+const RELATORIO: &str = "relatorio";
 /// Fundo das telas enquanto carregam (o mesmo do app atual).
 const FUNDO: Color = Color(0x10, 0x17, 0x22, 0xff);
 // O fechamento normal leva até uns 13 s (navegador.rs e fechar()); a segunda abertura espera um pouco mais.
@@ -32,6 +35,10 @@ pub enum Pedido {
   Pagina(usize, Fato),
   /// A janela mudou de tamanho, lugar ou visibilidade.
   Janela,
+  /// A janela do relatório mudou de tamanho ou lugar.
+  RelatorioMudou,
+  /// A pessoa fechou o relatório pelo X.
+  FecharRelatorio,
   /// A pessoa confirmou que quer recriar as preferências.
   RecriarPreferencias,
 }
@@ -48,12 +55,20 @@ pub struct Vista {
   ultimo_estado: Mutex<String>,
 }
 
+/// O relatório flutuante: a única tela com janela própria. Cada abertura cria uma nova.
+pub struct Relatorio {
+  pub janela: Window,
+  pub vista: Vista,
+}
+
 pub struct Contexto {
   pub app: AppHandle,
   pub janela: Window,
   pub contas: Vec<Vista>,
   pub telas: Vec<(Tela, Vista)>,
   pub base: PathBuf,
+  argumentos: String,
+  relatorio: Mutex<Option<Arc<Relatorio>>>,
   nucleo: Mutex<Nucleo>,
   /// Para onde vão as respostas das consultas às páginas.
   pedidos: Mutex<Sender<Pedido>>,
@@ -61,6 +76,7 @@ pub struct Contexto {
   normal: Mutex<Option<[i64; 4]>>,
   fechando: AtomicBool,
   janela_na_fila: AtomicBool,
+  relatorio_na_fila: AtomicBool,
 }
 
 struct Fila(Mutex<Sender<Pedido>>);
@@ -88,6 +104,14 @@ impl Vista {
   fn regra(&self, p: Politica) {
     if let Ok(mut atual) = self.politica.lock() {
       *atual = p;
+    }
+  }
+
+  /// Manda o estado para a tela, se mudou desde o último envio.
+  fn receber(&self, estado: String) {
+    let Ok(mut ultimo) = self.ultimo_estado.lock() else { return };
+    if *ultimo != estado && self.webview.eval(format!("window.__pokeReceber?.('state', {estado})")).is_ok() {
+      *ultimo = estado;
     }
   }
 
@@ -121,7 +145,12 @@ impl Contexto {
   }
 
   pub fn tela(&self, t: Tela) -> &Vista {
-    &self.telas.iter().find(|(x, _)| *x == t).expect("todas as telas são criadas em abrir()").1
+    &self.telas.iter().find(|(x, _)| *x == t).expect("as telas da janela são criadas em abrir()").1
+  }
+
+  /// O relatório flutuante, se estiver aberto.
+  pub fn relatorio(&self) -> Option<Arc<Relatorio>> {
+    self.relatorio.lock().ok().and_then(|r| r.clone())
   }
 
   /// Põe na fila o que a página da conta contar.
@@ -161,6 +190,14 @@ impl Contexto {
         Efeito::Consultar { conta, ficha } => navegador::consultar(&self.contas[conta].webview, ficha, self.ouvinte(conta)),
         Efeito::MostrarJanela => drop(self.mostrar()),
         Efeito::AbrirPasta(p) => sistema::abrir_no_explorador(&p),
+        Efeito::AbrirRelatorio => {
+          if let Err(e) = self.abrir_relatorio() {
+            self.fechar_relatorio();
+            self.nucleo().relatorio_nao_abriu(&e);
+            self.publicar();
+          }
+        }
+        Efeito::FecharRelatorio => self.fechar_relatorio(),
       }
     }
   }
@@ -205,11 +242,93 @@ impl Contexto {
       self.telas.iter().map(|(t, _)| n.publicacao(*t).to_string()).collect()
     };
     for ((_, v), estado) in self.telas.iter().zip(estados) {
-      let Ok(mut ultimo) = v.ultimo_estado.lock() else { continue };
-      if *ultimo != estado && v.webview.eval(format!("window.__pokeReceber?.('state', {estado})")).is_ok() {
-        *ultimo = estado;
-      }
+      v.receber(estado);
     }
+    if let Some(r) = self.relatorio() {
+      let estado = self.nucleo().publicacao(Tela::Relatorio).to_string();
+      r.vista.receber(estado);
+    }
+  }
+
+  /// Área de trabalho de cada monitor, com o principal na frente.
+  fn areas(&self) -> Vec<[f64; 4]> {
+    areas(self.app.available_monitors().unwrap_or_default(), self.app.primary_monitor().ok().flatten())
+  }
+
+  /// Cria a janela do relatório e só a mostra com as travas ligadas e no tamanho certo.
+  fn abrir_relatorio(&self) -> Result<(), String> {
+    let e = |e: tauri::Error| e.to_string();
+    if self.fechando.load(Ordering::SeqCst) {
+      return Err("o app está fechando".into());
+    }
+    // Na troca de modo, a janela anterior ainda pode estar saindo, e o nome é o mesmo.
+    let fim = Instant::now() + Duration::from_secs(5);
+    while self.app.get_window(RELATORIO).is_some() {
+      if Instant::now() > fim {
+        return Err("a janela anterior não fechou".into());
+      }
+      std::thread::sleep(Duration::from_millis(10));
+    }
+    let areas = self.areas();
+    let (lugar, mini) = self.nucleo().lugar_do_relatorio(&areas);
+    let janela = WindowBuilder::new(&self.app, RELATORIO)
+      .title(if mini { "Relatório mini · PokeIdle Multi" } else { "Relatório · PokeIdle Multi" })
+      .position(lugar.x, lugar.y)
+      .inner_size(lugar.largura, lugar.altura)
+      .decorations(!mini)
+      .shadow(!mini)
+      .resizable(!mini)
+      .minimizable(false)
+      .maximizable(false)
+      .always_on_top(true)
+      .skip_taskbar(true)
+      .background_color(FUNDO)
+      .visible(false)
+      .build()
+      .map_err(e)?;
+    let vista = self.montar_relatorio(&janela, lugar, mini).inspect_err(|_| drop(janela.destroy()))?;
+    if let Ok(mut r) = self.relatorio.lock() {
+      *r = Some(Arc::new(Relatorio { janela: janela.clone(), vista }));
+    }
+    janela.show().map_err(e)?;
+    self.relatorio_mudou();
+    self.publicar();
+    Ok(())
+  }
+
+  /// Tamanho, página e travas do relatório, com a janela ainda escondida.
+  fn montar_relatorio(&self, janela: &Window, lugar: Lugar, mini: bool) -> Result<Vista, String> {
+    let e = |e: tauri::Error| e.to_string();
+    // O lugar guardado inclui a moldura, que só se conhece com a janela criada. O Tauri mede só a parte de dentro.
+    let (escala, fora, dentro) = (janela.scale_factor().map_err(e)?, janela.outer_size().map_err(e)?, janela.inner_size().map_err(e)?);
+    let moldura = if mini { (0.0, 0.0) } else { ((fora.width as f64 - dentro.width as f64) / escala, (fora.height as f64 - dentro.height as f64) / escala) };
+    let por_dentro = |(l, a): (f64, f64)| LogicalSize::new((l - moldura.0).max(1.0), (a - moldura.1).max(1.0));
+    let tamanho = (lugar.largura, lugar.altura);
+    let (menor, maior) = if mini { (tamanho, tamanho) } else { (relatorio::MENOR, relatorio::MAIOR) };
+    janela.set_min_size(Some(por_dentro(menor))).and_then(|_| janela.set_max_size(Some(por_dentro(maior)))).and_then(|_| janela.set_size(por_dentro(tamanho))).map_err(e)?;
+
+    let fila = self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let dentro = janela.inner_size().map_err(e)?.to_logical(escala);
+    let vista = Molde { janela, base: &self.base, argumentos: &self.argumentos, tamanho: dentro }.tela(Tela::Relatorio, &fila).map_err(e)?;
+    navegador::proteger(&vista.webview, vista.politica.clone(), Arc::new(|_| {}))?;
+    vista.protegida.store(true, Ordering::SeqCst);
+    Ok(vista)
+  }
+
+  fn fechar_relatorio(&self) {
+    if let Some(r) = self.relatorio.lock().ok().and_then(|mut r| r.take()) {
+      let _ = r.janela.destroy();
+    }
+  }
+
+  /// Conta ao núcleo onde está a janela do relatório.
+  fn relatorio_mudou(&self) {
+    self.relatorio_na_fila.store(false, Ordering::SeqCst);
+    let Some(r) = self.relatorio() else { return };
+    let (Ok(p), Ok(t), Ok(escala), Ok(false)) = (r.janela.outer_position(), r.janela.outer_size(), r.janela.scale_factor(), r.janela.is_minimized()) else { return };
+    let (p, t) = (p.to_logical::<f64>(escala), t.to_logical::<f64>(escala));
+    let areas = self.areas();
+    self.nucleo().relatorio_movido(Lugar { x: p.x.round(), y: p.y.round(), largura: t.width, altura: t.height }, &areas);
   }
 
   /// Área útil em pixels independentes da escala; None com a janela minimizada.
@@ -239,13 +358,19 @@ impl Contexto {
         let _ = resposta.send(Err(prazo::VENCIDO.into()));
       }
       Pedido::Comando { tela, nome, valor, resposta, .. } => {
+        // Trocar o modo do relatório guarda o lugar de agora, e o último movimento pode estar mais atrás na fila.
+        if self.relatorio_na_fila.load(Ordering::SeqCst) {
+          self.relatorio_mudou();
+        }
         let r = self.nucleo().comando(tela, &nome, valor.as_ref());
         // A janela muda antes de a tela receber a resposta, como no app atual.
         self.aplicar();
         let _ = resposta.send(r);
       }
       Pedido::TelaCarregou(t) => {
-        if let Ok(mut u) = self.tela(t).ultimo_estado.lock() {
+        let relatorio = self.relatorio();
+        let vista = if t == Tela::Relatorio { relatorio.as_ref().map(|r| &r.vista) } else { Some(self.tela(t)) };
+        if let Some(Ok(mut u)) = vista.map(|v| v.ultimo_estado.lock()) {
           u.clear();
         }
         self.publicar();
@@ -282,6 +407,12 @@ impl Contexto {
         self.janela_mudou();
         self.aplicar();
       }
+      Pedido::RelatorioMudou => self.relatorio_mudou(),
+      Pedido::FecharRelatorio => {
+        self.relatorio_mudou();
+        self.nucleo().fechar_relatorio();
+        self.aplicar();
+      }
       Pedido::RecriarPreferencias => {
         let r = self.nucleo().recriar_preferencias();
         self.aplicar();
@@ -306,6 +437,7 @@ struct Molde<'a> {
   janela: &'a Window,
   base: &'a Path,
   argumentos: &'a str,
+  tamanho: LogicalSize<f64>,
 }
 
 impl Molde<'_> {
@@ -327,22 +459,39 @@ impl Molde<'_> {
       // Mesma regra das travas de navegador.rs. O Tauri sempre registra um ouvinte de navegação que grava
       // "pode" ou "não pode"; com a mesma regra nos dois, a ordem entre eles não muda o resultado.
       .on_navigation(move |u| na_navegacao.lock().is_ok_and(|p| navegacao::permite(*p, u.as_str())));
-    let webview = self.janela.add_child(extra(b), LogicalPosition::new(0.0, 0.0), LogicalSize::new(400.0, 300.0))?;
+    let webview = self.janela.add_child(extra(b), LogicalPosition::new(0.0, 0.0), self.tamanho)?;
     Ok(Vista::nova(webview, regra))
   }
+
+  /// Uma tela do app, com a ponte. O relatório ocupa a janela dele inteira; as outras, o lugar dado por organizar().
+  fn tela(&self, t: Tela, fila: &Sender<Pedido>) -> tauri::Result<Vista> {
+    let script = include_str!("../ponte.js").replace("__NAO_DISPONIVEL__", &Value::from(NAO_DISPONIVEL).to_string());
+    let fila = fila.clone();
+    self.vista(t.rotulo(), WebviewUrl::App(t.arquivo().into()), 0, Politica::Tela(t), |b| {
+      let b = b.initialization_script(script).on_page_load(move |_, p| {
+        if p.event() == PageLoadEvent::Finished {
+          let _ = fila.send(Pedido::TelaCarregou(t));
+        }
+      });
+      if t == Tela::Relatorio { b.auto_resize() } else { b }
+    })
+  }
+}
+
+/// Área de trabalho de cada monitor (sem a barra de tarefas), com o principal na frente, em pixels independentes da escala.
+fn areas(mut monitores: Vec<Monitor>, principal: Option<Monitor>) -> Vec<[f64; 4]> {
+  monitores.sort_by_key(|m| principal.as_ref().is_none_or(|p| p.position() != m.position()));
+  let area = |m: &Monitor| {
+    let (e, a) = (m.scale_factor(), m.work_area());
+    let (p, t) = (a.position.to_logical::<f64>(e), a.size.to_logical::<f64>(e));
+    [p.x.round(), p.y.round(), t.width.round(), t.height.round()]
+  };
+  monitores.iter().map(area).collect()
 }
 
 fn abrir(app: &tauri::App, base: &Path, argumentos: &str, fila: &Sender<Pedido>) -> tauri::Result<Contexto> {
   let nucleo = Nucleo::abrir(base, env!("CARGO_PKG_VERSION"), Box::new(MundoReal));
-  let monitores: Vec<[f64; 4]> = app
-    .available_monitors()?
-    .iter()
-    .map(|m| {
-      let (e, a) = (m.scale_factor(), m.work_area());
-      let (p, t) = (a.position.to_logical::<f64>(e), a.size.to_logical::<f64>(e));
-      [p.x, p.y, t.width, t.height]
-    })
-    .collect();
+  let monitores = areas(app.available_monitors()?, app.primary_monitor()?);
   let JanelaSalva { posicao, tamanho, maximizada } = nucleo.janela_salva(&monitores);
   let (largura, altura) = tamanho.unwrap_or((1360.0, 900.0));
   let mut b = WindowBuilder::new(app, "principal").title(TITULO).inner_size(largura, altura).min_inner_size(620.0, 480.0).maximized(maximizada).background_color(FUNDO);
@@ -351,25 +500,16 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, fila: &Sender<Pedido>)
   }
   let janela = b.build()?;
 
-  let molde = Molde { janela: &janela, base, argumentos };
+  let molde = Molde { janela: &janela, base, argumentos, tamanho: LogicalSize::new(400.0, 300.0) };
   // A ordem de criação é a de empilhamento: as contas embaixo e as telas por cima.
   let vazia = || WebviewUrl::External("about:blank".parse().expect("endereço fixo"));
   let mut contas = Vec::new();
   for i in 0..CONTAS {
     contas.push(molde.vista(&format!("conta-{i}"), vazia(), i as u8 + 1, Politica::Vazia, |b| b)?);
   }
-  let script = include_str!("../ponte.js").replace("__NAO_DISPONIVEL__", &Value::from(NAO_DISPONIVEL).to_string());
   let mut telas = Vec::new();
-  for t in Tela::TODAS {
-    let fila = fila.clone();
-    let v = molde.vista(t.rotulo(), WebviewUrl::App(t.arquivo().into()), 0, Politica::Tela(t), |b| {
-      b.initialization_script(script.clone()).on_page_load(move |_, p| {
-        if p.event() == PageLoadEvent::Finished {
-          let _ = fila.send(Pedido::TelaCarregou(t));
-        }
-      })
-    })?;
-    telas.push((t, v));
+  for t in Tela::DA_JANELA {
+    telas.push((t, molde.tela(t, fila)?));
   }
   Ok(Contexto {
     app: app.handle().clone(),
@@ -377,11 +517,14 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, fila: &Sender<Pedido>)
     contas,
     telas,
     base: base.to_path_buf(),
+    argumentos: argumentos.to_string(),
+    relatorio: Mutex::default(),
     nucleo: Mutex::new(nucleo),
     pedidos: Mutex::new(fila.clone()),
     normal: Mutex::default(),
     fechando: AtomicBool::new(false),
     janela_na_fila: AtomicBool::new(false),
+    relatorio_na_fila: AtomicBool::new(false),
   })
 }
 
@@ -501,6 +644,7 @@ pub fn fechar(ctx: &Contexto, codigo: i32) {
   }
   sistema::liberar_quadros();
   let espera = navegador::processo_do_navegador(&ctx.contas[0].webview).ok().and_then(sistema::Espera::de);
+  ctx.fechar_relatorio(); // Aberto, ele seguraria o navegador.
   let _ = ctx.janela.destroy();
   match espera {
     Some(e) => e.sair(10_000),
@@ -547,8 +691,21 @@ pub fn rodar() {
   let feito = tauri::Builder::default()
     .manage(Fila(Mutex::new(pedidos)))
     .invoke_handler(tauri::generate_handler![comando])
-    .on_window_event(move |_, evento| {
+    .on_window_event(move |janela, evento| {
       let Some(ctx) = ctx_janela.lock().ok().and_then(|c| c.clone()) else { return };
+      if janela.label() == RELATORIO {
+        match evento {
+          WindowEvent::Resized(_) | WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } if !ctx.relatorio_na_fila.swap(true, Ordering::SeqCst) => {
+            let _ = da_janela.send(Pedido::RelatorioMudou);
+          }
+          WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close(); // Quem fecha é a fila, depois de guardar o lugar.
+            let _ = da_janela.send(Pedido::FecharRelatorio);
+          }
+          _ => {}
+        }
+        return;
+      }
       match evento {
         WindowEvent::Resized(_) | WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. } => {
           // Arrastar a borda gera dezenas de avisos: um na fila basta, porque o tamanho é lido na hora de atender.

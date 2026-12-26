@@ -1,6 +1,6 @@
 //! As telas locais do app e quem é quem: rótulo da webview, arquivo e endereço que ela pode ter.
 
-/// Uma tela de `src/`. O relatório flutuante e a tela de bloqueio entram em etapas seguintes.
+/// Uma tela de `src/`. A tela de bloqueio entra numa etapa seguinte.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tela {
     /// `rail.html`
@@ -15,11 +15,13 @@ pub enum Tela {
     VoltarAoGrid,
     /// `cards.html` da conta: cartão do modo leve ou coluna do foco.
     Cartao(usize),
+    /// `report.html`: relatório flutuante, a única tela com janela própria. Só existe enquanto está aberto.
+    Relatorio,
 }
 
 impl Tela {
-    /// Na ordem de empilhamento: a última fica por cima.
-    pub const TODAS: [Tela; 9] = [
+    /// As telas da janela principal, na ordem de empilhamento: a última fica por cima.
+    pub const DA_JANELA: [Tela; 9] = [
         Tela::Cartao(0),
         Tela::Cartao(1),
         Tela::Cartao(2),
@@ -30,6 +32,10 @@ impl Tela {
         Tela::Controles,
         Tela::VoltarAoGrid,
     ];
+
+    pub fn todas() -> impl Iterator<Item = Tela> {
+        Tela::DA_JANELA.into_iter().chain([Tela::Relatorio])
+    }
 
     /// Nome da webview. Todos começam com "tela-", o único padrão que `capabilities/telas.json` libera.
     pub fn rotulo(self) -> &'static str {
@@ -43,11 +49,12 @@ impl Tela {
             Tela::Cartao(1) => "tela-cartao-1",
             Tela::Cartao(2) => "tela-cartao-2",
             Tela::Cartao(_) => "tela-cartao-3",
+            Tela::Relatorio => "tela-relatorio",
         }
     }
 
     pub fn de_rotulo(rotulo: &str) -> Option<Tela> {
-        Tela::TODAS.into_iter().find(|t| t.rotulo() == rotulo)
+        Tela::todas().find(|t| t.rotulo() == rotulo)
     }
 
     pub fn arquivo(self) -> &'static str {
@@ -58,6 +65,7 @@ impl Tela {
             Tela::Controles => "toggle.html",
             Tela::VoltarAoGrid => "grid-shortcut.html",
             Tela::Cartao(_) => "cards.html",
+            Tela::Relatorio => "report.html",
         }
     }
 
@@ -75,7 +83,7 @@ mod testes {
 
     #[test]
     fn cada_tela_tem_nome_proprio_e_so_aceita_o_seu_endereco() {
-        for t in Tela::TODAS {
+        for t in Tela::todas() {
             assert_eq!(Tela::de_rotulo(t.rotulo()), Some(t));
             assert!(t.rotulo().starts_with("tela-"));
             assert!(t.endereco_confere(&format!("http://tauri.localhost/{}", t.arquivo())));
@@ -93,11 +101,11 @@ mod testes {
         }
     }
 
-    /// A CI só libera o `.exe` com as conferências de cada webview desta lista (`app/ci/passos.json`).
+    /// A CI só libera o `.exe` com as conferências de cada webview desta lista (`app/ci/passos.json`). O relatório tem passos próprios.
     #[test]
     fn a_ci_confere_todas_as_telas_e_contas() {
         let lista: serde_json::Value = serde_json::from_str(include_str!("../../../app/ci/passos.json")).unwrap();
-        let telas = Tela::TODAS.map(|t| format!("{} ({})", t.rotulo(), t.arquivo()));
+        let telas = Tela::DA_JANELA.map(|t| format!("{} ({})", t.rotulo(), t.arquivo()));
         assert_eq!(lista["telas"], serde_json::json!(telas));
         assert_eq!(crate::nucleo::CONTAS, 4, "conferir.ps1 exige as contas 1 a 4");
     }

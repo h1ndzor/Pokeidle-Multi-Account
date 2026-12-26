@@ -5,7 +5,7 @@ Levantado em 25/12 no commit `3ae68a8` (versão 1.4.0-beta.1). As telas não sã
 
 ## Em linguagem simples
 
-- As telas fazem **131 pedidos** diferentes. Hoje **45** funcionam; os outros **86** respondem "ainda não disponível".
+- As telas fazem **131 pedidos** diferentes. Hoje **48** funcionam; os outros **83** respondem "ainda não disponível".
 - A maior parte das regras já está pronta nos crates. O que falta é a "cola": janelas, rede, disco e página do jogo.
 - Nada que clica, gasta, troca de caça ou entra na Torre existe até aqui.
 
@@ -13,7 +13,7 @@ Levantado em 25/12 no commit `3ae68a8` (versão 1.4.0-beta.1). As telas não sã
 
 | Peça | Hoje (Electron) | Em Rust |
 | --- | --- | --- |
-| Telas | `rail`, `status`, `index`, `toggle`, `grid-shortcut`, `cards` (4), `report`, `unlock` | As mesmas, menos `report` (etapa 2) e `unlock` (etapa 4) |
+| Telas | `rail`, `status`, `index`, `toggle`, `grid-shortcut`, `cards` (4), `report`, `unlock` | As mesmas, menos `unlock` (etapa 4) |
 | Ponte | `preload.js` cria `window.poke` com 4 funções | `rust/app/ponte.js` cria o mesmo `window.poke` |
 | Pedido | `ipcMain.handle('command')`, com conferência de quem pediu | Comando `comando` do Tauri, liberado só para as telas, com a mesma conferência |
 | Estado | `webContents.send('state')` | O Rust entrega o mesmo formato à função registrada em `onState` |
@@ -41,6 +41,7 @@ janela das telas, então a permissão cita as telas pelo nome e nunca a janela. 
 | `log-read`, `log-clear`, `log-open-folder` | Registro de erros | `registro` |
 | `history-read`, `rare-reset` (etapa 2) | Histórico por dia e contadores de raros | `dados`, `regras` (`rare_tracker`) |
 | `recovery-refresh` (etapa 2) | Botão Recarregar do cartão de página ou conexão caída | `ponte` |
+| `report-toggle`, `report-mini`, `report-open` (etapa 2) | Relatório flutuante, normal e em faixa mini | `ponte` (`relatorio`), `util` (`light_mode`) |
 
 Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de uma vez vêm de `preferencias`
 (`guarda`, `gravacao`). A validação campo a campo de `main.js` está em `ponte/src/config.rs`, chamando o crate de cada campo.
@@ -51,7 +52,7 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 
 | Etapa | Pedidos | Pronto | Falta |
 | --- | --- | --- | --- |
-| 2. Ler o jogo (resto) | `report-toggle`, `report-mini`, `report-open`, `history-export`, `recovery-browser` | `dados` (texto do CSV) | Janela do relatório (`report.js`, `mini-report.js`), medida de CPU e memória, diálogo de salvar, abrir o navegador |
+| 2. Ler o jogo (resto) | `history-export`, `recovery-browser` | `dados` (texto do CSV) | Medida de CPU e memória, diálogo de salvar, abrir o navegador |
 | 3. Avisos | `health-options`, `notify-options`, `notify-test`, `quiet-options`, `alert-rules`, `period-options`, `period-test`, `remote-options`, `remote-test`, `remote-discover`, `account-alerts` | `remoto` (`remote_alerts`), `util` (`quiet_hours`), `regras` (`alert_rules`), `dados` (`period_summary`) | Notificação do Windows; envio pela internet; cifrar o token no Windows |
 | 4. App no Windows | `keep-awake`, `tray-mode`, `start-with-windows`, `economy`, `hidden-economy`, `memory-options`, `profile-apply`, `profile-undo`, `backup-export`, `backup-preview`, `backup-apply`, `backup-restart`, `problem-report-copy`, `browsers`, `estrito-sites`, `open-live`, `close-popups`, `schedule-save`, `password-save`, `password-remove`, `password-now`, `password-unlock`, `release-notes-dismiss` | `preferencias` (backup e bloqueio), `util` (perfis, agenda), `updates` (novidades), `suporte`* (relatório) | Bandeja, abrir navegador, janelas de votação, atalhos dentro do jogo e global, diálogos de arquivo, **cálculo da senha** |
 | 5. Extensões | `sniper-import`, `sniper-folder`, `sniper-auto-update`, `sniper-remove`, `sniper-enabled`, `sniper-cockpit`, `sniper-copy`, `hunt-import`, `hunt-folder`, `hunt-auto-update`, `hunt-remove`, `hunt-enabled` | `suporte`* (conferência); instalação já provada no app de teste | Juntar os dois e a cópia de regras |
@@ -65,7 +66,7 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 ## Ordem e motivo
 
 1. **Janela, telas, 4 contas e preferências** (feita).
-2. **Ler o jogo, sem agir** (leitura feita; falta o relatório flutuante, CPU e memória, e exportar). Tudo que vem depois depende dessa leitura. Dá para comparar os números com o app atual.
+2. **Ler o jogo, sem agir** (leitura e relatório flutuante feitos; faltam CPU e memória, exportar e abrir no navegador). Tudo que vem depois depende dessa leitura. Dá para comparar os números com o app atual.
 3. **Avisos.** Usam só leitura e já dão utilidade diária.
 4. **App no Windows.** Fecha o que a pessoa espera de um programa: bandeja, backup, senha.
 5. **Extensões.** O caminho está provado no app de teste.

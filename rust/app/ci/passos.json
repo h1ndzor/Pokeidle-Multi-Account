@@ -21,6 +21,9 @@
       "conta sem proteção aparece numa mensagem na tela",
       "conta sem proteção não abre o jogo",
       "religar a conta 3 traz os dados dela",
+      "relatório flutuante abre com as 4 contas, por cima das outras janelas",
+      "relatório mini é uma faixa sem moldura, com 28 pixels de altura",
+      "fechar o relatório guarda o lugar dele e não fecha o app",
       "mudanças nas telas vão para o arquivo"
     ],
     "reler": [

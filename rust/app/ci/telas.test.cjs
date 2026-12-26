@@ -14,7 +14,8 @@ const raiz = path.join(__dirname, '../../..');
 const ferramentas = process.env.TELAS_FERRAMENTAS;
 const skip = !ferramentas && 'sem Chromium: defina TELAS_FERRAMENTAS';
 const TELAS = { 'tela-trilho': ['rail.html', 208, 900], 'tela-rodape': ['status.html', 1152, 26], 'tela-principal': ['index.html', 1152, 874], 'tela-controles': ['toggle.html', 30, 28],
-  'tela-voltar': ['grid-shortcut.html', 36, 36], 'tela-cartao-0': ['cards.html', 576, 412], 'tela-cartao-1': ['cards.html', 230, 825] };
+  'tela-voltar': ['grid-shortcut.html', 36, 36], 'tela-cartao-0': ['cards.html', 576, 412], 'tela-cartao-1': ['cards.html', 230, 825],
+  'tela-relatorio': ['report.html', 300, 260] };
 const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png' };
 
 let aoResponder; // Quem quiser ver o que o Rust mandou a janela fazer.
@@ -140,9 +141,29 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
     await principal.keyboard.press('Enter');
     await aviso.waitFor({ timeout: 3000 }).catch(() => assert.fail(`${nome} pela busca não mostrou o aviso`));
   }
-  await paginas['tela-trilho'].click('[data-id=report]', { force: true });
-  assert.equal(await faixa(paginas['tela-trilho']).isVisible(), true);
   assert.deepEqual(salvo(), antes);
+
+  // Relatório flutuante: os três botões mandam na mesma janela, e a faixa mini troca o modo.
+  const relatorio = paginas['tela-relatorio'], janelas = [];
+  aoResponder = r => janelas.push(...r.efeitos.filter(e => /Relatorio|MostrarJanela|FocarConta/.test(e)));
+  const fez = async (...esperado) => { await quieto(relatorio); assert.deepEqual(janelas.splice(0), esperado); };
+  await paginas['tela-trilho'].click('[data-id=report]'); await fez('AbrirRelatorio');
+  assert.equal(await paginas['tela-rodape'].getAttribute('#report', 'aria-pressed'), 'true');
+  assert.equal(await principal.getAttribute('#report-toggle', 'aria-pressed'), 'true');
+  assert.equal(await relatorio.locator('.account-row').count(), 4);
+  assert.match(await texto(relatorio, '#report-account-0'), /01 · Ana Çã/);
+  assert.match(await texto(relatorio, '#report-total'), /indisponível/);
+  await foto(relatorio, '11-relatorio');
+  await relatorio.click('#report-account-1'); await fez('MostrarJanela', 'FocarConta(1)');
+  await relatorio.click('#report-mode'); await fez('FecharRelatorio', 'AbrirRelatorio');
+  await relatorio.setViewportSize({ width: 686, height: 28 });
+  assert.equal(await relatorio.locator('.mini-account').count(), 4);
+  await foto(relatorio, '12-relatorio-mini');
+  await relatorio.click('#report-mini-open'); await fez('MostrarJanela');
+  assert.equal(salvo().miniReport, true);
+  await paginas['tela-rodape'].click('#report'); await fez('FecharRelatorio');
+  aoResponder = undefined;
+  await pedir('tela-principal', 'grid');
 
   // Modo leve e foco: os cartões recebem o conteúdo certo.
   await pedir('tela-principal', 'focus', { id: 1 }); await quieto(principal);

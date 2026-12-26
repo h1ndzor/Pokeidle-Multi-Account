@@ -4,19 +4,20 @@ Junta os crates e atende às telas de `src/*.html`. Não abre janela, página ne
 
 | Módulo | O que faz | Origem |
 | --- | --- | --- |
-| `telas` | As 9 telas, o nome de cada webview e o único endereço que cada uma pode ter | conferência de origem do `main.js` |
-| `catalogo` | Os 131 pedidos: 45 funcionam, 86 respondem "ainda não disponível" | `main.js`, `command-guard.js` |
+| `telas` | As 9 telas da janela e o relatório, o nome de cada webview e o único endereço que cada uma pode ter | conferência de origem do `main.js` |
+| `catalogo` | Os 131 pedidos: 48 funcionam, 83 respondem "ainda não disponível" | `main.js`, `command-guard.js` |
 | `nucleo` | Atende os pedidos e guarda o estado | `ipcMain.handle('command')` |
 | `leitura` | Mensagens do jogo e consulta a cada 20 s, por conta. Só lê | a parte de leitura de `createMonitor` (`monitor.js`) |
 | `guardados` | Histórico por dia e contadores de raros no disco | `flushRare`, `history-command.js` |
 | `estado` | O que as telas recebem | `state()`, `publishRail`, `publishCards` |
 | `desenho` | Onde fica cada webview | `layout()` |
+| `relatorio` | Relatório flutuante: lugar da janela e modo mini | `report.js`, `openReport`, `changeMiniReport` |
 | `config` | Padrões e carga campo a campo das preferências | `let config` até `config = loaded` |
 | `preferencias_app`, `disco` | Abrir, preservar, gravar e recriar o arquivo | `save()`, `offerPreferencesReset()` |
 | `navegacao` | O que cada webview pode abrir | app de teste revisado (`9b39f8c`) |
 
 Fixtures: `node tests/gerar-config.cjs` e depois `node tests/gerar-estado.cjs`. Os dois executam trechos reais do `main.js`.
-`node tests/gerar-leitura.cjs` roda o `createMonitor` real com mensagens sintéticas.
+`node tests/gerar-leitura.cjs` roda o `createMonitor` real com mensagens sintéticas, e `node tests/gerar-relatorio.cjs`, o `report.js`.
 
 ## Diferenças conhecidas
 

@@ -5,6 +5,7 @@
 use crate::catalogo::NAO_DISPONIVEL;
 use crate::js::{numero, sim};
 use crate::nucleo::{Conta, Nucleo, CONTAS};
+use crate::relatorio;
 use crate::telas::Tela;
 use lives::kick_watch::{Ajustes, Contexto, KickWatch};
 use lives::lives_runner::LivesRunner;
@@ -106,7 +107,7 @@ impl Nucleo {
             "rail": c["rail"], "sectionRequest": self.pedido_secao.as_ref().map(|p| json!({ "section": p.secao, "serial": p.serie })),
             "about": { "appVersion": versao, "electron": "não usado", "chrome": versao_limpa(&self.motor), "node": "não usado" }, "appVersion": versao,
             "releaseNotes": null, "twitch": TwitchFarm::novo().state().valor(), "livesApp": LivesRunner::novo().state(), "kick": self.kick(),
-            "reportOpen": false, "miniReport": false, "order": self.ordem(), "viewMode": c["viewMode"], "accountCount": self.quantas(), "alerts": false,
+            "reportOpen": self.relatorio.is_some(), "miniReport": c["miniReport"], "order": self.ordem(), "viewMode": c["viewMode"], "accountCount": self.quantas(), "alerts": false,
             "autoRecover": false, "economy": false, "trayMode": false, "startWithWindows": false, "startWithWindowsSupported": false,
             "lightMode": c["lightMode"], "lightPinned": c["lightPinned"], "keepAwake": false, "sniper": self.extensao("sniper"), "hunt": self.extensao("hunt"),
             "ultra": { "total": 0, "on": 0, "saved": 0, "busy": false }, "passe": { "total": 0, "ready": 0, "busy": false },
@@ -179,10 +180,17 @@ impl Nucleo {
                     "objectives": objectives::due_today(&vista), "accounts": contas, "compact": self.compacta() })
             }
             Tela::Rodape => json!({ "appearance": aparencia, "total": null, "count": self.contas.iter().filter(|c| c.aberta).count(),
-                "version": env!("CARGO_PKG_VERSION"), "reportOpen": false }),
+                "version": env!("CARGO_PKG_VERSION"), "reportOpen": self.relatorio.is_some() }),
             Tela::Controles => json!({ "appearance": aparencia, "headerHidden": self.barra_oculta }),
             Tela::VoltarAoGrid => json!({ "appearance": aparencia }),
             Tela::Cartao(i) => self.cartao(i),
+            // `publishReport`: as contas ligadas, na ordem da grade.
+            Tela::Relatorio => {
+                let cartao = |i: usize| light_mode::card_of(&json!({ "id": i, "name": self.config["names"][i], "color": self.config["colors"][i], "state": self.jogo(i) }));
+                let contas: Vec<Value> = self.ordem().into_iter().filter(|&i| self.contas[i].aberta).map(cartao).collect();
+                json!({ "appearance": aparencia, "mini": self.config["miniReport"], "privateAlerts": self.config["privateAlerts"], "accounts": contas,
+                    "totalMb": relatorio::total_mb(&Value::Null) })
+            }
         }
     }
 }

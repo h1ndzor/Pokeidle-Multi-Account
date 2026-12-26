@@ -69,7 +69,13 @@ O programa agora **lê** o jogo a cada 20 segundos. Ele só olha: não clica nem
 3. Em **Atividade**, abra **Histórico de sessões** e **Raros e shinies**. Eles começam do zero neste programa.
 4. Se a conexão de uma conta cair por mais de 1 minuto, um cartão **Sem sinal** entra no lugar do jogo. Ele só recarrega se você clicar em **Recarregar**. Se ele aparecer com o jogo funcionando, me conte.
 
-### 4. Medir a memória
+### 4. Relatório flutuante
+1. Clique em **Relatório**, no trilho da esquerda. Uma janela pequena abre por cima das outras.
+2. Arraste, mude o tamanho, feche no X e abra de novo. Ela volta no mesmo lugar?
+3. Clique em **Modo mini**: ela vira uma faixa fina. O botão no fim da faixa volta ao normal.
+4. Clique numa conta do relatório: o programa aparece com ela ampliada.
+
+### 5. Medir a memória
 1. Deixe as 4 contas no jogo por uns 10 minutos.
 2. Abra o Gerenciador de Tarefas (Ctrl+Shift+Esc) e anote a memória do grupo **PokeIdle Multi em Rust** ou **pokeidle-multi-rust**. Se houver itens **WebView2** separados com esse nome, some.
 3. Feche este programa, abra o PokeIdle Multi com as mesmas contas por uns 10 minutos e anote a memória dele também.
@@ -80,7 +86,7 @@ Os números servem para comparar por alto. Diferença pequena não quer dizer na
 
 Isto **não é defeito**. O lugar aparece apagado ou com o aviso "Ainda não disponível nesta versão em Rust":
 - **Toda automação**: ULTRA, Passe, caça e Torre. O programa não clica, não compra, não vota e não troca de caça.
-- Avisos do Windows e do celular, uso de CPU e memória, relatório flutuante e exportar o histórico.
+- Avisos do Windows e do celular, uso de CPU e memória e exportar o histórico.
 - Extensões, como o Rotom Sniper e a /hunt.
 - Lives, celular, backup, senha, bandeja e atualização automática.
 - Em **Atividade** ainda não aparecem "Voto disponível", o lembrete das 18h, live que começou nem os avisos de estoque. O app atual mostra.

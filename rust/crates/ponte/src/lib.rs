@@ -15,4 +15,5 @@ pub mod nucleo;
 pub mod prazo;
 pub mod processo;
 pub mod preferencias_app;
+pub mod relatorio;
 pub mod telas;

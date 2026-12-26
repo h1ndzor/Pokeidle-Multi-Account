@@ -9,6 +9,7 @@ use crate::js::{conta, numero, sim};
 use crate::leitura::{self, Acontecimento, Leitura};
 use crate::preferencias_app::Preferencias;
 use crate::processo::{self, Queda};
+use crate::relatorio::{self, Lugar};
 use crate::telas::Tela;
 use registro::app_log::{local_stamp, Opcoes, Registro};
 use registro::js::{comprimento, trim, Js};
@@ -28,6 +29,8 @@ const RECENTES: usize = 150;
 const GRAVAR_MS: f64 = 5_000.0;
 /// A queda de um processo auxiliar chega a todas as páginas: o registro recebe uma linha só.
 const AUXILIAR_REPETIDO_MS: f64 = 5_000.0;
+/// Espera depois do último movimento do relatório para gravar o lugar dele.
+const GRAVAR_RELATORIO_MS: f64 = 1_000.0;
 const SEM_RESPONDER: &str = "Página sem responder";
 
 /// O que a janela deve fazer depois de um pedido ou aviso.
@@ -51,6 +54,9 @@ pub enum Efeito {
     /// Trazer a janela para a frente.
     MostrarJanela,
     AbrirPasta(PathBuf),
+    /// Criar a janela do relatório em [`Nucleo::lugar_do_relatorio`].
+    AbrirRelatorio,
+    FecharRelatorio,
 }
 
 /// Relógio e sorteio, para os testes poderem fixá-los.
@@ -122,6 +128,8 @@ pub struct Nucleo {
     visivel: bool,
     /// Último processo auxiliar anotado, e quando.
     ultimo_auxiliar: Option<(Auxiliar, f64)>,
+    /// O relatório flutuante, enquanto está aberto.
+    pub(crate) relatorio: Option<relatorio::Aberto>,
     preferencias: Preferencias,
     registro: Registro<Disco>,
     avisos: Avisos,
@@ -208,6 +216,7 @@ impl Nucleo {
             caidas: Default::default(),
             ultimo_auxiliar: None,
             visivel: true,
+            relatorio: None,
             preferencias: aberta.preferencias,
             registro,
             avisos: Avisos::default(),
@@ -344,6 +353,7 @@ impl Nucleo {
     }
 
     pub fn encerrar(&mut self) {
+        self.guardar_relatorio();
         self.gravar_guardados();
         self.anotar("info", "app", "Fim");
     }
@@ -530,6 +540,9 @@ impl Nucleo {
             self.ultima_gravacao = agora;
             self.gravar_guardados();
         }
+        if self.relatorio.as_ref().and_then(|r| r.gravar_em).is_some_and(|t| agora >= t) {
+            self.guardar_relatorio();
+        }
     }
 
     fn gravar_guardados(&mut self) {
@@ -603,6 +616,101 @@ impl Nucleo {
         self.recentes.truncate(RECENTES);
     }
 
+    // ---- relatório flutuante ----
+
+    /// Onde criar a janela do relatório e se ela é a faixa mini. `areas`: ver [`relatorio::normalizar`].
+    pub fn lugar_do_relatorio(&self, areas: &[[f64; 4]]) -> (Lugar, bool) {
+        let mini = sim(&self.config["miniReport"]);
+        (relatorio::normalizar(&self.config["reportBounds"], areas, mini, self.ordem().len()), mini)
+    }
+
+    /// A janela do relatório abriu, mudou de lugar ou de tamanho.
+    pub fn relatorio_movido(&mut self, agora_em: Lugar, areas: &[[f64; 4]]) {
+        let (mini, contas, mono) = (sim(&self.config["miniReport"]), self.ordem().len(), self.mundo.mono());
+        if let Some(r) = &mut self.relatorio {
+            // Sem a marca do modo: vale a posição e, no relatório normal, também o tamanho.
+            r.lugar = Some(relatorio::normalizar(&agora_em.salvo(false), areas, mini, contas));
+            r.gravar_em = Some(mono + GRAVAR_RELATORIO_MS);
+        }
+    }
+
+    /// A janela não pôde ser criada: a tela volta a dizer que o relatório está fechado.
+    pub fn relatorio_nao_abriu(&mut self, motivo: &str) {
+        self.relatorio = None;
+        self.anotar("erro", "janela", &format!("O relatório flutuante não abriu ({motivo})"));
+        self.pedir(Efeito::Publicar);
+    }
+
+    pub fn relatorio_aberto(&self) -> bool {
+        self.relatorio.is_some()
+    }
+
+    /// Falha ao gravar o lugar não impede fechar.
+    fn guardar_relatorio(&mut self) {
+        let mini = sim(&self.config["miniReport"]);
+        let Some(r) = &mut self.relatorio else { return };
+        r.gravar_em = None;
+        let Some(novo) = r.lugar.map(|l| l.salvo(mini)) else { return };
+        if self.config["reportBounds"] != novo {
+            let _ = self.mudar(|c| c["reportBounds"] = novo);
+        }
+    }
+
+    fn abrir_relatorio(&mut self) {
+        self.relatorio = Some(relatorio::Aberto::default());
+        self.pedir(Efeito::AbrirRelatorio);
+        self.pedir(Efeito::Publicar);
+    }
+
+    /// Pelo botão das telas ou pelo X da janela.
+    pub fn fechar_relatorio(&mut self) {
+        if self.relatorio.is_some() {
+            self.guardar_relatorio();
+            self.relatorio = None;
+            self.pedir(Efeito::FecharRelatorio);
+            self.pedir(Efeito::Publicar);
+        }
+    }
+
+    fn alternar_relatorio(&mut self) {
+        if self.relatorio.is_some() { self.fechar_relatorio() } else { self.abrir_relatorio() }
+    }
+
+    /// `changeMiniReport`: a faixa não tem moldura, então a troca de modo cria outra janela. Também abre o relatório fechado.
+    fn mudar_relatorio_mini(&mut self, mini: bool) -> Result<(), String> {
+        let antes = sim(&self.config["miniReport"]);
+        if antes != mini {
+            let lugar = self.relatorio.as_ref().and_then(|r| r.lugar).map(|l| l.salvo(antes));
+            self.mudar(|c| {
+                c["miniReport"] = mini.into();
+                if let Some(l) = lugar {
+                    c["reportBounds"] = l;
+                }
+            })?;
+            if self.relatorio.is_some() {
+                self.pedir(Efeito::FecharRelatorio);
+            }
+        } else if self.relatorio.is_some() {
+            return Ok(());
+        }
+        self.abrir_relatorio();
+        Ok(())
+    }
+
+    fn do_relatorio(&mut self, nome: &str, valor: Option<&Value>) -> Result<Value, String> {
+        match nome {
+            _ if self.relatorio.is_none() => return invalido(INVALIDO),
+            "report-open" if valor.is_none() => {
+                self.pedir(Efeito::MostrarJanela);
+                self.pedir(Efeito::Publicar);
+            }
+            "report-mini" if command_guard::allowed("ui", &nome.into(), valor, false) => self.mudar_relatorio_mini(valor.is_some_and(sim))?,
+            "report-focus" => self.mostrar_conta(self.no_ar(valor).ok_or(INVALIDO)?),
+            _ => return invalido(INVALIDO),
+        }
+        Ok(Value::Null)
+    }
+
     // ---- pedidos das telas ----
 
     pub(crate) fn quantas(&self) -> usize {
@@ -643,6 +751,11 @@ impl Nucleo {
                 Ok(json!({ "selected": self.selecionada }))
             }
             Tela::Cartao(i) => self.do_cartao(i, nome, valor),
+            Tela::Rodape if command_guard::allowed("status", &nome.into(), valor, false) => {
+                self.alternar_relatorio();
+                Ok(Value::Null)
+            }
+            Tela::Relatorio => self.do_relatorio(nome, valor),
             Tela::Rodape | Tela::VoltarAoGrid => invalido(INVALIDO),
         }
     }
@@ -711,6 +824,7 @@ impl Nucleo {
                 None => return invalido("Conta indisponível"),
             },
             "rail-collapse" => self.recolher("rail", valor)?,
+            "report-toggle" => self.alternar_relatorio(),
             "close-panels" => {
                 self.fechar_paineis();
                 self.mudou_a_tela();
@@ -870,6 +984,18 @@ impl Nucleo {
                 }
                 let sorteio = self.mundo.sorteio(6);
                 self.guardados.zerar_raros(&sorteio)?;
+            }
+            "report-toggle" => {
+                if valor.is_some() {
+                    return invalido(INVALIDO);
+                }
+                self.alternar_relatorio();
+            }
+            "report-mini" => {
+                if !permitido("ui") {
+                    return invalido(INVALIDO);
+                }
+                self.mudar_relatorio_mini(sim(v))?;
             }
             // A captura só importa para o atalho global, que ainda não existe.
             "shortcut-capture" => return if permitido("ui") { Ok(Value::Null) } else { invalido("Valor inválido.") },

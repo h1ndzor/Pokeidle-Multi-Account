@@ -1,7 +1,7 @@
 //! Conferência automática da CI: `pokeidle-multi-rust.exe --autoteste <saida> gravar` e depois `… reler`.
 //! NUNCA abre o jogo nem um site de login. As contas usam o endereço e as travas de verdade, mas toda resposta é uma
 //! página sintética (navegador::responder_com_pagina_sintetica) e o navegador fica sem resolver nenhum nome de site.
-use crate::app::{fechar, Contexto, Vista};
+use crate::app::{fechar, Contexto, Relatorio, Vista};
 use crate::{navegador, sistema};
 use ponte::catalogo::NAO_DISPONIVEL;
 use ponte::nucleo::CONTAS;
@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tauri::Webview;
+use tauri::{Manager, Webview};
 
 /// Segunda barreira: mesmo que a página sintética falhe, nenhum site de verdade abre.
 pub const SEM_INTERNET: &str = "--host-resolver-rules=\"MAP * ~NOTFOUND\"";
@@ -162,6 +162,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       Tela::Controles => "document.querySelector('#toggle').getAttribute('aria-expanded') === 'true'",
       Tela::VoltarAoGrid => "document.querySelector('#back-grid') !== null",
       Tela::Cartao(_) => "typeof PokeCards === 'object'",
+      Tela::Relatorio => "false", // Tem janela própria: ver o passo 11.
     };
     let js = format!("document.readyState === 'complete' && document.documentElement.dataset.palette !== undefined && ({pronto})");
     passo(format!("{} ({}): carrega e recebe o estado", t.rotulo(), t.arquivo()), ate(v, &js));
@@ -305,7 +306,36 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     let r = avaliar(principal, "poke.command('enabled', { id: 2, enabled: true }).then(() => true)").and_then(|_| ate(&ctx.contas[2], "document.body?.dataset.sintetica === 'sim'"));
     passo("religar a conta 3 traz os dados dela".into(), r.and_then(|_| so_o_dela(&ctx.contas[2], &valor(2))));
 
-    // 11. Preferências para a segunda abertura.
+    // 11. Relatório flutuante: abre pelo trilho, troca de modo e fecha pelo X sem fechar o app.
+    let relatorio = |mini: bool| -> Result<Arc<Relatorio>, String> {
+      let mut achado = None;
+      let modo = if mini { "mini" } else { "" };
+      esperar(|| {
+        achado = ctx.relatorio().filter(|r| avaliar(&r.vista, "document.readyState + document.body.className") == Ok(format!("complete{modo}").into()));
+        achado.is_some()
+      });
+      achado.ok_or_else(|| "o relatório não apareceu neste modo".into())
+    };
+    let r = clicar(trilho, "button[data-id=report]").and_then(|_| relatorio(false)).and_then(|r| {
+      ate(&r.vista, "document.querySelectorAll('#report-accounts .account-row').length === 4 && window.__pokeErros.length === 0")?;
+      let (visivel, por_cima) = (r.janela.is_visible().unwrap_or(false), r.janela.is_always_on_top().unwrap_or(false));
+      exigir(visivel && por_cima, format!("visível={visivel} por cima={por_cima}"))
+    });
+    passo("relatório flutuante abre com as 4 contas, por cima das outras janelas".into(), r);
+    let r = relatorio(false).and_then(|r| clicar(&r.vista, "#report-mode")).and_then(|_| relatorio(true)).and_then(|r| {
+      ate(&r.vista, "document.querySelectorAll('.mini-account').length === 4 && innerHeight === 28 && window.__pokeErros.length === 0")?;
+      let (moldura, tamanho) = (r.janela.is_decorated().unwrap_or(true), r.janela.outer_size().map(|t| t.to_logical::<f64>(r.janela.scale_factor().unwrap_or(1.0))));
+      exigir(!moldura && tamanho.as_ref().is_ok_and(|t| (t.height - 28.0).abs() < 1.0), format!("moldura={moldura} {tamanho:?}"))
+    });
+    passo("relatório mini é uma faixa sem moldura, com 28 pixels de altura".into(), r);
+    let r = relatorio(true).and_then(|r| r.janela.close().map_err(|e| e.to_string())).and_then(|_| {
+      let fechou = esperar(|| ctx.relatorio().is_none() && ctx.app.get_window("relatorio").is_none());
+      let (p, aberta) = (preferencias(), ctx.janela.is_visible().unwrap_or(false));
+      exigir(fechou && aberta && p["miniReport"] == true && p["reportBounds"]["mini"] == true, format!("fechou={fechou} app aberto={aberta} {}", p["reportBounds"]))
+    });
+    passo("fechar o relatório guarda o lugar dele e não fecha o app".into(), r);
+
+    // 12. Preferências para a segunda abertura.
     for (i, nome) in NOMES.iter().enumerate() {
       let _ = avaliar(principal, &format!("poke.command('identity', {}).then(() => true)", json!({ "id": i, "name": nome, "color": "#abcdef" })));
     }

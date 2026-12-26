@@ -90,7 +90,7 @@ impl Nucleo {
         }
         let fixa = |x, y, largura, altura| Some(Area { x, y, largura, altura });
         let cabe = largura > 36.0 && altura > 36.0;
-        for t in Tela::TODAS {
+        for t in Tela::DA_JANELA {
             let onde = match t {
                 Tela::Cartao(i) => cartoes[i],
                 Tela::Trilho => area(&q["rail"]),

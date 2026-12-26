@@ -34,7 +34,7 @@
   }
 
   // Botões sempre à vista de coisas que ainda não existem: clicar explica, em vez de não fazer nada.
-  const BOTOES = '#ultra, #passe, #report, [data-id="report"], #issue #external, #history-export';
+  const BOTOES = '#ultra, #passe, #issue #external, #history-export';
   function marcarBotoes() {
     for (const b of document.querySelectorAll(BOTOES)) {
       if (!b.dataset.semRust) {
@@ -47,14 +47,14 @@
       }
       b.setAttribute('aria-disabled', 'true');
       b.title = NAO;
-      b.setAttribute('aria-label', (b.textContent.trim() || 'Relatório') + ': ' + NAO);
+      b.setAttribute('aria-label', b.textContent.trim() + ': ' + NAO);
       b.style.opacity = '.5';
     }
   }
 
   // Painel → aviso e o que fica parado. Sem lista, o painel inteiro fica parado.
   const PAINEIS = {
-    'summary-panel': ['Ainda não disponível em Rust: uso de CPU e memória e Relatório flutuante.', ['#report-toggle', '#home-monitor < section']],
+    'summary-panel': ['Ainda não disponível em Rust: uso de CPU e memória.', ['#home-monitor < section']],
     'objectives-panel': ['Os seus objetivos funcionam. O voto é lido do jogo; Passe e Torre automáticos ainda não estão disponíveis em Rust.', []],
     'identity-panel': ['Ainda não disponível em Rust: voltar à última hunt, agenda e atalhos de teclado dentro da página do jogo.', ['#auto-hunt-accounts < .card', '#schedule-list < .card']],
     'account-panel': ['Funcionam: nome, cor, lugar, ligar, som, modo leve e estoque. O resto ainda não está disponível em Rust.',

@@ -76,7 +76,7 @@ fn main() {
             !matches!(e, Efeito::Consultar { .. })
         });
         let efeitos: Vec<String> = efeitos.iter().map(|e| format!("{e:?}")).collect();
-        let telas: serde_json::Map<String, Value> = Tela::TODAS.into_iter().map(|t| (t.rotulo().to_string(), n.publicacao(t))).collect();
+        let telas: serde_json::Map<String, Value> = Tela::todas().map(|t| (t.rotulo().to_string(), n.publicacao(t))).collect();
         responder(match r {
             Ok(v) => json!({ "ok": v, "efeitos": efeitos, "telas": telas }),
             Err(e) => json!({ "erro": e, "efeitos": efeitos, "telas": telas }),
