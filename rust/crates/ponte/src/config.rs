@@ -12,8 +12,8 @@ use remoto::remote_alerts::{CHANNELS, DEFAULT_TYPES};
 use serde_json::{json, Map, Value};
 use util::{appearance, hidden_economy, light_mode, performance_profiles, quiet_hours, schedule, setup, shortcuts, ui_layout, update_channel};
 
-const MEMORY_LIMITS: [f64; 5] = [400.0, 500.0, 600.0, 800.0, 1000.0];
-const MEMORY_HOURS: [f64; 9] = [0.0, 0.5, 1.0, 2.0, 4.0, 6.0, 8.0, 12.0, 24.0];
+pub const MEMORY_LIMITS: [f64; 5] = [400.0, 500.0, 600.0, 800.0, 1000.0];
+pub const MEMORY_HOURS: [f64; 9] = [0.0, 0.5, 1.0, 2.0, 4.0, 6.0, 8.0, 12.0, 24.0];
 /// `ENTRY_HOUR` e `REMIND_HOUR` de `src/torre-auto.js`.
 const HORA_ENTRADA: i64 = 18;
 const HORA_LEMBRETE: i64 = 16;

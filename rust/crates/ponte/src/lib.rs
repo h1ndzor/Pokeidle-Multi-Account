@@ -23,3 +23,6 @@ pub mod relatorio;
 pub mod telas;
 pub mod uso;
 pub mod vaga;
+
+/// Funções puras de `src/autostart.js` (o Windows fica em `rust/app`).
+pub use util::autostart;

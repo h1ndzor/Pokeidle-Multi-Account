@@ -145,6 +145,9 @@ fn cpu_sem_dado_desde_o_comeco_e_diferente_da_primeira_leitura() {
 #[test]
 fn so_mede_a_cada_3_segundos_e_com_alguem_podendo_ver() {
     let mut a = App::novo();
+    // Sem a recarga por memória: com ela ligada, a memória continua sendo lida com a janela escondida.
+    a.n.comando(Tela::Principal, "memory-options", Some(&json!({ "enabled": false, "limitMb": 500, "hours": 0 }))).unwrap();
+    a.n.tomar_efeitos();
     assert_eq!((a.passar(0), a.passar(2_999), a.passar(1), a.passar(1_000)), (1, 0, 1, 0));
     let mede = |a: &mut App| a.passar(3_000) == 1;
     a.medir(&[p(1, 0.0, 40)], [None; 4]);

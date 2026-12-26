@@ -166,8 +166,12 @@ fn automacao_ligada_no_arquivo_aparece_desligada_e_nao_se_perde() {
             assert_eq!(a.pointer(campo), Some(&json!(false)), "{campo}");
         }
     }
-    for campo in ["/economy", "/keepAwake", "/trayMode", "/startWithWindows", "/hiddenEconomy", "/notify/kick", "/notify/sniper", "/remote/hasSecret", "/remote/types/kick", "/remote/types/torre-dia", "/kick/enabled", "/twitch/enabled", "/livesApp/enabled", "/memory/enabled", "/schedules/0/enabled", "/mobileAccess/available"] {
+    for campo in ["/notify/kick", "/notify/sniper", "/remote/hasSecret", "/remote/types/kick", "/remote/types/torre-dia", "/kick/enabled", "/twitch/enabled", "/livesApp/enabled", "/schedules/0/enabled", "/mobileAccess/available"] {
         assert_eq!(e.pointer(campo), Some(&json!(false)), "{campo}");
+    }
+    // As opções do app já valem: o que está no arquivo aparece na tela.
+    for campo in ["/economy", "/keepAwake", "/trayMode", "/startWithWindows", "/hiddenEconomy", "/memory/enabled"] {
+        assert_eq!(e.pointer(campo), Some(&json!(true)), "{campo}");
     }
     // Os avisos já existem: valem como estão no arquivo. O segredo de outro Windows não abre aqui, e a tela pede outro.
     for campo in ["/autoRecover", "/alerts", "/privateAlerts", "/quietHours/enabled", "/notify/shiny", "/accounts/0/alerts/windows", "/accounts/0/alerts/remote", "/remote/types/shiny"] {

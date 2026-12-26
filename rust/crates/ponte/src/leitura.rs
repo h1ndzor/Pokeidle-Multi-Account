@@ -281,6 +281,11 @@ impl Leitura {
         self.no_jogo
     }
 
+    /// `game(id).safeToReload()` de `src/monitor.js`: a página pode ser recarregada sem atrapalhar a caça.
+    pub fn seguro_para_recarregar(&self) -> bool {
+        self.jogo.safe_to_reload()
+    }
+
     /// O que as regras de aviso da pessoa olham depois de uma consulta: as taxas, ou que não há leitura do jogo.
     pub fn para_as_regras(&self) -> Value {
         let mut dados = if self.no_jogo { self.jogo.summary() } else { json!({}) };

@@ -256,7 +256,7 @@ impl Nucleo {
     }
 
     /// `remember`: guarda na Atividade e manda para o celular. Devolve se ficou em silêncio.
-    fn lembrar(&mut self, conta: Option<usize>, tipo: &str, texto: &str, titulo_fixo: bool) -> bool {
+    pub(crate) fn lembrar(&mut self, conta: Option<usize>, tipo: &str, texto: &str, titulo_fixo: bool) -> bool {
         let silenciado = self.segura(conta, tipo);
         self.guardar_aviso(conta, tipo, texto, silenciado);
         if !silenciado {
