@@ -36,13 +36,11 @@ impl Preferencias {
         let lido = std::fs::read(p.caminho());
         let motivo = lido.as_ref().err().map(codigo);
         let abertura = start_read(lido.as_deref().map_err(|_| motivo.as_deref()));
-        let salvo = abertura.saved.as_ref().map(para_valor);
-        let mut config = match &salvo {
-            Some(salvo) => config::montar(salvo, agora),
+        let mut config = match &abertura.saved {
+            Some(salvo) => config::montar(&para_valor(salvo), agora),
             None => config::padrao(abertura.exists),
         };
-        // Recarga por memória: desligada de fábrica no app em Rust, a não ser que o arquivo já diga `true`.
-        config::aplicar_padrao_de_seguranca(&mut config, salvo.as_ref());
+        config::desligar_recarga_por_memoria(&mut config);
         let aviso = (abertura.decisao.outcome == "suspended").then(|| {
             p.guarda.suspend(abertura.decisao.reason);
             let mut texto = match &motivo {
@@ -68,10 +66,17 @@ impl Preferencias {
         self.guarda.suspended()
     }
 
-    pub fn salvar(&mut self, config: &Value, sorteio: &str) -> Result<(), String> {
-        if !self.guarda.can_save() {
-            return Err("As preferências não puderam ser lidas na abertura; as gravações automáticas estão suspensas e nada foi gravado.".into());
+    /// Quem muda algo fora do arquivo (como o registro do Windows) confere aqui ANTES de mudar.
+    pub fn pode_salvar(&self) -> Result<(), String> {
+        if self.guarda.can_save() {
+            Ok(())
+        } else {
+            Err("As preferências não puderam ser lidas na abertura; as gravações automáticas estão suspensas e nada foi gravado.".into())
         }
+    }
+
+    pub fn salvar(&mut self, config: &Value, sorteio: &str) -> Result<(), String> {
+        self.pode_salvar()?;
         self.gravar(config, sorteio).map_err(|e| format!("Não foi possível salvar as preferências ({e})."))
     }
 
@@ -111,7 +116,7 @@ impl Preferencias {
         let cru = std::fs::read(&caminho).map_err(|e| codigo(&e))?;
         let copia = self.copiar(&cru)?;
         let mut novo = config::padrao(false);
-        config::aplicar_padrao_de_seguranca(&mut novo, None);
+        config::desligar_recarga_por_memoria(&mut novo);
         let r = match std::fs::read(&copia) {
             Ok(c) if c == cru => self.gravar(&novo, sorteio),
             _ => Err("a cópia não confere com o original".into()),

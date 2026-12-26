@@ -1,8 +1,8 @@
 # PokeIdle Multi em Rust (etapas 1 a 3 e o começo da 4)
 
 Janela com as telas atuais, 4 contas do jogo separadas, preferências, leitura do jogo, avisos e as primeiras opções do Windows (manter acordado,
-bandeja, início com o Windows, modo econômico, ocultar jogos e recarga por memória). **Não tem automação.** O que falta aparece como
-"Ainda não disponível nesta versão em Rust"; a ordem das próximas etapas está em `../montagem-plano.md`. As seis opções novas foram provadas no
+bandeja, início com o Windows, modo econômico e ocultar jogos). **Não tem automação.** O que falta aparece como
+"Ainda não disponível nesta versão em Rust"; a ordem das próximas etapas está em `../montagem-plano.md`. As cinco opções novas foram provadas no
 núcleo (Linux); ainda não rodaram no Windows.
 
 | Arquivo | O que faz |

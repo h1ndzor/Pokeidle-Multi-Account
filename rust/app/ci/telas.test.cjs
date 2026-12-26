@@ -127,6 +127,30 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   assert.deepEqual(semAviso, ['summary-panel', 'about-panel']);
   assert.deepEqual(clicaveis, []);
 
+  // Desempenho: as opções do Windows funcionam. Quando ele recusa uma, a caixa desmarca e a tela diz por quê.
+  await pedir('tela-trilho', 'open-section', 'settings'); await quieto(principal);
+  await principal.click('[data-panel="performance"]');
+  const parado = id => principal.evaluate(id => Boolean(document.getElementById(id).closest('[inert]')), id);
+  for (const id of ['tray-mode', 'keep-awake', 'economy', 'hidden-economy', 'start-with-windows']) assert.equal(await parado(id), false, id);
+  for (const id of ['memory-enabled', 'memory-limit', 'memory-hours']) assert.equal(await parado(id), true, id);
+  assert.equal(await principal.isChecked('#memory-enabled'), false);
+  assert.match(await texto(principal, '#performance [data-sem-rust]'), /"Liberar memória recarregando a conta" ainda não existe em Rust/);
+  for (const [id, campo, motivo] of [['tray-mode', 'trayMode', /ícone da bandeja \(sem espaço\)/], ['keep-awake', 'keepAwake', /impedir a suspensão do Windows \(sem espaço\)/]]) {
+    const clicar = async () => { await principal.locator('#' + id).evaluate(e => e.click()); await quieto(principal); };
+    await mandar({ recusar: 'sem espaço' });
+    await clicar();
+    assert.equal(await principal.isChecked('#' + id), false, id + ': a caixa não pode ficar marcada');
+    assert.match(await texto(principal, '#message'), motivo);
+    assert.equal(salvo()[campo], false);
+    await mandar({ recusar: null });
+    await clicar();
+    assert.equal(await principal.isChecked('#' + id), true, id);
+    assert.deepEqual([await texto(principal, '#message'), salvo()[campo]], ['', true]);
+    await clicar();
+    assert.equal(salvo()[campo], false);
+  }
+  await foto(principal, '04-desempenho');
+
   // Avisos do Windows: opções, regras, silêncio e privacidade chegam ao arquivo; o teste espera a resposta do Windows.
   await pedir('tela-trilho', 'open-section', 'settings'); await principal.click('[data-panel="health-panel"]');
   assert.equal(await principal.locator('#notify-options input:enabled').count(), 0, 'com os avisos desligados, os tipos não mudam');

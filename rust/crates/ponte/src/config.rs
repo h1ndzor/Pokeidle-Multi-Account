@@ -12,8 +12,8 @@ use remoto::remote_alerts::{CHANNELS, DEFAULT_TYPES};
 use serde_json::{json, Map, Value};
 use util::{appearance, hidden_economy, light_mode, performance_profiles, quiet_hours, schedule, setup, shortcuts, ui_layout, update_channel};
 
-pub const MEMORY_LIMITS: [f64; 5] = [400.0, 500.0, 600.0, 800.0, 1000.0];
-pub const MEMORY_HOURS: [f64; 9] = [0.0, 0.5, 1.0, 2.0, 4.0, 6.0, 8.0, 12.0, 24.0];
+const MEMORY_LIMITS: [f64; 5] = [400.0, 500.0, 600.0, 800.0, 1000.0];
+const MEMORY_HOURS: [f64; 9] = [0.0, 0.5, 1.0, 2.0, 4.0, 6.0, 8.0, 12.0, 24.0];
 /// `ENTRY_HOUR` e `REMIND_HOUR` de `src/torre-auto.js`.
 const HORA_ENTRADA: i64 = 18;
 const HORA_LEMBRETE: i64 = 16;
@@ -60,17 +60,12 @@ pub fn padrao(existe: bool) -> Value {
     })
 }
 
-/// O app em Rust entrega a recarga por memória **desligada de fábrica**. `padrao` e `montar` acima mantêm a paridade
-/// com o app atual (conferida por fixture); esta regra, aplicada só ao abrir as preferências do app em Rust, desliga a
-/// recarga quando o arquivo não diz explicitamente `true`. Um arquivo salvo com `"enabled": true` continua ligado.
-pub fn aplicar_padrao_de_seguranca(c: &mut Value, salvo: Option<&Value>) {
-    let pedida = salvo
-        .and_then(|s| s.get("memory"))
-        .and_then(|m| m.get("enabled"))
-        .is_some_and(|v| *v == Value::Bool(true));
-    if !pedida {
-        c["memory"]["enabled"] = false.into();
-    }
+/// A recarga automática por memória ainda não existe no app em Rust, então a opção abre sempre desligada. `padrao` e
+/// `montar` mantêm a paridade com o app atual (conferida por fixture), em que ela vem ligada: as versões anteriores deste
+/// app gravavam esse `true` sem ninguém ter escolhido, e ele não pode ligar a recarga sozinho quando ela existir. Os
+/// limites do arquivo ficam.
+pub fn desligar_recarga_por_memoria(c: &mut Value) {
+    c["memory"]["enabled"] = false.into();
     // O perfil ativo acompanha a mudança: sem a recarga ligada, "Equilibrado" deixa de bater.
     c["performanceProfile"] = perfil_ativo(c);
 }

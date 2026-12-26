@@ -256,7 +256,7 @@ impl Nucleo {
     }
 
     /// `remember`: guarda na Atividade e manda para o celular. Devolve se ficou em silêncio.
-    pub(crate) fn lembrar(&mut self, conta: Option<usize>, tipo: &str, texto: &str, titulo_fixo: bool) -> bool {
+    fn lembrar(&mut self, conta: Option<usize>, tipo: &str, texto: &str, titulo_fixo: bool) -> bool {
         let silenciado = self.segura(conta, tipo);
         self.guardar_aviso(conta, tipo, texto, silenciado);
         if !silenciado {
@@ -276,7 +276,7 @@ impl Nucleo {
     }
 
     /// `push`: Atividade e notificação, até 4 linhas por conta a cada 4 s.
-    pub(crate) fn avisar(&mut self, conta: Option<usize>, tipo: &str, texto: &str) {
+    fn avisar(&mut self, conta: Option<usize>, tipo: &str, texto: &str) {
         if self.lembrar(conta, tipo, texto, false) || !self.notifica(tipo) {
             return;
         }
@@ -535,10 +535,9 @@ impl Nucleo {
             }
         }
         if ctx.recarregar {
-            self.contas[i].recarga = None;
             self.contas[i].aviso.clear();
             self.contas[i].situacao = "Recarregando…".into();
-            self.pedir(Efeito::Recarregar { conta: i, sem_cache: false, por_memoria: false });
+            self.pedir(Efeito::Recarregar { conta: i, sem_cache: false });
         }
         self.pedir(Efeito::Publicar);
     }

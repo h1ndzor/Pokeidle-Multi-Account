@@ -77,6 +77,8 @@ pub enum Pedido {
   MostrarJanela,
   /// O Windows não deixou esconder a janela na bandeja: só registrar, sem mudar a visibilidade.
   JanelaNaoEscondeu(String),
+  /// O pedido de esconder a janela foi aceito, o que ainda não prova que ela saiu de vista.
+  ConferirEscondida,
 }
 
 /// Uma conta ou uma tela, com a regra do que pode abrir e o que já foi mandado para ela.
@@ -279,14 +281,9 @@ impl Contexto {
           self.contas[i].regra(Politica::Vazia);
           let _ = self.contas[i].navegar("about:blank");
         }
-        Efeito::Recarregar { conta, sem_cache, por_memoria } => {
-          let r = self.recarregar(conta, sem_cache);
-          let mut n = self.nucleo();
-          match (por_memoria, r) {
-            (true, Ok(())) => n.recarga_de_memoria_confirmada(conta),
-            (true, Err(e)) => n.recarga_de_memoria_falhou(conta, &e),
-            (false, Err(e)) => n.recarga_falhou(conta, &e),
-            (false, Ok(())) => {}
+        Efeito::Recarregar { conta, sem_cache } => {
+          if let Err(e) = self.recarregar(conta, sem_cache) {
+            self.nucleo().recarga_falhou(conta, &e);
           }
         }
         Efeito::Som { conta, mudo } => self.anotar_falha("som", navegador::definir_som(&self.contas[conta].webview, mudo)),
@@ -617,6 +614,7 @@ impl Contexto {
           return self.aplicar();
         }
         self.aplicar();
+        let r = self.nucleo().resposta_depois_dos_efeitos(r);
         let _ = resposta.send(r);
       }
       Pedido::Escolheu(escolha, resposta) => {
@@ -705,6 +703,15 @@ impl Contexto {
       Pedido::MostrarJanela => {
         if self.mostrar() {
           self.mudar_visibilidade(true);
+        }
+        self.aplicar();
+      }
+      Pedido::ConferirEscondida => {
+        // Na dúvida, a janela conta como à vista: esconder os jogos numa janela aberta é pior que não economizar.
+        if matches!(self.janela.is_visible(), Ok(false)) {
+          self.mudar_visibilidade(false);
+        } else {
+          self.nucleo().janela_nao_escondeu("ela ainda aparece");
         }
         self.aplicar();
       }
@@ -1064,7 +1071,7 @@ pub fn rodar() {
           // "Fechar = esconder na bandeja": as contas continuam caçando. Sair de verdade é pelo ícone.
           if ctx.bandeja_ativa.load(Ordering::SeqCst) {
             match ctx.janela.hide() {
-              Ok(()) => ctx.avisar(Pedido::Visibilidade(false)),
+              Ok(()) => ctx.avisar(Pedido::ConferirEscondida),
               // A janela continua à vista: nada de avisar o núcleo que ela saiu de vista.
               Err(e) => ctx.avisar(Pedido::JanelaNaoEscondeu(e.to_string())),
             }

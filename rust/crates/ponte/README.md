@@ -5,7 +5,7 @@ Junta os crates e atende às telas de `src/*.html`. Não abre janela, página ne
 | Módulo | O que faz | Origem |
 | --- | --- | --- |
 | `telas` | As 9 telas da janela e o relatório, o nome de cada webview e o único endereço que cada uma pode ter | conferência de origem do `main.js` |
-| `catalogo` | Os 131 pedidos: 67 funcionam, 64 respondem "ainda não disponível" | `main.js`, `command-guard.js` |
+| `catalogo` | Os 131 pedidos: 66 funcionam, 65 respondem "ainda não disponível" | `main.js`, `command-guard.js` |
 | `nucleo` | Atende os pedidos e guarda o estado | `ipcMain.handle('command')` |
 | `leitura` | Mensagens do jogo e consulta a cada 20 s, por conta. Só lê | a parte de leitura de `createMonitor` (`monitor.js`) |
 | `guardados` | Histórico por dia e contadores de raros no disco | `flushRare`, `history-command.js` |
@@ -33,12 +33,11 @@ Fixtures: `node tests/gerar-config.cjs` e depois `node tests/gerar-estado.cjs`. 
 - Um voto só é anotado se o jogo estava na tela antes e depois. No JavaScript, sair para o login também conta como voto.
 - A consulta não roda em páginas de login nem enquanto outra página abre, e o texto que roda confere o endereço de novo
   dentro da própria página, antes de ler ou escutar algo (`CONSULTA`; o `PROBE` vai dentro dela sem mudança). Só a conexão de `pokeidle.io` é lida.
-- A memória é lida junto com a CPU, a cada 3 s com a janela à vista e a cada minuto com ela minimizada ou escondida quando
-  a recarga por memória está ligada; o JavaScript a renova a cada 20 s. Nos dois, a CPU é a parte da máquina
+- A memória é lida junto com a CPU, a cada 3 s; o JavaScript a renova a cada 20 s. Nos dois, a CPU é a parte da máquina
   inteira (medido no Electron 44: um núcleo ocupado em 4 dá 25%), embora o painel Desempenho diga "100% equivale a um núcleo".
-- A recarga por memória vem desligada de fábrica e só age com leitura atual e válida, na caça, no Centro ou em casa; o
-  sucesso só é anunciado depois de o app confirmar a recarga, e três minutos depois o app confere e avisa uma vez se a
-  conta não voltou à caça.
+- A recarga automática por memória não existe: `memory-options` é recusado e a opção abre sempre desligada, mesmo que o
+  arquivo diga "ligada". O que falta para ela existir está em `rust/montagem-plano.md`.
+- Quando o Windows recusa a bandeja ou o "manter acordado", a tela recebe o motivo como erro; o JavaScript responde sucesso.
 - O modo econômico é gravado na hora, mas os argumentos do WebView2 só valem na abertura; no JavaScript vale na hora.
 - "Abrir no navegador" usa sempre o navegador padrão; a escolha por conta (`browsers`) é da etapa 4 e a tela mostra "padrão".
   Um endereço salvo com espaços, aspas ou acentos vira o oficial antes de sair do app.

@@ -2,6 +2,7 @@
 //! (ver rust/app/ci/telas.test.cjs): lê `{tela, nome, valor?}` e responde `{ok|erro, efeitos, telas}`.
 //! `{medida: {todos: [[pid, cpuMs, MB]], contas: [pid]}}` faz o papel dos contadores do Windows (`null` = não informou).
 //! `{conta, rede: [metodo, dados]}` e `{conta, consulta}` fazem o papel da página do jogo; `{passar}` adianta o relógio.
+//! `{recusar: "motivo"}` faz o Windows recusar a bandeja e o "manter acordado" daí em diante (`null` = volta a aceitar).
 //! A primeira linha traz o texto que o app roda na página (`consulta`), para sonda.test.cjs rodá-lo.
 use ponte::catalogo::NAO_DISPONIVEL;
 use ponte::celular::RespostaLeitura;
@@ -53,6 +54,7 @@ fn main() {
         let _ = stdout().flush();
     };
     responder(json!({ "naoDisponivel": NAO_DISPONIVEL, "consulta": CONSULTA }));
+    let mut recusa: Option<String> = None;
     for linha in stdin().lock().lines() {
         let p: Value = serde_json::from_str(&linha.expect("linha")).expect("JSON");
         let i = p["conta"].as_u64().unwrap_or(0) as usize;
@@ -63,6 +65,10 @@ fn main() {
             }
             _ if p["rede"].is_array() => {
                 n.rede(i, p["rede"][0].as_str().unwrap_or_default(), &p["rede"][1].to_string());
+                Ok(Value::Null)
+            }
+            _ if p.get("recusar").is_some() => {
+                recusa = p["recusar"].as_str().map(String::from);
                 Ok(Value::Null)
             }
             // `null` também vale: é o que chega quando a consulta dá erro dentro da página.
@@ -101,6 +107,8 @@ fn main() {
         while !novos.is_empty() {
             for e in std::mem::take(&mut novos) {
                 match e {
+                    Efeito::ManterAcordado(ligado) => n.manter_acordado_resultado(ligado, recusa.clone().map_or(Ok(()), Err)),
+                    Efeito::Bandeja(ligada) => n.bandeja_resultado(ligada, recusa.clone().map_or(Ok(()), Err)),
                     Efeito::Notificar(x) => n.notificacao_mostrada(x.espera, Ok(())),
                     Efeito::Enviar(d) => {
                         let corpo = if d.pedido.json { "{}" } else { r#"{"result":[{"message":{"chat":{"id":777888}}}]}"# };
@@ -113,6 +121,7 @@ fn main() {
             novos = n.tomar_efeitos();
             efeitos.extend(novos.iter().filter(|e| !matches!(e, Efeito::Responder { .. })).cloned());
         }
+        let r = n.resposta_depois_dos_efeitos(r); // Como o `atender` do app: só depois de aplicar tudo.
         efeitos.retain(|e| {
             if let Efeito::Consultar { conta, ficha } = *e {
                 n.consulta(conta, ficha, None); // Aqui não há página para responder sozinha.

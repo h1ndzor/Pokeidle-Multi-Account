@@ -61,7 +61,6 @@ impl Nucleo {
         if v.is_object() {
             v["memory"] = c.memoria.map_or(Value::Null, numero);
             v["memoryLimit"] = monitor::monitor::memory_limit(Some(&self.config["memory"]["limitMb"]), c.memoria_base.map(numero).as_ref());
-            v["reload"] = c.recarga.as_ref().map_or(Value::Null, |r| json!({ "at": numero(r.at), "mb": numero(r.mb) }));
         }
         v
     }

@@ -1,4 +1,4 @@
-//! Os seis pedidos de opções do app (etapa 4, primeira fatia): o mesmo que `src/main.js` faz.
+//! Os cinco pedidos de opções do app (etapa 4, primeira fatia): o mesmo que `src/main.js` faz.
 use ponte::nucleo::{Efeito, Mundo, Nucleo};
 use ponte::telas::Tela;
 use serde_json::{json, Value};
@@ -126,7 +126,7 @@ fn opcoes_do_app_comecam_desligadas_e_a_memoria_no_padrao() {
     for campo in ["keepAwake", "trayMode", "startWithWindows", "economy", "hiddenEconomy", "startWithWindowsSupported"] {
         assert_eq!(e[campo], json!(false), "{campo}");
     }
-    assert_eq!(e["memory"], json!({ "enabled": false, "limitMb": 500, "hours": 0 }), "recarga por memória desligada de fábrica");
+    assert_eq!(e["memory"], json!({ "enabled": false, "limitMb": 500, "hours": 0 }), "a recarga por memória ainda não existe");
     assert_eq!(e["profile"], Value::Null, "sem a recarga, o padrão não é mais o perfil Equilibrado");
     // A opção já é gravada, mas desligada: não abre junto com o Windows.
     assert!(a.chamadas().is_empty(), "sem suporte não mexe no registro: {:?}", a.chamadas());
@@ -273,32 +273,6 @@ fn ocultar_jogos_vale_so_com_a_janela_fora_de_vista() {
 }
 
 #[test]
-fn opcoes_de_memoria_validam_listas_e_gravam_so_os_tres_campos() {
-    let mut a = App::novo(false);
-    let ruins = [
-        json!(null),
-        json!(true),
-        json!({}),
-        json!({ "enabled": true, "limitMb": 450, "hours": 0 }),
-        json!({ "enabled": true, "limitMb": 500, "hours": 3 }),
-        json!({ "enabled": "true", "limitMb": 500, "hours": 0 }),
-        json!({ "enabled": true, "limitMb": "500", "hours": 0 }),
-        json!({ "enabled": true, "limitMb": 500, "hours": "1" }),
-        json!({ "enabled": true, "limitMb": 500 }),
-        json!({ "enabled": true, "hours": 1 }),
-        json!([]),
-    ];
-    recusa(&mut a.n, "memory-options", &ruins);
-    let r = ui(&mut a.n, "memory-options", json!({ "enabled": false, "limitMb": 800, "hours": 4, "extra": "não fica" })).unwrap();
-    assert_eq!(r["memory"], json!({ "enabled": false, "limitMb": 800, "hours": 4 }));
-    assert_eq!(a.pasta.salvo()["memory"], json!({ "enabled": false, "limitMb": 800, "hours": 4 }));
-    let r = ui(&mut a.n, "memory-options", json!({ "enabled": true, "limitMb": 1000.0, "hours": 24.0 })).unwrap();
-    assert_eq!(r["memory"], json!({ "enabled": true, "limitMb": 1000, "hours": 24 }));
-    let r = ui(&mut a.n, "memory-options", json!({ "enabled": true, "limitMb": 400, "hours": 0.5 })).unwrap();
-    assert_eq!(r["memory"], json!({ "enabled": true, "limitMb": 400, "hours": 0.5 }));
-}
-
-#[test]
 fn inicio_com_windows_desligado_por_padrao_e_sincronizado_na_abertura() {
     // App instalado: abrir com a opção desligada tira uma entrada antiga, como o autostart.apply(false).
     let a = App::novo(true);
@@ -392,20 +366,21 @@ fn preferencias_ilegiveis_nao_mexem_no_inicio_com_windows() {
     assert!(n.preferencias_suspensas());
     assert!(mundo.chamadas_inicio.lock().unwrap().is_empty(), "sem decisão válida, o registro não é tocado");
     assert_eq!(n.estado()["startWithWindows"], json!(false));
-    // Recusar a recriação: continua sem mexer no registro.
-    assert!(mundo.chamadas_inicio.lock().unwrap().is_empty());
+    // A pessoa clica em Cancelar e depois marca ou desmarca a opção: nada pode ser gravado, então o registro nem é tocado.
+    // Antes, a volta usava o "desligado" dos padrões e apagava um início que podia estar ligado.
+    for ligar in [true, false] {
+        let erro = ui(&mut n, "start-with-windows", json!(ligar)).unwrap_err();
+        assert!(erro.contains("gravações automáticas estão suspensas"), "{erro}");
+        assert!(mundo.chamadas_inicio.lock().unwrap().is_empty(), "{:?}", mundo.chamadas_inicio.lock().unwrap());
+        assert_eq!(n.estado()["startWithWindows"], json!(false));
+    }
+    assert_eq!(std::fs::read_to_string(pasta.arquivo()).unwrap(), "{quebrado");
     // Aceitar começar com os padrões: agora sim a decisão é válida e o valor antigo sai.
     n.recriar_preferencias().unwrap();
     assert_eq!(mundo.chamadas_inicio.lock().unwrap().as_slice(), [false]);
     assert_eq!(n.estado()["startWithWindows"], json!(false));
-    assert_eq!(n.estado()["memory"]["enabled"], json!(false), "os padrões do app em Rust mantêm a recarga desligada");
+    assert_eq!(n.estado()["memory"]["enabled"], json!(false), "a recarga por memória ainda não existe");
     assert_eq!(n.estado()["profile"], Value::Null);
-}
-
-#[test]
-fn recarga_salva_como_ligada_e_respeitada() {
-    let a = App::com(json!({ "setupDone": true, "memory": { "enabled": true, "limitMb": 800, "hours": 2 } }), false, false);
-    assert_eq!(a.n.estado()["memory"], json!({ "enabled": true, "limitMb": 800, "hours": 2 }));
 }
 
 #[test]
@@ -431,4 +406,84 @@ fn app_confere_os_retornos_do_windows() {
     assert!(!trecho.contains("let _ = ctx.janela.hide()"), "não pode avisar invisibilidade quando hide falhar");
     assert!(trecho.contains("JanelaNaoEscondeu"), "a falha ao esconder precisa ser informada");
     assert!(app.contains("janela_nao_escondeu"), "a falha ao esconder vira registro no núcleo");
+}
+
+// ---- Achados da segunda revisão de 26/12: M3 (a resposta contradizia o núcleo), B1 (esconder a janela) e a tela.
+
+/// O que `atender` de `app.rs` faz com um pedido: o núcleo decide, a janela aplica e só então a tela recebe a resposta.
+fn como_o_app(a: &mut App, nome: &str, valor: Value, recusa: Option<&str>) -> Result<Value, String> {
+    let r = ui(&mut a.n, nome, valor);
+    for e in a.n.tomar_efeitos() {
+        let resultado = recusa.map_or(Ok(()), |m| Err(m.to_string()));
+        match e {
+            Efeito::ManterAcordado(ligado) => a.n.manter_acordado_resultado(ligado, resultado),
+            Efeito::Bandeja(ligada) => a.n.bandeja_resultado(ligada, resultado),
+            Efeito::Recarregar { conta, .. } if recusa.is_some() => a.n.recarga_falhou(conta, recusa.unwrap()),
+            _ => {}
+        }
+    }
+    a.n.resposta_depois_dos_efeitos(r)
+}
+
+#[test]
+fn a_tela_recebe_o_motivo_quando_o_windows_recusa_a_opcao() {
+    for (nome, campo, motivo) in [
+        ("tray-mode", "trayMode", "Não foi possível criar o ícone da bandeja (sem ícone)."),
+        ("keep-awake", "keepAwake", "Não foi possível impedir a suspensão do Windows (sem ícone)."),
+    ] {
+        let mut a = App::novo(false);
+        let erro = como_o_app(&mut a, nome, json!(true), Some("sem ícone")).expect_err("a tela recebeu sucesso com a opção recusada");
+        assert!(erro.starts_with(motivo), "{erro}");
+        // Com o erro, a tela pede o estado e desmarca a caixa. Esse pedido não repete a recusa.
+        assert_eq!(como_o_app(&mut a, "state", json!(null), None).unwrap()[campo], json!(false), "{nome}");
+        assert_eq!(como_o_app(&mut a, nome, json!(true), None).unwrap()[campo], json!(true), "{nome}: tentar de novo funciona");
+        assert_eq!(como_o_app(&mut a, nome, json!(false), None).unwrap()[campo], json!(false), "{nome}");
+    }
+    // Soltar o impedimento também pode falhar: a opção continua ligada, e a tela sabe disso.
+    let mut a = App::novo(false);
+    como_o_app(&mut a, "keep-awake", json!(true), None).unwrap();
+    assert!(como_o_app(&mut a, "keep-awake", json!(false), Some("recusou")).unwrap_err().contains("voltou a ficar ligada"));
+    assert_eq!(a.n.estado()["keepAwake"], json!(true));
+}
+
+#[test]
+fn a_resposta_e_o_estado_depois_dos_efeitos() {
+    let mut a = App::novo(false);
+    let r = como_o_app(&mut a, "refresh", json!({ "id": 0 }), Some("0x1")).unwrap();
+    assert_eq!(r["accounts"][0]["status"], json!("Falha ao recarregar."), "e não o \"Recarregando…\" de antes da falha");
+    // Respostas que não são o estado e erros passam como estão.
+    let registro = a.n.comando(Tela::Principal, "log-read", None);
+    assert!(a.n.resposta_depois_dos_efeitos(registro).unwrap().is_string());
+    assert_eq!(como_o_app(&mut a, "tray-mode", json!(1), None).unwrap_err(), "Valor inválido");
+}
+
+#[test]
+fn recusa_do_windows_na_abertura_nao_vira_erro_de_outro_pedido() {
+    let mut a = App::com(json!({ "setupDone": true, "trayMode": true }), false, false);
+    a.n.bandeja_resultado(true, Err("sem ícone".into()));
+    assert_eq!(como_o_app(&mut a, "economy", json!(true), None).unwrap()["trayMode"], json!(false));
+}
+
+/// O núcleo não vê a janela: aqui o fonte do app é conferido, como nos testes acima.
+#[test]
+fn o_app_responde_depois_dos_efeitos_e_confere_a_janela_escondida() {
+    let app = include_str!("../../../app/src/app.rs");
+    let atender = app.split_once("Pedido::Comando { tela, nome, valor, resposta, .. } =>").expect("atender").1.split_once("Pedido::Escolheu").expect("fim").0;
+    let (aplicar, resposta) = (atender.rfind("self.aplicar();").unwrap(), atender.find("resposta_depois_dos_efeitos(r)").expect("resposta de antes dos efeitos"));
+    assert!(aplicar < resposta);
+    // `hide` só põe o pedido na fila do Windows: quem diz que a janela saiu de vista é uma leitura feita depois.
+    let fechar = app.split_once("\"Fechar = esconder na bandeja\"").expect("fechar na bandeja").1.split_once("std::thread::spawn").unwrap().0;
+    assert!(fechar.contains("Pedido::ConferirEscondida") && !fechar.contains("Visibilidade(false)"), "{fechar}");
+    assert!(app.contains("matches!(self.janela.is_visible(), Ok(false))"));
+}
+
+/// As opções prontas ficam livres em Ajustes > Desempenho; a recarga por memória fica parada, com o aviso no painel.
+#[test]
+fn a_tela_libera_as_opcoes_prontas_e_diz_que_a_recarga_por_memoria_nao_existe() {
+    let painel = include_str!("../../../app/ponte.js").split_once("'performance': [").expect("painel").1.split_once("'log-panel'").unwrap().0;
+    for id in ["#economy", "#hidden-economy", "#keep-awake", "#tray-mode", "#start-with-windows"] {
+        assert!(!painel.contains(id), "{id} continua parado na tela");
+    }
+    assert!(painel.contains("'#memory-enabled < .card'"));
+    assert!(painel.contains("Liberar memória recarregando a conta") && painel.contains("ainda não"), "{painel}");
 }

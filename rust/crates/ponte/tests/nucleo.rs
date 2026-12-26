@@ -167,11 +167,11 @@ fn automacao_ligada_no_arquivo_aparece_desligada_e_nao_se_perde() {
             assert_eq!(a.pointer(campo), Some(&json!(false)), "{campo}");
         }
     }
-    for campo in ["/notify/kick", "/notify/sniper", "/remote/hasSecret", "/remote/types/kick", "/remote/types/torre-dia", "/kick/enabled", "/twitch/enabled", "/livesApp/enabled", "/schedules/0/enabled", "/mobileAccess/available"] {
+    for campo in ["/notify/kick", "/notify/sniper", "/remote/hasSecret", "/remote/types/kick", "/remote/types/torre-dia", "/kick/enabled", "/twitch/enabled", "/livesApp/enabled", "/schedules/0/enabled", "/mobileAccess/available", "/memory/enabled"] {
         assert_eq!(e.pointer(campo), Some(&json!(false)), "{campo}");
     }
     // As opções do app já valem: o que está no arquivo aparece na tela.
-    for campo in ["/economy", "/keepAwake", "/trayMode", "/startWithWindows", "/hiddenEconomy", "/memory/enabled"] {
+    for campo in ["/economy", "/keepAwake", "/trayMode", "/startWithWindows", "/hiddenEconomy"] {
         assert_eq!(e.pointer(campo), Some(&json!(true)), "{campo}");
     }
     // Os avisos já existem: valem como estão no arquivo. O segredo de outro Windows não abre aqui, e a tela pede outro.
@@ -298,7 +298,7 @@ fn contas_abrem_fecham_e_recarregam_so_a_pedida() {
     assert!(e.contains(&Efeito::Fechar(2)) && !e.iter().any(|x| matches!(x, Efeito::Abrir(_) | Efeito::Recarregar { .. })), "{e:?}");
     assert_eq!(ui(&mut n, "refresh", Some(json!({ "id": 2 }))), Err("Ative esta conta em Configurações.".into()));
     ui(&mut n, "refresh", Some(json!({ "id": 1, "ignoreCache": true }))).unwrap();
-    assert!(n.tomar_efeitos().contains(&Efeito::Recarregar { conta: 1, sem_cache: true, por_memoria: false }));
+    assert!(n.tomar_efeitos().contains(&Efeito::Recarregar { conta: 1, sem_cache: true }));
     ui(&mut n, "enabled", Some(json!({ "id": 2, "enabled": true }))).unwrap();
     assert!(n.tomar_efeitos().contains(&Efeito::Abrir(2)));
     ui(&mut n, "account-count", Some(json!(3))).unwrap();

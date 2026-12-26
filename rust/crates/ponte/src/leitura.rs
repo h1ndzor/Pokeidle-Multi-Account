@@ -113,9 +113,6 @@ pub struct Leitura {
     leu: bool,
     /// O jogo estava aberto na última consulta.
     no_jogo: bool,
-    /// Quando (relógio de parede) a última consulta válida respondeu. `None` depois de falha, troca de documento
-    /// ou página caída: a leitura antiga não autoriza recarga nem conta como confirmação do jogo.
-    lido_em: Option<f64>,
     abertas: u64,
     fechadas: u64,
     /// O resultado da última consulta, como no `diagnose` de `src/monitor.js`, e se ainda falta ir para o registro.
@@ -168,7 +165,6 @@ impl Leitura {
         self.voto = None;
         self.votou = false;
         self.leu = false;
-        self.lido_em = None;
     }
 
     /// Um dos [`AVISOS_DE_REDE`], com os dados como o navegador os manda.
@@ -226,7 +222,6 @@ impl Leitura {
     pub fn pagina_nova(&mut self) {
         self.esperando = None;
         self.voto = None;
-        self.lido_em = None;
     }
 
     /// A consulta não foi feita porque outra página está abrindo. Não é falha nem "fora do jogo": a próxima tenta de novo.
@@ -236,7 +231,6 @@ impl Leitura {
         if valia {
             self.esperando = None;
             self.diagnosticar("página abrindo");
-            self.lido_em = None;
         }
         valia
     }
@@ -252,7 +246,6 @@ impl Leitura {
         let lida = texto.filter(|t| t.len() <= CONSULTA_MAX).and_then(|t| serde_json::from_str::<Value>(t).ok());
         let Some(r) = lida.filter(|r| r["inGame"].is_boolean()) else {
             self.diagnosticar("consulta falhou");
-            self.lido_em = None;
             return Lida::Falhou;
         };
         self.diagnosticar(if r["inGame"] == false {
@@ -265,7 +258,6 @@ impl Leitura {
         self.jogo.set_probe(&r, agora);
         self.leu = true;
         self.no_jogo = r["inGame"] == true;
-        self.lido_em = Some(agora);
         // Só vale com o jogo na tela antes e depois: sair para o login também faz o botão sumir, e isso não é um voto.
         let voto = (r["inGame"] == true).then(|| self.jogo.vote());
         self.votou |= (self.voto, voto) == (Some(true), Some(false));
@@ -287,32 +279,6 @@ impl Leitura {
     /// O jogo estava na tela na última consulta.
     pub fn no_jogo(&self) -> bool {
         self.no_jogo
-    }
-
-    /// A última consulta válida é recente (`FRESH_MS` de `src/game-watch.js`)?
-    fn leitura_recente(&self, agora: f64) -> bool {
-        self.lido_em.is_some_and(|t| agora >= t && agora - t <= monitor::game_watch::FRESH_MS)
-    }
-
-    /// Recarga automática por memória: só com leitura atual e válida, na caça, no Centro ou em casa, e sem sessão
-    /// tomada, atividade protegida ou estado em ressincronização. Uma falha ou um documento novo exigem nova consulta.
-    pub fn seguro_para_recarregar(&self, agora: f64) -> bool {
-        self.leitura_recente(agora) && self.no_jogo && self.jogo.seguro_para_recarga_automatica()
-    }
-
-    /// A conta voltou à caça, confirmado por uma consulta recente e válida (conferência depois da recarga)?
-    pub fn confirmado_na_caca(&self, agora: f64) -> bool {
-        self.leitura_recente(agora) && self.no_jogo && self.jogo.seguro_para_recarga_automatica() && self.jogo.place() == Some("hunt")
-    }
-
-    /// Em que lugar o jogo foi lido pela última vez.
-    pub fn lugar(&self) -> Option<&'static str> {
-        self.jogo.place()
-    }
-
-    /// A caça lida pela última vez (slug), para o aviso de quem não voltou.
-    pub fn caca(&self) -> String {
-        self.jogo.hunt()
     }
 
     /// O que as regras de aviso da pessoa olham depois de uma consulta: as taxas, ou que não há leitura do jogo.
@@ -393,7 +359,7 @@ impl Leitura {
             "estoque": de_dados(&estoque.para_js()), "nick": self.jogo.nick(), "place": lugar, "placeName": lugar.and_then(place_name).unwrap_or(""),
             "hunt": self.jogo.hunt(), "summary": self.jogo.summary(), "vote": self.jogo.vote(), "slow": is_slow(self.jogo.pace(agora).as_ref()),
             "problem": self.problema.as_ref().map(|(_, t)| t), "stats": self.jogo.stats(), "watching": vigiando,
-            // `estado.rs` completa a memória, o limite e a última recarga.
+            // `estado.rs` completa a memória; recarregar sozinho para liberá-la é de outra etapa.
             "memory": null, "memoryLimit": null, "reload": null,
         })
     }

@@ -37,14 +37,6 @@ const GRAVAR_RELATORIO_MS: f64 = 1_000.0;
 const MEDIR_MS: f64 = 3_000.0;
 /// A memória "de base" da conta é a de 5 min depois de a página abrir.
 const BASE_DE_MEMORIA_MS: f64 = 300_000.0;
-/// `MEMORY_MS` de `src/monitor.js`: com a janela escondida, a memória é lida uma vez por minuto.
-const MEMORIA_MS: f64 = 60_000.0;
-/// `RELOAD_GAP_MS`: entre duas recargas automáticas por memória.
-const RECARGA_MEMORIA_MS: f64 = 180_000.0;
-/// `MIN_UPTIME_MS`: conta recém-aberta não é recarregada por memória.
-const CONTA_MIN_MS: f64 = 20.0 * 60_000.0;
-/// `AFTER_RELOAD_MS`: depois da recarga por memória, quando conferir se a conta voltou à caça.
-const RETORNO_RECARGA_MS: f64 = 3.0 * 60_000.0;
 const SEM_RESPONDER: &str = "Página sem responder";
 
 /// O que a janela deve fazer depois de um pedido ou aviso.
@@ -58,8 +50,7 @@ pub enum Efeito {
     Abrir(usize),
     /// Fechar o jogo da conta (página vazia).
     Fechar(usize),
-    /// `por_memoria`: recarga automática por memória, que só anuncia sucesso depois de o app confirmar o pedido.
-    Recarregar { conta: usize, sem_cache: bool, por_memoria: bool },
+    Recarregar { conta: usize, sem_cache: bool },
     Som { conta: usize, mudo: bool },
     Zoom { conta: usize, fator: f64 },
     /// Ler a página da conta com [`leitura::CONSULTA`] e devolver o resultado com a mesma ficha.
@@ -151,26 +142,6 @@ pub struct Conta {
     pub(crate) memoria_base: Option<f64>,
     /// Quando a página terminou de abrir, no relógio que não volta.
     aberta_em: Option<f64>,
-    /// Recarga automática por memória: o que foi decidido e o que ainda falta conferir.
-    pub(crate) recarga: Option<RecargaPendente>,
-}
-
-/// A recarga por memória já decidida, à espera de confirmação do app ou da volta à caça.
-#[derive(Clone, Debug)]
-pub(crate) struct RecargaPendente {
-    /// Quando foi decidida, no relógio de parede (para o estado das telas).
-    pub(crate) at: f64,
-    /// Quando foi decidida, no relógio que não volta (para os prazos).
-    pub(crate) em: f64,
-    pub(crate) mb: f64,
-    /// Lugar em que a conta estava: só quem estava caçando tem a volta conferida.
-    pub(crate) lugar: Option<&'static str>,
-    /// Caça aberta na decisão, para o aviso de quem não voltou.
-    pub(crate) hunt: String,
-    /// Texto a anunciar quando o app confirmar que conseguiu recarregar.
-    pub(crate) anuncio: Option<String>,
-    /// A conferência de volta já foi feita (uma vez só).
-    pub(crate) conferida: bool,
 }
 
 /// Processo auxiliar que caiu: conta (só se é de uma só), tipo, motivo e código.
@@ -220,8 +191,6 @@ pub struct Nucleo {
     medidor: Medidor,
     pedi_medida: Option<f64>,
     medida_falhou: bool,
-    /// Última recarga automática por memória, no relógio que não volta.
-    ultima_recarga_memoria: Option<f64>,
     /// A janela de salvar está aberta; guarda se o modo privado valia ao abri-la.
     exportando: Option<bool>,
     preferencias: Preferencias,
@@ -230,6 +199,8 @@ pub struct Nucleo {
     pub(crate) avisador: Avisador,
     pub(crate) celular: Celular,
     efeitos: Vec<Efeito>,
+    /// O que o Windows recusou desde o último pedido de uma tela, no texto que a pessoa vai ler.
+    recusa_do_windows: Option<String>,
 }
 
 /// Seção pedida → página (`src/pages.js`).
@@ -285,7 +256,6 @@ impl Nucleo {
             medidor: Medidor::default(),
             pedi_medida: None,
             medida_falhou: false,
-            ultima_recarga_memoria: None,
             exportando: None,
             preferencias: aberta.preferencias,
             registro,
@@ -293,6 +263,7 @@ impl Nucleo {
             avisador: Avisador::novo(agora),
             celular: Celular::novo(),
             efeitos: Vec::new(),
+            recusa_do_windows: None,
         };
         n.anotar("info", "app", &format!("Início do PokeIdle Multi em Rust {versao}"));
         if let Some(aviso) = aberta.aviso {
@@ -658,22 +629,12 @@ impl Nucleo {
             self.guardar_relatorio();
         }
         self.bater_avisos();
-        self.conferir_retorno_da_recarga();
-        let medindo = self.medindo();
-        let por_memoria = sim(&self.config["memory"]["enabled"]) && self.contas.iter().any(|c| c.aberta);
-        if !medindo {
+        if !self.medindo() {
+            self.pedi_medida = None;
             self.esquecer_medida();
-        }
-        // `updateMetrics` mede a cada 3 s só com alguém podendo ver. A recarga por memória (`checkMemory` de
-        // `src/monitor.js`) continua olhando a memória com a janela escondida, uma vez por minuto.
-        let intervalo = if medindo { Some(MEDIR_MS) } else if por_memoria { Some(MEMORIA_MS) } else { None };
-        match (intervalo, self.pedi_medida) {
-            (Some(intervalo), Some(quando)) if agora - quando < intervalo => {}
-            (Some(_), _) => {
-                self.pedi_medida = Some(agora);
-                self.pedir(Efeito::Medir);
-            }
-            (None, _) => self.pedi_medida = None,
+        } else if self.pedi_medida.is_none_or(|t| agora - t >= MEDIR_MS) {
+            self.pedi_medida = Some(agora);
+            self.pedir(Efeito::Medir);
         }
     }
 
@@ -692,34 +653,22 @@ impl Nucleo {
 
     /// Resposta de [`Efeito::Medir`]. `nucleos`: processadores da máquina.
     pub fn medida(&mut self, r: Result<Processos, String>, nucleos: usize) {
-        let medindo = self.medindo();
-        let por_memoria = sim(&self.config["memory"]["enabled"]) && self.contas.iter().any(|c| c.aberta);
-        if !medindo && !por_memoria {
-            return; // Chegou depois de a janela sair da tela, e a recarga por memória está desligada.
+        if !self.medindo() {
+            return; // Chegou depois de a janela sair da tela.
         }
         let mono = self.mundo.mono();
         match r {
             Ok(mut p) => {
                 // Conta desligada fica com uma página vazia aberta: não é uso da conta (o total a inclui).
                 p.contas.iter_mut().zip(&self.contas).filter(|(_, c)| !c.aberta).for_each(|(pid, _)| *pid = None);
-                // A memória de cada conta, para a recarga automática, mesmo quando ninguém está vendo o rodapé.
-                let memoria: [Option<f64>; CONTAS] = std::array::from_fn(|i| {
-                    p.contas[i]
-                        .and_then(|pid| p.todos.iter().find(|x| x.pid == pid))
-                        .and_then(|x| x.memoria)
-                        .map(|b| (b as f64 / 1_048_576.0).round())
-                });
-                if medindo {
-                    self.uso = self.medidor.medir(&p, nucleos, mono, self.mundo.agora());
-                }
+                self.uso = self.medidor.medir(&p, nucleos, mono, self.mundo.agora());
                 for (i, c) in self.contas.iter_mut().enumerate().filter(|(_, c)| c.aberta) {
-                    c.memoria = if medindo { self.uso["accounts"][i]["memory"].as_f64().map(f64::round) } else { memoria[i] };
+                    c.memoria = self.uso["accounts"][i]["memory"].as_f64().map(f64::round);
                     if c.memoria.is_some() && c.memoria_base.is_none() && c.aberta_em.is_some_and(|t| mono - t >= BASE_DE_MEMORIA_MS) {
                         c.memoria_base = c.memoria;
                     }
                 }
                 self.medida_falhou = false;
-                self.conferir_memoria();
             }
             // O registro recebe só a primeira falha; a tela volta a dizer que está esperando.
             Err(e) => {
@@ -729,121 +678,15 @@ impl Nucleo {
                 }
             }
         }
-        if medindo {
-            self.pedir(if self.pagina == "contas" { Efeito::PublicarMedida } else { Efeito::Publicar });
-        }
+        self.pedir(if self.pagina == "contas" { Efeito::PublicarMedida } else { Efeito::Publicar });
     }
 
-    /// `checkMemory` de `src/monitor.js`: uma conta por vez, caçando, no Centro ou em casa, é recarregada quando passa do
-    /// limite de memória (ou o limite acima do que ela usava ao abrir) ou depois do tempo escolhido. Nada é clicado no jogo.
-    fn conferir_memoria(&mut self) {
-        let agora = self.mundo.mono();
-        let agora_parede = self.mundo.agora();
-        if !sim(&self.config["memory"]["enabled"]) || self.ultima_recarga_memoria.is_some_and(|t| agora - t < RECARGA_MEMORIA_MS) {
-            return;
-        }
-        // Antes de decidir outra recarga, fecha a conferência da anterior se o prazo dela já venceu.
-        self.conferir_retorno_da_recarga();
-        let settings = &self.config["memory"];
-        let limit_mb = settings["limitMb"].as_f64().unwrap_or(500.0);
-        let horas = settings["hours"].as_f64().unwrap_or(0.0);
-        let mut candidatos: Vec<(usize, f64, bool)> = Vec::new();
-        for i in 0..CONTAS {
-            let c = &self.contas[i];
-            if !c.aberta || self.selecionada == Some(i) {
-                continue; // A conta ampliada espera sair do foco.
-            }
-            let (Some(mb), Some(aberta_em)) = (c.memoria, c.aberta_em) else { continue };
-            let idade = agora - aberta_em;
-            let limite = monitor::monitor::memory_limit(Some(&settings["limitMb"]), c.memoria_base.map(numero).as_ref()).as_f64().unwrap_or(limit_mb);
-            let grande = mb > limite;
-            let velha = horas > 0.0 && idade > horas * 3_600_000.0;
-            // Só com leitura atual e válida, nas atividades permitidas; página em erro ou travada também não.
-            if (grande || velha) && idade > CONTA_MIN_MS && !c.pagina_ruim && !c.travada && c.leitura.seguro_para_recarregar(agora_parede) {
-                candidatos.push((i, mb, grande));
-            }
-        }
-        candidatos.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
-        let Some(&(i, mb, grande)) = candidatos.first() else { return };
-        self.ultima_recarga_memoria = Some(agora);
-        let (lugar, hunt) = {
-            let l = &self.contas[i].leitura;
-            (l.lugar(), l.caca())
-        };
-        let texto = if grande {
-            format!("Recarregada para liberar memória ({} MB).", mb.round() as i64)
-        } else {
-            let intervalo = if horas < 1.0 { format!("{} min", horas * 60.0) } else { format!("{horas} h") };
-            format!("Recarregada após {intervalo} aberta, para liberar memória.")
-        };
-        self.contas[i].situacao = "Recarregando…".into();
-        self.contas[i].aviso.clear();
-        // O aviso de sucesso só sai quando o app confirmar que conseguiu recarregar a página.
-        self.contas[i].recarga = Some(RecargaPendente { at: agora_parede, em: agora, mb, lugar, hunt, anuncio: Some(texto), conferida: false });
-        self.pedir(Efeito::Recarregar { conta: i, sem_cache: false, por_memoria: true });
-        self.pedir(Efeito::Publicar);
-    }
-
-    /// O app confirmou que recarregou a página da recarga automática por memória: agora sim anuncia o sucesso.
-    pub fn recarga_de_memoria_confirmada(&mut self, i: usize) {
-        let texto = self.contas[i].recarga.as_mut().and_then(|r| r.anuncio.take());
-        let Some(texto) = texto else { return };
-        self.contas[i].aviso = texto.clone();
-        self.contas[i].aviso_desde = self.mundo.agora();
-        self.lembrar(Some(i), "memoria", &texto, false);
-        self.pedir(Efeito::Publicar);
-    }
-
-    /// O app não conseguiu recarregar a página da recarga automática: nada de aviso de sucesso.
-    pub fn recarga_de_memoria_falhou(&mut self, i: usize, motivo: &str) {
-        self.contas[i].recarga = None;
-        self.recarga_falhou(i, motivo);
-    }
-
-    /// Falha de qualquer recarga pedida ao app (manual, da saúde da página ou por memória).
+    /// Falha de qualquer recarga pedida ao app (pela pessoa ou pela saúde da página).
     pub fn recarga_falhou(&mut self, i: usize, motivo: &str) {
         self.contas[i].aviso.clear();
         self.contas[i].situacao = "Falha ao recarregar.".into();
         self.anotar("aviso", "conta", &format!("Conta {:02}: não foi possível recarregar ({motivo})", i + 1));
         self.pedir(Efeito::Publicar);
-    }
-
-    /// Depois do prazo, confere uma vez por conta se ela voltou à caça; avisa uma vez se não voltou.
-    fn conferir_retorno_da_recarga(&mut self) {
-        let (agora, agora_parede) = (self.mundo.mono(), self.mundo.agora());
-        let mut mudou = false;
-        for i in 0..CONTAS {
-            let pronto = self.contas[i].aberta
-                && self.contas[i]
-                    .recarga
-                    .as_ref()
-                    .is_some_and(|r| r.anuncio.is_none() && !r.conferida && agora >= r.em && agora - r.em >= RETORNO_RECARGA_MS);
-            if !pronto {
-                continue;
-            }
-            let (lugar, mb, hunt) = {
-                let r = self.contas[i].recarga.as_ref().unwrap();
-                (r.lugar, r.mb, r.hunt.clone())
-            };
-            if let Some(r) = &mut self.contas[i].recarga {
-                r.conferida = true;
-            }
-            if lugar != Some("hunt") {
-                continue;
-            }
-            if self.contas[i].leitura.confirmado_na_caca(agora_parede) {
-                let texto = format!("Voltou para a hunt depois da recarga ({} MB liberados).", mb.round() as i64);
-                self.lembrar(Some(i), "memoria", &texto, false);
-            } else {
-                let caca = if hunt.is_empty() { String::new() } else { format!(" {hunt}") };
-                let texto = format!("Recarregada para liberar memória, mas não voltou para a hunt{caca}. Confira a conta.");
-                self.avisar(Some(i), "quedas", &texto);
-            }
-            mudou = true;
-        }
-        if mudou {
-            self.pedir(Efeito::Publicar);
-        }
     }
 
     /// Resultado de [`Efeito::ManterAcordado`] no Windows: falha vira registro e a opção volta ao que é verdade.
@@ -856,6 +699,7 @@ impl Nucleo {
             format!("Não foi possível soltar o impedimento de suspensão do Windows ({e}). A opção voltou a ficar ligada.")
         };
         self.anotar("aviso", "energia", &texto);
+        self.recusa_do_windows = Some(texto);
         if sim(&self.config["keepAwake"]) != alvo {
             self.mudar_mesmo_sem_gravar(|c| c["keepAwake"] = alvo.into());
             self.pedir(Efeito::Publicar);
@@ -869,11 +713,9 @@ impl Nucleo {
             self.anotar("aviso", "bandeja", &format!("Não foi possível tirar o ícone da bandeja ({e})"));
             return;
         }
-        self.anotar(
-            "aviso",
-            "bandeja",
-            &format!("Não foi possível criar o ícone da bandeja ({e}). A opção Fechar = esconder na bandeja voltou a ficar desligada."),
-        );
+        let texto = format!("Não foi possível criar o ícone da bandeja ({e}). A opção Fechar = esconder na bandeja voltou a ficar desligada.");
+        self.anotar("aviso", "bandeja", &texto);
+        self.recusa_do_windows = Some(texto);
         if sim(&self.config["trayMode"]) {
             self.mudar_mesmo_sem_gravar(|c| c["trayMode"] = false.into());
             self.pedir(Efeito::Publicar);
@@ -1128,6 +970,7 @@ impl Nucleo {
 
     /// Atende um pedido. `valor` é None quando a tela não mandou nada (`undefined`).
     pub fn comando(&mut self, tela: Tela, nome: &str, valor: Option<&Value>) -> Result<Value, String> {
+        self.recusa_do_windows = None;
         if catalogo::falta(nome) {
             return invalido(NAO_DISPONIVEL);
         }
@@ -1152,6 +995,18 @@ impl Nucleo {
             Tela::Relatorio => self.do_relatorio(nome, valor),
             Tela::Rodape | Tela::VoltarAoGrid => invalido(INVALIDO),
         }
+    }
+
+    /// A resposta que a tela recebe, depois de a janela aplicar os efeitos do pedido `r`. O Windows pode ter recusado
+    /// uma opção no caminho: a tela recebe o motivo (e pede o estado de novo) ou o estado de agora, nunca o de antes.
+    pub fn resposta_depois_dos_efeitos(&mut self, r: Result<Value, String>) -> Result<Value, String> {
+        let v = r?;
+        if let Some(recusa) = self.recusa_do_windows.take() {
+            return Err(recusa);
+        }
+        // Só a resposta que é o estado inteiro envelhece; as outras (registro, histórico) passam como estão.
+        let estado = v["accounts"].is_array() && v["viewMode"].is_string();
+        Ok(if estado { self.estado() } else { v })
     }
 
     fn mudou_a_tela(&mut self) {
@@ -1202,11 +1057,10 @@ impl Nucleo {
     }
 
     fn recarregar(&mut self, i: usize, sem_cache: bool) {
-        self.contas[i].recarga = None; // recarga pedida pela pessoa substitui a automática pendente
         self.contas[i].aviso.clear();
         self.contas[i].situacao = if sem_cache { "Buscando versão nova…" } else { "Recarregando…" }.into();
         self.cuidar(i, |s, ctx| s.manual(ctx));
-        self.pedir(Efeito::Recarregar { conta: i, sem_cache, por_memoria: false });
+        self.pedir(Efeito::Recarregar { conta: i, sem_cache });
     }
 
     fn do_trilho(&mut self, nome: &str, valor: Option<&Value>) -> Result<Value, String> {
@@ -1501,7 +1355,7 @@ impl Nucleo {
                 self.de_avisos(nome, valor)?;
             }
             "remote-options" | "remote-test" | "remote-discover" => self.do_celular(nome, valor)?,
-            "keep-awake" | "tray-mode" | "start-with-windows" | "economy" | "hidden-economy" | "memory-options" => {
+            "keep-awake" | "tray-mode" | "start-with-windows" | "economy" | "hidden-economy" => {
                 self.opcoes_do_app(nome, valor)?;
             }
             "focus" | "refresh" | "mute" | "zoom" => {
@@ -1517,19 +1371,10 @@ impl Nucleo {
         Ok(self.estado())
     }
 
-    /// Os seis pedidos de opções do app. Cada um confere do mesmo jeito que o `src/main.js`.
+    /// Os cinco pedidos de opções do app. Cada um confere do mesmo jeito que o `src/main.js`.
     fn opcoes_do_app(&mut self, nome: &str, valor: Option<&Value>) -> Result<(), String> {
         let v = valor.unwrap_or(&Value::Null);
         match nome {
-            "memory-options" => {
-                let (Some(enabled), Some(limit), Some(hours)) = (v["enabled"].as_bool(), v["limitMb"].as_f64(), v["hours"].as_f64()) else {
-                    return invalido("Opções inválidas");
-                };
-                if !config::MEMORY_LIMITS.contains(&limit) || !config::MEMORY_HOURS.contains(&hours) {
-                    return invalido("Opções inválidas");
-                }
-                self.mudar(|c| c["memory"] = json!({ "enabled": enabled, "limitMb": numero(limit), "hours": numero(hours) }))?;
-            }
             "start-with-windows" => {
                 if !v.is_boolean() {
                     return invalido("Valor inválido");
@@ -1537,6 +1382,9 @@ impl Nucleo {
                 if !self.mundo.inicio_windows_suportado() {
                     return invalido("Disponível só no app instalado no Windows");
                 }
+                // Com as preferências ilegíveis, o valor em memória é o padrão, e não o que está no registro: qualquer
+                // mudança, mesmo desfeita em seguida, apagaria um início que a pessoa tinha ligado.
+                self.preferencias.pode_salvar()?;
                 let (anterior, novo) = (sim(&self.config["startWithWindows"]), sim(v));
                 if let Err(e) = self.mundo.definir_inicio_com_windows(novo) {
                     self.tentar_restaurar_inicio(anterior);
