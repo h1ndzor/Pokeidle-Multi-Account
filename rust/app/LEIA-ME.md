@@ -74,6 +74,7 @@ O programa agora **lê** o jogo a cada 20 segundos. Ele só olha: não clica nem
 2. Arraste, mude o tamanho, feche no X e abra de novo. Ela volta no mesmo lugar?
 3. Clique em **Modo mini**: ela vira uma faixa fina. O botão no fim da faixa volta ao normal.
 4. Clique numa conta do relatório: o programa aparece com ela ampliada.
+5. Se você usa dois monitores, deixe o relatório no segundo, feche-o e abra de novo: ele volta no mesmo lugar.
 
 ### 5. Medir a memória
 1. Deixe as 4 contas no jogo por uns 10 minutos.

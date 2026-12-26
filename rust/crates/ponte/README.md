@@ -13,6 +13,8 @@ Junta os crates e atende às telas de `src/*.html`. Não abre janela, página ne
 | `desenho` | Onde fica cada webview | `layout()` |
 | `uso` | CPU e memória do programa e de cada conta, a cada 3 s | `measureUsage`, `process-usage.js` |
 | `relatorio` | Relatório flutuante: lugar da janela e modo mini | `report.js`, `openReport`, `changeMiniReport` |
+| `monitores` | Lugar das janelas com monitores de escalas diferentes | nova; no Electron quem faz isso é o Chromium |
+| `vaga` | A janela do relatório não entra depois que o app começou a fechar | nova |
 | `config` | Padrões e carga campo a campo das preferências | `let config` até `config = loaded` |
 | `preferencias_app`, `disco` | Abrir, preservar, gravar e recriar o arquivo | `save()`, `offerPreferencesReset()` |
 | `navegacao` | O que cada webview pode abrir | app de teste revisado (`9b39f8c`) |
