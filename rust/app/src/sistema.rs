@@ -42,6 +42,52 @@ pub fn alertar(dona: Dona, texto: &str) {
   unsafe { MessageBoxW(dona.janela(), &HSTRING::from(texto), &HSTRING::from(TITULO), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND) };
 }
 
+/// Copia texto para a área de transferência como texto Unicode (`clipboard.writeText`). A memória passa a ser
+/// do Windows quando o texto entra; falha só quando o Windows recusa ou não entrega memória.
+pub fn copiar_para_area(texto: &str) -> Result<(), String> {
+  use windows::Win32::Foundation::{HANDLE, HGLOBAL};
+  use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
+  use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+  let utf16: Vec<u16> = texto.encode_utf16().chain(std::iter::once(0)).collect();
+  let bytes = utf16.len() * 2;
+  unsafe {
+    OpenClipboard(None).map_err(|e| e.to_string())?;
+    let resultado = (|| -> Result<(), String> {
+      EmptyClipboard().map_err(|e| e.to_string())?;
+      let bloco: HGLOBAL = GlobalAlloc(GMEM_MOVEABLE, bytes).map_err(|e| e.to_string())?;
+      let destino = GlobalLock(bloco);
+      if destino.is_null() {
+        return Err("o Windows não entregou a memória da área de transferência".into());
+      }
+      std::ptr::copy_nonoverlapping(utf16.as_ptr().cast::<u8>(), destino.cast::<u8>(), bytes);
+      let _ = GlobalUnlock(bloco);
+      // CF_UNICODETEXT (13). A partir daqui a memória é do Windows; soltar é problema dele.
+      SetClipboardData(13, Some(HANDLE(bloco.0))).map_err(|e| e.to_string())?;
+      Ok(())
+    })();
+    let _ = CloseClipboard();
+    resultado
+  }
+}
+
+/// RAM total do Windows, em bytes; None quando o Windows não informa.
+pub fn ram_total() -> Option<f64> {
+  use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+  let mut m = MEMORYSTATUSEX {
+    dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+    dwMemoryLoad: 0,
+    ullTotalPhys: 0,
+    ullAvailPhys: 0,
+    ullTotalPageFile: 0,
+    ullAvailPageFile: 0,
+    ullTotalVirtual: 0,
+    ullAvailVirtual: 0,
+    ullAvailExtendedVirtual: 0,
+  };
+  unsafe { GlobalMemoryStatusEx(&mut m).ok()? };
+  Some(m.ullTotalPhys as f64)
+}
+
 /// Com o Cancelar já marcado: um Enter apressado não aceita.
 pub fn confirmar_com_cuidado(dona: Dona, texto: &str) -> bool {
   let tipo = MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND;

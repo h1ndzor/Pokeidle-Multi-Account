@@ -260,6 +260,7 @@ impl Contexto {
           self.internet.enviar(d, move |r| drop(fila.send(Pedido::Enviado(ficha, r))));
         }
         Efeito::CancelarEnvios(fichas) => self.internet.cancelar(&fichas),
+        Efeito::CopiarTexto(texto) => self.anotar_falha("relatorio", sistema::copiar_para_area(&texto)),
         Efeito::Responder { espera, resposta } => {
           if let Some(quem) = self.esperas.lock().ok().and_then(|mut e| e.remove(&espera)) {
             let _ = quem.send(resposta);
@@ -633,7 +634,10 @@ fn por_no_canto(janela: &Window, canto: Option<(i32, i32)>) -> tauri::Result<()>
 }
 
 fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'static str, Internet), fila: &Sender<Pedido>) -> tauri::Result<Contexto> {
-  let nucleo = Nucleo::abrir(base, env!("CARGO_PKG_VERSION"), Box::new(MundoReal));
+  // As novidades da versão vivem no ATUALIZACOES.md ao lado do programa.
+  let notas = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("ATUALIZACOES.md")));
+  let mut nucleo = Nucleo::abrir_com_notas(base, env!("CARGO_PKG_VERSION"), notas, Box::new(MundoReal));
+  nucleo.ram_total(sistema::ram_total());
   let monitores = monitores(app.available_monitors()?, app.primary_monitor()?);
   let JanelaSalva { posicao, tamanho, maximizada } = nucleo.janela_salva(&monitores.areas());
   let (largura, altura) = tamanho.unwrap_or((1360.0, 900.0));

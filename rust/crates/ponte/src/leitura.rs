@@ -337,6 +337,11 @@ impl Leitura {
         self.jogo.vote()
     }
 
+    /// Há quanto tempo a página respondeu ao último exame (`probeAge`); nulo sem exame.
+    pub fn idade_da_leitura(&self, agora: f64) -> Value {
+        self.jogo.probe_age(agora)
+    }
+
     /// Tipo e texto do problema confirmado.
     pub fn problema(&self) -> Option<(&str, &str)> {
         self.problema.as_ref().map(|(t, x)| (t.as_str(), x.as_str()))

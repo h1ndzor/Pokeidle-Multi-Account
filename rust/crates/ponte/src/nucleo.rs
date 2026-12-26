@@ -11,6 +11,7 @@ use crate::js::{conta, numero, sim};
 use crate::leitura::{self, Leitura, Lida};
 use crate::navegacao;
 use crate::preferencias_app::Preferencias;
+use crate::problema;
 use crate::processo::{self, Queda};
 use crate::relatorio::{self, Lugar};
 use crate::telas::Tela;
@@ -23,7 +24,7 @@ use regras::{command_guard, objectives, url_policy};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use util::{appearance, ui_layout};
+use util::{appearance, performance_profiles, ui_layout};
 
 pub const CONTAS: usize = 4;
 const LINHAS_DO_REGISTRO: f64 = 150.0;
@@ -75,6 +76,8 @@ pub enum Efeito {
     Enviar(Despacho),
     /// Desistir destes envios. Cada um ainda responde, como abortado.
     CancelarEnvios(Vec<u64>),
+    /// Copiar este texto para a área de transferência (relatório de problema).
+    CopiarTexto(String),
     /// Responder à tela o pedido que ficou esperando (ver [`Nucleo::tomar_espera`]).
     Responder { espera: u64, resposta: Result<Value, String> },
     /// Abrir a janela de salvar e chamar [`Nucleo::exportar`]. A tela só recebe a resposta depois disso.
@@ -187,6 +190,16 @@ pub struct Nucleo {
     pub(crate) avisador: Avisador,
     pub(crate) celular: Celular,
     efeitos: Vec<Efeito>,
+    /// Retrato das preferências antes de um perfil aplicado (`profileUndo`).
+    pub(crate) perfil_desfazer: Option<Value>,
+    /// Novidades da versão, decididas na abertura (`release-notes.js`).
+    pub(crate) notas: Option<updates::release_notes::Notas>,
+    /// Pedidos de gravação da versão já vista feitos pelas Notas; este núcleo os executa.
+    notas_pedidos: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    /// Onde está o ATUALIZACOES.md desta versão; sem ele, sem novidades para mostrar.
+    notas_arquivo: Option<PathBuf>,
+    /// RAM total que o Windows informou, em bytes.
+    ram_total: Option<f64>,
 }
 
 /// Seção pedida → página (`src/pages.js`).
@@ -208,6 +221,11 @@ fn invalido<T>(texto: &str) -> Result<T, String> {
 impl Nucleo {
     /// Abre as preferências e o registro da `pasta` desta versão. Nunca é a pasta do app atual.
     pub fn abrir(pasta: &Path, versao: &str, mundo: Box<dyn Mundo>) -> Nucleo {
+        Self::abrir_com_notas(pasta, versao, None, mundo)
+    }
+
+    /// Como [`Nucleo::abrir`], com o ATUALIZACOES.md desta versão: sem ele, sem novidades para mostrar.
+    pub fn abrir_com_notas(pasta: &Path, versao: &str, notas: Option<PathBuf>, mundo: Box<dyn Mundo>) -> Nucleo {
         let agora = mundo.agora();
         let carimbo = local_stamp(agora, mundo.fuso());
         let registro = Registro::abrir(pasta.join("logs"), Disco, Opcoes::default());
@@ -249,6 +267,11 @@ impl Nucleo {
             avisador: Avisador::novo(agora),
             celular: Celular::novo(),
             efeitos: Vec::new(),
+            perfil_desfazer: None,
+            notas: None,
+            notas_pedidos: Default::default(),
+            notas_arquivo: notas,
+            ram_total: None,
         };
         n.anotar("info", "app", &format!("Início do PokeIdle Multi em Rust {versao}"));
         if let Some(aviso) = aberta.aviso {
@@ -260,7 +283,53 @@ impl Nucleo {
             n.contas[i].aberta = ligada;
             n.contas[i].situacao = if ligada { CARREGANDO } else { "Desativada" }.into();
         }
+        n.iniciar_notas();
         n
+    }
+
+    /// A RAM total que o Windows informou, em bytes, para o relatório de problema.
+    pub fn ram_total(&mut self, bytes: Option<f64>) {
+        self.ram_total = bytes;
+    }
+
+    /// `createReleaseNotes`: as Notas gravam pedindo neste núcleo, que executa na volta (`gravar` é 'static).
+    fn criar_notas(&self) -> updates::release_notes::Notas {
+        let versao = updates::js::Js::Str(env!("CARGO_PKG_VERSION").into());
+        let vista = match self.config["seenVersion"].as_str() {
+            Some(s) => updates::js::Js::Str(s.to_string()),
+            None => updates::js::Js::Null,
+        };
+        let arquivo = self.notas_arquivo.clone();
+        let ler: Box<updates::release_notes::Ler> = Box::new(move || {
+            let Some(p) = &arquivo else { return Err("sem arquivo de novidades".into()) };
+            std::fs::read_to_string(p).map(updates::js::Js::Str).map_err(|e| e.to_string())
+        });
+        let pedidos = std::sync::Arc::clone(&self.notas_pedidos);
+        let gravar: Box<updates::release_notes::Gravar> = Box::new(move |v| {
+            let mut fila = pedidos.lock().map_err(|_| "fila de versões trancada".to_string())?;
+            fila.push(v.as_str().unwrap_or_default().to_string());
+            Ok(())
+        });
+        updates::release_notes::Notas::criar(versao, vista, ler, gravar)
+    }
+
+    /// Roda o que as Notas pediram: gravar a versão já vista nas preferências.
+    fn cumprir_pedidos_de_notas(&mut self) -> Result<(), String> {
+        let pedidos = std::mem::take(&mut *self.notas_pedidos.lock().unwrap_or_else(|e| e.into_inner()));
+        pedidos.into_iter().try_for_each(|versao| self.mudar(|c| c["seenVersion"] = Value::String(versao)))
+    }
+
+    /// `releaseNotes.start()`: primeira execução, ou versão sem novidades, passam a ter a versão atual como vista.
+    /// Diferente do app atual, a abertura não grava nada por conta própria: a versão sai no disco com a próxima
+    /// gravação das preferências (dispensar as novidades grava na hora).
+    fn iniciar_notas(&mut self) {
+        self.notas = Some(self.criar_notas());
+        let Some(mut notas) = self.notas.take() else { return };
+        notas.iniciar();
+        self.notas = Some(notas);
+        for versao in std::mem::take(&mut *self.notas_pedidos.lock().unwrap_or_else(|e| e.into_inner())) {
+            self.config["seenVersion"] = Value::String(versao);
+        }
     }
 
     pub fn config(&self) -> &Value {
@@ -1246,6 +1315,63 @@ impl Nucleo {
                 }
                 self.na_conta(nome, i, v)?;
             }
+            "profile-apply" | "profile-undo" => {
+                if !permitido("ui") {
+                    return invalido("Perfil inválido");
+                }
+                let antes = performance_profiles::snapshot(&self.config)?;
+                let mut novo = self.config.clone();
+                if nome == "profile-apply" {
+                    performance_profiles::apply(&mut novo, v)?;
+                } else {
+                    let Some(retrato) = &self.perfil_desfazer else {
+                        return invalido("Nenhum perfil para desfazer");
+                    };
+                    performance_profiles::restore(&mut novo, retrato)?;
+                }
+                self.mudar(|c| *c = novo)?;
+                self.perfil_desfazer = if nome == "profile-apply" { Some(antes) } else { None };
+                // `layout()` no original: o modo leve pode mudar de mãos com os valores novos.
+                self.mudou_a_tela();
+            }
+            "schedule-save" => {
+                if !permitido("ui") {
+                    return invalido("Agenda inválida.");
+                }
+                let Some(i) = conta(&v["id"]) else {
+                    return invalido("Agenda inválida.");
+                };
+                if i >= self.quantas() {
+                    return invalido("Agenda inválida.");
+                }
+                let pref = v["pref"].clone();
+                self.mudar(|c| c["schedules"][i] = pref)?;
+                // A agenda só é salva: quem acorda e dorme contas por horário é a parte do Windows (etapa de
+                // bandeja/economia). Nada dispara na conta agora.
+            }
+            "release-notes-dismiss" => {
+                if !permitido("ui") {
+                    return invalido(INVALIDO);
+                }
+                let Some(mut notas) = self.notas.take() else { return Ok(self.estado()) };
+                self.notas_pedidos.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                let saida = notas.dispensar();
+                self.notas = Some(notas);
+                saida?;
+                if let Err(e) = self.cumprir_pedidos_de_notas() {
+                    // A gravação falhou: as novidades continuam no estado, como no original.
+                    self.notas = Some(self.criar_notas());
+                    return Err(e);
+                }
+            }
+            "problem-report-copy" => {
+                if !permitido("ui") {
+                    return invalido(INVALIDO);
+                }
+                let texto = self.texto_do_problema();
+                self.pedir(Efeito::CopiarTexto(texto));
+                return Ok(true.into());
+            }
             _ => return invalido(INVALIDO),
         }
         self.pedir(Efeito::Publicar);
@@ -1345,5 +1471,71 @@ impl Nucleo {
             _ => objectives::remove_task(&atuais, &v["id"])?,
         };
         self.mudar(|c| c["objectives"]["tasks"] = novas.into())
+    }
+
+    /// O que o relatório de problema usa, só o que ele pode mostrar: de cada conta, o número e o estado. O texto
+    /// final passa pelo filtro do registro (`problema::texto_de`). (`src/main.js` → `problemReport()`.)
+    fn texto_do_problema(&self) -> String {
+        let agora = self.mundo.agora();
+        let mut nicks: Vec<Value> = Vec::new();
+        let contas: Vec<Value> = (0..CONTAS)
+            .map(|i| {
+                let c = &self.contas[i];
+                let tela = self.jogo(i);
+                if let Some(nick) = tela["nick"].as_str().filter(|n| !n.is_empty()) {
+                    nicks.push(json!(nick));
+                }
+                let jogo = if tela.is_null() {
+                    Value::Null
+                } else {
+                    json!({ "problem": tela["problem"], "slow": tela["slow"], "place": tela["place"] })
+                };
+                let taxas = if tela["summary"].is_object() {
+                    json!([tela["summary"]["xpH"], tela["summary"]["goldH"]])
+                } else {
+                    Value::Null
+                };
+                json!({
+                    "number": i + 1,
+                    "inMode": i < self.quantas(),
+                    "on": c.aberta,
+                    "pageProblem": c.saude.estado().problem,
+                    "game": jogo,
+                    "readMs": c.leitura.idade_da_leitura(agora),
+                    "rates": taxas,
+                    // A visibilidade por conta chega com a etapa da bandeja; até lá, desconhecida.
+                    "visible": Value::Null,
+                })
+            })
+            .collect();
+        let privadas: Vec<Value> = (0..CONTAS).map(|i| self.config["names"][i].clone()).chain(nicks).collect();
+        let (largura, altura) = self.tamanho;
+        let arquitetura = match std::env::consts::ARCH {
+            "x86_64" => "x64",
+            "aarch64" => "arm64",
+            "x86" => "ia32",
+            "arm" => "arm",
+            outro => outro,
+        };
+        let dados = json!({
+            "app": { "version": env!("CARGO_PKG_VERSION"), "electron": Value::Null },
+            "os": { "platform": "win32", "release": "", "arch": arquitetura },
+            "memory": { "total": self.ram_total },
+            "accountCount": self.quantas(),
+            "accounts": contas,
+            // O que cada opção faz de verdade agora, como no estado: economia e recarga ainda não agem.
+            "performance": { "light": sim(&self.config["lightMode"]), "economy": false, "view": self.config["viewMode"] },
+            "window": {
+                "width": if largura > 0.0 { numero(largura) } else { Value::Null },
+                "height": if altura > 0.0 { numero(altura) } else { Value::Null },
+                "maximized": sim(&self.config["window"]["maximized"]),
+            },
+            // As linhas de diagnóstico do suporte dependem de subsistemas que ainda não existem aqui.
+            "diagnostics": [],
+            "log": self.registro.read(Some(problema::MAX_EVENTOS as f64)),
+            "private": privadas,
+            "home": Value::Null,
+        });
+        problema::texto_de(&dados, agora, self.mundo.fuso())
     }
 }

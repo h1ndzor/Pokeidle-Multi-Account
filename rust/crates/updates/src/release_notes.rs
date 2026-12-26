@@ -449,8 +449,9 @@ pub fn versao_vista_de(value: &Js) -> String {
     }
 }
 
-type Ler = dyn FnMut() -> Result<Js, String>;
-type Gravar = dyn FnMut(&Js) -> Result<(), String>;
+// `Send`: as Notas moram no núcleo, que atravessa threads no app. Públicos: o núcleo monta as caixas.
+pub type Ler = dyn FnMut() -> Result<Js, String> + Send;
+pub type Gravar = dyn FnMut(&Js) -> Result<(), String> + Send;
 
 /// `createReleaseNotes`: decide ao abrir o app. A leitura do arquivo e a gravação da
 /// preferência entram por parâmetro; `ler` devolve `Err` quando o original lança

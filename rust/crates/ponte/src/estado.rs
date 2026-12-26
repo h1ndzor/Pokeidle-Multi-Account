@@ -17,6 +17,14 @@ use util::{format, light_mode, performance_profiles, schedule};
 
 const KICK_PORTA: u16 = 38617;
 
+/// As novidades pendentes (`releaseNotes.view()`), ou nula.
+fn notas_na_tela(notas: Option<&updates::release_notes::Notas>) -> Value {
+    let Some((versao, linhas)) = notas.and_then(|n| n.ver()) else {
+        return Value::Null;
+    };
+    json!({ "version": versao, "lines": linhas.iter().map(|l| json!({ "bullet": l.bullet, "text": l.text })).collect::<Vec<_>>() })
+}
+
 /// `^\d+(\.\d+){2,3}$`: o que a tela Sobre aceita como versão.
 fn versao_limpa(v: &str) -> &str {
     let partes: Vec<&str> = v.split('.').collect();
@@ -52,7 +60,7 @@ impl Nucleo {
     }
 
     /// O que se lê do jogo na conta; nulo com a conta desligada ou antes da primeira leitura.
-    fn jogo(&self, i: usize) -> Value {
+    pub(crate) fn jogo(&self, i: usize) -> Value {
         let c = &self.contas[i];
         if !c.aberta {
             return Value::Null;
@@ -98,7 +106,7 @@ impl Nucleo {
         let (c, agora) = (&self.config, self.mundo.agora());
         let versao = env!("CARGO_PKG_VERSION");
         // O que cada opção faz de verdade agora, para os perfis não dizerem que algo está ligado.
-        let efetivo = json!({ "lightMode": c["lightMode"], "economy": false, "keepAwake": false, "memory": { "enabled": false }, "performanceProfile": null });
+        let efetivo = json!({ "lightMode": c["lightMode"], "economy": false, "keepAwake": false, "memory": { "enabled": false }, "performanceProfile": c["performanceProfile"] });
         let mut memoria = c["memory"].clone();
         memoria["enabled"] = false.into();
         let mut silencio = c["quietHours"].clone();
@@ -114,12 +122,15 @@ impl Nucleo {
             .collect();
         json!({
             "mobileAccess": { "available": false, "enabled": false }, "estritoSites": true, "setupOpen": self.assistente, "shortcuts": c["shortcuts"],
+            // A agenda ainda não acorda nem dorme contas (etapa da bandeja): a tela vê tudo desligado, e o arquivo guarda.
             "shortcutWarning": "", "schedules": schedule::normalize(&Value::Null), "passwordLock": { "enabled": false, "minutes": 0 },
-            "performanceProfiles": performance_profiles::describe(&efetivo).unwrap_or_default(), "profile": null, "canUndoProfile": false,
+            "performanceProfiles": performance_profiles::describe(&efetivo).unwrap_or_default(),
+            "profile": performance_profiles::active(&efetivo).ok().flatten().map_or(Value::Null, Value::String),
+            "canUndoProfile": self.perfil_desfazer.is_some(),
             "focusColumn": c["focusColumn"], "accountMenu": self.menu, "activeAccount": self.selecionada.unwrap_or(self.ultima), "appearance": c["appearance"],
             "rail": c["rail"], "sectionRequest": self.pedido_secao.as_ref().map(|p| json!({ "section": p.secao, "serial": p.serie })),
             "about": { "appVersion": versao, "electron": "não usado", "chrome": versao_limpa(&self.motor), "node": "não usado" }, "appVersion": versao,
-            "releaseNotes": null, "twitch": TwitchFarm::novo().state().valor(), "livesApp": LivesRunner::novo().state(), "kick": self.kick(),
+            "releaseNotes": notas_na_tela(self.notas.as_ref()), "twitch": TwitchFarm::novo().state().valor(), "livesApp": LivesRunner::novo().state(), "kick": self.kick(),
             "reportOpen": self.relatorio.is_some(), "miniReport": c["miniReport"], "order": self.ordem(), "viewMode": c["viewMode"], "accountCount": self.quantas(), "alerts": c["alerts"],
             "autoRecover": c["autoRecover"], "economy": false, "trayMode": false, "startWithWindows": false, "startWithWindowsSupported": false,
             "lightMode": c["lightMode"], "lightPinned": c["lightPinned"], "keepAwake": false, "sniper": self.extensao("sniper"), "hunt": self.extensao("hunt"),
