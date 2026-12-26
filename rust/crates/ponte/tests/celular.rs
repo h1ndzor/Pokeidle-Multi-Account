@@ -208,6 +208,8 @@ fn opcoes_revogadas_saem_da_fila() {
         a.shiny(0, "Raro2");
         let saindo = a.envios();
         a.ui(nome, valor.clone()).unwrap();
+        // Conta e tipo só mexem na fila. O que já está saindo só é derrubado pela privacidade ou pelo destino.
+        assert_eq!(a.cancelados(), if nome == "quiet-options" { vec![saindo[0].ficha] } else { vec![] }, "{nome}");
         // Religar em seguida não ressuscita o que saiu.
         let volta = match nome { "account-alerts" => json!({ "id": 0, "remote": true }), "remote-options" => json!({ "types": { "shiny": true } }), _ => json!({ "privacy": false }) };
         a.ui(nome, volta).unwrap();
