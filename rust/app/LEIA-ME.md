@@ -75,7 +75,7 @@ O programa agora **lê** o jogo a cada 20 segundos. Ele só olha: não clica nem
 2. Arraste, mude o tamanho, feche no X e abra de novo. Ela volta no mesmo lugar?
 3. Clique em **Modo mini**: ela vira uma faixa fina. O botão no fim da faixa volta ao normal.
 4. Clique numa conta do relatório: o programa aparece com ela ampliada.
-5. Se você usa dois monitores, deixe o relatório no segundo, feche-o e abra de novo: ele volta no mesmo lugar.
+5. Se você usa dois monitores, deixe o relatório no segundo, feche-o e abra de novo: ele volta no mesmo lugar. Encoste-o na borda do outro monitor e troque para o **Modo mini** e de volta: ele continua no segundo?
 
 ### 5. Avisos
 Em **Ajustes > Alertas**. Os avisos do Windows já vêm ligados.
@@ -94,6 +94,8 @@ O link ou token fica guardado cifrado: só o seu usuário, neste computador, con
 2. Anote a **RAM** que aparece no rodapé do programa.
 3. Abra o Gerenciador de Tarefas (Ctrl+Shift+Esc) e anote a memória do grupo **PokeIdle Multi em Rust** ou **pokeidle-multi-rust**. Se houver itens **WebView2** separados com esse nome, some.
 4. Feche este programa, abra o PokeIdle Multi com as mesmas contas por uns 10 minutos e anote a memória dele também.
+
+Se o rodapé mostrar **CPU —**, o Windows não deixou medir algum processo naquele momento. Não quer dizer 0%.
 
 Os números servem para comparar por alto. Diferença pequena não quer dizer nada.
 

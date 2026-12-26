@@ -215,6 +215,10 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   await medir(0); await mandar({ passar: 3000 }); await medir(3000);
   assert.match((await rodape()).join(' '), /^CPU 2[345](,\d)?% RAM 1\.250 MB$/);
   assert.match(await texto(relatorio, '#report-total'), /1250 MB/);
+  // Um processo que o Windows não deixou medir: a CPU fica sem dado, e não 0% nem a soma dos outros. A memória continua.
+  const semCpu = () => mandar({ medida: { todos: [[1, 0, 40], [2, 6000, 900], [3, null, 310]], contas: [3, 2, null, null] } });
+  await mandar({ passar: 3000 }); await semCpu();
+  assert.deepEqual(await rodape(), ['CPU —', 'RAM 1.250 MB']);
   await foto(relatorio, '11-relatorio');
   await relatorio.click('#report-account-1'); await fez('MostrarJanela', 'FocarConta(1)');
   await relatorio.click('#report-mode'); await fez('FecharRelatorio', 'AbrirRelatorio');
@@ -258,6 +262,15 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   assert.match(await texto(principal, '#home-measures'), /CPU: 0%[^]*Memória: 1\.?250 MB/);
   assert.match(await texto(principal, '#home-rows'), /310 MB/);
   await foto(principal, '08-painel-com-leitura');
+  await semCpu(); await quieto(principal);
+  assert.match(await texto(principal, '#home-measures'), /^CPU indisponível[^]*Memória: 1\.?250 MB/);
+  const uso = await texto(principal, '#usage');
+  assert.match(uso, /^Total do app: CPU indisponível · 1250 MB RAM\n.*Ana Çã: CPU indisponível · 310 MB RAM\n.*: \d+\.\d% CPU · 900 MB RAM\n/);
+  // A resposta de um pedido também redesenha a tela, sem passar pelo aviso de estado.
+  await principal.evaluate(() => command('state')); await quieto(principal);
+  assert.match(await texto(principal, '#home-measures'), /^CPU indisponível/);
+  await medir(3000); await quieto(principal);
+  assert.match(await texto(principal, '#home-measures'), /^CPU: 0%/, 'zero medido continua zero');
   await pedir('tela-trilho', 'open-section', 'activity'); await quieto(principal);
   assert.match(await texto(principal, '#activity-list'), /Shiny capturado: Raro/);
   await principal.click('#rare-section summary');

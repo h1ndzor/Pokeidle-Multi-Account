@@ -96,6 +96,11 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 - **Falha ao mostrar uma notificação** aparece para quem clicou em Testar e no registro.
 - A tela ainda não mostra a lista de lives no ar (etapa 6), mas o aviso de que uma começou ou acabou já sai.
 
+## Diferenças da etapa 2 para o app atual
+
+- **Relatório em dois monitores:** trocar entre normal e mini mantém a janela no monitor em que ela estava. No app atual, perto da borda, ela pode pular para o vizinho.
+- **CPU que o Windows não informou** aparece como "—" ou "indisponível", e o total também. Zero é só zero medido.
+
 ## Diferenças da etapa 1 para o app atual
 
 - Todas as permissões negadas, inclusive a de copiar texto do jogo, que o app atual libera. O WebView2 não separa esse pedido.

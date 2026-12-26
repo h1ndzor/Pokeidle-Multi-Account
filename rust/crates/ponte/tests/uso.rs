@@ -1,7 +1,7 @@
 //! CPU e memória: as contas de `src/process-usage.js`, quando medir (`updateMetrics` de `src/main.js`) e onde aparece.
 use ponte::nucleo::{Efeito, Mundo, Nucleo};
 use ponte::telas::Tela;
-use ponte::uso::{Processo, Processos};
+use ponte::uso::{Processo, Processos, Tempo};
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
@@ -70,7 +70,11 @@ impl Drop for App {
     }
 }
 fn p(pid: u32, cpu_ms: f64, mb: impl Into<Option<u64>>) -> Processo {
-    Processo { pid, criado: 7, cpu_ms, memoria: mb.into().map(|m| m * MB) }
+    Processo { pid, tempo: Some(Tempo { criado: 7, cpu_ms }), memoria: mb.into().map(|m| m * MB) }
+}
+/// O Windows não deixou ler o tempo de processador deste.
+fn sem_cpu(pid: u32, mb: impl Into<Option<u64>>) -> Processo {
+    Processo { tempo: None, ..p(pid, 0.0, mb) }
 }
 
 #[test]
@@ -91,7 +95,7 @@ fn cpu_e_a_parte_da_maquina_e_a_memoria_soma_todos_os_processos() {
 
     // O número 2 foi reaproveitado por outro processo: o tempo do antigo não conta, e nunca fica negativo.
     a.passar(3_000);
-    let novo = Processo { criado: 8, ..p(2, 9_000.0, 5) };
+    let novo = Processo { tempo: Some(Tempo { criado: 8, cpu_ms: 9_000.0 }), ..p(2, 0.0, 5) };
     assert_eq!(a.medir(&[novo, p(3, 1_400.0, 250)], [None; 4])["total"], json!({ "cpu": 0, "memory": 255 }));
 }
 
@@ -104,6 +108,38 @@ fn memoria_sem_dado_nao_vira_zero_nem_total_menor() {
     let fracao = Processo { memoria: Some(MB * 3 / 2), ..p(1, 0.0, 0) };
     a.medir(&[fracao], [None; 4]);
     assert_eq!((a.rodape()["memory"].clone(), a.n.publicacao(Tela::Relatorio)["totalMb"].clone()), (json!(1.5), json!(2)));
+}
+
+/// O caso da revisão: quatro núcleos, 3 s, um processo ocupando um núcleo e outro que o Windows não deixou medir.
+#[test]
+fn cpu_que_o_windows_nao_informou_nao_vira_zero_nem_total_menor() {
+    let mut a = App::novo();
+    a.medir(&[p(1, 0.0, 250), p(2, 100.0, 60)], [Some(2), Some(1), None, None]);
+    a.passar(3_000);
+    let u = a.medir(&[p(1, 3_000.0, 250), sem_cpu(2, 60)], [Some(2), Some(1), None, None]);
+    assert_eq!((&u["accounts"][0], &u["accounts"][1]), (&json!({ "cpu": null, "memory": 60 }), &json!({ "cpu": 25, "memory": 250 })));
+    assert_eq!((&u["total"], a.rodape()), (&json!({ "cpu": null, "memory": 310 }), u["total"].clone()));
+    // De volta, conta desde a última leitura boa: 1500 ms em 6 s são 6,25% de quatro núcleos.
+    a.passar(3_000);
+    let u = a.medir(&[p(1, 3_000.0, 250), p(2, 1_600.0, 60)], [Some(2), Some(1), None, None]);
+    assert_eq!((&u["accounts"][0]["cpu"], &u["total"]["cpu"]), (&json!(6.25), &json!(6.25)));
+}
+
+#[test]
+fn cpu_sem_dado_desde_o_comeco_e_diferente_da_primeira_leitura() {
+    let mut a = App::novo();
+    let u = a.medir(&[p(1, 900.0, 40), sem_cpu(2, None)], [Some(1), Some(2), None, None]);
+    assert_eq!(u["accounts"], json!([{ "cpu": 0, "memory": 40 }, { "cpu": null, "memory": null }, null, null]));
+    assert_eq!(u["total"], json!({ "cpu": null, "memory": null }));
+    // A primeira que der certo é uma primeira leitura.
+    a.passar(3_000);
+    assert_eq!(a.medir(&[p(2, 5_000.0, 60)], [None; 4])["total"], json!({ "cpu": 0, "memory": 60 }));
+    // Número reaproveitado durante a falha: o tempo do processo antigo não conta para o novo.
+    a.passar(3_000);
+    a.medir(&[sem_cpu(2, 60)], [None; 4]);
+    a.passar(3_000);
+    let outro = Processo { tempo: Some(Tempo { criado: 8, cpu_ms: 9_000.0 }), ..p(2, 0.0, 60) };
+    assert_eq!(a.medir(&[outro], [None; 4])["total"]["cpu"], 0);
 }
 
 #[test]

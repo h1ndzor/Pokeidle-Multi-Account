@@ -1,6 +1,6 @@
 //! Conversa por linhas de JSON, para conferir as telas reais num navegador comum sem o Tauri
 //! (ver rust/app/ci/telas.test.cjs): lê `{tela, nome, valor?}` e responde `{ok|erro, efeitos, telas}`.
-//! `{medida: {todos: [[pid, cpuMs, MB]], contas: [pid]}}` faz o papel dos contadores do Windows.
+//! `{medida: {todos: [[pid, cpuMs, MB]], contas: [pid]}}` faz o papel dos contadores do Windows (`null` = não informou).
 //! `{conta, rede: [metodo, dados]}` e `{conta, consulta}` fazem o papel da página do jogo; `{passar}` adianta o relógio.
 //! A primeira linha traz o texto que o app roda na página (`consulta`), para sonda.test.cjs rodá-lo.
 use ponte::catalogo::NAO_DISPONIVEL;
@@ -8,7 +8,7 @@ use ponte::celular::RespostaLeitura;
 use ponte::leitura::CONSULTA;
 use ponte::nucleo::{Efeito, Escolha, Mundo, Nucleo};
 use ponte::telas::Tela;
-use ponte::uso::{Processo, Processos};
+use ponte::uso::{Processo, Processos, Tempo};
 use serde_json::{json, Value};
 use std::io::{stdin, stdout, BufRead, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -80,7 +80,7 @@ fn main() {
             }
             _ if p["medida"].is_object() => {
                 let lista = p["medida"]["todos"].as_array().into_iter().flatten();
-                let todos = lista.map(|x| Processo { pid: x[0].as_u64().unwrap_or(0) as u32, criado: 1, cpu_ms: x[1].as_f64().unwrap_or(0.0), memoria: x[2].as_u64().map(|mb| mb << 20) });
+                let todos = lista.map(|x| Processo { pid: x[0].as_u64().unwrap_or(0) as u32, tempo: x[1].as_f64().map(|cpu_ms| Tempo { criado: 1, cpu_ms }), memoria: x[2].as_u64().map(|mb| mb << 20) });
                 let contas = [0, 1, 2, 3].map(|i| p["medida"]["contas"][i].as_u64().map(|pid| pid as u32));
                 n.medida(Ok(Processos { todos: todos.collect(), contas }), 4);
                 Ok(Value::Null)

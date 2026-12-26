@@ -25,8 +25,32 @@
     relogio = setTimeout(() => aviso.remove(), 4000);
   }
 
+  // CPU que o Windows não informou chega nula. As telas de src/ contam com um número: umas chamam toFixed, e as outras
+  // mostrariam 0%, que é outra coisa. O texto é acertado assim que a tela o escreve, antes de aparecer.
+  const SEM_CPU = Object.freeze({ toFixed: () => '—' });
+  let totalSemCpu = false;
+  function preparar(estado) {
+    const uso = estado?.usage !== undefined ? estado.usage : estado?.count !== undefined ? estado : undefined; // O rodapé só recebe o total.
+    if (uso === undefined) return estado;
+    totalSemCpu = Boolean(uso?.total) && uso.total.cpu === null;
+    for (const medida of [uso?.total, ...(uso?.accounts ?? [])]) if (medida?.cpu === null) medida.cpu = SEM_CPU;
+    return estado;
+  }
+  const TEXTOS_DA_CPU = [['usage', /—% CPU/g, 'CPU indisponível'], ['cpu', /^CPU 0%$/, 'CPU —', true], ['home-measures', /^CPU: 0%/, 'CPU indisponível', true]];
+  function vigiarCpu() {
+    for (const [id, era, fica, doTotal] of TEXTOS_DA_CPU) {
+      const alvo = document.getElementById(id);
+      if (!alvo) continue;
+      new MutationObserver(() => {
+        let texto = alvo;
+        while (texto.firstChild) texto = texto.firstChild;
+        if (texto.nodeType === Node.TEXT_NODE && (totalSemCpu || !doTotal)) texto.data = texto.data.replace(era, fica);
+      }).observe(alvo, { childList: true });
+    }
+  }
+
   async function command(nome, valor) {
-    try { return await interno.invoke('comando', { nome, valor: valor === undefined ? null : valor, temValor: valor !== undefined }); }
+    try { return preparar(await interno.invoke('comando', { nome, valor: valor === undefined ? null : valor, temValor: valor !== undefined })); }
     catch (erro) {
       if (String(erro) === NAO) avisar(NAO);
       throw new Error(String(erro));
@@ -113,7 +137,7 @@
   }
 
   function receber(canal, dado) {
-    if (canal === 'state') ultimo = dado;
+    if (canal === 'state') ultimo = preparar(dado);
     for (const f of ouvintes[canal] ?? []) f(dado);
     marcarBotoes();
   }
@@ -127,6 +151,7 @@
   }) });
   document.addEventListener('DOMContentLoaded', () => {
     if (document.getElementById('settings-panel')) marcarPaineis();
+    vigiarCpu();
     marcarBotoes();
   });
 })();
