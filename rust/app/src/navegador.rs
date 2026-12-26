@@ -421,7 +421,10 @@ fn ler_processos(lista: ICoreWebView2ProcessExtendedInfoCollection, quadros: &[A
       item.ProcessInfo()?.ProcessId(&mut pid)?;
       let pid = pid as u32;
       pids.push(pid);
-      let quadro = item.AssociatedFrameInfos()?.GetIterator()?;
+      // A lista precisa continuar viva até o fim do laço: quem a percorre não a segura, e GetCurrent leria memória já
+      // liberada (o programa caía com 0xC0000005 na primeira medida).
+      let quadros_dele = item.AssociatedFrameInfos()?;
+      let quadro = quadros_dele.GetIterator()?;
       let mut tem = Default::default();
       quadro.HasCurrent(&mut tem)?;
       while tem.as_bool() {
