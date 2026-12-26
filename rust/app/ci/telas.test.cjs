@@ -211,8 +211,11 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   await principal.click('#history-section summary');
   await principal.waitForFunction(() => document.querySelector('#history-account').options.length === 5);
   assert.equal(await texto(principal, '#history-status'), '');
-  await principal.click('#history-export', { force: true });
-  assert.equal(await faixa(principal).isVisible(), true, 'exportar explica que ainda não existe');
+  await principal.click('#history-export');
+  await principal.waitForFunction(() => document.querySelector('#history-status').textContent === 'CSV salvo.');
+  const csv = fs.readdirSync(dados).filter(f => f.endsWith('.csv'));
+  assert.equal(csv.length, 1);
+  assert.match(fs.readFileSync(path.join(dados, csv[0]), 'utf8').split('\n')[0], /[;,]/);
   await foto(principal, '09-atividade-com-leitura');
 
   // Queda da conexão: o cartão entra no lugar do jogo, e Recarregar pede só a recarga desta conta.

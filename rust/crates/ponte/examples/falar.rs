@@ -3,7 +3,7 @@
 //! `{medida: {todos: [[pid, cpuMs, MB]], contas: [pid]}}` faz o papel dos contadores do Windows.
 //! `{conta, rede: [metodo, dados]}` e `{conta, consulta}` fazem o papel da página do jogo; `{passar}` adianta o relógio.
 use ponte::catalogo::NAO_DISPONIVEL;
-use ponte::nucleo::{Efeito, Mundo, Nucleo};
+use ponte::nucleo::{Efeito, Escolha, Mundo, Nucleo};
 use ponte::telas::Tela;
 use ponte::uso::{Processo, Processos};
 use serde_json::{json, Value};
@@ -78,6 +78,12 @@ fn main() {
             None => Err("tela desconhecida".into()),
         };
         let mut efeitos = n.tomar_efeitos();
+        // Faz o papel da pessoa na janela de salvar: aceita o nome sugerido, na pasta de dados.
+        let nome = efeitos.iter().find_map(|e| if let Efeito::EscolherArquivo(d) = e { Some(d.caminho_padrao.clone()) } else { None });
+        let r = match nome {
+            Some(nome) => n.exportar(Ok(Escolha { cancelado: false, caminho: Some(format!("{pasta}/{nome}")) })),
+            None => r,
+        };
         efeitos.retain(|e| {
             if let Efeito::Consultar { conta, ficha } = *e {
                 n.consulta(conta, ficha, None); // Aqui não há página para responder sozinha.

@@ -1,7 +1,7 @@
 //! O que a leitura do jogo acumula no disco: o histórico por dia (`period-stats.json`) e os contadores de raros
 //! (`rare-tracker.json`), nos formatos do app atual e na pasta desta versão. Arquivo ilegível fica intocado.
 use crate::disco::Disco;
-use dados::history_command::{self, Ambiente, OpcoesTela, Passo};
+use dados::history_command::{self, Ambiente, Dialogo, Escolha, OpcoesTela, Passo};
 use dados::js::Js;
 use dados::period_summary::{Disco as DiscoDoHistorico, Store};
 use dados::tempo::{Dia, Fuso};
@@ -94,11 +94,28 @@ impl Guardados {
 
     /// `history-read`. Com avisos privados, só os totais.
     pub fn ler_historico(&self, valor: Option<&Value>, privado: bool, contas: usize, agora: f64, minutos: i32) -> Result<Value, String> {
-        let mut a = Pedido { guardados: self, valor, tela: OpcoesTela { privado, contas: Some(contas as f64) }, hoje: fuso(minutos).agora(agora as i64).dia };
+        let mut a = self.pedido(valor, privado, contas, agora, minutos);
         match history_command::iniciar("history-read", None, &mut a)? {
             Passo::Visao(v) => serde_json::from_str(&v.para_js().stringify()).map_err(|_| "Histórico ilegível.".into()),
             Passo::Escolher { .. } => Err("Comando inválido".into()),
         }
+    }
+
+    fn pedido<'a>(&'a self, valor: Option<&'a Value>, privado: bool, contas: usize, agora: f64, minutos: i32) -> Pedido<'a> {
+        Pedido { guardados: self, valor, tela: OpcoesTela { privado, contas: Some(contas as f64) }, hoje: fuso(minutos).agora(agora as i64).dia }
+    }
+
+    /// `history-export`, antes da janela de salvar. O segundo valor volta em [`Guardados::exportar`].
+    pub fn comecar_exportacao(&self, valor: Option<&Value>, privado: bool, contas: usize, agora: f64, minutos: i32) -> Result<(Dialogo, bool), String> {
+        match history_command::iniciar("history-export", None, &mut self.pedido(valor, privado, contas, agora, minutos))? {
+            Passo::Escolher { dialogo, privado_antes } => Ok((dialogo, privado_antes)),
+            Passo::Visao(_) => Err("Comando inválido".into()),
+        }
+    }
+
+    /// Depois da janela de salvar: `false` se a pessoa desistiu. Se o modo privado valia antes ou vale agora, saem só os totais.
+    pub fn exportar(&self, privado_antes: bool, escolha: &Escolha, privado: bool, contas: usize, agora: f64, minutos: i32) -> Result<bool, String> {
+        history_command::concluir(privado_antes, escolha, &mut self.pedido(None, privado, contas, agora, minutos))
     }
 }
 
@@ -124,8 +141,9 @@ impl Ambiente for Pedido<'_> {
     fn hoje(&mut self) -> Option<Dia> {
         Some(self.hoje)
     }
-    fn gravar(&mut self, _: &str, _: &str) -> Result<(), String> {
-        Err("Exportar ainda não está disponível.".into())
+    /// O arquivo é o que a pessoa escolheu, e o Windows já perguntou se podia substituir. O erro sai sem o caminho.
+    fn gravar(&mut self, caminho: &str, csv: &str) -> Result<(), String> {
+        std::fs::write(caminho, csv).map_err(|e| crate::disco::codigo(&e))
     }
 }
 

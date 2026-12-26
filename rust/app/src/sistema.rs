@@ -1,18 +1,21 @@
 //! Windows: avisos, abertura única, quadros das contas, relógio. Trazido do app de teste já revisado
 //! (experimentos/rust-real, 9b39f8c), sem o que esta etapa não usa.
-use ponte::nucleo::Mundo;
+use ponte::nucleo::{Dialogo, Escolha, Mundo};
 use ponte::uso::Processo;
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use windows::core::{w, HSTRING};
-use windows::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, HWND, LPARAM, LRESULT, POINT, WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM};
+use windows::core::{w, HSTRING, PCWSTR};
+use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, ERROR_INVALID_PARAMETER, FILETIME, HWND, LPARAM, LRESULT, POINT, WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM};
+use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2};
 use windows::Win32::System::Threading::{
   CreateMutexW, GetCurrentThreadId, GetProcessTimes, OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_VM_READ,
 };
 use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+use windows::Win32::UI::Shell::{FileSaveDialog, IFileSaveDialog, FOS_FORCEFILESYSTEM, SIGDN_FILESYSPATH};
 use windows::Win32::UI::WindowsAndMessaging::{
   CallNextHookEx, FindWindowExW, FindWindowW, GetAncestor, GetWindowTextW, IsWindowVisible, MessageBoxW, PostMessageW, SetWindowsHookExW, WindowFromPoint,
   GA_PARENT, HCBT_DESTROYWND, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, WH_CBT, WM_CLOSE,
@@ -170,6 +173,36 @@ pub fn medir(pid: u32) -> Option<Processo> {
   })
 }
 
+/// Janela de salvar do Windows. Bloqueia até a pessoa responder: chamar numa thread só para isto.
+pub fn escolher_arquivo(dona: Dona, d: &Dialogo) -> Result<Escolha, String> {
+  escolher(dona, d).map_err(|e| format!("a janela de salvar falhou, código {:#010x}", e.code().0))
+}
+
+fn escolher(dona: Dona, d: &Dialogo) -> windows::core::Result<Escolha> {
+  let extensao = HSTRING::from(d.extensoes[0]);
+  let (nome, padrao) = (HSTRING::from(d.filtro_nome), HSTRING::from(format!("*.{}", d.extensoes[0])));
+  let tipos = [COMDLG_FILTERSPEC { pszName: PCWSTR(nome.as_ptr()), pszSpec: PCWSTR(padrao.as_ptr()) }];
+  // SAFETY: a thread é só desta função, e os textos vivem até o fim dela.
+  unsafe {
+    CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).ok()?;
+    let janela: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER)?;
+    janela.SetTitle(&HSTRING::from(d.titulo))?;
+    janela.SetFileName(&HSTRING::from(&d.caminho_padrao))?;
+    janela.SetFileTypes(&tipos)?;
+    janela.SetDefaultExtension(&extensao)?;
+    // Perguntar antes de substituir já vem ligado na janela de salvar.
+    janela.SetOptions(janela.GetOptions()? | FOS_FORCEFILESYSTEM)?;
+    match janela.Show(dona.janela()) {
+      Err(e) if e.code() == ERROR_CANCELLED.to_hresult() => return Ok(Escolha { cancelado: true, caminho: None }),
+      r => r?,
+    }
+    let caminho = janela.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+    let texto = caminho.to_string();
+    CoTaskMemFree(Some(caminho.as_ptr().cast()));
+    Ok(Escolha { cancelado: false, caminho: Some(texto?) })
+  }
+}
+
 pub fn abrir_no_explorador(pasta: &Path) {
   let _ = std::process::Command::new("explorer.exe").arg(pasta).spawn();
 }
@@ -190,6 +223,12 @@ pub fn ler_e_fechar_mensagem() -> Option<String> {
   }
   let _ = unsafe { PostMessageW(Some(caixa), WM_CLOSE, WPARAM(0), LPARAM(0)) };
   Some(texto)
+}
+
+/// Só para a conferência automática: se há uma janela do Windows com este título na tela, fecha-a como quem desiste.
+pub fn fechar_dialogo(titulo: &str) -> bool {
+  let Ok(caixa) = (unsafe { FindWindowW(w!("#32770"), &HSTRING::from(titulo)) }) else { return false };
+  unsafe { IsWindowVisible(caixa).as_bool() && PostMessageW(Some(caixa), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok() }
 }
 
 /// Qual destes quadros está por cima neste ponto da tela? É quem receberia o clique.

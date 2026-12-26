@@ -34,7 +34,7 @@
   }
 
   // Botões sempre à vista de coisas que ainda não existem: clicar explica, em vez de não fazer nada.
-  const BOTOES = '#ultra, #passe, #issue #external, #history-export';
+  const BOTOES = '#ultra, #passe, #issue #external';
   function marcarBotoes() {
     for (const b of document.querySelectorAll(BOTOES)) {
       if (!b.dataset.semRust) {
@@ -64,7 +64,7 @@
         '#start-with-windows < label', '#memory-enabled < .card', '#close-popups < .card']],
     'log-panel': ['O relatório de problema ainda não está disponível em Rust. Os arquivos ficam na pasta desta versão: use "Abrir pasta".', ['#problem-report-copy < .card']],
     'password-panel': [NAO + ' O modo estrito de sites está sempre ligado: só abrem o jogo e os logins.'],
-    'activity-panel': ['A lista, o histórico e os raros funcionam. Avisos do Windows e do celular e exportar CSV ainda não estão disponíveis em Rust.', []],
+    'activity-panel': ['A lista, o histórico, o CSV e os raros funcionam. Avisos do Windows e do celular ainda não estão disponíveis em Rust.', []],
     'dailies-panel': [NAO], 'twitch-panel': [NAO], 'lives-app-panel': [NAO], 'kick-panel': [NAO], 'lives-panel': [NAO], 'sniper-panel': [NAO],
     'hunt-panel': [NAO], 'torre-panel': [NAO], 'passe-panel': [NAO], 'health-panel': [NAO], 'links-panel': [NAO], 'app-updates': [NAO], 'backup-panel': [NAO], 'mobile-panel': [NAO]
   };

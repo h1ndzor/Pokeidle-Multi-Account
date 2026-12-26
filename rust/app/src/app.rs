@@ -6,7 +6,7 @@ use crate::autoteste;
 use ponte::catalogo::NAO_DISPONIVEL;
 use ponte::desenho::{Area, JanelaSalva};
 use ponte::navegacao::{self, Politica};
-use ponte::nucleo::{Efeito, Nucleo, CONTAS};
+use ponte::nucleo::{Dialogo, Efeito, Escolha, Nucleo, CONTAS};
 use ponte::prazo;
 use ponte::processo::Queda;
 use ponte::relatorio::{self, Lugar};
@@ -30,14 +30,18 @@ const FUNDO: Color = Color(0x10, 0x17, 0x22, 0xff);
 // O fechamento normal leva até uns 13 s (navegador.rs e fechar()); a segunda abertura espera um pouco mais.
 const PRAZO_DA_TRAVA: Duration = Duration::from_secs(20);
 
+type Resposta = Sender<Result<Value, String>>;
+
 pub enum Pedido {
-  Comando { tela: Tela, nome: String, valor: Option<Value>, feito_em: Instant, resposta: Sender<Result<Value, String>> },
+  Comando { tela: Tela, nome: String, valor: Option<Value>, feito_em: Instant, resposta: Resposta },
   TelaCarregou(Tela),
   Pagina(usize, Fato),
   /// Processos do navegador embutido, para medir CPU e memória.
   Processos(Result<Pids, String>),
   /// A janela mudou de tamanho, lugar ou visibilidade.
   Janela,
+  /// A pessoa respondeu à janela de salvar.
+  Escolheu(Result<Escolha, String>),
   /// A janela do relatório mudou de tamanho ou lugar.
   RelatorioMudou,
   /// A pessoa fechou o relatório pelo X.
@@ -80,23 +84,28 @@ pub struct Contexto {
   fechando: AtomicBool,
   janela_na_fila: AtomicBool,
   relatorio_na_fila: AtomicBool,
+  /// Quem espera a janela de salvar.
+  exportacao: Mutex<Option<Resposta>>,
 }
 
 struct Fila(Mutex<Sender<Pedido>>);
 
 /// O único comando que existe. Três conferências independentes: a permissão do Tauri (capabilities/telas.json), o nome
 /// da webview e o endereço que ela tem agora. A página do jogo não passa em nenhuma.
-#[tauri::command(async)]
-fn comando(webview: Webview, fila: State<'_, Fila>, nome: String, valor: Value, tem_valor: bool) -> Result<Value, String> {
+#[tauri::command]
+async fn comando(webview: Webview, fila: State<'_, Fila>, nome: String, valor: Value, tem_valor: bool) -> Result<Value, String> {
   let tela = Tela::de_rotulo(webview.label()).filter(|t| webview.url().is_ok_and(|u| t.endereco_confere(u.as_str())));
   let tela = tela.ok_or("Origem inválida")?;
   let (resposta, chegou) = mpsc::channel();
+  // A janela de salvar fica aberta o tempo que a pessoa quiser. Na fila, o pedido vence como os outros.
+  let sem_prazo = nome == "history-export";
   let pedido = Pedido::Comando { tela, nome, valor: tem_valor.then_some(valor), feito_em: Instant::now(), resposta };
   let enviado = fila.0.lock().map(|f| f.send(pedido).is_ok()).unwrap_or(false);
   if !enviado {
     return Err("O app está fechando.".into());
   }
-  chegou.recv_timeout(prazo::RESPOSTA).map_err(|_| prazo::VENCIDO.to_string())?
+  let esperar = move || if sem_prazo { chegou.recv().ok() } else { chegou.recv_timeout(prazo::RESPOSTA).ok() };
+  tauri::async_runtime::spawn_blocking(esperar).await.ok().flatten().ok_or(prazo::VENCIDO)?
 }
 
 impl Vista {
@@ -164,6 +173,14 @@ impl Contexto {
     })
   }
 
+  /// Abre a janela de salvar fora da fila: o app continua funcionando com ela aberta.
+  fn escolher_arquivo(&self, d: Dialogo) {
+    let (dona, fila) = (self.dona(), self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone());
+    std::thread::spawn(move || {
+      let _ = fila.send(Pedido::Escolheu(sistema::escolher_arquivo(dona, &d)));
+    });
+  }
+
   /// Executa o que o núcleo decidiu. Só a thread de trabalho chama.
   fn aplicar(&self) {
     let efeitos = self.nucleo().tomar_efeitos();
@@ -202,6 +219,7 @@ impl Contexto {
         }
         Efeito::FecharRelatorio => self.fechar_relatorio(),
         Efeito::Medir => self.medir(),
+        Efeito::EscolherArquivo(d) => self.escolher_arquivo(d),
         Efeito::PublicarMedida => self.publicar_em(|t| matches!(t, Tela::Rodape | Tela::Relatorio)),
       }
     }
@@ -384,7 +402,18 @@ impl Contexto {
         let r = self.nucleo().comando(tela, &nome, valor.as_ref());
         // A janela muda antes de a tela receber a resposta, como no app atual.
         self.aplicar();
-        let _ = resposta.send(r);
+        match self.exportacao.lock() {
+          // Aceito, este pedido só tem resposta em Escolheu.
+          Ok(mut e) if nome == "history-export" && r.is_ok() => *e = Some(resposta),
+          _ => drop(resposta.send(r)),
+        }
+      }
+      Pedido::Escolheu(escolha) => {
+        let r = self.nucleo().exportar(escolha);
+        if let Some(resposta) = self.exportacao.lock().ok().and_then(|mut e| e.take()) {
+          let _ = resposta.send(r);
+        }
+        self.aplicar();
       }
       Pedido::TelaCarregou(t) => {
         let relatorio = self.relatorio();
@@ -551,6 +580,7 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, fila: &Sender<Pedido>)
     fechando: AtomicBool::new(false),
     janela_na_fila: AtomicBool::new(false),
     relatorio_na_fila: AtomicBool::new(false),
+    exportacao: Mutex::default(),
   })
 }
 

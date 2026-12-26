@@ -66,7 +66,7 @@ Experimente e anote o que estranhar:
 O programa agora **lê** o jogo a cada 20 segundos. Ele só olha: não clica nem envia nada.
 1. Com uma conta caçando, espere 1 minuto. O XP e o ouro por hora aparecem na barra de cima. Batem com o que você costuma ver?
 2. Abra **Painel** e **Atividade**. Um shiny ou drop raro que sair durante o teste aparece ali?
-3. Em **Atividade**, abra **Histórico de sessões** e **Raros e shinies**. Eles começam do zero neste programa.
+3. Em **Atividade**, abra **Histórico de sessões** e **Raros e shinies**. Eles começam do zero neste programa. **Exportar CSV** salva o histórico num arquivo que abre no Excel.
 4. Se a conexão de uma conta cair por mais de 1 minuto, um cartão **Sem sinal** entra no lugar do jogo. Ele só recarrega se você clicar em **Recarregar**. Se ele aparecer com o jogo funcionando, me conte.
 
 ### 4. Relatório flutuante
@@ -87,7 +87,7 @@ Os números servem para comparar por alto. Diferença pequena não quer dizer na
 
 Isto **não é defeito**. O lugar aparece apagado ou com o aviso "Ainda não disponível nesta versão em Rust":
 - **Toda automação**: ULTRA, Passe, caça e Torre. O programa não clica, não compra, não vota e não troca de caça.
-- Avisos do Windows e do celular e exportar o histórico.
+- Avisos do Windows e do celular.
 - Extensões, como o Rotom Sniper e a /hunt.
 - Lives, celular, backup, senha, bandeja e atualização automática.
 - Em **Atividade** ainda não aparecem "Voto disponível", o lembrete das 18h, live que começou nem os avisos de estoque. O app atual mostra.

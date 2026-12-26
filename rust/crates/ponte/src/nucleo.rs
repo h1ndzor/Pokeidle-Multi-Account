@@ -12,6 +12,7 @@ use crate::processo::{self, Queda};
 use crate::relatorio::{self, Lugar};
 use crate::telas::Tela;
 use crate::uso::{Medidor, Processos};
+pub use dados::history_command::{Dialogo, Escolha};
 use registro::app_log::{local_stamp, Opcoes, Registro};
 use registro::js::{comprimento, trim, Js};
 use regras::account_health::{Ctx, Saude, TimerAcao};
@@ -65,6 +66,8 @@ pub enum Efeito {
     Medir,
     /// Mandar a medida nova para o rodapé e o relatório. As outras telas a recebem no próximo [`Efeito::Publicar`].
     PublicarMedida,
+    /// Abrir a janela de salvar e chamar [`Nucleo::exportar`]. A tela só recebe a resposta depois disso.
+    EscolherArquivo(Dialogo),
 }
 
 /// Relógio e sorteio, para os testes poderem fixá-los.
@@ -148,6 +151,8 @@ pub struct Nucleo {
     medidor: Medidor,
     pedi_medida: Option<f64>,
     medida_falhou: bool,
+    /// A janela de salvar está aberta; guarda se o modo privado valia ao abri-la.
+    exportando: Option<bool>,
     preferencias: Preferencias,
     registro: Registro<Disco>,
     avisos: Avisos,
@@ -239,6 +244,7 @@ impl Nucleo {
             medidor: Medidor::default(),
             pedi_medida: None,
             medida_falhou: false,
+            exportando: None,
             preferencias: aberta.preferencias,
             registro,
             avisos: Avisos::default(),
@@ -690,6 +696,18 @@ impl Nucleo {
         self.recentes.truncate(RECENTES);
     }
 
+    /// Resposta da janela de salvar: `true` se o CSV foi gravado, `false` se a pessoa desistiu.
+    pub fn exportar(&mut self, escolha: Result<Escolha, String>) -> Result<Value, String> {
+        let antes = self.exportando.take().ok_or(INVALIDO)?;
+        let privado = sim(&self.config["privateAlerts"]);
+        let r = escolha.and_then(|e| self.guardados.exportar(antes, &e, privado, self.quantas(), self.mundo.agora(), self.mundo.fuso()));
+        // A tela mostra um texto só para qualquer falha: o motivo fica no registro, sem o caminho escolhido.
+        if let Err(e) = &r {
+            self.anotar("aviso", "historico", &format!("O CSV não foi gravado ({e})"));
+        }
+        r.map(Value::from)
+    }
+
     // ---- relatório flutuante ----
 
     /// Onde criar a janela do relatório e se ela é a faixa mini. `areas`: ver [`relatorio::normalizar`].
@@ -1051,6 +1069,16 @@ impl Nucleo {
             "history-read" => {
                 let privado = sim(&self.config["privateAlerts"]);
                 return self.guardados.ler_historico(valor, privado, self.quantas(), self.mundo.agora(), self.mundo.fuso());
+            }
+            "history-export" => {
+                if self.exportando.is_some() {
+                    return invalido("A janela de salvar já está aberta.");
+                }
+                let privado = sim(&self.config["privateAlerts"]);
+                let (dialogo, antes) = self.guardados.comecar_exportacao(valor, privado, self.quantas(), self.mundo.agora(), self.mundo.fuso())?;
+                self.exportando = Some(antes);
+                self.pedir(Efeito::EscolherArquivo(dialogo));
+                return Ok(Value::Null);
             }
             "rare-reset" => {
                 if !permitido("ui") {

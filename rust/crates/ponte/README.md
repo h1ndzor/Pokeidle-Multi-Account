@@ -5,7 +5,7 @@ Junta os crates e atende às telas de `src/*.html`. Não abre janela, página ne
 | Módulo | O que faz | Origem |
 | --- | --- | --- |
 | `telas` | As 9 telas da janela e o relatório, o nome de cada webview e o único endereço que cada uma pode ter | conferência de origem do `main.js` |
-| `catalogo` | Os 131 pedidos: 48 funcionam, 83 respondem "ainda não disponível" | `main.js`, `command-guard.js` |
+| `catalogo` | Os 131 pedidos: 49 funcionam, 82 respondem "ainda não disponível" | `main.js`, `command-guard.js` |
 | `nucleo` | Atende os pedidos e guarda o estado | `ipcMain.handle('command')` |
 | `leitura` | Mensagens do jogo e consulta a cada 20 s, por conta. Só lê | a parte de leitura de `createMonitor` (`monitor.js`) |
 | `guardados` | Histórico por dia e contadores de raros no disco | `flushRare`, `history-command.js` |

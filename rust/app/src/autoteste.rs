@@ -341,7 +341,20 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     });
     passo("fechar o relatório guarda o lugar dele e não fecha o app".into(), r);
 
-    // 12. Preferências para a segunda abertura.
+    // 12. A janela de salvar do Windows abre; a CI faz o papel de quem desiste.
+    let r = avaliar(principal, "window.__exportou = null; poke.command('history-export').then(r => { window.__exportou = r; }, e => { window.__exportou = e.message; }); 1").and_then(|_| {
+      let (mut abriu, mut resposta) = (false, Value::Null);
+      // Pede para fechar até a resposta chegar: a janela pode aparecer antes de estar pronta para obedecer.
+      esperar(|| {
+        abriu |= sistema::fechar_dialogo("Exportar histórico");
+        resposta = avaliar(principal, "window.__exportou").unwrap_or_default();
+        !resposta.is_null()
+      });
+      exigir(abriu && resposta == false, format!("abriu={abriu} resposta={resposta}"))
+    });
+    passo("exportar o histórico abre a janela de salvar, e desistir não grava".into(), r);
+
+    // 13. Preferências para a segunda abertura.
     for (i, nome) in NOMES.iter().enumerate() {
       let _ = avaliar(principal, &format!("poke.command('identity', {}).then(() => true)", json!({ "id": i, "name": nome, "color": "#abcdef" })));
     }
