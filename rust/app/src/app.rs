@@ -32,6 +32,10 @@ const PRAZO_DA_TRAVA: Duration = Duration::from_secs(20);
 
 type Resposta = Sender<Result<Value, String>>;
 
+/// Pedidos que dependem da pessoa ou de outro programa: a resposta sai de outra thread, quando eles terminam. Na fila,
+/// vencem como os outros.
+const DEMORADOS: [&str; 2] = ["history-export", "recovery-browser"];
+
 pub enum Pedido {
   Comando { tela: Tela, nome: String, valor: Option<Value>, feito_em: Instant, resposta: Resposta },
   TelaCarregou(Tela),
@@ -41,7 +45,7 @@ pub enum Pedido {
   /// A janela mudou de tamanho, lugar ou visibilidade.
   Janela,
   /// A pessoa respondeu à janela de salvar.
-  Escolheu(Result<Escolha, String>),
+  Escolheu(Result<Escolha, String>, Resposta),
   /// A janela do relatório mudou de tamanho ou lugar.
   RelatorioMudou,
   /// A pessoa fechou o relatório pelo X.
@@ -84,8 +88,8 @@ pub struct Contexto {
   fechando: AtomicBool,
   janela_na_fila: AtomicBool,
   relatorio_na_fila: AtomicBool,
-  /// Quem espera a janela de salvar.
-  exportacao: Mutex<Option<Resposta>>,
+  /// Resposta de um pedido demorado, a caminho da thread que vai atendê-lo.
+  adiada: Mutex<Option<Resposta>>,
 }
 
 struct Fila(Mutex<Sender<Pedido>>);
@@ -97,8 +101,7 @@ async fn comando(webview: Webview, fila: State<'_, Fila>, nome: String, valor: V
   let tela = Tela::de_rotulo(webview.label()).filter(|t| webview.url().is_ok_and(|u| t.endereco_confere(u.as_str())));
   let tela = tela.ok_or("Origem inválida")?;
   let (resposta, chegou) = mpsc::channel();
-  // A janela de salvar fica aberta o tempo que a pessoa quiser. Na fila, o pedido vence como os outros.
-  let sem_prazo = nome == "history-export";
+  let sem_prazo = DEMORADOS.contains(&nome.as_str());
   let pedido = Pedido::Comando { tela, nome, valor: tem_valor.then_some(valor), feito_em: Instant::now(), resposta };
   let enviado = fila.0.lock().map(|f| f.send(pedido).is_ok()).unwrap_or(false);
   if !enviado {
@@ -176,9 +179,19 @@ impl Contexto {
   /// Abre a janela de salvar fora da fila: o app continua funcionando com ela aberta.
   fn escolher_arquivo(&self, d: Dialogo) {
     let (dona, fila) = (self.dona(), self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone());
+    let Some(resposta) = self.tomar_adiada() else { return };
     std::thread::spawn(move || {
-      let _ = fila.send(Pedido::Escolheu(sistema::escolher_arquivo(dona, &d)));
+      let _ = fila.send(Pedido::Escolheu(sistema::escolher_arquivo(dona, &d), resposta));
     });
+  }
+
+  fn abrir_navegador(&self, endereco: String) {
+    let Some(resposta) = self.tomar_adiada() else { return };
+    std::thread::spawn(move || resposta.send(sistema::abrir_no_navegador(&endereco).map(|_| Value::Null)));
+  }
+
+  fn tomar_adiada(&self) -> Option<Resposta> {
+    self.adiada.lock().ok().and_then(|mut a| a.take())
   }
 
   /// Executa o que o núcleo decidiu. Só a thread de trabalho chama.
@@ -220,6 +233,7 @@ impl Contexto {
         Efeito::FecharRelatorio => self.fechar_relatorio(),
         Efeito::Medir => self.medir(),
         Efeito::EscolherArquivo(d) => self.escolher_arquivo(d),
+        Efeito::AbrirNavegador(endereco) => self.abrir_navegador(endereco),
         Efeito::PublicarMedida => self.publicar_em(|t| matches!(t, Tela::Rodape | Tela::Relatorio)),
       }
     }
@@ -401,18 +415,17 @@ impl Contexto {
         }
         let r = self.nucleo().comando(tela, &nome, valor.as_ref());
         // A janela muda antes de a tela receber a resposta, como no app atual.
+        if let (true, Ok(mut adiada)) = (r.is_ok() && DEMORADOS.contains(&nome.as_str()), self.adiada.lock()) {
+          *adiada = Some(resposta);
+          drop(adiada);
+          return self.aplicar();
+        }
         self.aplicar();
-        match self.exportacao.lock() {
-          // Aceito, este pedido só tem resposta em Escolheu.
-          Ok(mut e) if nome == "history-export" && r.is_ok() => *e = Some(resposta),
-          _ => drop(resposta.send(r)),
-        }
+        let _ = resposta.send(r);
       }
-      Pedido::Escolheu(escolha) => {
+      Pedido::Escolheu(escolha, resposta) => {
         let r = self.nucleo().exportar(escolha);
-        if let Some(resposta) = self.exportacao.lock().ok().and_then(|mut e| e.take()) {
-          let _ = resposta.send(r);
-        }
+        let _ = resposta.send(r);
         self.aplicar();
       }
       Pedido::TelaCarregou(t) => {
@@ -580,7 +593,7 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, fila: &Sender<Pedido>)
     fechando: AtomicBool::new(false),
     janela_na_fila: AtomicBool::new(false),
     relatorio_na_fila: AtomicBool::new(false),
-    exportacao: Mutex::default(),
+    adiada: Mutex::default(),
   })
 }
 

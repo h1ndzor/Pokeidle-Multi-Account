@@ -7,6 +7,7 @@ use crate::disco::Disco;
 use crate::guardados::Guardados;
 use crate::js::{conta, numero, sim};
 use crate::leitura::{self, Acontecimento, Leitura};
+use crate::navegacao;
 use crate::preferencias_app::Preferencias;
 use crate::processo::{self, Queda};
 use crate::relatorio::{self, Lugar};
@@ -59,6 +60,8 @@ pub enum Efeito {
     /// Trazer a janela para a frente.
     MostrarJanela,
     AbrirPasta(PathBuf),
+    /// Abrir este endereço do jogo no navegador padrão do computador. A tela só recebe a resposta depois disso.
+    AbrirNavegador(String),
     /// Criar a janela do relatório em [`Nucleo::lugar_do_relatorio`].
     AbrirRelatorio,
     FecharRelatorio,
@@ -952,7 +955,12 @@ impl Nucleo {
         }
         if self.selecionada.is_none() && self.caidas[dele].is_some() && command_guard::allowed("recovery", &nome.into(), valor, false) {
             self.no_ar(Some(&dele.into())).ok_or("Conta indisponível")?;
-            self.recarregar(dele, false);
+            if nome == "recovery-browser" {
+                // Escolher Chrome, Edge ou Firefox por conta é da etapa 4: até lá, o padrão do computador, como a tela mostra.
+                self.pedir(Efeito::AbrirNavegador(navegacao::para_o_navegador(&self.config)?));
+            } else {
+                self.recarregar(dele, false);
+            }
             return Ok(Value::Null);
         }
         if self.selecionada == Some(dele) && !self.barra_oculta && command_guard::allowed("focus-column", &nome.into(), valor, false) {

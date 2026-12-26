@@ -288,6 +288,7 @@ fn conexao_caida_vira_cartao_e_so_o_clique_recarrega() {
     for _ in 0..3 {
         assert!(app.n.publicacao(Tela::Cartao(1))["issue"].is_null());
         assert_eq!(refazer(&mut app), Err("Comando inválido".into()), "sem queda não há cartão");
+        assert_eq!(app.n.comando(Tela::Cartao(1), "recovery-browser", None), Err("Comando inválido".into()));
         app.passar(35_000);
         app.sonda(1, Some(&pagina(json!({}))));
         efeitos.extend(app.n.tomar_efeitos());
@@ -302,6 +303,12 @@ fn conexao_caida_vira_cartao_e_so_o_clique_recarrega() {
     // O cartão de outra conta não recarrega esta, e o de foco não vale no lugar do de queda.
     assert!(app.n.comando(Tela::Cartao(0), "recovery-refresh", None).is_err());
     assert!(app.n.comando(Tela::Cartao(1), "recovery-refresh", Some(&json!(1))).is_err());
+    // Abrir no navegador só abre o jogo lá fora: a conta daqui continua como está.
+    app.n.tomar_efeitos();
+    assert!(app.n.comando(Tela::Cartao(0), "recovery-browser", None).is_err());
+    assert!(app.n.comando(Tela::Cartao(1), "recovery-browser", Some(&json!("https://outro.com"))).is_err(), "o cartão não escolhe o endereço");
+    app.n.comando(Tela::Cartao(1), "recovery-browser", None).unwrap();
+    assert_eq!(app.n.tomar_efeitos(), [Efeito::AbrirNavegador("https://pokeidle.io".into())]);
     refazer(&mut app).unwrap();
     assert!(app.n.tomar_efeitos().contains(&Efeito::Recarregar { conta: 1, sem_cache: false }));
     app.n.pagina_abriu(1, 200);

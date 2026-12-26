@@ -15,10 +15,10 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
-use windows::Win32::UI::Shell::{FileSaveDialog, IFileSaveDialog, FOS_FORCEFILESYSTEM, SIGDN_FILESYSPATH};
+use windows::Win32::UI::Shell::{FileSaveDialog, IFileSaveDialog, ShellExecuteW, FOS_FORCEFILESYSTEM, SIGDN_FILESYSPATH};
 use windows::Win32::UI::WindowsAndMessaging::{
   CallNextHookEx, FindWindowExW, FindWindowW, GetAncestor, GetWindowTextW, IsWindowVisible, MessageBoxW, PostMessageW, SetWindowsHookExW, WindowFromPoint,
-  GA_PARENT, HCBT_DESTROYWND, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, WH_CBT, WM_CLOSE,
+  GA_PARENT, HCBT_DESTROYWND, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, SW_SHOWNORMAL, WH_CBT, WM_CLOSE,
 };
 
 const TITULO: &str = "PokeIdle Multi em Rust";
@@ -201,6 +201,18 @@ fn escolher(dona: Dona, d: &Dialogo) -> windows::core::Result<Escolha> {
     CoTaskMemFree(Some(caminho.as_ptr().cast()));
     Ok(Escolha { cancelado: false, caminho: Some(texto?) })
   }
+}
+
+/// Abre no navegador padrão. Só recebe endereço já conferido por `ponte::navegacao::para_o_navegador`, e nunca passa por
+/// um terminal. Pode demorar: chamar numa thread só para isto.
+pub fn abrir_no_navegador(endereco: &str) -> Result<(), String> {
+  // SAFETY: a thread é só desta função, e o texto vive até o fim da chamada.
+  let r = unsafe {
+    let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    ShellExecuteW(None, w!("open"), &HSTRING::from(endereco), None, None, SW_SHOWNORMAL)
+  };
+  // Até 32 é código de erro.
+  if r.0 as usize > 32 { Ok(()) } else { Err(format!("Não foi possível iniciar o navegador (código {}).", r.0 as usize)) }
 }
 
 pub fn abrir_no_explorador(pasta: &Path) {

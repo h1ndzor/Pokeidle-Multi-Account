@@ -58,7 +58,22 @@ pub fn nome_do_site(endereco: &str) -> String {
 /// Endereço em que uma conta começa. Com o modo estrito, o que não for do jogo vira o endereço oficial.
 pub fn inicio(config: &Value) -> String {
     let inicio = url_policy::game_start(&json!({ "estritoSites": true, "url": config["url"] }));
-    inicio.as_str().unwrap_or("https://pokeidle.io").to_string()
+    inicio.as_str().unwrap_or(OFICIAL).to_string()
+}
+
+const OFICIAL: &str = "https://pokeidle.io";
+/// Limite do Windows para abrir um endereço (o mesmo de `src/browser-links.js`).
+const MAX_EXTERNO: usize = 2081;
+
+/// O endereço do jogo que vai para o navegador do computador. Ele vira argumento de outro programa: aspas, espaços e
+/// letras acentuadas, que o jogo não usa, fazem valer o endereço oficial.
+pub fn para_o_navegador(config: &Value) -> Result<String, String> {
+    let u = inicio(config);
+    let comum = |b: u8| b.is_ascii_alphanumeric() || b"-._~:/?#[]@!$&'()*+,;=%".contains(&b);
+    if !u.starts_with("https://") || !u.bytes().all(comum) {
+        return Ok(OFICIAL.into());
+    }
+    if u.len() > MAX_EXTERNO { Err("Link longo demais para abrir pelo Windows.".into()) } else { Ok(u) }
 }
 
 #[cfg(test)]
@@ -113,6 +128,21 @@ mod testes {
         for u in ["https://eu:SEGREDO@exemplo.com/", "data:text/html,SEGREDO", "discord://SEGREDO", "SEGREDO"] {
             assert!(!nome_do_site(u).contains("SEGREDO"), "{u}");
         }
+    }
+
+    #[test]
+    fn so_o_jogo_vai_para_o_navegador_do_computador_e_sem_virar_argumento() {
+        let abre = |u: &str| para_o_navegador(&json!({ "url": u }));
+        for u in ["https://pokeidle.io", "https://beta.pokeidle.io/x?a=1&b=%20#c"] {
+            assert_eq!(abre(u), Ok(u.into()));
+        }
+        for u in ["https://outro.com/", "http://pokeidle.io/", "file:///C:/Windows/notepad.exe", "calc.exe", "https://pokeidle.io/\" --load-extension=C:/x", "https://pokeidle.io/a b",
+            "https://pokeidle.io/\n--x", " https://pokeidle.io/", "https:pokeidle.io", "https:\\\\pokeidle.io\\x", "https://pokeidle.io/ã", "https://eu:senha@pokeidle.io/", ""] {
+            assert_eq!(abre(u), Ok(OFICIAL.into()), "{u:?}");
+        }
+        assert_eq!(para_o_navegador(&json!({})), Ok(OFICIAL.into()));
+        let com = |n: usize| format!("https://pokeidle.io/{}", "a".repeat(n - 20));
+        assert!(abre(&com(2081)).is_ok() && abre(&com(2082)).is_err());
     }
 
     #[test]

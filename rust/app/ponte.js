@@ -34,7 +34,7 @@
   }
 
   // Botões sempre à vista de coisas que ainda não existem: clicar explica, em vez de não fazer nada.
-  const BOTOES = '#ultra, #passe, #issue #external';
+  const BOTOES = '#ultra, #passe';
   function marcarBotoes() {
     for (const b of document.querySelectorAll(BOTOES)) {
       if (!b.dataset.semRust) {

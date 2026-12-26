@@ -224,11 +224,12 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   const cartao = paginas['tela-cartao-0'];
   assert.equal(await cartao.locator('#issue').isVisible(), true);
   assert.match(await texto(cartao, '#reason'), /Sem conexão com o servidor/);
-  await cartao.click('#external', { force: true });
-  assert.equal(await faixa(cartao).isVisible(), true);
   await foto(cartao, '10-cartao-de-queda');
   let recargas = [];
-  aoResponder = r => recargas.push(...r.efeitos.filter(e => e.startsWith('Recarregar')));
+  aoResponder = r => recargas.push(...r.efeitos.filter(e => /^(Recarregar|AbrirNavegador)/.test(e)));
+  await cartao.click('#external'); await quieto(cartao);
+  assert.deepEqual(recargas.splice(0), ['AbrirNavegador("https://pokeidle.io")']);
+  assert.equal(await texto(cartao, '#issue-error'), '');
   await cartao.click('#retry'); await quieto(cartao);
   assert.deepEqual(recargas, ['Recarregar { conta: 0, sem_cache: false }']);
 

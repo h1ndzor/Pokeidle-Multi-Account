@@ -91,7 +91,7 @@ fn cpu_e_a_parte_da_maquina_e_a_memoria_soma_todos_os_processos() {
 
     // O número 2 foi reaproveitado por outro processo: o tempo do antigo não conta, e nunca fica negativo.
     a.passar(3_000);
-    let novo = Processo { criado: 8, ..p(2, 50.0, 5) };
+    let novo = Processo { criado: 8, ..p(2, 9_000.0, 5) };
     assert_eq!(a.medir(&[novo, p(3, 1_400.0, 250)], [None; 4])["total"], json!({ "cpu": 0, "memory": 255 }));
 }
 

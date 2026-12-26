@@ -67,7 +67,7 @@ O programa agora **lê** o jogo a cada 20 segundos. Ele só olha: não clica nem
 1. Com uma conta caçando, espere 1 minuto. O XP e o ouro por hora aparecem na barra de cima. Batem com o que você costuma ver?
 2. Abra **Painel** e **Atividade**. Um shiny ou drop raro que sair durante o teste aparece ali?
 3. Em **Atividade**, abra **Histórico de sessões** e **Raros e shinies**. Eles começam do zero neste programa. **Exportar CSV** salva o histórico num arquivo que abre no Excel.
-4. Se a conexão de uma conta cair por mais de 1 minuto, um cartão **Sem sinal** entra no lugar do jogo. Ele só recarrega se você clicar em **Recarregar**. Se ele aparecer com o jogo funcionando, me conte.
+4. Se a conexão de uma conta cair por mais de 1 minuto, um cartão **Sem sinal** entra no lugar do jogo. Ele só recarrega se você clicar em **Recarregar**. **Abrir no navegador** abre o jogo no navegador padrão do computador, fora deste programa. Se ele aparecer com o jogo funcionando, me conte.
 
 ### 4. Relatório flutuante
 1. Clique em **Relatório**, no trilho da esquerda. Uma janela pequena abre por cima das outras.

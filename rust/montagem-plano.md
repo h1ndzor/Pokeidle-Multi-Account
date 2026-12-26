@@ -5,7 +5,7 @@ Levantado em 25/12 no commit `3ae68a8` (versão 1.4.0-beta.1). As telas não sã
 
 ## Em linguagem simples
 
-- As telas fazem **131 pedidos** diferentes. Hoje **49** funcionam; os outros **82** respondem "ainda não disponível".
+- As telas fazem **131 pedidos** diferentes. Hoje **50** funcionam; os outros **81** respondem "ainda não disponível".
 - A maior parte das regras já está pronta nos crates. O que falta é a "cola": janelas, rede, disco e página do jogo.
 - Nada que clica, gasta, troca de caça ou entra na Torre existe até aqui.
 
@@ -41,7 +41,7 @@ janela das telas, então a permissão cita as telas pelo nome e nunca a janela. 
 | `log-read`, `log-clear`, `log-open-folder` | Registro de erros | `registro` |
 | `history-read`, `rare-reset` (etapa 2) | Histórico por dia e contadores de raros | `dados`, `regras` (`rare_tracker`) |
 | `history-export` (etapa 2) | Exportar o histórico em CSV, no arquivo que a pessoa escolher | `dados` (`history_command`) |
-| `recovery-refresh` (etapa 2) | Botão Recarregar do cartão de página ou conexão caída | `ponte` |
+| `recovery-refresh`, `recovery-browser` (etapa 2) | Botões Recarregar e Abrir no navegador do cartão de página ou conexão caída. O navegador é o padrão do computador | `ponte` |
 | `report-toggle`, `report-mini`, `report-open` (etapa 2) | Relatório flutuante, normal e em faixa mini | `ponte` (`relatorio`), `util` (`light_mode`) |
 
 Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de uma vez vêm de `preferencias`
@@ -53,7 +53,6 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 
 | Etapa | Pedidos | Pronto | Falta |
 | --- | --- | --- | --- |
-| 2. Ler o jogo (resto) | `recovery-browser` | | Abrir o navegador |
 | 3. Avisos | `health-options`, `notify-options`, `notify-test`, `quiet-options`, `alert-rules`, `period-options`, `period-test`, `remote-options`, `remote-test`, `remote-discover`, `account-alerts` | `remoto` (`remote_alerts`), `util` (`quiet_hours`), `regras` (`alert_rules`), `dados` (`period_summary`) | Notificação do Windows; envio pela internet; cifrar o token no Windows |
 | 4. App no Windows | `keep-awake`, `tray-mode`, `start-with-windows`, `economy`, `hidden-economy`, `memory-options`, `profile-apply`, `profile-undo`, `backup-export`, `backup-preview`, `backup-apply`, `backup-restart`, `problem-report-copy`, `browsers`, `estrito-sites`, `open-live`, `close-popups`, `schedule-save`, `password-save`, `password-remove`, `password-now`, `password-unlock`, `release-notes-dismiss` | `preferencias` (backup e bloqueio), `util` (perfis, agenda), `updates` (novidades), `suporte`* (relatório) | Bandeja, abrir navegador, janelas de votação, atalhos dentro do jogo e global, diálogos de arquivo, **cálculo da senha** |
 | 5. Extensões | `sniper-import`, `sniper-folder`, `sniper-auto-update`, `sniper-remove`, `sniper-enabled`, `sniper-cockpit`, `sniper-copy`, `hunt-import`, `hunt-folder`, `hunt-auto-update`, `hunt-remove`, `hunt-enabled` | `suporte`* (conferência); instalação já provada no app de teste | Juntar os dois e a cópia de regras |
@@ -67,7 +66,7 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 ## Ordem e motivo
 
 1. **Janela, telas, 4 contas e preferências** (feita).
-2. **Ler o jogo, sem agir** (leitura, relatório flutuante, CPU e memória e exportar feitos; falta abrir no navegador). Tudo que vem depois depende dessa leitura. Dá para comparar os números com o app atual.
+2. **Ler o jogo, sem agir** (feita: leitura, relatório flutuante, CPU e memória, exportar e abrir no navegador). Tudo que vem depois depende dessa leitura. Dá para comparar os números com o app atual.
 3. **Avisos.** Usam só leitura e já dão utilidade diária.
 4. **App no Windows.** Fecha o que a pessoa espera de um programa: bandeja, backup, senha.
 5. **Extensões.** O caminho está provado no app de teste.

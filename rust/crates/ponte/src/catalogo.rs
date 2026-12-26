@@ -4,18 +4,17 @@
 pub const NAO_DISPONIVEL: &str = "Ainda não disponível nesta versão em Rust.";
 
 /// Já atendidos. Nenhum clica, gasta, troca de caça ou mexe na Torre.
-pub const FUNCIONAM: [&str; 49] = [
+pub const FUNCIONAM: [&str; 50] = [
     "state", "open-section", "close-panels", "address", "account-menu", "command-overlay", "rail-indicators", "toggle-header", "back-grid",
     "grid", "view-mode", "focus", "focus-switch", "report-focus", "rail-collapse", "focus-collapse", "light-mode", "light-pin", "light-focus",
     "set-palette", "set-density", "set-text", "set-motion", "identity", "order", "account-count", "enabled", "url", "refresh", "refresh-active",
     "mute", "zoom", "objective-add", "objective-toggle", "objective-remove", "setup-open", "setup-finish", "shortcut-capture", "shortcuts-save",
     "log-read", "log-clear", "log-open-folder", "history-read", "rare-reset", "recovery-refresh",
-    "report-toggle", "report-mini", "report-open", "history-export",
+    "report-toggle", "report-mini", "report-open", "history-export", "recovery-browser",
 ];
 
 /// (etapa do plano, pedidos)
-pub const FALTAM: [(u8, &[&str]); 8] = [
-    (2, &["recovery-browser"]),
+pub const FALTAM: [(u8, &[&str]); 7] = [
     (3, &["health-options", "notify-options", "notify-test", "quiet-options", "alert-rules", "period-options", "period-test", "remote-options",
         "remote-test", "remote-discover", "account-alerts"]),
     (4, &["keep-awake", "tray-mode", "start-with-windows", "economy", "hidden-economy", "memory-options", "profile-apply", "profile-undo",
