@@ -81,8 +81,9 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   assert.equal(await principal.locator('#setup-body input[type=checkbox]').isChecked(), true);
   await principal.uncheck('#setup-body input[type=checkbox]');
   assert.match(await texto(principal, '#setup-body small'), /Ainda não disponível/);
-  await principal.click('#setup-next'); await principal.click('#setup-next'); await quieto(principal);
-  assert.equal(await principal.locator('#setup[open]').count(), 0);
+  await principal.click('#setup-next'); await principal.click('#setup-next');
+  // Fecha quando o Rust responde, e não num prazo certo. Se não fechar, a espera vence e o teste falha.
+  await principal.locator('#setup[open]').waitFor({ state: 'detached', timeout: 10000 });
   assert.equal(salvo().names[0], 'Ana Çã');
   assert.equal(salvo().alerts, false);
 
