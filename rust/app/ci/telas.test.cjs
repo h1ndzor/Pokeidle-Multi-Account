@@ -267,8 +267,8 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   assert.match(await texto(principal, '#home-measures'), /^CPU indisponível[^]*Memória: 1\.?250 MB/);
   const uso = await texto(principal, '#usage');
   assert.match(uso, /^Total do app: CPU indisponível · 1250 MB RAM\n.*Ana Çã: CPU indisponível · 310 MB RAM\n.*: \d+\.\d% CPU · 900 MB RAM\n/);
-  // A resposta de um pedido também redesenha a tela, sem passar pelo aviso de estado.
-  await principal.evaluate(() => command('state')); await quieto(principal);
+  // A resposta de um pedido também redesenha a tela, sem passar pelo aviso de estado. Um erro ao desenhar daria false.
+  assert.equal(await principal.evaluate(() => command('state')), true); await quieto(principal);
   assert.match(await texto(principal, '#home-measures'), /^CPU indisponível/);
   await medir(3000); await quieto(principal);
   assert.match(await texto(principal, '#home-measures'), /^CPU: 0%/, 'zero medido continua zero');
