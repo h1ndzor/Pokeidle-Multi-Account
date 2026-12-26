@@ -41,3 +41,9 @@ Dependências: apenas `serde_json` (do workspace).
   referência); as fixtures usam primitivos justamente para isso valer a mesma coisa.
 - `setup.changes`: as fixtures não exercem `names` faltando para o id (lançaria
   `TypeError` no JS; a porta devolve `Err("TypeError")` nesses caminhos).
+
+## Sem fixture
+
+- `autostart`: só as funções puras de `src/autostart.js` (`suportado`, `iniciado_pelo_windows`, `inicio_escondido`,
+  `comando_de_inicio`); o objeto `app` do Electron e o registro do Windows ficam em `rust/app/src/sistema.rs`.
+  Os testes ficam no próprio módulo.

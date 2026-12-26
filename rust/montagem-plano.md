@@ -5,7 +5,7 @@ Levantado em 25/12 no commit `3ae68a8` (versão 1.4.0-beta.1). As telas não sã
 
 ## Em linguagem simples
 
-- As telas fazem **131 pedidos** diferentes. Hoje **61** funcionam; os outros **70** respondem "ainda não disponível".
+- As telas fazem **131 pedidos** diferentes. Hoje **67** funcionam; os outros **64** respondem "ainda não disponível".
 - A maior parte das regras já está pronta nos crates. O que falta é a "cola": janelas, rede, disco e página do jogo.
 - Nada que clica, gasta, troca de caça ou entra na Torre existe até aqui. A única ação automática é recarregar a página que falhou, desligada de fábrica.
 
@@ -48,6 +48,12 @@ janela das telas, então a permissão cita as telas pelo nome e nunca a janela. 
 | `quiet-options`, `alert-rules` (etapa 3) | Não incomodar, avisos privados e as regras da pessoa | `util` (`quiet_hours`), `regras` (`alert_rules`) |
 | `remote-options`, `remote-test`, `remote-discover` (etapa 3) | Discord, Telegram e ntfy, pela internet do Windows (WinHTTP). O link ou token fica cifrado (DPAPI) | `remoto` (`remote_alerts`), `ponte` (`celular`) |
 | `period-options`, `period-test` (etapa 3) | Resumo por dia e por semana no celular | `dados` (`period_summary`) |
+| `keep-awake` (etapa 4) | Impede a suspensão do Windows com o app aberto; a tela ainda pode apagar | `app` (Windows) |
+| `tray-mode` (etapa 4) | Ícone perto do relógio: fechar esconde, "Abrir janela" mostra e "Sair" fecha. Com "Iniciar com o Windows", abre escondido | `app` (Windows) |
+| `start-with-windows` (etapa 4) | Liga/desliga o início com o Windows (registro do usuário); desligado de fábrica e só no app instalado | `app` (Windows), `util` (`autostart`) |
+| `economy` (etapa 4) | Modo econômico: grava a opção; o navegador passa a poder frear as páginas ao reabrir o programa | `ponte`, `app` |
+| `hidden-economy` (etapa 4) | Esconde os jogos quando a janela é minimizada ou escondida | `util` (`hidden_economy`), `app` |
+| `memory-options` (etapa 4) | Limites da recarga por memória e a recarga automática, uma conta por vez | `ponte`, `monitor` (`memory_limit`) |
 
 Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de uma vez vêm de `preferencias`
 (`guarda`, `gravacao`). A validação campo a campo de `main.js` está em `ponte/src/config.rs`, chamando o crate de cada campo.
@@ -58,7 +64,7 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 
 | Etapa | Pedidos | Pronto | Falta |
 | --- | --- | --- | --- |
-| 4. App no Windows | `keep-awake`, `tray-mode`, `start-with-windows`, `economy`, `hidden-economy`, `memory-options`, `profile-apply`, `profile-undo`, `backup-export`, `backup-preview`, `backup-apply`, `backup-restart`, `problem-report-copy`, `browsers`, `estrito-sites`, `open-live`, `close-popups`, `schedule-save`, `password-save`, `password-remove`, `password-now`, `password-unlock`, `release-notes-dismiss` | `preferencias` (backup e bloqueio), `util` (perfis, agenda), `updates` (novidades), `suporte`* (relatório) | Bandeja, abrir navegador, janelas de votação, atalhos dentro do jogo e global, diálogos de arquivo, **cálculo da senha** |
+| 4. App no Windows | `profile-apply`, `profile-undo`, `backup-export`, `backup-preview`, `backup-apply`, `backup-restart`, `problem-report-copy`, `browsers`, `estrito-sites`, `open-live`, `close-popups`, `schedule-save`, `password-save`, `password-remove`, `password-now`, `password-unlock`, `release-notes-dismiss` | `preferencias` (backup e bloqueio), `util` (perfis, agenda), `updates` (novidades), `suporte`* (relatório) | abrir navegador, janelas de votação, atalhos dentro do jogo e global, diálogos de arquivo, **cálculo da senha** |
 | 5. Extensões | `sniper-import`, `sniper-folder`, `sniper-auto-update`, `sniper-remove`, `sniper-enabled`, `sniper-cockpit`, `sniper-copy`, `hunt-import`, `hunt-folder`, `hunt-auto-update`, `hunt-remove`, `hunt-enabled` | `suporte`* (conferência); instalação já provada no app de teste | Juntar os dois e a cópia de regras |
 | 6. Lives | `lives-app-config`, `lives-app-login`, `lives-app-logout`, `lives-app-open`, `lives-app-close`, `lives-app-reload`, `twitch-config`, `twitch-login`, `twitch-logout`, `twitch-watch`, `kick-options`, `kick-install`, `kick-violentmonkey`, `kick-copy` | `lives`, `kick`, `regras` (`lives_policy`) | Janelas das lives; servidor local da Kick; `kick-userscript.js` |
 | 7. Automações | `ultra`, `passe`, `daily`, `passe-auto`, `auto-hunt`, `auto-hunt-v2-config`, `torre-swap`, `torre-escolha`, `torre-auto` | `jogo`, `hunt`, `torre` (`torre2`* refeita) | Executar na página, uma automação por vez; `torre-swap.js` |
@@ -98,6 +104,14 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 - **Link antigo em claro no arquivo:** passa a cifrado na próxima gravação. Se o Windows não cifrar, ele continua em claro, como no app atual, e o registro avisa sem mostrar o valor. Link novo que não cifra não é salvo.
 - **Falha ao mostrar uma notificação** aparece para quem clicou em Testar e no registro, uma linha por motivo a cada hora.
 - A tela ainda não mostra a lista de lives no ar (etapa 6), mas o aviso de que uma começou ou acabou já sai.
+
+## Diferenças da etapa 4 (primeira fatia) para o app atual
+
+- **Modo econômico:** o WebView2 só aceita os argumentos do navegador na abertura. A opção é gravada na hora, mas o efeito de frear as páginas ao minimizar ou esconder vale ao reabrir o programa; no app atual vale na hora.
+- **Bandeja:** o menu do ícone tem **Abrir janela** e **Sair**. Linhas de conta, ULTRA, Passe e Copiar relatório de problema dependem das etapas seguintes.
+- **Iniciar com o Windows:** grava `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, valor `PokeIdleMultiRust`, com `"exe" --iniciado-pelo-windows`. Só existe no app instalado (fora de desenvolvimento e da conferência automática); abrir escondido depende de "Fechar = esconder na bandeja".
+- **Recarga por memória:** a memória é medida a cada 3 s com a janela à vista e a cada minuto com ela minimizada ou escondida, quando a opção está ligada. O aviso da recarga usa o mesmo campo dos avisos da janela (some após 2 min ou quando a página abre).
+- **Sem prova no Windows ainda:** as seis opções foram provadas no núcleo, no Linux; o `.exe` da CI ainda não as exercita.
 
 ## Diferenças da etapa 2 para o app atual
 
