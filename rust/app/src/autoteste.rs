@@ -105,10 +105,20 @@ fn so_o_dela(v: &Vista, valor: &str) -> Result<String, String> {
   exigir(certo, format!("esperava {valor}, veio {r}"))
 }
 
+impl Auto {
+  fn fase(&self) -> &'static str {
+    if self.reler { "reler" } else { "gravar" }
+  }
+  /// Se o programa cair, a CI mostra onde. Chamar antes de abrir qualquer coisa.
+  pub fn anotar_queda(&self) {
+    crate::queda::anotar_em(self.saida.join(format!("{}-queda.txt", self.fase())));
+  }
+}
+
 pub fn rodar(ctx: &Contexto, auto: &Auto) {
   // A CI exige exatamente os passos de ci/passos.json, um de cada. O nome diz a conta ou a tela (o rótulo separa os 4 cartões).
   let mut passos = Vec::new();
-  let arquivo = auto.saida.join(if auto.reler { "reler.json" } else { "gravar.json" });
+  let arquivo = auto.saida.join(format!("{}.json", auto.fase()));
   let mut passo = |nome: String, r: Result<String, String>| {
     let (ok, detalhe) = match r {
       Ok(d) => (true, d),

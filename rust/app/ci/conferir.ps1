@@ -41,7 +41,7 @@ $script:visto = $false
 
 function Rodar($fase) {
   # Um relatório de outra rodada não vale por esta.
-  Remove-Item -Force -ErrorAction Ignore (Join-Path $Saida "$fase.json")
+  Remove-Item -Force -ErrorAction Ignore (Join-Path $Saida "$fase.json"), (Join-Path $Saida "$fase-queda.txt")
   $p = Start-Process -FilePath $Exe -ArgumentList '--autoteste', "`"$Saida`"", $fase -PassThru
   $null = $p.Handle # Sem isto o ExitCode pode vir vazio.
   $fim = (Get-Date).AddMinutes(8)
@@ -54,6 +54,13 @@ function Rodar($fase) {
   }
   if (-not $p.HasExited) { $p.Kill($true); $null = $p.WaitForExit(10000); Reprovar "$fase`: o programa não terminou a tempo" '' }
   elseif ($p.ExitCode -ne 0) { Reprovar "$fase`: o programa saiu com erro" ("código {0} (0x{0:X8})" -f $p.ExitCode) }
+  # Onde caiu, dito pelo próprio programa (src/queda.rs). É aviso à parte: quem reprova é a falha acima.
+  $queda = Join-Path $Saida "$fase-queda.txt"
+  if ($script:erros.Count -and (Test-Path $queda)) {
+    $linhas = @(Get-Content -Encoding utf8 $queda | Where-Object { $_ -notmatch '^\s+at .*[\\/]rustc[\\/]' })
+    $texto = $linhas -join "`n"
+    for ($i = 0; $i -lt [Math]::Min($texto.Length, 15200); $i += 3800) { Anotar 'warning' "Montagem em Rust: queda em $fase" $texto.Substring($i, [Math]::Min(3800, $texto.Length - $i)) }
+  }
 }
 
 # Tudo que o autoteste relata em cada fase, um nome por passo (ver passos.json).

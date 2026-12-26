@@ -93,6 +93,14 @@ test('programa que sai com erro ou abre depuração reprova', { skip }, () => {
   const caiu = rodar({ FALSO_CODIGO: '7' });
   assert.equal(caiu.codigo, 1);
   assert.match(caiu.erros.join('\n'), /código 7 /);
+  // Onde ele caiu sai num aviso à parte, sem ocupar as anotações de erro. Sem falha, uma exceção já tratada não aparece.
+  const queda = l => l.tudo.split('\n').filter(x => x.startsWith('::warning'));
+  const FALSO_QUEDA = 'exceção 0xc0000005 em x.dll+0x10\n   3: app::medir\n             at /rustc/abc/library/std/src/x.rs:1';
+  const onde = queda(rodar({ FALSO_CODIGO: '7', FALSO_QUEDA }));
+  assert.equal(onde.length, 2);
+  assert.ok(onde[0].endsWith('queda em gravar::exceção 0xc0000005 em x.dll+0x10%0A   3: app::medir'), onde[0]);
+  const bom = rodar({ FALSO_QUEDA });
+  assert.deepEqual([bom.codigo, queda(bom)], [0, []]);
   const porta = rodar({ FALSO_LINHA: '--remote-debugging-port=9333' });
   assert.equal(porta.codigo, 1);
   assert.match(porta.erros.join('\n'), /depuração remota/);

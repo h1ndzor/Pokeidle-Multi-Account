@@ -754,6 +754,9 @@ pub fn rodar() {
     }
   }
   let _ = std::fs::remove_file(base.join("mostrar"));
+  if let Some(a) = &auto {
+    a.anotar_queda();
+  }
 
   let (pedidos, fila) = mpsc::channel();
   let argumentos = auto.as_ref().map_or_else(|| ARGUMENTOS.to_string(), |_| format!("{ARGUMENTOS} {}", autoteste::SEM_INTERNET));

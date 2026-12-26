@@ -9,6 +9,8 @@ mod autoteste;
 #[cfg(windows)]
 mod navegador;
 #[cfg(windows)]
+mod queda;
+#[cfg(windows)]
 mod sistema;
 
 #[cfg(not(windows))]
