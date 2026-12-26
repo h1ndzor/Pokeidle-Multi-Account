@@ -53,7 +53,7 @@ pub enum Efeito {
     Recarregar { conta: usize, sem_cache: bool },
     Som { conta: usize, mudo: bool },
     Zoom { conta: usize, fator: f64 },
-    /// Ler a página da conta com [`leitura::SONDA`] e devolver o resultado com a mesma ficha.
+    /// Ler a página da conta com [`leitura::CONSULTA`] e devolver o resultado com a mesma ficha.
     Consultar { conta: usize, ficha: u64 },
     FocarConta(usize),
     FocarTela(Tela),
@@ -661,6 +661,12 @@ impl Nucleo {
             let texto = format!("Conta {:02}: {situacao}; visível={visivel} leve={} vigia={}", i + 1, sim(&self.config["lightMode"]), self.vigiando[i]);
             self.anotar("info", "vigia", &texto);
         }
+    }
+
+    /// [`Efeito::Consultar`] não foi feito: a página da conta está trocando.
+    pub fn consulta_adiada(&mut self, i: usize, ficha: u64) {
+        self.contas[i].leitura.abrindo(ficha);
+        self.diagnosticar(i);
     }
 
     /// Resposta de [`Efeito::Consultar`]; None = a página não respondeu.

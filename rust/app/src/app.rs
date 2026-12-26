@@ -5,7 +5,7 @@ use crate::sistema::{self, Abertura, Dona, MundoReal};
 use crate::autoteste;
 use ponte::catalogo::NAO_DISPONIVEL;
 use ponte::desenho::{Area, JanelaSalva};
-use ponte::navegacao::{self, Politica};
+use ponte::navegacao::{self, EmCurso, Politica};
 use ponte::nucleo::{Dialogo, Efeito, Escolha, Nucleo, CONTAS};
 use ponte::prazo;
 use ponte::processo::Queda;
@@ -58,6 +58,8 @@ pub enum Pedido {
 pub struct Vista {
   pub webview: Webview,
   politica: Arc<Mutex<Politica>>,
+  /// A navegação da página que ainda não terminou.
+  em_curso: Arc<EmCurso>,
   /// As travas estão ligadas. Sem isto a página não abre.
   pub protegida: AtomicBool,
   /// A página caiu desde a última vez que abriu.
@@ -113,7 +115,7 @@ async fn comando(webview: Webview, fila: State<'_, Fila>, nome: String, valor: V
 
 impl Vista {
   fn nova(webview: Webview, politica: Arc<Mutex<Politica>>) -> Vista {
-    Vista { webview, politica, protegida: AtomicBool::new(false), caiu: AtomicBool::new(false), area: Mutex::default(), ultimo_estado: Mutex::default() }
+    Vista { webview, politica, em_curso: Arc::default(), protegida: AtomicBool::new(false), caiu: AtomicBool::new(false), area: Mutex::default(), ultimo_estado: Mutex::default() }
   }
 
   fn regra(&self, p: Politica) {
@@ -220,7 +222,7 @@ impl Contexto {
         Efeito::Zoom { conta, fator } => drop(self.contas[conta].webview.set_zoom(fator)),
         Efeito::FocarConta(i) => drop(self.contas[i].webview.set_focus()),
         Efeito::FocarTela(t) => drop(self.tela(t).webview.set_focus()),
-        Efeito::Consultar { conta, ficha } => navegador::consultar(&self.contas[conta].webview, ficha, self.ouvinte(conta)),
+        Efeito::Consultar { conta, ficha } => navegador::consultar(&self.contas[conta].webview, ficha, self.contas[conta].em_curso.clone(), self.ouvinte(conta)),
         Efeito::MostrarJanela => drop(self.mostrar()),
         Efeito::AbrirPasta(p) => sistema::abrir_no_explorador(&p),
         Efeito::AbrirRelatorio => {
@@ -361,7 +363,7 @@ impl Contexto {
     let fila = self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let dentro = janela.inner_size().map_err(e)?.to_logical(escala);
     let vista = Molde { janela, base: &self.base, argumentos: &self.argumentos, tamanho: dentro }.tela(Tela::Relatorio, &fila).map_err(e)?;
-    navegador::proteger(&vista.webview, vista.politica.clone(), Arc::new(|_| {}))?;
+    navegador::proteger(&vista.webview, vista.politica.clone(), vista.em_curso.clone(), Arc::new(|_| {}))?;
     vista.protegida.store(true, Ordering::SeqCst);
     Ok(vista)
   }
@@ -456,6 +458,7 @@ impl Contexto {
             Fato::Foco => n.conta_em_foco(i),
             Fato::Rede { metodo, dados } => n.rede(i, metodo, &dados),
             Fato::Consulta { ficha, texto } => n.consulta(i, ficha, texto.as_deref()),
+            Fato::ConsultaAdiada { ficha } => n.consulta_adiada(i, ficha),
             Fato::AbrirAqui(endereco) => {
               drop(n);
               self.contas[i].navegar(&endereco);
@@ -634,7 +637,7 @@ fn trabalhar(ctx: Arc<Contexto>, fila: Receiver<Pedido>, pedidos: Sender<Pedido>
   ctx.aplicar();
   for (t, v) in &ctx.telas {
     let mudo: Ouvinte = Arc::new(|_| {});
-    if let Err(e) = navegador::proteger(&v.webview, v.politica.clone(), mudo) {
+    if let Err(e) = navegador::proteger(&v.webview, v.politica.clone(), v.em_curso.clone(), mudo) {
       // A regra do Tauri continua valendo na tela, mas sem todas as travas o app não segue.
       ctx.nucleo().anotar("erro", "janela", &format!("As proteções da tela {} não ligaram ({e})", t.rotulo()));
       if auto.is_none() {
@@ -650,7 +653,7 @@ fn trabalhar(ctx: Arc<Contexto>, fila: Receiver<Pedido>, pedidos: Sender<Pedido>
   for (i, v) in ctx.contas.iter().enumerate() {
     let ouvinte = ctx.ouvinte(i);
     // Na conferência automática, a página sintética precisa estar no lugar ANTES de a conta poder abrir.
-    let pronta = auto.as_ref().map_or(Ok(()), |a| a.preparar_conta(&v.webview)).and_then(|_| navegador::proteger(&v.webview, v.politica.clone(), ouvinte.clone()));
+    let pronta = auto.as_ref().map_or(Ok(()), |a| a.preparar_conta(&v.webview)).and_then(|_| navegador::proteger(&v.webview, v.politica.clone(), v.em_curso.clone(), ouvinte.clone()));
     match pronta {
       Ok(()) => {
         v.protegida.store(true, Ordering::SeqCst);

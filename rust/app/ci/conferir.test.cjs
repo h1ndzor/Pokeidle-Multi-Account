@@ -42,7 +42,7 @@ test('a CI publica o .exe e o guia por último, e só se tudo passou', () => {
   const ler = p => fs.readFileSync(path.join(__dirname, p), 'utf8').replace(/\r/g, '');
   const passosDaCi = ler('../../../.github/workflows/rust-montagem.yml').replace(/^ *#.*\n/gm, '').split(/\n(?=      - )/).slice(1);
   const nomes = passosDaCi.map(p => /- (?:name|uses): (.+)/.exec(p)[1]);
-  assert.deepEqual(nomes.slice(2), ['Testes dos crates', 'Nomes dos passos conferidos', 'Clippy sem avisos', 'Compilar o .exe',
+  assert.deepEqual(nomes.slice(2), ['Testes dos crates', 'Nomes dos passos e consulta à página conferidos', 'Clippy sem avisos', 'Compilar o .exe',
     'Conferir o .exe (páginas sintéticas, sem abrir o jogo)', 'Guardar o resultado da conferência', 'Separar o .exe e o LEIA-ME', 'Guardar o .exe para baixar']);
   for (const p of passosDaCi) {
     assert.ok(!p.includes('continue-on-error'), p);

@@ -1,6 +1,7 @@
 //! Leitura do jogo: os mesmos roteiros que o `createMonitor` de `src/monitor.js` recebeu, com o mesmo resultado; e o que
 //! não pode acontecer com respostas atrasadas, páginas de login e a hora do voto.
-use ponte::leitura::{do_jogo, SONDA};
+use ponte::leitura::{como_consultar, do_jogo, Consulta, CONSULTA, SONDA};
+use ponte::navegacao::EmCurso;
 use ponte::nucleo::{Efeito, Mundo, Nucleo};
 use ponte::telas::Tela;
 use serde_json::{json, Value};
@@ -681,4 +682,98 @@ fn consulta_que_falha_ou_nao_responde_fica_no_registro() {
     let log = app.registro();
     assert!(log.contains("Conta 02: fora do jogo;"), "{log}");
     assert!(log.contains("vigia=true"), "{log}");
+}
+
+// ---- a página troca no meio de uma consulta (revisão de 26/12) ----
+
+/// A guarda vem antes de tudo, e o `PROBE` vai inteiro depois dela. O que ela faz é provado em app/ci/sonda.test.cjs.
+#[test]
+fn o_que_roda_na_pagina_comeca_pela_guarda() {
+    let (guarda, resto) = CONSULTA.split_once(SONDA).unwrap();
+    assert!(guarda.contains("location") && guarda.contains("return { inGame: false }"), "{guarda}");
+    for acesso in ["localStorage", "document", "window", "addEventListener"] {
+        assert!(!guarda.contains(acesso), "{acesso}");
+    }
+    assert!(guarda.ends_with("return "), "uma quebra de linha aqui faria a consulta não devolver nada");
+    assert_eq!(resto, "\n})()");
+}
+
+/// Entre o começo da navegação e a troca do endereço, o navegador ainda diz que a página é a do jogo.
+#[test]
+fn com_outra_pagina_abrindo_nada_roda_nem_com_o_endereco_do_jogo() {
+    let (jogo, login) = ("https://pokeidle.io/", "https://accounts.google.com/x");
+    assert_eq!(como_consultar(true, jogo), Consulta::Abrindo);
+    assert_eq!(como_consultar(true, login), Consulta::Abrindo);
+    assert_eq!(como_consultar(false, jogo), Consulta::Rodar(CONSULTA));
+    for u in [login, "about:blank", "", "http://pokeidle.io/", "https://pokeidle.io.evil.com/"] {
+        assert_eq!(como_consultar(false, u), Consulta::ForaDoJogo, "{u}");
+    }
+}
+
+#[test]
+fn navegacao_em_curso_termina_so_com_o_proprio_fim() {
+    let n = EmCurso::default();
+    assert!(!n.pendente());
+    n.terminou(0); // O fim de uma que começou antes de as travas ligarem.
+    n.comecou(0);
+    assert!(n.pendente(), "zero também é um número");
+    n.comecou(0); // Redirecionamento.
+    n.terminou(0);
+    assert!(!n.pendente());
+    // A segunda toma o lugar da primeira; o fim da primeira (cancelada) chega depois.
+    n.comecou(1);
+    n.comecou(2);
+    n.terminou(1);
+    assert!(n.pendente());
+    n.terminou(3); // Uma terceira, barrada, que não chegou a começar.
+    assert!(n.pendente());
+    n.terminou(2);
+    assert!(!n.pendente());
+}
+
+/// Do jogo para o login, com o Painel aberto no meio: a consulta fica para depois, e nada muda na tela por causa dela.
+#[test]
+fn consulta_no_meio_da_troca_fica_para_depois() {
+    let mut app = App::novo(1_766_600_000_000);
+    app.quatro_no_jogo();
+    app.n.pagina_comecou(0);
+    let antes = app.jogo(0);
+    app.fichas();
+    app.ui("open-section", Some(json!("summary"))).unwrap();
+    let ficha = app.fichas().into_iter().find(|f| f.0 == 0).unwrap().1;
+    app.n.consulta_adiada(0, ficha);
+    assert_eq!(app.jogo(0), antes);
+    let log = app.registro();
+    assert!(log.contains("Conta 01: página abrindo;"), "{log}");
+    assert!(!log.contains("Conta 01: fora do jogo") && !log.contains("Conta 01: consulta falhou"), "{log}");
+    // Uma resposta com a ficha adiada não vale mais, e a consulta seguinte sai normalmente.
+    app.n.consulta(0, ficha, Some(&pagina(json!({ "nick": "sintetico42" })).to_string()));
+    assert_eq!(app.jogo(0), antes);
+    app.n.pagina_abriu(0, 200);
+    app.passar(20_000);
+    app.n.bater();
+    let nova = app.fichas().into_iter().find(|f| f.0 == 0).expect("volta a consultar").1;
+    // O aviso atrasado de outra consulta não derruba a atual.
+    app.n.consulta_adiada(0, ficha);
+    app.n.consulta(0, nova, Some(&pagina(json!({ "nick": "Bia" })).to_string()));
+    assert_eq!(app.jogo(0)["nick"], "Bia");
+}
+
+/// Um erro dentro da consulta chega como `null`. "Fora do jogo" é só para quem respondeu que está fora.
+#[test]
+fn resposta_sem_estrutura_e_falha_e_nao_fora_do_jogo() {
+    for ruim in ["null", "[]", "{}", "1", "true", "\"x\"", "", "{", r#"{"inGame":null}"#, r#"{"inGame":0}"#, r#"{"inGame":"false"}"#, r#"[{"inGame":false}]"#] {
+        let mut app = App::novo(1_766_600_000_000);
+        app.quatro_no_jogo();
+        let antes = app.jogo(0);
+        app.passar(20_000);
+        app.n.bater();
+        for (conta, ficha) in app.fichas() {
+            app.n.consulta(conta, ficha, Some(if conta == 0 { ruim } else { r#"{"inGame":false}"# }));
+        }
+        let log = app.registro();
+        assert!(log.contains("Conta 01: consulta falhou;") && !log.contains("Conta 01: fora do jogo"), "{ruim}: {log}");
+        assert!(log.contains("Conta 02: fora do jogo;") && !log.contains("Conta 02: consulta falhou"), "{ruim}: {log}");
+        assert_eq!(app.jogo(0)["nick"], antes["nick"], "{ruim}");
+    }
 }

@@ -3,6 +3,7 @@
 use crate::telas::Tela;
 use regras::{jsurl, site_policy, url_policy};
 use serde_json::{json, Value};
+use std::sync::Mutex;
 
 /// Regra de uma webview.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -24,6 +25,31 @@ pub fn permite(politica: Politica, endereco: &str) -> bool {
             site_policy::check(Some(endereco), endereco, redireciona, Some(true), false, true, false, &|_| false) == site_policy::Navegacao::Segue
         }),
         Politica::Tela(t) => t.endereco_confere(endereco),
+    }
+}
+
+/// A navegação da página principal que começou e ainda não terminou, pelo número que o navegador dá a ela. Enquanto existe,
+/// o endereço da página ainda pode ser o antigo, com o documento novo já no lugar: nada deve rodar na página.
+/// Anotada e lida na thread da janela, na ordem em que o navegador avisa.
+#[derive(Default)]
+pub struct EmCurso(Mutex<Option<u64>>);
+
+impl EmCurso {
+    /// Um redirecionamento repete o número; outra navegação toma o lugar da anterior.
+    pub fn comecou(&self, numero: u64) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(numero);
+    }
+
+    /// Terminou: abriu, falhou ou foi cancelada. O fim de uma navegação já substituída, ou barrada, não libera a atual.
+    pub fn terminou(&self, numero: u64) {
+        let mut atual = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if *atual == Some(numero) {
+            *atual = None;
+        }
+    }
+
+    pub fn pendente(&self) -> bool {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).is_some()
     }
 }
 

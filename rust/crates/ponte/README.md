@@ -18,6 +18,7 @@ Junta os crates e atende às telas de `src/*.html`. Não abre janela, página ne
 | `navegacao` | O que cada webview pode abrir | app de teste revisado (`9b39f8c`) |
 
 Fixtures: `node tests/gerar-config.cjs` e depois `node tests/gerar-estado.cjs`. Os dois executam trechos reais do `main.js`.
+`node --test ../../app/ci/sonda.test.cjs` roda a consulta de verdade em documentos falsos, dentro e fora do jogo.
 `node tests/gerar-leitura.cjs` roda o `createMonitor` real com mensagens sintéticas, e `node tests/gerar-relatorio.cjs`, o `report.js`.
 
 ## Diferenças conhecidas
@@ -28,7 +29,8 @@ Fixtures: `node tests/gerar-config.cjs` e depois `node tests/gerar-estado.cjs`. 
 - As chaves do arquivo saem em ordem alfabética.
 - Antes da primeira leitura a conta fica "aguardando" (`game` nulo); o JavaScript mostra "em jogo" com campos vazios.
 - Um voto só é anotado se o jogo estava na tela antes e depois. No JavaScript, sair para o login também conta como voto.
-- A consulta não roda em páginas de login, e só a conexão de `pokeidle.io` é lida.
+- A consulta não roda em páginas de login nem enquanto outra página abre, e o texto que roda confere o endereço de novo
+  dentro da própria página, antes de ler ou escutar algo (`CONSULTA`; o `PROBE` vai dentro dela sem mudança). Só a conexão de `pokeidle.io` é lida.
 - A memória é lida junto com a CPU, a cada 3 s; o JavaScript a renova a cada 20 s. Nos dois, a CPU é a parte da máquina
   inteira (medido no Electron 44: um núcleo ocupado em 4 dá 25%), embora o painel Desempenho diga "100% equivale a um núcleo".
 - "Abrir no navegador" usa sempre o navegador padrão; a escolha por conta (`browsers`) é da etapa 4 e a tela mostra "padrão".

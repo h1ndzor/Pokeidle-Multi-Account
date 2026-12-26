@@ -2,7 +2,9 @@
 //! (ver rust/app/ci/telas.test.cjs): lê `{tela, nome, valor?}` e responde `{ok|erro, efeitos, telas}`.
 //! `{medida: {todos: [[pid, cpuMs, MB]], contas: [pid]}}` faz o papel dos contadores do Windows.
 //! `{conta, rede: [metodo, dados]}` e `{conta, consulta}` fazem o papel da página do jogo; `{passar}` adianta o relógio.
+//! A primeira linha traz o texto que o app roda na página (`consulta`), para sonda.test.cjs rodá-lo.
 use ponte::catalogo::NAO_DISPONIVEL;
+use ponte::leitura::CONSULTA;
 use ponte::nucleo::{Efeito, Escolha, Mundo, Nucleo};
 use ponte::telas::Tela;
 use ponte::uso::{Processo, Processos};
@@ -42,7 +44,7 @@ fn main() {
         println!("{v}");
         let _ = stdout().flush();
     };
-    responder(json!({ "naoDisponivel": NAO_DISPONIVEL }));
+    responder(json!({ "naoDisponivel": NAO_DISPONIVEL, "consulta": CONSULTA }));
     for linha in stdin().lock().lines() {
         let p: Value = serde_json::from_str(&linha.expect("linha")).expect("JSON");
         let i = p["conta"].as_u64().unwrap_or(0) as usize;
@@ -55,7 +57,8 @@ fn main() {
                 n.rede(i, p["rede"][0].as_str().unwrap_or_default(), &p["rede"][1].to_string());
                 Ok(Value::Null)
             }
-            _ if p["consulta"].is_object() => {
+            // `null` também vale: é o que chega quando a consulta dá erro dentro da página.
+            _ if p.get("consulta").is_some() => {
                 n.bater();
                 adiante.fetch_add(20_000, Ordering::SeqCst); // A primeira batida só começa a contar.
                 n.bater();

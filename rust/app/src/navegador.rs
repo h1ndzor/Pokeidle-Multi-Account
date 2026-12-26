@@ -4,8 +4,8 @@
 //!
 //! As travas vão direto no WebView2, além do on_navigation do Tauri: lá, um endereço que o Tauri não
 //! consegue ler é LIBERADO (tauri-runtime-wry, `unwrap_or(true)`). Aqui o padrão é bloquear.
-use ponte::leitura::{do_jogo, AVISOS_DE_REDE, SONDA};
-use ponte::navegacao::{self, Politica};
+use ponte::leitura::{como_consultar, Consulta, AVISOS_DE_REDE};
+use ponte::navegacao::{self, EmCurso, Politica};
 use ponte::nucleo::CONTAS;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -44,6 +44,8 @@ pub enum Fato {
   Rede { metodo: &'static str, dados: String },
   /// Resposta da consulta à página; None = ela não respondeu.
   Consulta { ficha: u64, texto: Option<String> },
+  /// A consulta não foi feita: outra página está abrindo.
+  ConsultaAdiada { ficha: u64 },
 }
 
 /// Números dos processos do navegador embutido e o que mostra a página de cada conta.
@@ -95,7 +97,8 @@ fn recusar_arraste_de_fora(pw: &PlatformWebview) -> Com<()> {
 }
 
 /// Liga todas as travas. Se qualquer uma falhar, devolve erro e quem chamou não abre a página.
-pub fn proteger(wv: &Webview, politica: Arc<Mutex<Politica>>, ouvinte: Ouvinte) -> Result<(), String> {
+/// `em_curso` recebe o começo e o fim de cada navegação da página principal.
+pub fn proteger(wv: &Webview, politica: Arc<Mutex<Politica>>, em_curso: Arc<EmCurso>, ouvinte: Ouvinte) -> Result<(), String> {
   pedir(wv, move |pw, tx| {
     let core = nucleo(pw)?;
     let mut token = 0i64;
@@ -118,13 +121,16 @@ pub fn proteger(wv: &Webview, politica: Arc<Mutex<Politica>>, ouvinte: Ouvinte) 
         ajustes.cast::<ICoreWebView2Settings3>()?.SetAreBrowserAcceleratorKeysEnabled(false)?;
       }
 
-      let (p, o) = (atual.clone(), ouvinte.clone());
+      let (p, o, curso) = (atual.clone(), ouvinte.clone(), em_curso.clone());
       core.add_NavigationStarting(
         &NavigationStartingEventHandler::create(Box::new(move |_, args| {
           let Some(args) = args else { return Ok(()) };
           args.SetCancel(true)?; // Bloqueado até prova em contrário.
           let uri = texto(|t| args.Uri(t))?;
           if navegacao::permite(p(), &uri) {
+            let mut numero = 0u64;
+            args.NavigationId(&mut numero)?; // Sem o número não daria para saber quando termina: continua bloqueado.
+            curso.comecou(numero);
             args.SetCancel(false)?;
             o(Fato::Comecou);
           } else if uri != "about:blank" {
@@ -205,6 +211,9 @@ pub fn proteger(wv: &Webview, politica: Arc<Mutex<Politica>>, ouvinte: Ouvinte) 
       core.add_NavigationCompleted(
         &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
           let Some(args) = args else { return Ok(()) };
+          let mut numero = 0u64;
+          args.NavigationId(&mut numero)?;
+          em_curso.terminou(numero); // Antes do resto: vale também para a que falhou ou foi cancelada.
           let (mut ok, mut motivo, mut http) = (Default::default(), COREWEBVIEW2_WEB_ERROR_STATUS::default(), 0i32);
           args.IsSuccess(&mut ok)?;
           args.WebErrorStatus(&mut motivo)?;
@@ -325,23 +334,31 @@ pub fn escutar_de_novo(wv: &Webview) {
 }
 
 /// Consulta a página sem esperar: a resposta chega ao ouvinte. Uma página travada não segura o app.
-/// Fora do endereço do jogo (login do Google, por exemplo) nada roda na página.
-pub fn consultar(wv: &Webview, ficha: u64, ouvinte: Ouvinte) {
+/// Fora do endereço do jogo (login do Google, por exemplo), ou com outra página abrindo, nada roda na página. A conferência
+/// é aqui, na thread da janela, onde `em_curso` já sabe de toda navegação avisada; o texto que roda confere de novo.
+pub fn consultar(wv: &Webview, ficha: u64, em_curso: Arc<EmCurso>, ouvinte: Ouvinte) {
   let falhou = ouvinte.clone();
   let r = wv.with_webview(move |pw| {
     let o = ouvinte.clone();
     let rodar = || -> Com<()> {
       let core = nucleo(&pw)?;
-      if !do_jogo(&texto(|t| unsafe { core.Source(t) })?) {
-        ouvinte(Fato::Consulta { ficha, texto: Some(r#"{"inGame":false}"#.into()) });
-        return Ok(());
-      }
+      let consulta = match como_consultar(em_curso.pendente(), &texto(|t| unsafe { core.Source(t) })?) {
+        Consulta::Rodar(consulta) => consulta,
+        Consulta::ForaDoJogo => {
+          ouvinte(Fato::Consulta { ficha, texto: Some(r#"{"inGame":false}"#.into()) });
+          return Ok(());
+        }
+        Consulta::Abrindo => {
+          ouvinte(Fato::ConsultaAdiada { ficha });
+          return Ok(());
+        }
+      };
       let o = ouvinte.clone();
       let fim = ExecuteScriptCompletedHandler::create(Box::new(move |r, json| {
         o(Fato::Consulta { ficha, texto: r.is_ok().then_some(json) });
         Ok(())
       }));
-      unsafe { core.ExecuteScript(&HSTRING::from(SONDA), &fim) }
+      unsafe { core.ExecuteScript(&HSTRING::from(consulta), &fim) }
     };
     if rodar().is_err() {
       o(Fato::Consulta { ficha, texto: None });

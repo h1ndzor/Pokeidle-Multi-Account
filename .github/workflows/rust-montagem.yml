@@ -39,8 +39,8 @@ jobs:
         working-directory: rust
         run: cargo test --locked
 
-      - name: Nomes dos passos conferidos
-        run: node --test rust/app/ci/conferir.test.cjs
+      - name: Nomes dos passos e consulta à página conferidos
+        run: node --test rust/app/ci/conferir.test.cjs rust/app/ci/sonda.test.cjs
 
       - name: Clippy sem avisos
         working-directory: rust/app

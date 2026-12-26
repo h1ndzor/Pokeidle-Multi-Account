@@ -11,6 +11,15 @@ use std::collections::HashSet;
 
 /// O `PROBE` de `src/game-watch.js`, letra por letra (há teste). Só lê a página; não clica nem escreve no jogo.
 pub const SONDA: &str = include_str!("sonda.js");
+/// O que roda na página: a [`SONDA`] atrás de uma guarda. Quem consulta confere o endereço antes, mas a página pode trocar
+/// entre a conferência e a execução; por isso o próprio documento confere onde está, antes de ler, guardar ou escutar
+/// qualquer coisa. Fora do jogo a resposta é só "fora do jogo". Mesma regra de [`do_jogo`].
+pub const CONSULTA: &str = concat!(
+    "(() => { const { protocol, hostname } = location; ",
+    "if (protocol !== 'https:' || (hostname !== 'pokeidle.io' && !hostname.endsWith('.pokeidle.io'))) return { inGame: false }; return ",
+    include_str!("sonda.js"),
+    "\n})()"
+);
 /// Avisos do protocolo do navegador que interessam. São de leitura: nenhum altera a conexão do jogo.
 pub const AVISOS_DE_REDE: [&str; 4] = [CRIADO, RESPONDIDO, QUADRO, FECHADO];
 const CRIADO: &str = "Network.webSocketCreated";
@@ -38,6 +47,26 @@ fn aconteceu(tipo: &str, texto: String) -> Acontecimento {
 /// O endereço é do jogo? Só nele a consulta roda e só dele a conexão é lida: páginas de login ficam de fora.
 pub fn do_jogo(endereco: &str) -> bool {
     jsurl::parse(endereco).is_ok_and(|u| (u.protocol == "https:" || u.protocol == "wss:") && (u.hostname == "pokeidle.io" || u.hostname.ends_with(".pokeidle.io")))
+}
+
+/// O que fazer com um pedido de consulta, no instante em que ele chega à página.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Consulta {
+    /// Rodar este texto na página.
+    Rodar(&'static str),
+    /// A página não é do jogo: nada roda nela.
+    ForaDoJogo,
+    /// Outra página está abrindo, e o endereço ainda pode ser o da anterior: nada roda.
+    Abrindo,
+}
+
+/// `abrindo`: ver [`crate::navegacao::EmCurso`]. `endereco`: o da página, segundo o navegador.
+pub fn como_consultar(abrindo: bool, endereco: &str) -> Consulta {
+    match (abrindo, do_jogo(endereco)) {
+        (true, _) => Consulta::Abrindo,
+        (false, true) => Consulta::Rodar(CONSULTA),
+        (false, false) => Consulta::ForaDoJogo,
+    }
 }
 
 /// O `Js` do crate `dados` a partir do JSON comum, e de volta.
@@ -177,26 +206,33 @@ impl Leitura {
         self.voto = None;
     }
 
+    /// A consulta não foi feita porque outra página está abrindo. Não é falha nem "fora do jogo": a próxima tenta de novo.
+    pub fn abrindo(&mut self, ficha: u64) {
+        if self.esperando == Some(ficha) {
+            self.esperando = None;
+            self.diagnosticar("página abrindo");
+        }
+    }
+
     /// Resposta de uma consulta (None = a página não respondeu). Devolve None se não havia leitura para usar.
     pub fn resposta(&mut self, ficha: u64, texto: Option<&str>, agora: f64) -> Option<Vec<Acontecimento>> {
         if self.esperando != Some(ficha) {
             return None;
         }
         self.esperando = None;
-        let Some(r) = texto.filter(|t| t.len() <= CONSULTA_MAX).and_then(|t| serde_json::from_str::<Value>(t).ok()) else {
+        // Um erro dentro da consulta chega como `null`. Sem dizer se está no jogo, a resposta não serve: não é "fora do jogo".
+        let lida = texto.filter(|t| t.len() <= CONSULTA_MAX).and_then(|t| serde_json::from_str::<Value>(t).ok());
+        let Some(r) = lida.filter(|r| r["inGame"].is_boolean()) else {
             self.diagnosticar("consulta falhou");
             return None;
         };
-        self.diagnosticar(if !verdadeiro(&r["inGame"]) {
+        self.diagnosticar(if r["inGame"] == false {
             "fora do jogo"
         } else if !verdadeiro(&r["session"]) {
             "sem sessão de caça"
         } else {
             "sessão disponível"
         });
-        if !r["inGame"].is_boolean() {
-            return None;
-        }
         self.jogo.set_probe(&r, agora);
         self.leu = true;
         // Só vale com o jogo na tela antes e depois: sair para o login também faz o botão sumir, e isso não é um voto.
