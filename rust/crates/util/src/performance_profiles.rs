@@ -15,16 +15,22 @@ pub fn valid(id: &Value) -> bool {
     id.as_str().map(|s| PRESETS.iter().any(|(nome, _)| *nome == s)).unwrap_or(false)
 }
 
-/// `[c.lightMode, c.economy, c.keepAwake, c.memory.enabled]`. Err replica o TypeError do JS
-/// quando falta `memory` no config.
+/// `[c.lightMode, c.economy, c.keepAwake, c.memory.enabled]`. Err replica o TypeError do JS:
+/// só `c` nulo (c.lightMode lança) e `memory` nulo/ausente (null.enabled lança). `memory`
+/// número, texto, lista ou objeto sem `enabled` não lança no JS: vira undefined (aqui Null).
 pub fn read_values(c: &Value) -> Result<Vec<Value>, String> {
-    let Some(memory) = c.get("memory") else { return Err("TypeError".into()) };
-    let Some(enabled) = memory.get("enabled") else { return Err("TypeError".into()) };
+    if c.is_null() {
+        return Err("TypeError".into());
+    }
+    let memory = c.get("memory").ok_or_else(|| "TypeError".to_string())?;
+    if memory.is_null() {
+        return Err("TypeError".into());
+    }
     Ok(vec![
         c.get("lightMode").cloned().unwrap_or(Value::Null),
         c.get("economy").cloned().unwrap_or(Value::Null),
         c.get("keepAwake").cloned().unwrap_or(Value::Null),
-        enabled.clone(),
+        memory.get("enabled").cloned().unwrap_or(Value::Null),
     ])
 }
 
@@ -32,11 +38,16 @@ fn preset_de(id: &str) -> Option<[bool; 4]> {
     PRESETS.iter().find(|(nome, _)| *nome == id).map(|(_, v)| *v)
 }
 
-/// O perfil ativo só quando o config bate exatamente com o preset.
+/// O perfil ativo só quando o config bate exatamente com o preset. O JS avalia
+/// `valid(c.performanceProfile)` ANTES de `read(c)`: config nulo lança logo; config sem
+/// perfil conhecido volta `null` sem ler `memory` (sem TypeError de `memory` ruim).
 pub fn active(c: &Value) -> Result<Option<String>, String> {
-    let atual = read_values(c)?;
+    if c.is_null() {
+        return Err("TypeError".into());
+    }
     let Some(id) = c.get("performanceProfile").and_then(Value::as_str) else { return Ok(None) };
     let Some(preset) = preset_de(id) else { return Ok(None) };
+    let atual = read_values(c)?;
     let bate = atual.len() == 4
         && atual.iter().zip(preset).all(|(v, p)| *v == Value::Bool(p));
     Ok(if bate { Some(id.to_string()) } else { None })
@@ -68,12 +79,35 @@ pub fn restore(c: &mut Value, snap: &Value) -> Result<(), String> {
     if values.len() != 4 {
         return Err("TypeError".into());
     }
+    // O módulo JS não roda em strict mode: as três atribuições em primitivo/lista
+    // ignoram ou não serializam, MAS `c.memory` então é undefined e
+    // `undefined.enabled = ...` lança TypeError. Só objeto com `memory` objeto passa;
+    // `memory` primitivo não lança (`5.enabled = x` ignora); `memory` nulo/ausente lança.
+    if !c.is_object() {
+        return Err("TypeError".into());
+    }
     c["lightMode"] = values[0].clone();
     c["economy"] = values[1].clone();
     c["keepAwake"] = values[2].clone();
-    let Some(memory) = c.get_mut("memory") else { return Err("TypeError".into()) };
-    memory["enabled"] = values[3].clone();
-    c["performanceProfile"] = snap.get("id").cloned().unwrap_or(Value::Null);
+    match c.get_mut("memory") {
+        None => return Err("TypeError".into()),
+        Some(Value::Null) => return Err("TypeError".into()), // null.enabled lança
+        Some(Value::Object(mapa)) => {
+            mapa.insert("enabled".into(), values[3].clone());
+        }
+        Some(_) => {} // número/texto/booleano: ignorado; lista: a propriedade não serializa
+    }
+    match snap.get("id") {
+        Some(idv) => {
+            c["performanceProfile"] = idv.clone();
+        }
+        None => {
+            // `id` ausente é undefined no JS: atribuir apaga a chave do JSON gravado.
+            if let Value::Object(mapa) = c {
+                mapa.remove("performanceProfile");
+            }
+        }
+    }
     Ok(())
 }
 

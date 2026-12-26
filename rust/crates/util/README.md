@@ -5,7 +5,8 @@ Um arquivo por módulo JS; a paridade fica em `tests/fixtures/<modulo>.json`, ge
 script `tests/gerar-<modulo>.cjs` (que roda o JS original com entradas sintéticas,
 inclusive casos de borda) e congelado no repositório. O teste Rust só lê o JSON.
 
-Dependências: apenas `serde_json` (do workspace).
+Dependências: apenas `serde_json` (do workspace), com `float_roundtrip` para ler decimais
+como o `JSON.parse` (sem dependência nova; mesmo recurso já usado em `monitor`).
 
 ## Convenções de paridade
 
@@ -39,5 +40,20 @@ Dependências: apenas `serde_json` (do workspace).
   `serde_json`; os caminhos de `try/catch` desses casos viram comportamento normal.
 - `performance-profiles`/`setup`: igualdade de `alerts`/`profile` é por valor (no JS, por
   referência); as fixtures usam primitivos justamente para isso valer a mesma coisa.
+  A leitura segue a ordem do original: perfil desconhecido nem lê `memory`; `memory`
+  número/texto/lista ou sem `enabled` NÃO lança (vira "sem dado"), só `c` nulo e
+  `memory` nulo/ausente lançam `TypeError`. No `apply`/`restore`, gravar `enabled` em
+  `memory` que não é objeto não faz nada (o módulo JS não é strict: `5.enabled = x`
+  ignora; em lista, a propriedade não serializa) e `id` ausente apaga a chave
+  `performanceProfile` do config (undefined no JS). No `restore`, config que não é
+  objeto (número, texto, booleano, lista, nulo) lança `TypeError`: as três primeiras
+  atribuições ignoram, mas `c.memory` é undefined e `undefined.enabled = ...` lança.
+- `schedule.decision`: a guarda segue a ordem do JS (`+date` finito passa — `null` vira 0;
+  `mono`/`until` depois) e o `TypeError` do original é replicado onde ele lança:
+  `null.enabled`, `date.getDay()` com `enabled` verdadeiro e `ranges` ausente/não lista
+  ou `days` ausente/número/nulo/objeto (na faixa avaliada — o `some` para no primeiro
+  `true`). `days` em TEXTO não lança no JS ("0123456".includes(dia) por substring) e
+  aqui também não. Fora desses caminhos, pref hostil não derruba (a porta devolve
+  `false`/`None` onde o JS lançaria).
 - `setup.changes`: as fixtures não exercem `names` faltando para o id (lançaria
   `TypeError` no JS; a porta devolve `Err("TypeError")` nesses caminhos).
