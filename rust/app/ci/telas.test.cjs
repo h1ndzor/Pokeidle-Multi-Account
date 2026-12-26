@@ -135,8 +135,9 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   // Uma por vez: a resposta de cada pedido redesenha as outras.
   const mudar = async (s, liga) => { await principal.locator(s).click(); await quieto(principal); assert.equal(await principal.locator(s).isChecked(), liga, s); };
   for (const s of ['#quiet-enabled', '#private-alerts', '#health-recover']) await mudar(s, true);
-  await principal.selectOption('#rule-type', 'missing'); await principal.check('#rule-enabled'); await principal.click('#rules-form button'); await quieto(principal);
-  assert.equal(await texto(principal, '#rule-status'), 'Regra salva.');
+  await principal.selectOption('#rule-type', 'missing'); await principal.check('#rule-enabled'); await principal.click('#rules-form button');
+  const apareceu = (s, t) => principal.waitForFunction(([s, t]) => new RegExp(t).test(document.querySelector(s).textContent), [s, t], { timeout: 5000 });
+  await apareceu('#rule-status', '^Regra salva\\.$');
   let s = salvo();
   assert.deepEqual([s.alerts, s.autoRecover, s.notify.shiny, s.notify.kick, s.quietHours, s.privateAlerts, s.alertRules[0].type], [true, true, false, true, { enabled: true, start: '22:30', end: '07:00' }, true, 'missing']);
   assert.match(await texto(principal, '#quiet-status'), /22:30|até 07:00/); // Depende da hora em que o teste roda.
@@ -148,6 +149,26 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   await foto(principal, '13-avisos');
   await mudar('#notify-options [data-key=shiny]', true); await mudar('#quiet-enabled', false); await mudar('#private-alerts', false);
   await principal.uncheck('#rule-enabled'); await principal.click('#rules-form button'); await quieto(principal);
+
+  // Avisos no celular: cada canal pede o seu link, o valor some da tela depois de salvo e não vai em claro para o arquivo.
+  await principal.selectOption('#remote-channel', 'telegram'); await quieto(principal);
+  assert.equal(await principal.locator('#remote-test').isDisabled(), true, 'sem token não há o que testar');
+  await principal.fill('#remote-secret', '123:curto'); await principal.click('#remote-form [type=submit]');
+  await apareceu('#message', 'Cole o token do bot');
+  await principal.fill('#remote-secret', '12345:SEGREDO_falso_0123456789'); await principal.click('#remote-discover');
+  await apareceu('#message', 'Chat encontrado e salvo');
+  assert.deepEqual([await principal.inputValue('#remote-secret'), await principal.inputValue('#remote-chat')], ['', '777888']);
+  assert.match(await texto(principal, '#remote-status'), /Último envio .* ✅ chegou/);
+  await principal.click('#remote-test'); await quieto(principal);
+  assert.equal(await principal.locator('#remote-types input:enabled').count(), 14);
+  await mudar('#remote-types [data-key=estoque]', true);
+  await foto(principal, '14-avisos-no-celular');
+  s = salvo();
+  assert.deepEqual([s.remote.channel, s.remote.chat, s.remote.types.estoque, s.remote.types.kick], ['telegram', '777888', true, true]);
+  assert.match(s.remote.secret, /^enc:/);
+  assert.ok(!JSON.stringify(s).includes('SEGREDO') && !(await principal.evaluate(() => document.documentElement.outerHTML)).includes('SEGREDO'));
+  await principal.selectOption('#remote-channel', 'off'); await quieto(principal);
+  assert.equal(salvo().remote.secret, '');
 
   // Um botão de algo que não existe explica, e nada é gravado.
   await pedir('tela-trilho', 'close-panels'); await quieto(principal);

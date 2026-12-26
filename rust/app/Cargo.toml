@@ -21,7 +21,8 @@ serde_json = "1"
 # Mesmas versões que o tauri 2.13.1 usa por dentro (ver Cargo.lock), para os tipos COM baterem.
 webview2-com = "=0.39.1"
 windows = { version = "=0.62.2", features = [
-  "Data_Xml_Dom", "Foundation", "Foundation_Collections", "UI_Notifications", "Win32_Networking_WinInet",
+  "Data_Xml_Dom", "Foundation", "Foundation_Collections", "UI_Notifications", "Win32_Networking_WinHttp", "Win32_Networking_WinInet",
+  "Win32_Security_Cryptography",
   "Win32_Foundation", "Win32_Security", "Win32_System_Com", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel",
   "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_Shell",
   "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging",

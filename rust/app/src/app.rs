@@ -2,10 +2,12 @@
 //! thread só, na ordem em que chegam. As decisões são do crate `ponte`; aqui só se executa.
 use crate::navegador::{self, Fato, Ouvinte, Pids};
 use crate::sistema::{self, Abertura, Dona, MundoReal};
+use crate::internet::Internet;
 use crate::notificacoes::{self, Retorno};
 use crate::autoteste;
 use ponte::avisador::Notificacao;
 use ponte::catalogo::NAO_DISPONIVEL;
+use ponte::celular::RespostaLeitura;
 use ponte::desenho::{Area, JanelaSalva};
 use ponte::monitores::{self, Monitores};
 use ponte::navegacao::{self, EmCurso, Politica};
@@ -43,7 +45,7 @@ type Resposta = Sender<Result<Value, String>>;
 /// vencem como os outros.
 const DEMORADOS: [&str; 2] = ["history-export", "recovery-browser"];
 /// Pedidos que esperam o Windows ou a internet: o núcleo diz quando responder (`Efeito::Responder`).
-const ESPERAM: [&str; 1] = ["notify-test"];
+const ESPERAM: [&str; 3] = ["notify-test", "remote-test", "remote-discover"];
 
 pub enum Pedido {
   Comando { tela: Tela, nome: String, valor: Option<Value>, feito_em: Instant, resposta: Resposta },
@@ -56,6 +58,8 @@ pub enum Pedido {
   /// A pessoa respondeu à janela de salvar.
   Escolheu(Result<Escolha, String>, Resposta),
   Notificacao(Retorno),
+  /// O serviço de avisos respondeu, ou o prazo acabou.
+  Enviado(u64, RespostaLeitura),
   /// A janela do relatório mudou de tamanho ou lugar.
   RelatorioMudou,
   /// A pessoa fechou o relatório pelo X.
@@ -105,6 +109,7 @@ pub struct Contexto {
   /// Telas esperando um `Efeito::Responder`.
   esperas: Mutex<HashMap<u64, Resposta>>,
   notificacoes: Sender<Notificacao>,
+  internet: Internet,
 }
 
 struct Fila(Mutex<Sender<Pedido>>);
@@ -250,6 +255,11 @@ impl Contexto {
         Efeito::Notificar(n) => {
           let _ = self.notificacoes.send(n);
         }
+        Efeito::Enviar(d) => {
+          let (ficha, fila) = (d.ficha, self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone());
+          self.internet.enviar(d, move |r| drop(fila.send(Pedido::Enviado(ficha, r))));
+        }
+        Efeito::CancelarEnvios(fichas) => self.internet.cancelar(&fichas),
         Efeito::Responder { espera, resposta } => {
           if let Some(quem) = self.esperas.lock().ok().and_then(|mut e| e.remove(&espera)) {
             let _ = quem.send(resposta);
@@ -471,6 +481,10 @@ impl Contexto {
         }
         self.aplicar();
       }
+      Pedido::Enviado(ficha, r) => {
+        self.nucleo().envio_respondido(ficha, r);
+        self.aplicar();
+      }
       Pedido::TelaCarregou(t) => {
         let relatorio = self.relatorio();
         let vista = if t == Tela::Relatorio { relatorio.as_ref().map(|r| &r.vista) } else { Some(self.tela(t)) };
@@ -617,7 +631,7 @@ fn por_no_canto(janela: &Window, canto: Option<(i32, i32)>) -> tauri::Result<()>
   canto.map_or(Ok(()), |(x, y)| janela.set_position(PhysicalPosition::new(x, y)))
 }
 
-fn abrir(app: &tauri::App, base: &Path, argumentos: &str, id: &'static str, fila: &Sender<Pedido>) -> tauri::Result<Contexto> {
+fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'static str, Internet), fila: &Sender<Pedido>) -> tauri::Result<Contexto> {
   let nucleo = Nucleo::abrir(base, env!("CARGO_PKG_VERSION"), Box::new(MundoReal));
   let monitores = monitores(app.available_monitors()?, app.primary_monitor()?);
   let JanelaSalva { posicao, tamanho, maximizada } = nucleo.janela_salva(&monitores.areas());
@@ -664,6 +678,7 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, id: &'static str, fila
     adiada: Mutex::default(),
     esperas: Mutex::default(),
     notificacoes,
+    internet,
   })
 }
 
@@ -866,8 +881,8 @@ pub fn rodar() {
       }
     })
     .setup(move |app| {
-      let id = if auto.is_some() { autoteste::ID } else { ID_DO_PROGRAMA };
-      let ctx = match abrir(app, &base, &argumentos, id, &do_setup) {
+      let para_fora = auto.as_ref().map_or_else(|| (ID_DO_PROGRAMA, Internet::nova(None)), |a| (autoteste::ID, Internet::nova(Some(a.servico.porta))));
+      let ctx = match abrir(app, &base, &argumentos, para_fora, &do_setup) {
         Ok(c) => Arc::new(c),
         Err(e) => {
           if auto.is_none() {

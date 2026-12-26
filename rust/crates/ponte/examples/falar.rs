@@ -4,6 +4,7 @@
 //! `{conta, rede: [metodo, dados]}` e `{conta, consulta}` fazem o papel da página do jogo; `{passar}` adianta o relógio.
 //! A primeira linha traz o texto que o app roda na página (`consulta`), para sonda.test.cjs rodá-lo.
 use ponte::catalogo::NAO_DISPONIVEL;
+use ponte::celular::RespostaLeitura;
 use ponte::leitura::CONSULTA;
 use ponte::nucleo::{Efeito, Escolha, Mundo, Nucleo};
 use ponte::telas::Tela;
@@ -27,6 +28,13 @@ impl Mundo for Agora {
     fn sorteio(&mut self, n: usize) -> String {
         self.0 += 1;
         format!("{:0>1$}", self.0, n * 2)
+    }
+    /// Cofre de faz de conta: só embaralha, para o teste ver que o valor claro não chega ao arquivo.
+    fn cifrar(&self, claro: &str) -> Option<Vec<u8>> {
+        Some(claro.bytes().rev().map(|b| b ^ 0xA5).collect())
+    }
+    fn decifrar(&self, cifrado: &[u8]) -> Option<String> {
+        String::from_utf8(cifrado.iter().rev().map(|b| b ^ 0xA5).collect()).ok()
     }
 }
 
@@ -87,16 +95,24 @@ fn main() {
             Some(nome) => n.exportar(Ok(Escolha { cancelado: false, caminho: Some(format!("{pasta}/{nome}")) })),
             None => r,
         };
-        // E o do Windows: toda notificação aparece, e a resposta que esperava por isso sai.
+        // E o do Windows e dos serviços de aviso: toda notificação aparece, todo envio é aceito, e a tela que esperava recebe.
         let esperava = n.tomar_espera();
-        for e in efeitos.clone() {
-            if let Efeito::Notificar(x) = e {
-                n.notificacao_mostrada(x.espera, Ok(()));
+        let (mut r, mut novos) = (r, efeitos.clone());
+        while !novos.is_empty() {
+            for e in std::mem::take(&mut novos) {
+                match e {
+                    Efeito::Notificar(x) => n.notificacao_mostrada(x.espera, Ok(())),
+                    Efeito::Enviar(d) => {
+                        let corpo = if d.pedido.json { "{}" } else { r#"{"result":[{"message":{"chat":{"id":777888}}}]}"# };
+                        n.envio_respondido(d.ficha, RespostaLeitura::Http { status: 200, corpo: corpo.into() });
+                    }
+                    Efeito::Responder { espera, resposta } if Some(espera) == esperava => r = resposta,
+                    _ => {}
+                }
             }
+            novos = n.tomar_efeitos();
+            efeitos.extend(novos.iter().filter(|e| !matches!(e, Efeito::Responder { .. })).cloned());
         }
-        let depois = n.tomar_efeitos();
-        let r = depois.iter().find_map(|e| if let Efeito::Responder { espera, resposta } = e { (Some(*espera) == esperava).then(|| resposta.clone()) } else { None }).unwrap_or(r);
-        efeitos.extend(depois.into_iter().filter(|e| !matches!(e, Efeito::Responder { .. })));
         efeitos.retain(|e| {
             if let Efeito::Consultar { conta, ficha } = *e {
                 n.consulta(conta, ficha, None); // Aqui não há página para responder sozinha.

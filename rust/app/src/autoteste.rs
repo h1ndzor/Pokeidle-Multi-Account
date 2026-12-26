@@ -2,13 +2,16 @@
 //! NUNCA abre o jogo nem um site de login. As contas usam o endereço e as travas de verdade, mas toda resposta é uma
 //! página sintética (navegador::responder_com_pagina_sintetica) e o navegador fica sem resolver nenhum nome de site.
 use crate::app::{fechar, Contexto, Relatorio, Vista};
-use crate::{navegador, notificacoes, sistema};
+use crate::{internet, navegador, notificacoes, sistema};
 use ponte::catalogo::NAO_DISPONIVEL;
+use ponte::celular::{Pedido, RespostaLeitura};
 use ponte::nucleo::CONTAS;
 use ponte::telas::Tela;
 use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{Manager, Webview};
@@ -17,12 +20,16 @@ use tauri::{Manager, Webview};
 pub const SEM_INTERNET: &str = "--host-resolver-rules=\"MAP * ~NOTFOUND\"";
 /// O nome do programa nas notificações da conferência, para não se misturar com o de uso real.
 pub const ID: &str = "PokeIdleMultiRustAutoteste";
+/// Um endereço que não existe. Nem ele é procurado: na conferência, tudo vai para o serviço falso.
+const LINK_FALSO: &str = "https://ntfy.invalid/SEGREDO-do-teste";
 const NOMES: [&str; CONTAS] = ["Sintética 1", "Sintética 2", "Sintética 3", "Sintética 4"];
 
 pub struct Auto {
   pub saida: PathBuf,
   /// Segunda abertura: confere o que a primeira gravou.
   reler: bool,
+  /// Recebe os avisos no celular no lugar dos serviços de verdade.
+  pub servico: ServicoFalso,
   respostas: Mutex<Vec<Arc<AtomicU64>>>,
 }
 
@@ -30,10 +37,66 @@ pub fn pedido() -> Option<Auto> {
   let a: Vec<_> = std::env::args_os().skip(1).collect();
   match a.as_slice() {
     [modo, saida, fase] if modo == "--autoteste" && (fase == "gravar" || fase == "reler") => {
-      Some(Auto { saida: saida.into(), reler: fase == "reler", respostas: Mutex::default() })
+      let servico = ServicoFalso::ligar().expect("serviço falso");
+      Some(Auto { saida: saida.into(), reler: fase == "reler", servico, respostas: Mutex::default() })
     }
     _ => None,
   }
+}
+
+/// Um servidor só deste computador, que guarda o que recebe (primeira linha, cabeçalhos e corpo) e aceita tudo.
+pub struct ServicoFalso {
+  pub porta: u16,
+  recebidos: Arc<Mutex<Vec<[String; 3]>>>,
+}
+
+impl ServicoFalso {
+  fn ligar() -> std::io::Result<ServicoFalso> {
+    let ouvido = TcpListener::bind("127.0.0.1:0")?;
+    let (porta, recebidos) = (ouvido.local_addr()?.port(), Arc::new(Mutex::new(Vec::new())));
+    let caixa = recebidos.clone();
+    std::thread::spawn(move || ouvido.incoming().flatten().for_each(|c| drop(atender(c, &caixa))));
+    Ok(ServicoFalso { porta, recebidos })
+  }
+
+  fn recebeu(&self, inicio: &str, no_corpo: &str) -> Option<[String; 3]> {
+    self.recebidos.lock().ok()?.iter().find(|[linha, _, corpo]| linha.starts_with(inicio) && corpo.contains(no_corpo)).cloned()
+  }
+}
+
+fn atender(c: TcpStream, caixa: &Mutex<Vec<[String; 3]>>) -> std::io::Result<()> {
+  c.set_read_timeout(Some(Duration::from_secs(10)))?;
+  let mut entrada = BufReader::new(&c);
+  let (mut linha, mut cabecalhos) = (String::new(), String::new());
+  entrada.read_line(&mut linha)?;
+  while entrada.read_line(&mut cabecalhos)? > 2 {}
+  let tamanho = cabecalhos.to_lowercase().lines().find_map(|l| l.strip_prefix("content-length:")?.trim().parse().ok()).unwrap_or(0);
+  let mut corpo = vec![0; tamanho];
+  entrada.read_exact(&mut corpo)?;
+  let busca = linha.contains("/getUpdates");
+  let sai = linha.contains("/redireciona");
+  if let Ok(mut l) = caixa.lock() {
+    l.push([linha.trim().into(), cabecalhos, String::from_utf8_lossy(&corpo).into()]);
+  }
+  let resposta = if busca { r#"{"ok":true,"result":[{"message":{"chat":{"id":777888,"first_name":"Sintético"}}}]}"# } else { "{}" };
+  let inicio = if sai { "302 Found\r\nLocation: /depois" } else { "200 OK" };
+  (&c).write_all(format!("HTTP/1.1 {inicio}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{resposta}", resposta.len()).as_bytes())
+}
+
+/// Tenta mandar para um servidor deste computador que não fala TLS, sem o desvio da conferência. Devolve a resposta e os
+/// primeiros bytes que chegaram nele: só pode ser o começo de uma conexão segura, nunca o pedido.
+fn envio_sem_tls() -> Result<(RespostaLeitura, Vec<u8>), String> {
+  let ouvido = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+  let porta = ouvido.local_addr().map_err(|e| e.to_string())?.port();
+  let vistos = std::thread::spawn(move || {
+    let mut inicio = vec![0; 512];
+    let n = ouvido.accept().and_then(|(mut c, _)| c.read(&mut inicio)).unwrap_or(0);
+    inicio.truncate(n);
+    inicio
+  });
+  let pedido = Pedido { url: format!("https://127.0.0.1:{porta}/SEGREDO"), method: "POST", json: true, body: Some("SEGREDO".into()) };
+  let r = internet::pedir(&pedido, None, &AtomicBool::new(false));
+  Ok((r, vistos.join().map_err(|_| "servidor falso")?))
 }
 
 impl Auto {
@@ -185,6 +248,9 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     let r = avaliar(principal, "poke.command('state').then(s => ({ nomes: s.accounts.map(a => a.name), modo: s.viewMode, assistente: s.setupOpen, mudo: s.accounts[1].muted, ordem: s.order }))");
     let esperado = json!({ "nomes": NOMES, "modo": "colunas", "assistente": false, "mudo": true, "ordem": [1, 0, 2, 3] });
     passo("preferências voltam na segunda abertura".into(), r.and_then(|r| exigir(r == esperado, r.to_string())));
+    let r = avaliar(principal, "poke.command('remote-test').then(s => s.remote, e => ({ erro: e.message }))");
+    let r = r.and_then(|r| exigir(r["status"]["ok"] == true && auto.servico.recebeu("POST / ", "SEGREDO-do-teste").is_some(), r.to_string()));
+    passo("o link cifrado abre na segunda abertura, e o aviso sai".into(), r);
   } else {
     // 2. Cliques nas telas chegam ao Rust e ao arquivo.
     let aberto = ate(principal, "document.querySelector('#setup').open");
@@ -377,7 +443,38 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     });
     passo("a notificação de teste chega à central do Windows".into(), r);
 
-    // 14. Preferências para a segunda abertura.
+    // 14. Avisos no celular: o caminho inteiro, com o cofre e a internet do Windows de verdade e um serviço falso.
+    let mandar = |nome: &str, valor: Value| {
+      let pedido = if valor.is_null() { format!("poke.command('{nome}')") } else { format!("poke.command('{nome}', {valor})") };
+      avaliar(principal, &format!("{pedido}.then(s => s.remote, e => ({{ erro: e.message }}))"))
+    };
+    let r = mandar("remote-options", json!({ "channel": "telegram", "secret": "12345:SEGREDO_sintetico_0123456789" })).and_then(|_| mandar("remote-discover", Value::Null)).and_then(|r| {
+      let (leu, mandou) = (auto.servico.recebeu("GET /bot12345:SEGREDO_sintetico_0123456789/getUpdates?", ""), auto.servico.recebeu("POST /bot12345:SEGREDO_sintetico_0123456789/sendMessage ", "\"chat_id\":\"777888\""));
+      exigir(r["chat"] == "777888" && r["status"]["ok"] == true && leu.is_some() && mandou.is_some(), format!("{r}; leu={} mandou={}", leu.is_some(), mandou.is_some()))
+    });
+    passo("o chat do Telegram é encontrado e recebe um teste, no serviço falso".into(), r);
+    let r = mandar("remote-options", json!({ "channel": "ntfy", "secret": LINK_FALSO })).and_then(|_| mandar("remote-test", Value::Null)).and_then(|r| {
+      let recebido = auto.servico.recebeu("POST / ", "SEGREDO-do-teste").ok_or(format!("nada chegou; {r}"))?;
+      let corpo: Value = serde_json::from_str(&recebido[2]).unwrap_or_default();
+      let certo = corpo["message"] == "✅ Teste: os avisos do app vão chegar aqui." && recebido[1].to_lowercase().contains("content-type: application/json");
+      exigir(certo && r["hasSecret"] == true && r["status"]["ok"] == true && !r.to_string().contains("SEGREDO"), format!("{r}; corpo certo={certo}"))
+    });
+    passo("o aviso de teste sai do app e chega ao serviço falso".into(), r);
+    let texto = std::fs::read_to_string(ctx.base.join("preferences.json")).unwrap_or_default();
+    let guardado = preferencias()["remote"]["secret"].as_str().unwrap_or_default().to_string();
+    let r = exigir(guardado.starts_with("enc:") && guardado.len() > 100 && !texto.contains("SEGREDO") && !texto.contains("ntfy.invalid"), format!("{} letras cifradas", guardado.len()));
+    passo("o link dos avisos fica cifrado no arquivo".into(), r);
+    let r = envio_sem_tls().and_then(|(r, vistos)| {
+      let seguro = vistos.first() == Some(&0x16) && !String::from_utf8_lossy(&vistos).contains("SEGREDO");
+      exigir(seguro && r == RespostaLeitura::SemConexao, format!("{r:?}; {} bytes, começo {:?}", vistos.len(), vistos.first()))
+    });
+    passo("sem conexão segura, o aviso não sai".into(), r);
+    let desvio = Pedido { url: "https://ntfy.invalid/redireciona".into(), method: "POST", json: true, body: Some("{}".into()) };
+    let r = internet::pedir(&desvio, Some(auto.servico.porta), &AtomicBool::new(false));
+    let seguiu = auto.servico.recebeu("GET /depois", "").or(auto.servico.recebeu("POST /depois", "")).is_some();
+    passo("o envio não segue redirecionamento".into(), exigir(r == RespostaLeitura::Http { status: 302, corpo: Vec::new() } && !seguiu, format!("{r:?} seguiu={seguiu}")));
+
+    // 15. Preferências para a segunda abertura.
     for (i, nome) in NOMES.iter().enumerate() {
       let _ = avaliar(principal, &format!("poke.command('identity', {}).then(() => true)", json!({ "id": i, "name": nome, "color": "#abcdef" })));
     }

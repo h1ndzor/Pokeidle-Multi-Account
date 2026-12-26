@@ -4,6 +4,7 @@
 pub mod avisador;
 mod avisos;
 pub mod catalogo;
+pub mod celular;
 pub mod config;
 pub mod desenho;
 pub mod disco;

@@ -1,6 +1,7 @@
 //! App com relógio, rede e cofre falsos, para os testes dos avisos. Nada aqui chama a internet nem o Windows.
 #![allow(dead_code)] // Cada arquivo de teste usa uma parte.
 use ponte::avisador::Notificacao;
+use ponte::celular::{Despacho, RespostaLeitura};
 use ponte::nucleo::{Efeito, Mundo, Nucleo};
 use ponte::telas::Tela;
 use serde_json::{json, Value};
@@ -15,6 +16,8 @@ pub const INICIO: u64 = 1_766_600_000_000;
 pub struct Falso {
     pub relogio: Arc<AtomicU64>,
     pub online: Arc<AtomicBool>,
+    /// O Windows consegue cifrar e abrir.
+    pub cofre: Arc<AtomicBool>,
 }
 impl Mundo for Falso {
     fn agora(&self) -> f64 {
@@ -32,6 +35,12 @@ impl Mundo for Falso {
     fn online(&self) -> bool {
         self.online.load(Ordering::SeqCst)
     }
+    fn cifrar(&self, claro: &str) -> Option<Vec<u8>> {
+        self.cofre.load(Ordering::SeqCst).then(|| claro.bytes().rev().map(|b| b ^ 0xA5).collect())
+    }
+    fn decifrar(&self, cifrado: &[u8]) -> Option<String> {
+        self.cofre.load(Ordering::SeqCst).then(|| String::from_utf8(cifrado.iter().rev().map(|b| b ^ 0xA5).collect()).ok()).flatten()
+    }
 }
 
 pub struct App {
@@ -48,7 +57,7 @@ impl App {
         let pasta = std::env::temp_dir().join(format!("ponte-avisos-{}-{}", std::process::id(), PASTAS.fetch_add(1, Ordering::SeqCst)));
         std::fs::create_dir_all(&pasta).unwrap();
         std::fs::write(pasta.join("preferences.json"), preferencias.to_string()).unwrap();
-        let mundo = Falso { relogio: Arc::new(AtomicU64::new(INICIO)), online: Arc::new(AtomicBool::new(true)) };
+        let mundo = Falso { relogio: Arc::new(AtomicU64::new(INICIO)), online: Arc::new(AtomicBool::new(true)), cofre: Arc::new(AtomicBool::new(true)) };
         App { n: Self::abrir(&pasta, &mundo), mundo, pasta, feitos: Vec::new() }
     }
 
@@ -111,6 +120,28 @@ impl App {
 
     pub fn respostas(&mut self) -> Vec<(u64, Result<Value, String>)> {
         self.tirar(|e| if let Efeito::Responder { espera, resposta } = e { Some((*espera, resposta.clone())) } else { None })
+    }
+
+    /// Pedidos que sairiam pela internet.
+    pub fn envios(&mut self) -> Vec<Despacho> {
+        self.tirar(|e| if let Efeito::Enviar(d) = e { Some(d.clone()) } else { None })
+    }
+
+    pub fn cancelados(&mut self) -> Vec<u64> {
+        self.tirar(|e| if let Efeito::CancelarEnvios(f) = e { Some(f.clone()) } else { None }).concat()
+    }
+
+    /// Faz o papel do serviço: aceita tudo que estiver saindo, até a fila esvaziar. Devolve os corpos.
+    pub fn entregar(&mut self) -> Vec<Value> {
+        let mut corpos = Vec::new();
+        for _ in 0..60 {
+            for d in self.envios() {
+                corpos.push(serde_json::from_str(d.pedido.body.as_deref().unwrap()).unwrap());
+                self.n.envio_respondido(d.ficha, RespostaLeitura::Http { status: 200, corpo: Vec::new() });
+            }
+            self.passar(1_000);
+        }
+        corpos
     }
 
     pub fn recargas(&mut self) -> Vec<usize> {

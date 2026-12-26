@@ -7,6 +7,8 @@ mod app;
 #[cfg(windows)]
 mod autoteste;
 #[cfg(windows)]
+mod internet;
+#[cfg(windows)]
 mod navegador;
 #[cfg(windows)]
 mod notificacoes;

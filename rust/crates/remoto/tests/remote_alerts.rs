@@ -45,6 +45,15 @@ fn segredo_chat_e_pronto() {
     }
 }
 
+/// O pedido passa por filas e efeitos que os testes e o registro podem imprimir.
+#[test]
+fn imprimir_um_pedido_nao_mostra_o_token() {
+    let s = json!({ "channel": "telegram", "secret": "12345:SEGREDO_aaaaaaaaaaaaaaaaaa", "chat": "777888", "types": {} });
+    let pedido = build_request(&s, "Título", "Corpo").unwrap();
+    assert!(pedido.url.contains("SEGREDO"));
+    assert_eq!(format!("{:?}", Passo::Enviar(Despacho { ficha: 1, pedido })), "Enviar(Despacho { ficha: 1, pedido: Pedido(POST, oculto) })");
+}
+
 #[test]
 fn pedidos_iguais() {
     let f = fixture();

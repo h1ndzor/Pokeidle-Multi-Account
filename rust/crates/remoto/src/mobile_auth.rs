@@ -91,7 +91,7 @@ pub fn base64url(bytes: &[u8]) -> String {
 }
 
 /// `decode(value, size)`: base64url com ida e volta exata (sem preenchimento, sem bits sobrando).
-fn decode(value: &str, size: usize) -> Option<Vec<u8>> {
+pub fn decode(value: &str, size: usize) -> Option<Vec<u8>> {
     if value.len() != (size * 4).div_ceil(3) {
         return None;
     }

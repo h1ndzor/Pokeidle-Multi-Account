@@ -27,10 +27,16 @@
       "fechar o relatório guarda o lugar dele e não fecha o app",
       "exportar o histórico abre a janela de salvar, e desistir não grava",
       "a notificação de teste chega à central do Windows",
+      "o chat do Telegram é encontrado e recebe um teste, no serviço falso",
+      "o aviso de teste sai do app e chega ao serviço falso",
+      "o link dos avisos fica cifrado no arquivo",
+      "sem conexão segura, o aviso não sai",
+      "o envio não segue redirecionamento",
       "mudanças nas telas vão para o arquivo"
     ],
     "reler": [
-      "preferências voltam na segunda abertura"
+      "preferências voltam na segunda abertura",
+      "o link cifrado abre na segunda abertura, e o aviso sai"
     ]
   },
   "telas": [

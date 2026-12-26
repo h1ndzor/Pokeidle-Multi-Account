@@ -88,7 +88,7 @@ impl Nucleo {
             "daily": { "vote": self.voto(i), "votedAt": f["votedAt"][i], "passe": "desconhecido", "torre": "desconhecida" }, "game": self.jogo(i),
             "torreAuto": { "enabled": false, "alvo": f["torreAuto"]["alvo"][i], "hour": f["torreAuto"]["hour"][i], "remind": false,
                 "remindHour": f["torreAuto"]["remindHour"][i], "status": NAO_DISPONIVEL },
-            "alerts": { "windows": f["accountAlerts"]["windows"][i], "remote": false }, "torreEscolha": { "enabled": false, "status": "" }, "torre": { "enabled": false, "status": "" },
+            "alerts": { "windows": f["accountAlerts"]["windows"][i], "remote": f["accountAlerts"]["remote"][i] }, "torreEscolha": { "enabled": false, "status": "" }, "torre": { "enabled": false, "status": "" },
         });
         v["position"] = f["order"].as_array().and_then(|o| o.iter().position(|x| *x == i)).into();
         v
@@ -103,7 +103,6 @@ impl Nucleo {
         memoria["enabled"] = false.into();
         let mut silencio = c["quietHours"].clone();
         silencio["active"] = self.em_silencio("").into();
-        let desligados = |v: &Value| Value::Object(v.as_object().into_iter().flatten().map(|(k, _)| (k.clone(), false.into())).collect());
         // Sniper, Kick e Torre automática são de outras etapas: nada avisa por eles ainda.
         let avisos = |v: &Value| {
             let mut v = v.clone();
@@ -128,7 +127,7 @@ impl Nucleo {
             "notify": avisos(&c["notify"]), "quietHours": silencio, "privateAlerts": c["privateAlerts"], "hiddenEconomy": false,
             "objectives": objectives::view_of(&c["objectives"]["tasks"], &objectives::autos_of(&diarias.into()).into(), agora),
             "alertRules": c["alertRules"], "periodSummary": { "daily": false, "weekly": false, "hour": c["periodSummary"]["hour"] },
-            "remote": { "channel": "off", "hasSecret": false, "chat": "", "types": desligados(&c["remote"]["types"]), "status": { "ok": null, "text": "", "at": 0 } },
+            "remote": { "channel": c["remote"]["channel"], "hasSecret": self.celular.tem_segredo(), "chat": c["remote"]["chat"], "types": avisos(&c["remote"]["types"]), "status": self.celular.situacao() },
             "rareLines": self.guardados.linhas(), "memory": memoria,
             "game": { "lives": [], "livesKnown": false, "recent": self.recentes, "recentKick": [], "nextDaily": numero(monitor::monitor::next_daily(18.0, agora)) },
             "usage": self.uso, "update": { "phase": "disabled", "version": versao, "channel": "stable", "nextVersion": "", "percent": 0, "message": NAO_DISPONIVEL, "waiting": false },

@@ -142,14 +142,21 @@ pub fn ready(s: Option<&Value>) -> bool {
     valid_secret(channel, js::prop(s, "secret")) && (channel.and_then(Value::as_str) != Some("telegram") || valid_chat(js::prop(s, "chat")))
 }
 
-/// O pedido HTTP que o JS passaria ao `fetch`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// O pedido HTTP que o JS passaria ao `fetch`. O endereço leva o token do Discord e do Telegram.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Pedido {
     pub url: String,
     pub method: &'static str,
     /// `Content-Type: application/json` nos envios; vazio na leitura do Telegram.
     pub json: bool,
     pub body: Option<String>,
+}
+
+/// Sem endereço e sem corpo: um `{:?}` esquecido num registro ou num teste não pode mostrar o token nem o chat.
+impl std::fmt::Debug for Pedido {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "Pedido({}, oculto)", self.method)
+    }
 }
 
 /// `buildRequest(s, título, corpo)`. Diferente do JS, só monta com preferências prontas

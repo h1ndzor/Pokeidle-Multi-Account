@@ -7,8 +7,9 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::core::{w, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, ERROR_INVALID_PARAMETER, FILETIME, HWND, LPARAM, LRESULT, POINT, WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, LocalFree, HLOCAL, ERROR_CANCELLED, ERROR_INVALID_PARAMETER, FILETIME, HWND, LPARAM, LRESULT, POINT, WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::Networking::WinInet::{InternetGetConnectedState, INTERNET_CONNECTION};
+use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2};
 use windows::Win32::System::Threading::{
@@ -69,6 +70,33 @@ impl Mundo for MundoReal {
   /// Só olha o que o Windows já sabe: não faz nenhum acesso à internet.
   fn online(&self) -> bool {
     unsafe { InternetGetConnectedState(&mut INTERNET_CONNECTION::default(), None) }.is_ok()
+  }
+  fn cifrar(&self, claro: &str) -> Option<Vec<u8>> {
+    // SAFETY: ver passar_pelo_cofre().
+    passar_pelo_cofre(claro.as_bytes(), |de, para| unsafe { CryptProtectData(de, PCWSTR::null(), None, None, None, CRYPTPROTECT_UI_FORBIDDEN, para) })
+  }
+  fn decifrar(&self, cifrado: &[u8]) -> Option<String> {
+    // SAFETY: ver passar_pelo_cofre().
+    let claro = passar_pelo_cofre(cifrado, |de, para| unsafe { CryptUnprotectData(de, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, para) })?;
+    String::from_utf8(claro).ok()
+  }
+}
+
+/// A proteção de dados do Windows (DPAPI): só este usuário, neste computador, abre de volta. O motivo de uma falha não sai.
+fn passar_pelo_cofre(dados: &[u8], f: impl FnOnce(&CRYPT_INTEGER_BLOB, &mut CRYPT_INTEGER_BLOB) -> windows::core::Result<()>) -> Option<Vec<u8>> {
+  let de = CRYPT_INTEGER_BLOB { cbData: dados.len().try_into().ok()?, pbData: dados.as_ptr().cast_mut() };
+  let mut para = CRYPT_INTEGER_BLOB::default();
+  f(&de, &mut para).ok()?;
+  if para.pbData.is_null() {
+    return None;
+  }
+  // SAFETY: a entrada só é lida. A saída foi reservada pelo Windows com este tamanho; é copiada, apagada e devolvida aqui.
+  unsafe {
+    let saida = std::slice::from_raw_parts_mut(para.pbData, para.cbData as usize);
+    let copia = saida.to_vec();
+    saida.fill(0);
+    LocalFree(Some(HLOCAL(para.pbData.cast())));
+    Some(copia)
   }
 }
 

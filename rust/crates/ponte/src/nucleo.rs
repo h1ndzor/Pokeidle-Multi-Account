@@ -2,6 +2,7 @@
 //! O que mexe em janela ou página sai como [`Efeito`], para `rust/app` executar na ordem.
 use crate::avisador::{Avisador, Notificacao, SEM_REDE};
 use crate::avisos::{venceu, Avisos};
+use crate::celular::{Celular, Despacho};
 use crate::catalogo::{self, NAO_DISPONIVEL};
 use crate::config;
 use crate::disco::Disco;
@@ -70,6 +71,10 @@ pub enum Efeito {
     PublicarMedida,
     /// Mostrar uma notificação do Windows e chamar [`Nucleo::notificacao_mostrada`].
     Notificar(Notificacao),
+    /// Mandar este pedido pela internet e chamar [`Nucleo::envio_respondido`], sempre. Prazo: [`crate::celular::TIMEOUT_MS`].
+    Enviar(Despacho),
+    /// Desistir destes envios. Cada um ainda responde, como abortado.
+    CancelarEnvios(Vec<u64>),
     /// Responder à tela o pedido que ficou esperando (ver [`Nucleo::tomar_espera`]).
     Responder { espera: u64, resposta: Result<Value, String> },
     /// Abrir a janela de salvar e chamar [`Nucleo::exportar`]. A tela só recebe a resposta depois disso.
@@ -89,6 +94,13 @@ pub trait Mundo: Send {
     /// `false` só quando o Windows tem certeza de que não há rede.
     fn online(&self) -> bool {
         true
+    }
+    /// Cifra de um jeito que só este usuário deste computador abre. None: não deu, e nada pode ser guardado.
+    fn cifrar(&self, _claro: &str) -> Option<Vec<u8>> {
+        None
+    }
+    fn decifrar(&self, _cifrado: &[u8]) -> Option<String> {
+        None
     }
 }
 
@@ -167,6 +179,7 @@ pub struct Nucleo {
     registro: Registro<Disco>,
     avisos: Avisos,
     pub(crate) avisador: Avisador,
+    pub(crate) celular: Celular,
     efeitos: Vec<Efeito>,
 }
 
@@ -228,12 +241,14 @@ impl Nucleo {
             registro,
             avisos: Avisos::default(),
             avisador: Avisador::novo(agora),
+            celular: Celular::novo(),
             efeitos: Vec::new(),
         };
         n.anotar("info", "app", &format!("Início do PokeIdle Multi em Rust {versao}"));
         if let Some(aviso) = aberta.aviso {
             n.anotar("erro", "preferencias", &aviso);
         }
+        n.preparar_celular();
         for i in 0..CONTAS {
             let ligada = sim(&n.config["enabled"][i]);
             n.contas[i].aberta = ligada;
@@ -333,6 +348,7 @@ impl Nucleo {
         match self.preferencias.recriar(&sorteio) {
             Ok(config) => {
                 self.config = config;
+                self.mudou_o_destino();
                 self.anotar("info", "preferencias", "Preferências recriadas com os valores padrão; gravações liberadas.");
                 self.pedir(Efeito::Organizar);
                 self.pedir(Efeito::Publicar);
@@ -1180,6 +1196,7 @@ impl Nucleo {
             }
             "objective-add" | "objective-toggle" | "objective-remove" => self.objetivo(nome, v)?,
             "health-options" | "notify-options" | "notify-test" | "quiet-options" | "alert-rules" | "account-alerts" => self.de_avisos(nome, valor)?,
+            "remote-options" | "remote-test" | "remote-discover" => self.do_celular(nome, valor)?,
             "focus" | "refresh" | "mute" | "zoom" => {
                 let Some(i) = conta(&v["id"]) else { return invalido("Conta inválida") };
                 if !self.contas[i].aberta {

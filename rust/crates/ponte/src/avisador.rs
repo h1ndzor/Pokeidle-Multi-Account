@@ -205,7 +205,7 @@ impl Nucleo {
     /// `quietHolds(alertChannels(...))`: segura só o que avisaria em algum lugar com as opções da pessoa.
     pub(crate) fn segura(&self, conta: Option<usize>, tipo: &str) -> bool {
         let windows = conta.is_none_or(|i| self.conta_avisa_no_windows(i)) && nao_desligado(&self.config["alerts"]) && sim(&self.config["notify"][tipo]);
-        windows && self.em_silencio(tipo)
+        (windows || self.sai_no_celular(conta, tipo)) && self.em_silencio(tipo)
     }
 
     /// `allowed` de `src/monitor.js`.
@@ -222,10 +222,13 @@ impl Nucleo {
         self.recentes.truncate(RECENTES);
     }
 
-    /// `remember`: guarda na Atividade. Devolve se ficou em silêncio.
-    fn lembrar(&mut self, conta: Option<usize>, tipo: &str, texto: &str) -> bool {
+    /// `remember`: guarda na Atividade e manda para o celular. Devolve se ficou em silêncio.
+    fn lembrar(&mut self, conta: Option<usize>, tipo: &str, texto: &str, titulo_fixo: bool) -> bool {
         let silenciado = self.segura(conta, tipo);
         self.guardar_aviso(conta, tipo, texto, silenciado);
+        if !silenciado {
+            self.encaminhar(conta, tipo, texto, titulo_fixo);
+        }
         silenciado
     }
 
@@ -241,7 +244,7 @@ impl Nucleo {
 
     /// `push`: Atividade e notificação, até 4 linhas por conta a cada 4 s.
     fn avisar(&mut self, conta: Option<usize>, tipo: &str, texto: &str) {
-        if self.lembrar(conta, tipo, texto) || !self.notifica(tipo) {
+        if self.lembrar(conta, tipo, texto, false) || !self.notifica(tipo) {
             return;
         }
         let Some(i) = conta else { return self.notificar(APP, texto, None) };
@@ -258,7 +261,7 @@ impl Nucleo {
         for a in novos {
             // Problema confirmado sai na hora e com título próprio.
             if a.tipo == "quedas" {
-                if !self.lembrar(Some(i), "quedas", &a.texto) && self.notifica("quedas") {
+                if !self.lembrar(Some(i), "quedas", &a.texto, false) && self.notifica("quedas") {
                     self.notificar(&format!("{} precisa de atenção", self.nome(i)), &a.texto, Some(i));
                 }
                 continue;
@@ -274,7 +277,7 @@ impl Nucleo {
     pub(crate) fn avaliar_regras(&mut self, i: usize, dados: &Value) {
         let mono = self.mundo.mono();
         for a in self.avisador.regras.sample(&self.config["alertRules"], &i.into(), dados, mono) {
-            if !self.lembrar(Some(i), a.tipo, &a.texto) && self.notifica(a.tipo) {
+            if !self.lembrar(Some(i), a.tipo, &a.texto, true) && self.notifica(a.tipo) {
                 self.notificar(&format!("Conta {}", i + 1), &a.texto, Some(i));
             }
         }
@@ -300,7 +303,7 @@ impl Nucleo {
     }
 
     fn avisar_voto(&mut self, i: usize, texto: &str) {
-        if self.lembrar(Some(i), "reminders", &format!("{texto}.")) {
+        if self.lembrar(Some(i), "reminders", &format!("{texto}."), false) {
             return; // Em silêncio: não entra no aviso do grupo.
         }
         let quando = self.mundo.mono() + LOTE_MS;
@@ -437,6 +440,7 @@ impl Nucleo {
     pub(crate) fn bater_avisos(&mut self) {
         let (agora, mono) = (self.mundo.agora(), self.mundo.mono());
         self.vencer_temporizadores(mono);
+        self.bater_celular();
         if mono - *self.avisador.rede.get_or_insert(mono) >= REDE_MS {
             self.avisador.rede = Some(mono);
             self.conferir_rede();
@@ -476,7 +480,7 @@ impl Nucleo {
     // ---- pedidos que só têm resposta depois ----
 
     /// O pedido em atendimento espera algo de fora. A resposta sai em [`Efeito::Responder`] com este número.
-    fn adiar(&mut self) -> u64 {
+    pub(crate) fn adiar(&mut self) -> u64 {
         let id = self.avisador.proximo();
         self.avisador.adiada = Some(id);
         id
@@ -487,7 +491,7 @@ impl Nucleo {
         self.avisador.adiada.take()
     }
 
-    fn responder(&mut self, espera: u64, r: Result<(), String>) {
+    pub(crate) fn responder(&mut self, espera: u64, r: Result<(), String>) {
         let resposta = r.map(|_| self.estado());
         self.pedir(Efeito::Responder { espera, resposta });
     }
@@ -540,7 +544,11 @@ impl Nucleo {
                     return Err("Opções inválidas.".into());
                 }
                 let nova = quiet_hours::with_options(&self.config, v).ok_or("O início e o fim não podem ser iguais: a janela ficaria vazia.")?;
+                let mudou = self.config["privateAlerts"] != nova["privateAlerts"];
                 self.mudar(|c| copiar(c, &nova))?;
+                if mudou {
+                    self.parar_envios(); // O texto na fila foi montado com a privacidade antiga.
+                }
             }
             "alert-rules" => {
                 if !permitido {
@@ -559,6 +567,7 @@ impl Nucleo {
                     return Err("Opção inválida.".into());
                 };
                 self.mudar(|c| chaves.iter().for_each(|k| c["accountAlerts"][k][i] = v[k].clone()))?;
+                self.descartar_revogados();
             }
             "notify-test" if valor.is_none() => {
                 let espera = Some(self.adiar());
@@ -568,11 +577,6 @@ impl Nucleo {
             _ => return Err("Comando inválido".into()),
         }
         Ok(())
-    }
-
-    /// O tipo está ligado nos avisos do celular?
-    fn celular_quer(&self, _tipo: &str) -> bool {
-        false
     }
 }
 
