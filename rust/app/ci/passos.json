@@ -33,6 +33,7 @@
       "o resumo de teste chega ao serviço falso",
       "o link dos avisos fica cifrado no arquivo",
       "sem conexão segura, o aviso não sai",
+      "desistir de um aviso derruba a conexão na hora",
       "o envio não segue redirecionamento",
       "mudanças nas telas vão para o arquivo"
     ],

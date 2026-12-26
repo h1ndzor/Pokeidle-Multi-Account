@@ -4,14 +4,14 @@
 use crate::app::{fechar, Contexto, Relatorio, Vista};
 use crate::{internet, navegador, notificacoes, sistema::{self, Dona}};
 use ponte::catalogo::NAO_DISPONIVEL;
-use ponte::celular::{Pedido, RespostaLeitura};
+use ponte::celular::{Despacho, Pedido, RespostaLeitura};
 use ponte::nucleo::{Dialogo, CONTAS};
 use ponte::telas::Tela;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{Manager, Webview};
@@ -95,8 +95,32 @@ fn envio_sem_tls() -> Result<(RespostaLeitura, Vec<u8>), String> {
     inicio
   });
   let pedido = Pedido { url: format!("https://127.0.0.1:{porta}/SEGREDO"), method: "POST", json: true, body: Some("SEGREDO".into()) };
-  let r = internet::pedir(&pedido, None, &AtomicBool::new(false));
+  let r = internet::pedir(&pedido, None, &internet::Desistencia::default());
   Ok((r, vistos.join().map_err(|_| "servidor falso")?))
+}
+
+/// Um servidor que aceita a ligação e não responde nada: o aviso fica parado antes de sair. Ao desistir, a conexão precisa
+/// cair na hora. Sem o corte ela só cairia no prazo do Windows, de 10 s, e um servidor lento ainda receberia o texto.
+fn envio_cortado() -> Result<String, String> {
+  let ouvido = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+  let porta = ouvido.local_addr().map_err(|e| e.to_string())?.port();
+  let (fim, fechou) = mpsc::channel();
+  std::thread::spawn(move || {
+    let mut vistos = Vec::new();
+    // Volta quando o outro lado fecha, com aviso ou de repente.
+    let _ = ouvido.accept().and_then(|(mut c, _)| c.read_to_end(&mut vistos));
+    let _ = fim.send(vistos);
+  });
+  let rede = internet::Internet::nova(None);
+  let (tx, rx) = mpsc::channel();
+  let pedido = Pedido { url: format!("https://127.0.0.1:{porta}/SEGREDO"), method: "POST", json: true, body: Some("SEGREDO".into()) };
+  rede.enviar(Despacho { ficha: 1, pedido }, move |r| drop(tx.send(r)));
+  let esperava = fechou.recv_timeout(Duration::from_secs(3)).is_err(); // Controle: sozinha, a conexão continua aberta.
+  rede.cancelar(&[1]);
+  let resposta = rx.recv_timeout(Duration::from_secs(2));
+  let vistos = fechou.recv_timeout(Duration::from_secs(4));
+  let certo = vistos.as_ref().is_ok_and(|v| v.first() == Some(&0x16) && !String::from_utf8_lossy(v).contains("SEGREDO"));
+  exigir(esperava && resposta == Ok(RespostaLeitura::Abortado) && certo, format!("esperava={esperava} {resposta:?} fechou={:?}", vistos.map(|v| v.len())))
 }
 
 impl Auto {
@@ -509,8 +533,9 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       exigir(seguro && r == RespostaLeitura::SemConexao, format!("{r:?}; {} bytes, começo {:?}", vistos.len(), vistos.first()))
     });
     passo("sem conexão segura, o aviso não sai".into(), r);
+    passo("desistir de um aviso derruba a conexão na hora".into(), envio_cortado());
     let desvio = Pedido { url: "https://ntfy.invalid/redireciona".into(), method: "POST", json: true, body: Some("{}".into()) };
-    let r = internet::pedir(&desvio, Some(auto.servico.porta), &AtomicBool::new(false));
+    let r = internet::pedir(&desvio, Some(auto.servico.porta), &internet::Desistencia::default());
     let seguiu = auto.servico.recebeu("GET /depois", "").or(auto.servico.recebeu("POST /depois", "")).is_some();
     passo("o envio não segue redirecionamento".into(), exigir(r == RespostaLeitura::Http { status: 302, corpo: Vec::new() } && !seguiu, format!("{r:?} seguiu={seguiu}")));
 
