@@ -5,10 +5,12 @@ use crate::sistema::{self, Abertura, Dona, MundoReal};
 use crate::internet::Internet;
 use crate::notificacoes::{self, Retorno};
 use crate::autoteste;
+use ponte::autostart;
 use ponte::avisador::Notificacao;
 use ponte::catalogo::NAO_DISPONIVEL;
 use ponte::celular::RespostaLeitura;
 use ponte::desenho::{Area, JanelaSalva};
+use ponte::js::sim;
 use ponte::monitores::{self, Monitores};
 use ponte::navegacao::{self, EmCurso, Politica};
 use ponte::nucleo::{Dialogo, Efeito, Escolha, Nucleo, CONTAS};
@@ -27,6 +29,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tauri::webview::{Color, PageLoadEvent, WebviewBuilder};
 use tauri::window::WindowBuilder;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Monitor, PhysicalPosition, Rect, RunEvent, State, Webview, WebviewUrl, Window, WindowEvent};
 
 const TITULO: &str = "PokeIdle Multi em Rust (em montagem)";
@@ -66,6 +70,10 @@ pub enum Pedido {
   FecharRelatorio,
   /// A pessoa confirmou que quer recriar as preferências.
   RecriarPreferencias,
+  /// A janela foi escondida (bandeja) ou mostrada: refaz o que depende de estar à vista.
+  Visibilidade(bool),
+  /// A pessoa pediu para abrir a janela (ícone da bandeja ou segunda abertura).
+  MostrarJanela,
 }
 
 /// Uma conta ou uma tela, com a regra do que pode abrir e o que já foi mandado para ela.
@@ -78,6 +86,8 @@ pub struct Vista {
   pub protegida: AtomicBool,
   /// A página caiu desde a última vez que abriu.
   caiu: AtomicBool,
+  /// A webview está aparecendo (o modo econômico visual esconde as contas com a janela fora de vista).
+  aparecendo: AtomicBool,
   area: Mutex<Option<Area>>,
   ultimo_estado: Mutex<String>,
 }
@@ -110,6 +120,9 @@ pub struct Contexto {
   esperas: Mutex<HashMap<u64, Resposta>>,
   notificacoes: Sender<Notificacao>,
   internet: Internet,
+  bandeja: Mutex<Option<TrayIcon>>,
+  bandeja_ativa: AtomicBool,
+  maximizar_ao_mostrar: AtomicBool,
 }
 
 struct Fila(Mutex<Sender<Pedido>>);
@@ -133,7 +146,29 @@ async fn comando(webview: Webview, fila: State<'_, Fila>, nome: String, valor: V
 
 impl Vista {
   fn nova(webview: Webview, politica: Arc<Mutex<Politica>>) -> Vista {
-    Vista { webview, politica, em_curso: Arc::default(), protegida: AtomicBool::new(false), caiu: AtomicBool::new(false), area: Mutex::default(), ultimo_estado: Mutex::default() }
+    Vista {
+      webview,
+      politica,
+      em_curso: Arc::default(),
+      protegida: AtomicBool::new(false),
+      caiu: AtomicBool::new(false),
+      aparecendo: AtomicBool::new(true),
+      area: Mutex::default(),
+      ultimo_estado: Mutex::default(),
+    }
+  }
+
+  /// Mostra ou esconde a webview; só chama o WebView2 quando muda, para não mexer no que já está certo.
+  fn definir_visivel(&self, visivel: bool) -> Result<(), String> {
+    if self.aparecendo.swap(visivel, Ordering::SeqCst) == visivel {
+      return Ok(());
+    }
+    let r = if visivel { self.webview.show() } else { self.webview.hide() };
+    if let Err(e) = r {
+      self.aparecendo.store(!visivel, Ordering::SeqCst);
+      return Err(e.to_string());
+    }
+    Ok(())
   }
 
   fn regra(&self, p: Politica) {
@@ -173,6 +208,13 @@ impl Vista {
 impl Contexto {
   pub fn dona(&self) -> Dona {
     Dona(self.janela.hwnd().map(|h| h.0 as isize).unwrap_or(0))
+  }
+
+  /// Põe um pedido na fila sem esperar resposta (eventos da janela e da bandeja).
+  fn avisar(&self, pedido: Pedido) {
+    if let Ok(fila) = self.pedidos.lock() {
+      let _ = fila.send(pedido);
+    }
   }
 
   pub fn nucleo(&self) -> MutexGuard<'_, Nucleo> {
@@ -241,7 +283,11 @@ impl Contexto {
         Efeito::FocarConta(i) => drop(self.contas[i].webview.set_focus()),
         Efeito::FocarTela(t) => drop(self.tela(t).webview.set_focus()),
         Efeito::Consultar { conta, ficha } => navegador::consultar(&self.contas[conta].webview, ficha, self.contas[conta].em_curso.clone(), self.ouvinte(conta)),
-        Efeito::MostrarJanela => drop(self.mostrar()),
+        Efeito::MostrarJanela => {
+          if self.mostrar() {
+            self.mudar_visibilidade(true);
+          }
+        }
         Efeito::AbrirPasta(p) => sistema::abrir_no_explorador(&p),
         Efeito::AbrirRelatorio => {
           if let Err(e) = self.abrir_relatorio() {
@@ -268,6 +314,8 @@ impl Contexto {
         Efeito::EscolherArquivo(d) => self.escolher_arquivo(d),
         Efeito::AbrirNavegador(endereco) => self.abrir_navegador(endereco),
         Efeito::PublicarMedida => self.publicar_em(|t| matches!(t, Tela::Rodape | Tela::Relatorio)),
+        Efeito::ManterAcordado(ligado) => sistema::manter_acordado(ligado),
+        Efeito::Bandeja(ligada) => self.sincronizar_bandeja(ligada),
       }
     }
   }
@@ -291,18 +339,111 @@ impl Contexto {
   }
 
   pub fn mostrar(&self) -> bool {
+    if self.maximizar_ao_mostrar.swap(false, Ordering::SeqCst) {
+      let _ = self.janela.maximize();
+    }
     self.janela.show().and_then(|_| self.janela.unminimize()).and_then(|_| self.janela.set_focus()).is_ok()
   }
 
+  fn mudar_visibilidade(&self, visivel: bool) {
+    if self.nucleo().janela_visivel(visivel) {
+      self.organizar();
+      self.publicar();
+    }
+  }
+
   fn organizar(&self) {
-    let d = self.nucleo().desenho();
+    let (d, esconder) = {
+      let n = self.nucleo();
+      (n.desenho(), n.jogos_escondidos())
+    };
     let fora = self.medida().map_or(10_000.0, |(l, _)| l + 50.0);
     for (v, area) in self.contas.iter().zip(d.contas) {
       v.colocar(area, fora);
+      if let Err(e) = v.definir_visivel(!esconder) {
+        self.nucleo().anotar("aviso", "janela", &format!("Não foi possível mostrar ou esconder uma conta ({e})"));
+      }
     }
     for (t, area) in d.telas {
       self.tela(t).colocar(area, fora);
     }
+  }
+
+  /// Cria ou tira o ícone da bandeja (`trayControl.sync`). Chamado na thread de trabalho.
+  fn sincronizar_bandeja(&self, ligada: bool) {
+    if ligada {
+      let ja_tem = self.bandeja.lock().is_ok_and(|b| b.is_some());
+      if ja_tem {
+        self.bandeja_ativa.store(true, Ordering::SeqCst);
+        return;
+      }
+      match self.criar_bandeja() {
+        Ok(icone) => {
+          if let Ok(mut b) = self.bandeja.lock() {
+            *b = Some(icone);
+          }
+          self.bandeja_ativa.store(true, Ordering::SeqCst);
+        }
+        Err(e) => {
+          self.bandeja_ativa.store(false, Ordering::SeqCst);
+          self.nucleo().anotar("aviso", "bandeja", &format!("Não foi possível criar o ícone da bandeja ({e})"));
+          // Sem ícone, fechar esconderia a janela sem jeito de abrir de novo: ela aparece.
+          if !self.janela.is_visible().unwrap_or(true) && self.mostrar() {
+            self.mudar_visibilidade(true);
+          }
+        }
+      }
+    } else {
+      if let Ok(mut b) = self.bandeja.lock() {
+        *b = None;
+      }
+      // O Tauri também guarda uma cópia dele: sem tirar de lá, o ícone ficaria até fechar o app.
+      let _ = self.app.remove_tray_by_id("bandeja");
+      self.bandeja_ativa.store(false, Ordering::SeqCst);
+    }
+  }
+
+  fn criar_bandeja(&self) -> Result<TrayIcon, String> {
+    let e = |e: tauri::Error| e.to_string();
+    let abrir = MenuItem::with_id(&self.app, "abrir", "Abrir janela", true, None::<&str>).map_err(e)?;
+    let sair = MenuItem::with_id(&self.app, "sair", "Sair", true, None::<&str>).map_err(e)?;
+    let menu = Menu::with_items(&self.app, &[&abrir, &sair]).map_err(e)?;
+    let mut construtor = TrayIconBuilder::with_id("bandeja")
+      .tooltip("PokeIdle Multi em Rust")
+      .menu(&menu)
+      .show_menu_on_left_click(false)
+      .on_menu_event(|app, evento| match evento.id().as_ref() {
+        "abrir" => {
+          if let Some(ctx) = app.try_state::<Arc<Contexto>>() {
+            ctx.avisar(Pedido::MostrarJanela);
+          }
+        }
+        "sair" => {
+          if let Some(ctx) = app.try_state::<Arc<Contexto>>() {
+            let ctx = ctx.inner().clone();
+            std::thread::spawn(move || fechar(&ctx, 0));
+          }
+        }
+        _ => {}
+      })
+      .on_tray_icon_event(|icone, evento| {
+        let abrir = match evento {
+          TrayIconEvent::Click { button, button_state, .. } => button == MouseButton::Left && button_state == MouseButtonState::Up,
+          TrayIconEvent::DoubleClick { button, .. } => button == MouseButton::Left,
+          _ => false,
+        };
+        if abrir {
+          if let Some(ctx) = icone.app_handle().try_state::<Arc<Contexto>>() {
+            ctx.avisar(Pedido::MostrarJanela);
+          }
+        }
+      });
+    if let Some(icone) = self.app.default_window_icon() {
+      construtor = construtor.icon(icone.clone());
+    } else if let Ok(icone) = tauri::image::Image::from_app_icon_resource(32) {
+      construtor = construtor.icon(icone);
+    }
+    construtor.build(&self.app).map_err(e)
   }
 
   /// Manda o estado para cada tela, se mudou desde o último envio.
@@ -428,7 +569,11 @@ impl Contexto {
 
   fn janela_mudou(&self) {
     self.janela_na_fila.store(false, Ordering::SeqCst);
-    self.nucleo().janela_visivel(!self.janela.is_minimized().unwrap_or(false));
+    let visivel = self.janela.is_visible().unwrap_or(true) && !self.janela.is_minimized().unwrap_or(false);
+    if self.nucleo().janela_visivel(visivel) {
+      self.organizar();
+      self.publicar();
+    }
     let Some((largura, altura)) = self.medida() else { return };
     let normal = !self.janela.is_maximized().unwrap_or(true) && !self.janela.is_minimized().unwrap_or(true);
     if let (true, Some((p, _))) = (normal, na_tela(&self.janela).and_then(|l| self.monitores().guardar(&l))) {
@@ -548,6 +693,16 @@ impl Contexto {
           std::thread::spawn(move || sistema::alertar(dona, "Não deu para começar com os padrões. O arquivo continua como estava. O motivo está em Ajustes > Registro de erros."));
         }
       }
+      Pedido::Visibilidade(visivel) => {
+        self.mudar_visibilidade(visivel);
+        self.aplicar();
+      }
+      Pedido::MostrarJanela => {
+        if self.mostrar() {
+          self.mudar_visibilidade(true);
+        }
+        self.aplicar();
+      }
     }
   }
 }
@@ -556,6 +711,9 @@ impl Contexto {
 // LIGADO porque há login de verdade. Todas as webviews precisam de argumentos iguais para usar um só navegador.
 const ARGUMENTOS: &str = "--disable-features=msWebOOUI,msPdfOOUI,CalculateNativeWinOcclusion,IntensiveWakeUpThrottling \
   --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows";
+/// Com o modo econômico ligado, as páginas podem ser freadas pelo navegador quando a janela some (como o
+/// `backgroundThrottling: true` do app atual). O WebView2 só aceita isto na abertura: a troca vale ao reabrir.
+const ARGUMENTOS_ECONOMICO: &str = "--disable-features=msWebOOUI,msPdfOOUI";
 
 type Construtor = WebviewBuilder<tauri::Wry>;
 
@@ -632,8 +790,12 @@ fn por_no_canto(janela: &Window, canto: Option<(i32, i32)>) -> tauri::Result<()>
   canto.map_or(Ok(()), |(x, y)| janela.set_position(PhysicalPosition::new(x, y)))
 }
 
-fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'static str, Internet), fila: &Sender<Pedido>) -> tauri::Result<Contexto> {
-  let nucleo = Nucleo::abrir(base, env!("CARGO_PKG_VERSION"), Box::new(MundoReal));
+fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'static str, Internet), fila: &Sender<Pedido>, pode_iniciar: bool) -> tauri::Result<Contexto> {
+  let nucleo = Nucleo::abrir(base, env!("CARGO_PKG_VERSION"), Box::new(MundoReal { inicio_windows: pode_iniciar }));
+  let iniciado_pelo_windows = std::env::args_os().any(|a| a == std::ffi::OsStr::new(autostart::FLAG));
+  let escondido = autostart::inicio_escondido(pode_iniciar, sim(&nucleo.config()["trayMode"]), iniciado_pelo_windows);
+  let argumentos = if sim(&nucleo.config()["economy"]) { argumentos.replacen(ARGUMENTOS, ARGUMENTOS_ECONOMICO, 1) } else { argumentos.to_string() };
+  let argumentos = argumentos.as_str();
   let monitores = monitores(app.available_monitors()?, app.primary_monitor()?);
   let JanelaSalva { posicao, tamanho, maximizada } = nucleo.janela_salva(&monitores.areas());
   let (largura, altura) = tamanho.unwrap_or((1360.0, 900.0));
@@ -644,10 +806,12 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'sta
     janela.set_size(LogicalSize::new(largura, altura))?;
     por_no_canto(&janela, Some(canto))?;
   }
-  if maximizada {
+  if maximizada && !escondido {
     janela.maximize()?;
   }
-  janela.show()?;
+  if !escondido {
+    janela.show()?;
+  }
 
   let molde = Molde { janela: &janela, base, argumentos, tamanho: LogicalSize::new(400.0, 300.0) };
   // A ordem de criação é a de empilhamento: as contas embaixo e as telas por cima.
@@ -680,6 +844,9 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'sta
     esperas: Mutex::default(),
     notificacoes,
     internet,
+    bandeja: Mutex::default(),
+    bandeja_ativa: AtomicBool::new(false),
+    maximizar_ao_mostrar: AtomicBool::new(escondido && maximizada),
   })
 }
 
@@ -781,6 +948,7 @@ fn vigiar(ctx: Arc<Contexto>) {
     std::thread::sleep(Duration::from_secs(1));
     // Fechando, a marca fica: é assim que a segunda abertura sabe que precisa esperar.
     if marca.exists() && !ctx.fechando.load(Ordering::SeqCst) && ctx.mostrar() && !ctx.fechando.load(Ordering::SeqCst) {
+      ctx.avisar(Pedido::Visibilidade(true));
       let _ = std::fs::remove_file(&marca);
     }
   }
@@ -792,6 +960,11 @@ pub fn fechar(ctx: &Contexto, codigo: i32) {
     return;
   }
   let (normal, maximizada) = (ctx.normal.lock().ok().and_then(|n| *n), ctx.janela.is_maximized().unwrap_or(false));
+  if let Ok(mut b) = ctx.bandeja.lock() {
+    *b = None;
+  }
+  let _ = ctx.app.remove_tray_by_id("bandeja");
+  ctx.bandeja_ativa.store(false, Ordering::SeqCst);
   {
     let mut n = ctx.nucleo();
     n.guardar_janela(normal, maximizada);
@@ -876,14 +1049,24 @@ pub fn rodar() {
         }
         WindowEvent::CloseRequested { api, .. } => {
           api.prevent_close();
-          std::thread::spawn(move || fechar(&ctx, 0));
+          if ctx.fechando.load(Ordering::SeqCst) {
+            return;
+          }
+          // "Fechar = esconder na bandeja": as contas continuam caçando. Sair de verdade é pelo ícone.
+          if ctx.bandeja_ativa.load(Ordering::SeqCst) {
+            let _ = ctx.janela.hide();
+            ctx.avisar(Pedido::Visibilidade(false));
+          } else {
+            std::thread::spawn(move || fechar(&ctx, 0));
+          }
         }
         _ => {}
       }
     })
     .setup(move |app| {
+      let pode_iniciar = auto.is_none() && !cfg!(debug_assertions);
       let para_fora = auto.as_ref().map_or_else(|| (ID_DO_PROGRAMA, Internet::nova(None)), |a| (autoteste::ID, Internet::nova(Some(a.servico.porta))));
-      let ctx = match abrir(app, &base, &argumentos, para_fora, &do_setup) {
+      let ctx = match abrir(app, &base, &argumentos, para_fora, &do_setup, pode_iniciar) {
         Ok(c) => Arc::new(c),
         Err(e) => {
           if auto.is_none() {
@@ -894,6 +1077,7 @@ pub fn rodar() {
           std::process::exit(1);
         }
       };
+      app.manage(ctx.clone());
       if let Ok(mut c) = ctx_eventos.lock() {
         *c = Some(ctx.clone());
       }

@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::core::{w, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{CloseHandle, LocalFree, HLOCAL, ERROR_CANCELLED, ERROR_INVALID_PARAMETER, FILETIME, HWND, LPARAM, LRESULT, POINT, WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, LocalFree, HLOCAL, ERROR_CANCELLED, ERROR_FILE_NOT_FOUND, ERROR_INVALID_PARAMETER, FILETIME, HWND, LPARAM, LRESULT, POINT, WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM};
 use windows::Win32::Networking::WinInet::{InternetGetConnectedState, INTERNET_CONNECTION};
 use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
 use windows::Win32::System::Com::{
@@ -16,6 +16,8 @@ use windows::Win32::System::Com::{
   COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
 };
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2};
+use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
+use windows::Win32::System::Registry::{RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegSetValueExW, HKEY, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ};
 use windows::Win32::System::Threading::{
   CreateMutexW, GetCurrentThreadId, GetProcessTimes, OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_VM_READ,
 };
@@ -48,8 +50,78 @@ pub fn confirmar_com_cuidado(dona: Dona, texto: &str) -> bool {
   unsafe { MessageBoxW(dona.janela(), &HSTRING::from(texto), &HSTRING::from(TITULO), tipo) == IDOK }
 }
 
+/// O valor em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`; o mesmo nome do AppUserModelId.
+const VALOR_INICIO: windows::core::PCWSTR = w!("PokeIdleMultiRust");
+
+/// Impede a suspensão do Windows enquanto ligado; a tela ainda pode apagar (`prevent-app-suspension`).
+/// Vale nesta thread: a thread de trabalho vive enquanto o app estiver aberto.
+pub fn manter_acordado(ligado: bool) {
+  let estado = if ligado { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS };
+  // SAFETY: não há ponteiro nenhum; a função só muda o estado de energia desta thread.
+  unsafe {
+    let _ = SetThreadExecutionState(estado);
+  }
+}
+
+/// Registra ou tira o programa do início do Windows (`HKCU\...\Run`), como o `setLoginItemSettings` do app atual.
+/// Só age no aplicativo instalado; na conferência automática e no desenvolvimento, `MundoReal.inicio_windows` é falso.
+pub fn definir_inicio_com_windows(ligado: bool) -> Result<(), String> {
+  let mut chave = HKEY::default();
+  // SAFETY: os textos são fixos e terminados em zero; `chave` é devolvida pelo Windows e fechada abaixo.
+  let r = unsafe {
+    RegCreateKeyExW(
+      windows::Win32::System::Registry::HKEY_CURRENT_USER,
+      w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run"),
+      None,
+      windows::core::PCWSTR::null(),
+      REG_OPTION_NON_VOLATILE,
+      KEY_SET_VALUE,
+      None,
+      &mut chave,
+      None,
+    )
+  };
+  if r.0 != 0 {
+    return Err(format!("Não foi possível abrir a chave de início do Windows (código {}).", r.0));
+  }
+  let resultado = if ligado {
+    match std::env::current_exe().ok().and_then(|p| p.to_str().map(str::to_string)) {
+      Some(exe) => {
+        let mut dados: Vec<u16> = ponte::autostart::comando_de_inicio(&exe).encode_utf16().collect();
+        dados.push(0);
+        // SAFETY: `dados` é um vetor de u16 terminado em zero, e o ponteiro só é lido durante a chamada.
+        let bytes = unsafe { std::slice::from_raw_parts(dados.as_ptr().cast::<u8>(), dados.len() * 2) };
+        // SAFETY: `chave` foi aberta acima com KEY_SET_VALUE e `VALOR_INICIO` termina em zero.
+        unsafe { RegSetValueExW(chave, VALOR_INICIO, None, REG_SZ, Some(bytes)) }
+      }
+      None => {
+        // SAFETY: `chave` foi aberta acima; fecha mesmo sem gravar.
+        unsafe {
+          let _ = RegCloseKey(chave);
+        }
+        return Err("Não foi possível descobrir o caminho deste programa.".into());
+      }
+    }
+  } else {
+    // SAFETY: `chave` foi aberta acima com KEY_SET_VALUE e `VALOR_INICIO` termina em zero.
+    unsafe { RegDeleteValueW(chave, VALOR_INICIO) }
+  };
+  // SAFETY: a chave foi aberta nesta função e não é usada depois.
+  unsafe {
+    let _ = RegCloseKey(chave);
+  }
+  if resultado.0 == 0 || (!ligado && resultado == ERROR_FILE_NOT_FOUND) {
+    Ok(())
+  } else {
+    Err(format!("Não foi possível salvar o início com o Windows (código {}).", resultado.0))
+  }
+}
+
 /// Relógio do computador e sorteio de nomes (arquivo temporário, identificador de objetivo). Não serve para senha.
-pub struct MundoReal;
+pub struct MundoReal {
+  /// Só no app instalado (fora de desenvolvimento e da conferência automática).
+  pub inicio_windows: bool,
+}
 impl Mundo for MundoReal {
   fn agora(&self) -> f64 {
     std::time::UNIX_EPOCH.elapsed().map_or(0.0, |d| d.as_millis() as f64)
@@ -83,6 +155,12 @@ impl Mundo for MundoReal {
     // SAFETY: ver passar_pelo_cofre().
     let claro = passar_pelo_cofre(cifrado, |de, para| unsafe { CryptUnprotectData(de, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, para) })?;
     String::from_utf8(claro).ok()
+  }
+  fn inicio_windows_suportado(&self) -> bool {
+    self.inicio_windows
+  }
+  fn definir_inicio_com_windows(&self, ligado: bool) -> Result<(), String> {
+    if self.inicio_windows { definir_inicio_com_windows(ligado) } else { Err("início com o Windows indisponível".into()) }
   }
 }
 

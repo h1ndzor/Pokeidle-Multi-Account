@@ -1,7 +1,9 @@
-# PokeIdle Multi em Rust (etapas 1 a 3)
+# PokeIdle Multi em Rust (etapas 1 a 3 e o começo da 4)
 
-Janela com as telas atuais, 4 contas do jogo separadas, preferências, leitura do jogo e avisos. **Não tem automação.** O que falta aparece como
-"Ainda não disponível nesta versão em Rust"; a ordem das próximas etapas está em `../montagem-plano.md`.
+Janela com as telas atuais, 4 contas do jogo separadas, preferências, leitura do jogo, avisos e as primeiras opções do Windows (manter acordado,
+bandeja, início com o Windows, modo econômico, ocultar jogos e recarga por memória). **Não tem automação.** O que falta aparece como
+"Ainda não disponível nesta versão em Rust"; a ordem das próximas etapas está em `../montagem-plano.md`. As seis opções novas foram provadas no
+núcleo (Linux); ainda não rodaram no Windows.
 
 | Arquivo | O que faz |
 | --- | --- |
@@ -10,7 +12,7 @@ Janela com as telas atuais, 4 contas do jogo separadas, preferências, leitura d
 | `capabilities/telas.json` | Só as telas podem chamar o comando. **Nunca citar a janela** |
 | `src/app.rs` | Janela, webviews e a fila de pedidos |
 | `src/navegador.rs` | Travas do WebView2, trazidas do app de teste revisado |
-| `src/sistema.rs` | Mensagens do Windows, abertura única, relógio, rede ligada ou não, e o cofre (DPAPI) que cifra o link dos avisos |
+| `src/sistema.rs` | Mensagens do Windows, abertura única, relógio, rede ligada ou não, o cofre (DPAPI), manter acordado e o registro de início com o Windows |
 | `src/notificacoes.rs` | Notificações do Windows. O texto vem pronto e escapado de `ponte/src/avisador.rs` |
 | `src/internet.rs` | Envio dos avisos no celular pelo WinHTTP: só conexão segura, sem redirecionamento, sem cookies, 10 s no máximo. Modo assíncrono: a ordem das chamadas e a desistência são de `ponte/src/envio.rs`, testado sem Windows |
 | `src/autoteste.rs`, `ci/` | Conferência da CI com páginas sintéticas |
@@ -24,7 +26,10 @@ Windows (`enc:`). O `Debug` do pedido esconde endereço e corpo; `tests/celular.
 mensagem de erro. Na conferência automática todo envio vai para um servidor falso no próprio computador.
 
 **Fora da pasta de dados:** a chave `HKCU\Software\Classes\AppUserModelId\PokeIdleMultiRust`, só com o nome do programa. Sem ela
-o Windows não mostra as notificações.
+o Windows não mostra as notificações. Com "Iniciar com o Windows" ligado no app instalado, também fica o valor `PokeIdleMultiRust` em
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (caminho do `.exe` e `--iniciado-pelo-windows`), tirado ao desligar a opção.
+
+**Modo econômico:** os argumentos do WebView2 são fixados na abertura; a opção é gravada na hora e passa a valer ao reabrir o programa.
 
 Site bloqueado e conta sem proteção aparecem no título da janela e numa mensagem (`ponte/src/avisos.rs`). O `.status` da
 barra só tem 1 pixel: serve ao leitor de tela, não prova que alguém viu.

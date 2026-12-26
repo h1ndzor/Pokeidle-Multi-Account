@@ -1,6 +1,6 @@
-# PokeIdle Multi em Rust, etapas 1 a 3 (para o Yuri testar)
+# PokeIdle Multi em Rust, etapas 1 a 3 e o começo da 4 (para o Yuri testar)
 
-Este é o começo do novo PokeIdle Multi. Ele **ainda não substitui** o programa que você usa. O teste responde seis perguntas:
+Este é o começo do novo PokeIdle Multi. Ele **ainda não substitui** o programa que você usa. O teste responde sete perguntas:
 
 1. Dá para entrar no jogo nas 4 contas, cada uma separada?
 2. Os logins continuam depois de fechar e abrir?
@@ -8,6 +8,7 @@ Este é o começo do novo PokeIdle Multi. Ele **ainda não substitui** o program
 4. Os números do jogo aparecem e batem com os do programa atual?
 5. Os avisos chegam, no Windows e no celular?
 6. Quanta memória ele gasta?
+7. As opções do Windows (bandeja, iniciar com o Windows, manter acordado, modo econômico, ocultar jogos e recarga por memória) fazem o que dizem?
 
 ## Antes de começar
 
@@ -99,13 +100,25 @@ Se o rodapé mostrar **CPU —**, o Windows não deixou medir algum processo naq
 
 Os números servem para comparar por alto. Diferença pequena não quer dizer nada.
 
+### 7. Opções do Windows (novas, ainda não testadas no Windows)
+
+Estas seis opções ficam em **Ajustes > Desempenho**. Elas foram conferidas no núcleo, mas ainda não rodaram no Windows.
+
+1. **Impedir que o PC suspenda com o app aberto:** ligue e deixe o computador sem tocar por alguns minutos. Ele deve continuar ligado (a tela pode apagar). Desligue depois e me conte o que viu.
+2. **Fechar = esconder na bandeja:** ligue, feche a janela no X e veja se o ícone do programa aparece perto do relógio e as contas continuam caçando. Clique no ícone para abrir. Com o botão direito, **Sair** fecha de verdade. Depois desligue a opção e confira se o X fecha o programa.
+3. **Iniciar com o Windows:** no `.exe` baixado, a caixa deve ficar disponível (se estiver apagada, este não é o `.exe` da execução). Ligue, feche o programa e reinicie o Windows: ele deve abrir sozinho. Se a bandeja também estiver ligada, deve abrir escondido. Depois desligue a opção.
+4. **Modo econômico:** ligue e **feche e abra o programa** (a mudança vale ao reabrir; no app atual vale na hora). Com o app minimizado, veja se o uso de CPU cai. A caça pode atrasar; se notar, desligue.
+5. **Ocultar jogos ao minimizar ou esconder a janela:** ligue, minimize a janela ou esconda na bandeja e depois volte. Os jogos devem sumir enquanto a janela está fora de vista e voltar ao mostrar.
+6. **Liberar memória recarregando a conta:** com a opção ligada, uma conta por vez é recarregada quando passa do limite escolhido (ou depois do tempo, se escolher um). Ela precisa estar caçando, no Centro ou em casa e aberta há pelo menos 20 minutos. O aviso aparece em **Atividade** (“Recarregada para liberar memória…”). Me diga se alguma conta recarregou na hora errada.
+
 ## O que ainda não existe
 
 Isto **não é defeito**. O lugar aparece apagado ou com o aviso "Ainda não disponível nesta versão em Rust":
 - **Toda automação**: ULTRA, Passe, caça e Torre. O programa não clica, não compra, não vota e não troca de caça.
 - Avisos do Rotom Sniper, da Kick, do Passe e da Torre automática. Eles aparecem apagados em Alertas, ou só chegam junto com essas partes.
 - Extensões, como o Rotom Sniper e a /hunt.
-- Lives dentro do programa, acesso pelo celular, backup, senha, bandeja e atualização automática. Com o programa fechado, nenhum aviso sai.
+- Lives dentro do programa, acesso pelo celular, backup, senha e atualização automática. Com o programa fechado, nenhum aviso sai.
+- As outras partes da etapa 4: perfis de desempenho (os botões), agenda, novidades, copiar relatório de problema, abrir navegador por conta e o modo estrito de sites configurável. A bandeja, o início com o Windows, impedir a suspensão, o modo econômico, ocultar jogos e a recarga por memória já estão nesta versão, mas ainda não foram testados no Windows.
 
 Outras diferenças:
 - Votação, downloads e links para outros sites ficam bloqueados.
@@ -121,6 +134,7 @@ Outras diferenças:
 - Os avisos: qual não chegou, chegou repetido ou chegou na hora errada.
 - O que estranhou nas telas. Foto ajuda, mas confira antes se ela não mostra e-mail ou outro dado seu.
 - Os números de memória: o do rodapé e os dois do Gerenciador de Tarefas. O do rodapé fica perto do Gerenciador?
+- As opções do Windows: alguma não fez o que dizia? O ícone da bandeja apareceu? O app abriu sozinho depois de reiniciar o Windows? Alguma conta recarregou na hora errada?
 
 **Nunca mande a pasta de dados, nem parte dela.** A pasta **PokeIdleMultiRust** guarda os seus logins: quem tiver uma cópia pode conseguir entrar nas suas contas.
 
@@ -131,6 +145,7 @@ Outras diferenças:
 3. Aperte **Windows+R**, cole `%LOCALAPPDATA%` e aperte Enter.
 4. Apague a pasta **PokeIdleMultiRust**. Ali ficam os logins e as preferências deste programa.
 5. Apague o **pokeidle-multi-rust.exe** e o arquivo que você baixou.
-6. Se quiser, apague também o nome do programa nas notificações: aperte **Windows+R**, cole `reg delete HKCU\Software\Classes\AppUserModelId\PokeIdleMultiRust`, aperte Enter e confirme. Ali só há o nome, nenhum dado seu.
+6. Se ligou **Iniciar com o Windows**, desligue a opção antes de apagar o programa. Se já apagou, aperte **Windows+R**, cole `reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v PokeIdleMultiRust`, aperte Enter e confirme. Ali só há o caminho do programa e o argumento de início.
+7. Se quiser, apague também o nome do programa nas notificações: aperte **Windows+R**, cole `reg delete HKCU\Software\Classes\AppUserModelId\PokeIdleMultiRust`, aperte Enter e confirme. Ali só há o nome, nenhum dado seu.
 
-Cuidado para não apagar outra pasta: a do programa de verdade se chama **PokeIdleMulti** e fica em outro lugar. Este programa não abre junto com o Windows. Fora da pasta dele, só fica o nome do passo 6.
+Cuidado para não apagar outra pasta: a do programa de verdade se chama **PokeIdleMulti** e fica em outro lugar. Fora da pasta dele, só ficam o nome do passo 7 e, se você tiver ligado, o início com o Windows do passo 6.
