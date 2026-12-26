@@ -60,6 +60,21 @@ pub fn padrao(existe: bool) -> Value {
     })
 }
 
+/// O app em Rust entrega a recarga por memória **desligada de fábrica**. `padrao` e `montar` acima mantêm a paridade
+/// com o app atual (conferida por fixture); esta regra, aplicada só ao abrir as preferências do app em Rust, desliga a
+/// recarga quando o arquivo não diz explicitamente `true`. Um arquivo salvo com `"enabled": true` continua ligado.
+pub fn aplicar_padrao_de_seguranca(c: &mut Value, salvo: Option<&Value>) {
+    let pedida = salvo
+        .and_then(|s| s.get("memory"))
+        .and_then(|m| m.get("enabled"))
+        .is_some_and(|v| *v == Value::Bool(true));
+    if !pedida {
+        c["memory"]["enabled"] = false.into();
+    }
+    // O perfil ativo acompanha a mudança: sem a recarga ligada, "Equilibrado" deixa de bater.
+    c["performanceProfile"] = perfil_ativo(c);
+}
+
 /// Lista com exatamente quatro itens; qualquer outra coisa não entra.
 fn quatro(v: &Value) -> Option<&Vec<Value>> {
     v.as_array().filter(|a| a.len() == 4)

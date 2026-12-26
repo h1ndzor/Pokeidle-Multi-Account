@@ -1396,6 +1396,22 @@ impl EstadoJogo {
                 .unwrap_or(false)
     }
 
+    /// Recarga automática por memória (só no app em Rust): recarregar não pode atrapalhar entrada paga, tentativa
+    /// única, tempo contado nem a sessão tomada. Diferente de [`Self::safe_to_reload`], que mantém a lista do JS,
+    /// aqui só a caça, o Centro e a casa valem; login, lugar desconhecido, outro, Torre, arena, Místico e Safari não.
+    pub fn seguro_para_recarga_automatica(&self) -> bool {
+        if self.precisa_ressincronizar || self.reward_floor.is_some() {
+            return false;
+        }
+        let Some(probe) = &self.probe else {
+            return false;
+        };
+        if !verdadeiro_opt(prop(probe, "inGame")) || verdadeiro_opt(prop(probe, "taken")) {
+            return false;
+        }
+        matches!(self.place(), Some("hunt") | Some("centro") | Some("casa"))
+    }
+
     pub fn problem(&self, agora: f64) -> Option<Value> {
         self.problem_com(agora, &OpcoesProblema::padrao())
     }

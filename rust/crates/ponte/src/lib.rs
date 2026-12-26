@@ -2,6 +2,7 @@
 #![recursion_limit = "512"] // Os objetos grandes de `json!` (preferências e estado das telas).
 //! diz o que a janela deve fazer. Não abre janela, página nem rede; quem faz isso é `rust/app`.
 pub mod avisador;
+pub mod bandeja;
 mod avisos;
 pub mod catalogo;
 pub mod celular;

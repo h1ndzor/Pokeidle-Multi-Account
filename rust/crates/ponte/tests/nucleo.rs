@@ -155,6 +155,7 @@ fn automacao_ligada_no_arquivo_aparece_desligada_e_nao_se_perde() {
     std::fs::write(p.arquivo(), json!({
         "torreAuto": { "enabled": ligado }, "torreSwap": { "enabled": ligado }, "torreEscolha": ligado, "passeAuto": ligado, "autoHunt": ligado,
         "autoRecover": true, "alerts": true, "economy": true, "keepAwake": true, "trayMode": true, "startWithWindows": true, "hiddenEconomy": true,
+        "memory": { "enabled": true },
         "privateAlerts": true, "quietHours": { "enabled": true, "start": "22:00", "end": "07:00" }, "remote": { "channel": "ntfy", "secret": "enc:QUJD", "chat": "123" },
         "kick": { "enabled": true }, "twitch": { "enabled": true, "acceptedRisk": true, "channel": "canal" }, "estritoSites": false, "opcaoNova": { "a": 1 },
         "schedules": [{ "enabled": true, "ranges": [{ "days": [1], "start": "08:00", "end": "09:00" }] }, { "enabled": false, "ranges": [] }, { "enabled": false, "ranges": [] }, { "enabled": false, "ranges": [] }],
@@ -297,7 +298,7 @@ fn contas_abrem_fecham_e_recarregam_so_a_pedida() {
     assert!(e.contains(&Efeito::Fechar(2)) && !e.iter().any(|x| matches!(x, Efeito::Abrir(_) | Efeito::Recarregar { .. })), "{e:?}");
     assert_eq!(ui(&mut n, "refresh", Some(json!({ "id": 2 }))), Err("Ative esta conta em Configurações.".into()));
     ui(&mut n, "refresh", Some(json!({ "id": 1, "ignoreCache": true }))).unwrap();
-    assert!(n.tomar_efeitos().contains(&Efeito::Recarregar { conta: 1, sem_cache: true }));
+    assert!(n.tomar_efeitos().contains(&Efeito::Recarregar { conta: 1, sem_cache: true, por_memoria: false }));
     ui(&mut n, "enabled", Some(json!({ "id": 2, "enabled": true }))).unwrap();
     assert!(n.tomar_efeitos().contains(&Efeito::Abrir(2)));
     ui(&mut n, "account-count", Some(json!(3))).unwrap();

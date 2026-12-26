@@ -69,6 +69,7 @@ struct App {
     n: Nucleo,
     pasta: Pasta,
     mundo: TesteMundo,
+    abertura: Vec<Efeito>,
 }
 
 impl App {
@@ -87,8 +88,8 @@ impl App {
         };
         let mut n = Nucleo::abrir(&pasta.0, "0.1.0", Box::new(mundo.clone()));
         n.janela_medida(1360.0, 900.0);
-        n.tomar_efeitos();
-        App { n, pasta, mundo }
+        let abertura = n.tomar_efeitos();
+        App { n, pasta, mundo, abertura }
     }
     fn chamadas(&self) -> Vec<bool> {
         self.mundo.chamadas_inicio.lock().unwrap().clone()
@@ -125,8 +126,8 @@ fn opcoes_do_app_comecam_desligadas_e_a_memoria_no_padrao() {
     for campo in ["keepAwake", "trayMode", "startWithWindows", "economy", "hiddenEconomy", "startWithWindowsSupported"] {
         assert_eq!(e[campo], json!(false), "{campo}");
     }
-    assert_eq!(e["memory"], json!({ "enabled": true, "limitMb": 500, "hours": 0 }));
-    assert_eq!(e["profile"], json!("Equilibrado"));
+    assert_eq!(e["memory"], json!({ "enabled": false, "limitMb": 500, "hours": 0 }), "recarga por memória desligada de fábrica");
+    assert_eq!(e["profile"], Value::Null, "sem a recarga, o padrão não é mais o perfil Equilibrado");
     // A opção já é gravada, mas desligada: não abre junto com o Windows.
     assert!(a.chamadas().is_empty(), "sem suporte não mexe no registro: {:?}", a.chamadas());
 }
@@ -153,6 +154,89 @@ fn tray_mode_liga_e_desliga_e_avisa_a_janela() {
     let r = ui(&mut a.n, "tray-mode", json!(false)).unwrap();
     assert_eq!((&r["trayMode"], &a.pasta.salvo()["trayMode"]), (&json!(false), &json!(false)));
     assert!(a.n.tomar_efeitos().contains(&Efeito::Bandeja(false)));
+}
+
+#[test]
+fn falha_ao_impedir_suspensao_desfaz_a_opcao_e_recupera() {
+    let mut a = App::novo(false);
+    let r = ui(&mut a.n, "keep-awake", json!(true)).unwrap();
+    assert_eq!(r["keepAwake"], json!(true));
+    assert!(a.n.tomar_efeitos().contains(&Efeito::ManterAcordado(true)));
+    a.n.manter_acordado_resultado(true, Err("o Windows recusou".into()));
+    let e = a.n.estado();
+    assert_eq!(e["keepAwake"], json!(false), "não pode dizer que está ligado se o Windows recusou");
+    assert_eq!(a.pasta.salvo()["keepAwake"], json!(false));
+    let texto = log(&mut a.n);
+    assert!(texto.contains("Não foi possível impedir a suspensão do Windows (o Windows recusou)"), "{texto}");
+    // Tentar de novo e conseguir.
+    ui(&mut a.n, "keep-awake", json!(true)).unwrap();
+    a.n.tomar_efeitos();
+    a.n.manter_acordado_resultado(true, Ok(()));
+    assert_eq!(a.n.estado()["keepAwake"], json!(true));
+    // Falha ao soltar: volta a ficar ligado, que é o estado real.
+    ui(&mut a.n, "keep-awake", json!(false)).unwrap();
+    a.n.tomar_efeitos();
+    a.n.manter_acordado_resultado(false, Err("recusou soltar".into()));
+    assert_eq!(a.n.estado()["keepAwake"], json!(true));
+    assert_eq!(a.pasta.salvo()["keepAwake"], json!(true));
+}
+
+#[test]
+fn falha_na_abertura_ao_manter_acordado_nao_mente_o_estado() {
+    let mut a = App::com(json!({ "setupDone": true, "keepAwake": true }), false, false);
+    assert!(a.abertura.contains(&Efeito::ManterAcordado(true)));
+    assert_eq!(a.n.estado()["keepAwake"], json!(true));
+    a.n.manter_acordado_resultado(true, Err("recusado".into()));
+    assert_eq!(a.n.estado()["keepAwake"], json!(false));
+    assert_eq!(a.pasta.salvo()["keepAwake"], json!(false));
+}
+
+#[test]
+fn falha_ao_criar_a_bandeja_desliga_a_opcao_e_recupera() {
+    let mut a = App::novo(false);
+    let r = ui(&mut a.n, "tray-mode", json!(true)).unwrap();
+    assert_eq!(r["trayMode"], json!(true));
+    assert!(a.n.tomar_efeitos().contains(&Efeito::Bandeja(true)));
+    a.n.bandeja_resultado(true, Err("sem ícone".into()));
+    let e = a.n.estado();
+    assert_eq!(e["trayMode"], json!(false), "sem ícone, o X fecha de verdade: a opção não pode ficar ligada");
+    assert_eq!(a.pasta.salvo()["trayMode"], json!(false));
+    let texto = log(&mut a.n);
+    assert!(texto.contains("Não foi possível criar o ícone da bandeja (sem ícone)"), "{texto}");
+    // Tentar de novo e conseguir.
+    ui(&mut a.n, "tray-mode", json!(true)).unwrap();
+    a.n.tomar_efeitos();
+    a.n.bandeja_resultado(true, Ok(()));
+    assert_eq!(a.n.estado()["trayMode"], json!(true));
+    // Desligar segue normal.
+    ui(&mut a.n, "tray-mode", json!(false)).unwrap();
+    a.n.tomar_efeitos();
+    a.n.bandeja_resultado(false, Ok(()));
+    assert_eq!(a.n.estado()["trayMode"], json!(false));
+}
+
+#[test]
+fn falha_na_abertura_da_bandeja_desliga_a_opcao() {
+    let mut a = App::com(json!({ "setupDone": true, "trayMode": true }), false, false);
+    assert!(a.abertura.contains(&Efeito::Bandeja(true)));
+    assert_eq!(a.n.estado()["trayMode"], json!(true));
+    a.n.bandeja_resultado(true, Err("sem ícone".into()));
+    assert_eq!(a.n.estado()["trayMode"], json!(false));
+    assert_eq!(a.pasta.salvo()["trayMode"], json!(false));
+    let texto = log(&mut a.n);
+    assert!(texto.contains("Não foi possível criar o ícone da bandeja (sem ícone)"), "{texto}");
+}
+
+#[test]
+fn falha_ao_esconder_a_janela_nao_muda_a_visibilidade() {
+    let mut a = App::novo(false);
+    ui(&mut a.n, "hidden-economy", json!(true)).unwrap();
+    a.n.tomar_efeitos();
+    assert!(!a.n.jogos_escondidos(), "janela à vista");
+    a.n.janela_nao_escondeu("recusado");
+    assert!(!a.n.jogos_escondidos(), "a janela continua à vista: os jogos não podem sumir");
+    let texto = log(&mut a.n);
+    assert!(texto.contains("Não foi possível esconder a janela na bandeja (recusado)"), "{texto}");
 }
 
 #[test]
@@ -288,4 +372,63 @@ fn inicio_com_windows_ligado_no_arquivo_e_aplicado_ao_abrir() {
     let texto = log(&mut b.n);
     assert!(texto.contains("Falha ao sincronizar início com o Windows: acesso negado"), "{texto}");
     drop(a);
+}
+
+// ---- Achados da revisão de 26/12: M1 (preferências ilegíveis), M2 (menu da bandeja) e B1 (falhas do Windows).
+
+#[test]
+fn preferencias_ilegiveis_nao_mexem_no_inicio_com_windows() {
+    // App instalado e um registro que já dizia "ligado", mas o arquivo de preferências não pode ser lido.
+    let pasta = Pasta::nova();
+    std::fs::write(pasta.arquivo(), "{quebrado").unwrap();
+    let mundo = TesteMundo {
+        mono: Arc::new(AtomicU64::new(0)),
+        inicio_suportado: true,
+        chamadas_inicio: Arc::default(),
+        falhar_inicio: Arc::new(AtomicBool::new(false)),
+        sorteios: Arc::default(),
+    };
+    let mut n = Nucleo::abrir(&pasta.0, "0.1.0", Box::new(mundo.clone()));
+    assert!(n.preferencias_suspensas());
+    assert!(mundo.chamadas_inicio.lock().unwrap().is_empty(), "sem decisão válida, o registro não é tocado");
+    assert_eq!(n.estado()["startWithWindows"], json!(false));
+    // Recusar a recriação: continua sem mexer no registro.
+    assert!(mundo.chamadas_inicio.lock().unwrap().is_empty());
+    // Aceitar começar com os padrões: agora sim a decisão é válida e o valor antigo sai.
+    n.recriar_preferencias().unwrap();
+    assert_eq!(mundo.chamadas_inicio.lock().unwrap().as_slice(), [false]);
+    assert_eq!(n.estado()["startWithWindows"], json!(false));
+    assert_eq!(n.estado()["memory"]["enabled"], json!(false), "os padrões do app em Rust mantêm a recarga desligada");
+    assert_eq!(n.estado()["profile"], Value::Null);
+}
+
+#[test]
+fn recarga_salva_como_ligada_e_respeitada() {
+    let a = App::com(json!({ "setupDone": true, "memory": { "enabled": true, "limitMb": 800, "hours": 2 } }), false, false);
+    assert_eq!(a.n.estado()["memory"], json!({ "enabled": true, "limitMb": 800, "hours": 2 }));
+}
+
+#[test]
+fn bandeja_registra_o_menu_uma_vez_so() {
+    let app = include_str!("../../../app/src/app.rs");
+    let criar = app.split_once("fn criar_bandeja").expect("criar_bandeja").1.split_once("/// Manda o estado para cada tela").expect("fim de criar_bandeja").0;
+    assert!(!criar.contains("on_menu_event"), "recriar a bandeja não pode registrar outro ouvinte global de menu");
+    assert_eq!(app.matches("app.on_menu_event(").count(), 1, "o menu da bandeja tem um ouvinte global registrado uma vez");
+    assert_eq!(app.matches(".on_menu_event(").count(), 1, "nenhum outro ouvinte de menu");
+}
+
+#[test]
+fn app_confere_os_retornos_do_windows() {
+    let sistema = include_str!("../../../app/src/sistema.rs");
+    let app = include_str!("../../../app/src/app.rs");
+    assert!(sistema.contains("pub fn manter_acordado(ligado: bool) -> Result<(), String>"), "SetThreadExecutionState precisa devolver o resultado");
+    assert!(!sistema.contains("let _ = SetThreadExecutionState"), "o retorno de SetThreadExecutionState não pode ser ignorado");
+    assert!(app.contains("manter_acordado_resultado"), "falha ao impedir a suspensão precisa voltar ao núcleo");
+    assert!(app.contains("bandeja_resultado"), "falha ao criar a bandeja precisa voltar ao núcleo");
+    let marcador = "\"Fechar = esconder na bandeja\"";
+    let i = app.find(marcador).expect("trecho de fechar na bandeja");
+    let trecho = &app[i..(i + 700).min(app.len())];
+    assert!(!trecho.contains("let _ = ctx.janela.hide()"), "não pode avisar invisibilidade quando hide falhar");
+    assert!(trecho.contains("JanelaNaoEscondeu"), "a falha ao esconder precisa ser informada");
+    assert!(app.contains("janela_nao_escondeu"), "a falha ao esconder vira registro no núcleo");
 }

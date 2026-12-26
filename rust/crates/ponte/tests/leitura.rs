@@ -311,7 +311,7 @@ fn conexao_caida_vira_cartao_e_so_o_clique_recarrega() {
     app.n.comando(Tela::Cartao(1), "recovery-browser", None).unwrap();
     assert_eq!(app.n.tomar_efeitos(), [Efeito::AbrirNavegador("https://pokeidle.io".into())]);
     refazer(&mut app).unwrap();
-    assert!(app.n.tomar_efeitos().contains(&Efeito::Recarregar { conta: 1, sem_cache: false }));
+    assert!(app.n.tomar_efeitos().contains(&Efeito::Recarregar { conta: 1, sem_cache: false, por_memoria: false }));
     app.n.pagina_abriu(1, 200);
     app.conectar(1);
     app.sonda(1, Some(&pagina(json!({}))));

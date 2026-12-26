@@ -7,6 +7,7 @@ use crate::notificacoes::{self, Retorno};
 use crate::autoteste;
 use ponte::autostart;
 use ponte::avisador::Notificacao;
+use ponte::bandeja::{self, AcaoDaBandeja};
 use ponte::catalogo::NAO_DISPONIVEL;
 use ponte::celular::RespostaLeitura;
 use ponte::desenho::{Area, JanelaSalva};
@@ -74,6 +75,8 @@ pub enum Pedido {
   Visibilidade(bool),
   /// A pessoa pediu para abrir a janela (ícone da bandeja ou segunda abertura).
   MostrarJanela,
+  /// O Windows não deixou esconder a janela na bandeja: só registrar, sem mudar a visibilidade.
+  JanelaNaoEscondeu(String),
 }
 
 /// Uma conta ou uma tela, com a regra do que pode abrir e o que já foi mandado para ela.
@@ -185,10 +188,9 @@ impl Vista {
     }
   }
 
-  fn navegar(&self, endereco: &str) {
-    if let Ok(u) = tauri::Url::parse(endereco) {
-      let _ = self.webview.navigate(u); // As travas conferem de novo.
-    }
+  fn navegar(&self, endereco: &str) -> Result<(), String> {
+    let u = tauri::Url::parse(endereco).map_err(|e| e.to_string())?;
+    self.webview.navigate(u).map_err(|e| e.to_string()) // As travas conferem de novo.
   }
 
   /// Fora da área visível, mantém o tamanho: o jogo não se reorganiza à toa.
@@ -266,7 +268,7 @@ impl Contexto {
         Efeito::Abrir(i) if self.contas[i].protegida.load(Ordering::SeqCst) => {
           let inicio = navegacao::inicio(self.nucleo().config());
           self.contas[i].regra(Politica::Conta);
-          self.contas[i].navegar(&inicio);
+          let _ = self.contas[i].navegar(&inicio);
         }
         // Sem as travas a conta não abre, nem quando a pessoa a desliga e liga de novo.
         Efeito::Abrir(i) => {
@@ -275,9 +277,18 @@ impl Contexto {
         }
         Efeito::Fechar(i) => {
           self.contas[i].regra(Politica::Vazia);
-          self.contas[i].navegar("about:blank");
+          let _ = self.contas[i].navegar("about:blank");
         }
-        Efeito::Recarregar { conta, sem_cache } => self.recarregar(conta, sem_cache),
+        Efeito::Recarregar { conta, sem_cache, por_memoria } => {
+          let r = self.recarregar(conta, sem_cache);
+          let mut n = self.nucleo();
+          match (por_memoria, r) {
+            (true, Ok(())) => n.recarga_de_memoria_confirmada(conta),
+            (true, Err(e)) => n.recarga_de_memoria_falhou(conta, &e),
+            (false, Err(e)) => n.recarga_falhou(conta, &e),
+            (false, Ok(())) => {}
+          }
+        }
         Efeito::Som { conta, mudo } => self.anotar_falha("som", navegador::definir_som(&self.contas[conta].webview, mudo)),
         Efeito::Zoom { conta, fator } => drop(self.contas[conta].webview.set_zoom(fator)),
         Efeito::FocarConta(i) => drop(self.contas[i].webview.set_focus()),
@@ -314,7 +325,10 @@ impl Contexto {
         Efeito::EscolherArquivo(d) => self.escolher_arquivo(d),
         Efeito::AbrirNavegador(endereco) => self.abrir_navegador(endereco),
         Efeito::PublicarMedida => self.publicar_em(|t| matches!(t, Tela::Rodape | Tela::Relatorio)),
-        Efeito::ManterAcordado(ligado) => sistema::manter_acordado(ligado),
+        Efeito::ManterAcordado(ligado) => {
+          let r = sistema::manter_acordado(ligado);
+          self.nucleo().manter_acordado_resultado(ligado, r);
+        }
         Efeito::Bandeja(ligada) => self.sincronizar_bandeja(ligada),
       }
     }
@@ -326,16 +340,20 @@ impl Contexto {
     }
   }
 
-  fn recarregar(&self, i: usize, sem_cache: bool) {
+  fn recarregar(&self, i: usize, sem_cache: bool) -> Result<(), String> {
     let v = &self.contas[i];
     // Página de erro ou vazia não tem o que recarregar: abre o começo do jogo.
     if !v.webview.url().is_ok_and(|u| navegacao::permite(Politica::Conta, u.as_str())) {
       let inicio = navegacao::inicio(self.nucleo().config());
       return v.navegar(&inicio);
     }
-    if !sem_cache || navegador::recarregar_sem_cache(&v.webview).is_err() {
-      let _ = v.webview.reload();
+    if sem_cache {
+      if let Err(e) = navegador::recarregar_sem_cache(&v.webview) {
+        return v.webview.reload().map_err(|_| e);
+      }
+      return Ok(());
     }
+    v.webview.reload().map_err(|e| e.to_string())
   }
 
   pub fn mostrar(&self) -> bool {
@@ -383,10 +401,11 @@ impl Contexto {
             *b = Some(icone);
           }
           self.bandeja_ativa.store(true, Ordering::SeqCst);
+          self.nucleo().bandeja_resultado(true, Ok(()));
         }
         Err(e) => {
           self.bandeja_ativa.store(false, Ordering::SeqCst);
-          self.nucleo().anotar("aviso", "bandeja", &format!("Não foi possível criar o ícone da bandeja ({e})"));
+          self.nucleo().bandeja_resultado(true, Err(e));
           // Sem ícone, fechar esconderia a janela sem jeito de abrir de novo: ela aparece.
           if !self.janela.is_visible().unwrap_or(true) && self.mostrar() {
             self.mudar_visibilidade(true);
@@ -412,20 +431,6 @@ impl Contexto {
       .tooltip("PokeIdle Multi em Rust")
       .menu(&menu)
       .show_menu_on_left_click(false)
-      .on_menu_event(|app, evento| match evento.id().as_ref() {
-        "abrir" => {
-          if let Some(ctx) = app.try_state::<Arc<Contexto>>() {
-            ctx.avisar(Pedido::MostrarJanela);
-          }
-        }
-        "sair" => {
-          if let Some(ctx) = app.try_state::<Arc<Contexto>>() {
-            let ctx = ctx.inner().clone();
-            std::thread::spawn(move || fechar(&ctx, 0));
-          }
-        }
-        _ => {}
-      })
       .on_tray_icon_event(|icone, evento| {
         let abrir = match evento {
           TrayIconEvent::Click { button, button_state, .. } => button == MouseButton::Left && button_state == MouseButtonState::Up,
@@ -662,7 +667,7 @@ impl Contexto {
             Fato::ConsultaAdiada { ficha } => n.consulta_adiada(i, ficha),
             Fato::AbrirAqui(endereco) => {
               drop(n);
-              self.contas[i].navegar(&endereco);
+              let _ = self.contas[i].navegar(&endereco);
             }
           }
         }
@@ -701,6 +706,10 @@ impl Contexto {
         if self.mostrar() {
           self.mudar_visibilidade(true);
         }
+        self.aplicar();
+      }
+      Pedido::JanelaNaoEscondeu(motivo) => {
+        self.nucleo().janela_nao_escondeu(&motivo);
         self.aplicar();
       }
     }
@@ -1054,8 +1063,11 @@ pub fn rodar() {
           }
           // "Fechar = esconder na bandeja": as contas continuam caçando. Sair de verdade é pelo ícone.
           if ctx.bandeja_ativa.load(Ordering::SeqCst) {
-            let _ = ctx.janela.hide();
-            ctx.avisar(Pedido::Visibilidade(false));
+            match ctx.janela.hide() {
+              Ok(()) => ctx.avisar(Pedido::Visibilidade(false)),
+              // A janela continua à vista: nada de avisar o núcleo que ela saiu de vista.
+              Err(e) => ctx.avisar(Pedido::JanelaNaoEscondeu(e.to_string())),
+            }
           } else {
             std::thread::spawn(move || fechar(&ctx, 0));
           }
@@ -1081,6 +1093,16 @@ pub fn rodar() {
       if let Ok(mut c) = ctx_eventos.lock() {
         *c = Some(ctx.clone());
       }
+      // Um único ouvinte global do menu da bandeja: recriar o ícone (ligar/desligar/ligar) não acumula ações.
+      let c_menu = ctx.clone();
+      app.on_menu_event(move |_app, evento| match bandeja::acao_do_menu(evento.id().as_ref()) {
+        Some(AcaoDaBandeja::Abrir) => c_menu.avisar(Pedido::MostrarJanela),
+        Some(AcaoDaBandeja::Sair) => {
+          let ctx = c_menu.clone();
+          std::thread::spawn(move || fechar(&ctx, 0));
+        }
+        None => {}
+      });
       let c = ctx.clone();
       std::thread::spawn(move || vigiar(c));
       let (c, a) = (ctx.clone(), auto.clone());

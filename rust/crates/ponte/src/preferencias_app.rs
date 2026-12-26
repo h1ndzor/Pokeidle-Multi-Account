@@ -36,10 +36,13 @@ impl Preferencias {
         let lido = std::fs::read(p.caminho());
         let motivo = lido.as_ref().err().map(codigo);
         let abertura = start_read(lido.as_deref().map_err(|_| motivo.as_deref()));
-        let config = match &abertura.saved {
-            Some(salvo) => config::montar(&para_valor(salvo), agora),
+        let salvo = abertura.saved.as_ref().map(para_valor);
+        let mut config = match &salvo {
+            Some(salvo) => config::montar(salvo, agora),
             None => config::padrao(abertura.exists),
         };
+        // Recarga por memória: desligada de fábrica no app em Rust, a não ser que o arquivo já diga `true`.
+        config::aplicar_padrao_de_seguranca(&mut config, salvo.as_ref());
         let aviso = (abertura.decisao.outcome == "suspended").then(|| {
             p.guarda.suspend(abertura.decisao.reason);
             let mut texto = match &motivo {
@@ -107,7 +110,8 @@ impl Preferencias {
         }
         let cru = std::fs::read(&caminho).map_err(|e| codigo(&e))?;
         let copia = self.copiar(&cru)?;
-        let novo = config::padrao(false);
+        let mut novo = config::padrao(false);
+        config::aplicar_padrao_de_seguranca(&mut novo, None);
         let r = match std::fs::read(&copia) {
             Ok(c) if c == cru => self.gravar(&novo, sorteio),
             _ => Err("a cópia não confere com o original".into()),

@@ -36,6 +36,9 @@ Fixtures: `node tests/gerar-config.cjs` e depois `node tests/gerar-estado.cjs`. 
 - A memória é lida junto com a CPU, a cada 3 s com a janela à vista e a cada minuto com ela minimizada ou escondida quando
   a recarga por memória está ligada; o JavaScript a renova a cada 20 s. Nos dois, a CPU é a parte da máquina
   inteira (medido no Electron 44: um núcleo ocupado em 4 dá 25%), embora o painel Desempenho diga "100% equivale a um núcleo".
+- A recarga por memória vem desligada de fábrica e só age com leitura atual e válida, na caça, no Centro ou em casa; o
+  sucesso só é anunciado depois de o app confirmar a recarga, e três minutos depois o app confere e avisa uma vez se a
+  conta não voltou à caça.
 - O modo econômico é gravado na hora, mas os argumentos do WebView2 só valem na abertura; no JavaScript vale na hora.
 - "Abrir no navegador" usa sempre o navegador padrão; a escolha por conta (`browsers`) é da etapa 4 e a tela mostra "padrão".
   Um endereço salvo com espaços, aspas ou acentos vira o oficial antes de sair do app.

@@ -7,7 +7,7 @@ Levantado em 25/12 no commit `3ae68a8` (versão 1.4.0-beta.1). As telas não sã
 
 - As telas fazem **131 pedidos** diferentes. Hoje **67** funcionam; os outros **64** respondem "ainda não disponível".
 - A maior parte das regras já está pronta nos crates. O que falta é a "cola": janelas, rede, disco e página do jogo.
-- Nada que clica, gasta, troca de caça ou entra na Torre existe até aqui. A única ação automática é recarregar a página que falhou, desligada de fábrica.
+- Nada que clica, gasta, troca de caça ou entra na Torre existe até aqui. As ações automáticas são recarregar a página que falhou e, se a pessoa ligar, recarregar uma conta por memória; as duas vêm desligadas de fábrica.
 
 ## Como uma tela fala com o Rust
 
@@ -53,7 +53,7 @@ janela das telas, então a permissão cita as telas pelo nome e nunca a janela. 
 | `start-with-windows` (etapa 4) | Liga/desliga o início com o Windows (registro do usuário); desligado de fábrica e só no app instalado | `app` (Windows), `util` (`autostart`) |
 | `economy` (etapa 4) | Modo econômico: grava a opção; o navegador passa a poder frear as páginas ao reabrir o programa | `ponte`, `app` |
 | `hidden-economy` (etapa 4) | Esconde os jogos quando a janela é minimizada ou escondida | `util` (`hidden_economy`), `app` |
-| `memory-options` (etapa 4) | Limites da recarga por memória e a recarga automática, uma conta por vez | `ponte`, `monitor` (`memory_limit`) |
+| `memory-options` (etapa 4) | Limites da recarga por memória e a recarga automática, uma conta por vez, desligada de fábrica; só na caça, no Centro ou em casa, com leitura atual e válida, e avisa se a conta não voltar | `ponte`, `monitor` (`memory_limit`) |
 
 Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de uma vez vêm de `preferencias`
 (`guarda`, `gravacao`). A validação campo a campo de `main.js` está em `ponte/src/config.rs`, chamando o crate de cada campo.
@@ -110,7 +110,9 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 - **Modo econômico:** o WebView2 só aceita os argumentos do navegador na abertura. A opção é gravada na hora, mas o efeito de frear as páginas ao minimizar ou esconder vale ao reabrir o programa; no app atual vale na hora.
 - **Bandeja:** o menu do ícone tem **Abrir janela** e **Sair**. Linhas de conta, ULTRA, Passe e Copiar relatório de problema dependem das etapas seguintes.
 - **Iniciar com o Windows:** grava `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, valor `PokeIdleMultiRust`, com `"exe" --iniciado-pelo-windows`. Só existe no app instalado (fora de desenvolvimento e da conferência automática); abrir escondido depende de "Fechar = esconder na bandeja".
-- **Recarga por memória:** a memória é medida a cada 3 s com a janela à vista e a cada minuto com ela minimizada ou escondida, quando a opção está ligada. O aviso da recarga usa o mesmo campo dos avisos da janela (some após 2 min ou quando a página abre).
+- **Recarga por memória:** vem **desligada de fábrica** neste app (no app atual vem ligada). Só recarrega na caça, no Centro ou em casa, com leitura do jogo atual e válida (menos de 1 min), sem sessão tomada, página em erro, estado em ressincronização ou atividade protegida; consulta que falhou, documento novo ou leitura velha exigem nova confirmação. O sucesso só é anunciado depois de o app confirmar que conseguiu recarregar; se não conseguir, a tela diz "Falha ao recarregar." e nada de sucesso vai para Atividade. Três minutos depois, se a conta estava caçando, o app confere se voltou à caça: se voltou, registra "Voltou para a hunt depois da recarga"; se não, avisa uma vez em Atividade e no Windows. A memória é medida a cada 3 s com a janela à vista e a cada minuto com ela minimizada ou escondida, quando a opção está ligada. O aviso da recarga usa o mesmo campo dos avisos da janela (some após 2 min ou quando a página abre).
+- **Falhas do Windows:** se o Windows recusar impedir a suspensão, "Impedir que o PC suspenda" volta a desligada; se o ícone da bandeja não puder ser criado, "Fechar = esconder na bandeja" volta a desligada e o X fecha de verdade; se a janela não puder ser escondida, ela continua à vista e o modo de ocultar jogos não age. O motivo fica no registro. Recriar a bandeja não acumula ações do menu: o app registra um único ouvinte.
+- **Preferências ilegíveis:** com o arquivo quebrado ou ilegível, o app não mexe no início com o Windows até a pessoa decidir começar com os padrões; aí o registro é sincronizado com os padrões (desligado).
 - **Sem prova no Windows ainda:** as seis opções foram provadas no núcleo, no Linux; o `.exe` da CI ainda não as exercita.
 
 ## Diferenças da etapa 2 para o app atual

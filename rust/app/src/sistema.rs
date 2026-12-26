@@ -54,13 +54,13 @@ pub fn confirmar_com_cuidado(dona: Dona, texto: &str) -> bool {
 const VALOR_INICIO: windows::core::PCWSTR = w!("PokeIdleMultiRust");
 
 /// Impede a suspensão do Windows enquanto ligado; a tela ainda pode apagar (`prevent-app-suspension`).
-/// Vale nesta thread: a thread de trabalho vive enquanto o app estiver aberto.
-pub fn manter_acordado(ligado: bool) {
+/// Vale nesta thread: a thread de trabalho vive enquanto o app estiver aberto. Devolve erro quando o Windows
+/// recusa (retorno zero): o estado da opção não pode dizer que está ligado se não ficou.
+pub fn manter_acordado(ligado: bool) -> Result<(), String> {
   let estado = if ligado { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS };
   // SAFETY: não há ponteiro nenhum; a função só muda o estado de energia desta thread.
-  unsafe {
-    let _ = SetThreadExecutionState(estado);
-  }
+  let anterior = unsafe { SetThreadExecutionState(estado) };
+  if anterior.0 == 0 { Err("o Windows recusou mudar o estado de energia".into()) } else { Ok(()) }
 }
 
 /// Registra ou tira o programa do início do Windows (`HKCU\...\Run`), como o `setLoginItemSettings` do app atual.

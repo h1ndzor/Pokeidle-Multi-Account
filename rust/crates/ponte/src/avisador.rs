@@ -276,7 +276,7 @@ impl Nucleo {
     }
 
     /// `push`: Atividade e notificação, até 4 linhas por conta a cada 4 s.
-    fn avisar(&mut self, conta: Option<usize>, tipo: &str, texto: &str) {
+    pub(crate) fn avisar(&mut self, conta: Option<usize>, tipo: &str, texto: &str) {
         if self.lembrar(conta, tipo, texto, false) || !self.notifica(tipo) {
             return;
         }
@@ -535,9 +535,10 @@ impl Nucleo {
             }
         }
         if ctx.recarregar {
+            self.contas[i].recarga = None;
             self.contas[i].aviso.clear();
             self.contas[i].situacao = "Recarregando…".into();
-            self.pedir(Efeito::Recarregar { conta: i, sem_cache: false });
+            self.pedir(Efeito::Recarregar { conta: i, sem_cache: false, por_memoria: false });
         }
         self.pedir(Efeito::Publicar);
     }

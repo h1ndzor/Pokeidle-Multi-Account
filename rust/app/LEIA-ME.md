@@ -109,7 +109,9 @@ Estas seis opções ficam em **Ajustes > Desempenho**. Elas foram conferidas no 
 3. **Iniciar com o Windows:** no `.exe` baixado, a caixa deve ficar disponível (se estiver apagada, este não é o `.exe` da execução). Ligue, feche o programa e reinicie o Windows: ele deve abrir sozinho. Se a bandeja também estiver ligada, deve abrir escondido. Depois desligue a opção.
 4. **Modo econômico:** ligue e **feche e abra o programa** (a mudança vale ao reabrir; no app atual vale na hora). Com o app minimizado, veja se o uso de CPU cai. A caça pode atrasar; se notar, desligue.
 5. **Ocultar jogos ao minimizar ou esconder a janela:** ligue, minimize a janela ou esconda na bandeja e depois volte. Os jogos devem sumir enquanto a janela está fora de vista e voltar ao mostrar.
-6. **Liberar memória recarregando a conta:** com a opção ligada, uma conta por vez é recarregada quando passa do limite escolhido (ou depois do tempo, se escolher um). Ela precisa estar caçando, no Centro ou em casa e aberta há pelo menos 20 minutos. O aviso aparece em **Atividade** (“Recarregada para liberar memória…”). Me diga se alguma conta recarregou na hora errada.
+6. **Liberar memória recarregando a conta:** vem **desligada de fábrica** neste programa (no PokeIdle Multi atual vem ligada). Com ela ligada, uma conta por vez é recarregada quando passa do limite escolhido (ou depois do tempo, se escolher um). Ela precisa estar caçando, no Centro ou em casa, com leitura do jogo recente e válida, e aberta há pelo menos 20 minutos; nunca no login, na Torre, na arena, no Místico ou no Safari. O sucesso só aparece em **Atividade** (“Recarregada para liberar memória…”) depois de a recarga ter sido aceita; se falhar, aparece “Falha ao recarregar.”. Três minutos depois, se ela não voltar para a hunt, o app avisa uma vez em **Atividade** e no Windows. Me diga se alguma conta recarregou na hora errada.
+
+Se o Windows recusar uma destas opções (impedir a suspensão ou criar o ícone da bandeja), ela volta a ficar desligada e o motivo aparece em **Ajustes > Registro de erros**.
 
 ## O que ainda não existe
 
@@ -121,6 +123,7 @@ Isto **não é defeito**. O lugar aparece apagado ou com o aviso "Ainda não dis
 - As outras partes da etapa 4: perfis de desempenho (os botões), agenda, novidades, copiar relatório de problema, abrir navegador por conta e o modo estrito de sites configurável. A bandeja, o início com o Windows, impedir a suspensão, o modo econômico, ocultar jogos e a recarga por memória já estão nesta versão, mas ainda não foram testados no Windows.
 
 Outras diferenças:
+- A recarga por memória vem desligada de fábrica neste programa; no app atual vem ligada.
 - Votação, downloads e links para outros sites ficam bloqueados.
 - Arrastar e soltar não funciona, nem dentro do jogo.
 - O botão de copiar do jogo pode não funcionar.
