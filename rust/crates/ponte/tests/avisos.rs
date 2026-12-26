@@ -202,6 +202,25 @@ fn recuperar_sozinho_e_opcao_e_para_na_terceira() {
     assert!(a.recargas().is_empty());
 }
 
+/// Desligar a conta encerra o que era da página antiga: nem aviso atrasado, nem recarga da página nova na hora errada.
+#[test]
+fn conta_desligada_nao_avisa_nem_recarrega_depois() {
+    let mut a = App::novo(json!({ "autoRecover": true }));
+    a.conectar(1, json!({ "nick": "x" }));
+    a.shiny(1, "Raro");
+    a.n.pagina_falhou(1, 12);
+    a.avisos();
+    a.ui("enabled", json!({ "id": 1, "enabled": false })).unwrap();
+    a.ui("enabled", json!({ "id": 1, "enabled": true })).unwrap();
+    a.passar(10_000);
+    assert!(a.avisos().is_empty(), "o lote era da página antiga");
+    a.n.pagina_falhou(1, 12);
+    a.passar(14_000);
+    assert!(a.recargas().is_empty(), "a espera de 15 s é da falha nova");
+    a.passar(1_000);
+    assert_eq!(a.recargas(), [1]);
+}
+
 #[test]
 fn sem_rede_no_windows_avisa_e_volta_sozinho() {
     let mut a = App::novo(json!({}));

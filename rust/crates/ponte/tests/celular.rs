@@ -145,6 +145,13 @@ fn sem_cofre_ou_sem_disco_nada_e_guardado() {
     assert!(e.starts_with("O Windows não conseguiu cifrar"), "{e}");
     assert_eq!(a.salvo(), antes);
     a.mundo.cofre.store(true, Ordering::SeqCst);
+    // O que não abre de volta igual, ou não caberia na próxima abertura, também não é guardado.
+    a.mundo.mente.store(true, Ordering::SeqCst);
+    assert!(a.ui("remote-options", json!({ "secret": "https://ntfy.invalid/outro" })).unwrap_err().starts_with("O Windows não conseguiu cifrar"));
+    a.mundo.mente.store(false, Ordering::SeqCst);
+    let longo = format!("https://{}invalid/outro", "a.".repeat(1_600));
+    assert!(a.ui("remote-options", json!({ "secret": longo })).unwrap_err().starts_with("O Windows não conseguiu cifrar"));
+    assert_eq!(a.salvo(), antes);
     a.quebrar_disco();
     assert!(a.ui("remote-options", json!({ "secret": "https://ntfy.invalid/outro" })).unwrap_err().starts_with("Não foi possível salvar"));
     a.sem_valor("remote-test").unwrap();

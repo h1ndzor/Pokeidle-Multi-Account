@@ -18,6 +18,8 @@ pub struct Falso {
     pub online: Arc<AtomicBool>,
     /// O Windows consegue cifrar e abrir.
     pub cofre: Arc<AtomicBool>,
+    /// O Windows diz que cifrou, mas devolve outra coisa ao abrir.
+    pub mente: Arc<AtomicBool>,
 }
 impl Mundo for Falso {
     fn agora(&self) -> f64 {
@@ -39,6 +41,9 @@ impl Mundo for Falso {
         self.cofre.load(Ordering::SeqCst).then(|| claro.bytes().rev().map(|b| b ^ 0xA5).collect())
     }
     fn decifrar(&self, cifrado: &[u8]) -> Option<String> {
+        if self.mente.load(Ordering::SeqCst) {
+            return Some("outro".into());
+        }
         self.cofre.load(Ordering::SeqCst).then(|| String::from_utf8(cifrado.iter().rev().map(|b| b ^ 0xA5).collect()).ok()).flatten()
     }
 }
@@ -57,7 +62,7 @@ impl App {
         let pasta = std::env::temp_dir().join(format!("ponte-avisos-{}-{}", std::process::id(), PASTAS.fetch_add(1, Ordering::SeqCst)));
         std::fs::create_dir_all(&pasta).unwrap();
         std::fs::write(pasta.join("preferences.json"), preferencias.to_string()).unwrap();
-        let mundo = Falso { relogio: Arc::new(AtomicU64::new(INICIO)), online: Arc::new(AtomicBool::new(true)), cofre: Arc::new(AtomicBool::new(true)) };
+        let mundo = Falso { relogio: Arc::new(AtomicU64::new(INICIO)), online: Arc::new(AtomicBool::new(true)), cofre: Arc::new(AtomicBool::new(true)), mente: Arc::default() };
         App { n: Self::abrir(&pasta, &mundo), mundo, pasta, feitos: Vec::new() }
     }
 
