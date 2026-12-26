@@ -1,4 +1,4 @@
-# PokeIdle Multi em Rust (etapas 1 a 3)
+# PokeIdle Multi em Rust (etapas 1 a 3 e a senha da 4)
 
 Janela com as telas atuais, 4 contas do jogo separadas, preferências, leitura do jogo e avisos. **Não tem automação.** O que falta aparece como
 "Ainda não disponível nesta versão em Rust"; a ordem das próximas etapas está em `../montagem-plano.md`.
@@ -22,6 +22,10 @@ Dados em `%LOCALAPPDATA%\PokeIdleMultiRust`. A pasta do app atual (`%APPDATA%\Po
 **Link ou token dos avisos:** só existe aberto na memória e no pedido que sai. No arquivo fica cifrado para este usuário do
 Windows (`enc:`). O `Debug` do pedido esconde endereço e corpo; `tests/celular.rs` procura o valor em tela, registro, arquivo e
 mensagem de erro. Na conferência automática todo envio vai para um servidor falso no próprio computador.
+
+**Senha do app:** no arquivo só vão o sal e o hash (`password-lock.json`, o formato do app atual). Travado, `ponte` só atende a
+`tela-bloqueio`, que fica por cima de tudo; as contas vão para longe da área visível. O bloqueio não protege os arquivos de quem
+entra no Windows com o app fechado: apagar o `password-lock.json` tira a senha, como no app atual.
 
 **Fora da pasta de dados:** a chave `HKCU\Software\Classes\AppUserModelId\PokeIdleMultiRust`, só com o nome do programa. Sem ela
 o Windows não mostra as notificações.

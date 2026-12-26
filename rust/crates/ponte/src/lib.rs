@@ -3,6 +3,7 @@
 //! diz o que a janela deve fazer. Não abre janela, página nem rede; quem faz isso é `rust/app`.
 pub mod avisador;
 mod avisos;
+pub mod bloqueio;
 pub mod catalogo;
 pub mod celular;
 pub mod config;

@@ -89,7 +89,7 @@
       ['#profile-list < .card', '#ultra-binding < .card', '#economy < label', '#hidden-economy < label', '#keep-awake < label', '#tray-mode < label',
         '#start-with-windows < label', '#memory-enabled < .card', '#close-popups < .card']],
     'log-panel': ['O relatório de problema ainda não está disponível em Rust. Os arquivos ficam na pasta desta versão: use "Abrir pasta".', ['#problem-report-copy < .card']],
-    'password-panel': [NAO + ' O modo estrito de sites está sempre ligado: só abrem o jogo e os logins.'],
+    'password-panel': ['A senha funciona. O modo estrito de sites está sempre ligado nesta versão: só abrem o jogo e os logins.', ['#estrito-sites < label']],
     'activity-panel': ['A lista, o histórico, o CSV e os raros funcionam. Avisos do Rotom Sniper e da Kick ainda não estão disponíveis em Rust.', []],
     'dailies-panel': [NAO], 'twitch-panel': [NAO], 'lives-app-panel': [NAO], 'kick-panel': [NAO], 'lives-panel': [NAO], 'sniper-panel': [NAO],
     'hunt-panel': [NAO], 'torre-panel': [NAO], 'passe-panel': [NAO], 'links-panel': [NAO], 'app-updates': [NAO], 'backup-panel': [NAO], 'mobile-panel': [NAO]

@@ -10,3 +10,11 @@ publish = false
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2.5.4"
+
+# A conta da senha é pesada de propósito. Sem otimizar, cada uma leva 1 s nos testes.
+[profile.dev.package.scrypt]
+opt-level = 3
+[profile.dev.package.salsa20]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3

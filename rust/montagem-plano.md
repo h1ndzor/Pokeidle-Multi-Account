@@ -5,7 +5,7 @@ Levantado em 25/12 no commit `3ae68a8` (versão 1.4.0-beta.1). As telas não sã
 
 ## Em linguagem simples
 
-- As telas fazem **131 pedidos** diferentes. Hoje **61** funcionam; os outros **70** respondem "ainda não disponível".
+- As telas fazem **131 pedidos** diferentes. Hoje **65** funcionam; os outros **66** respondem "ainda não disponível".
 - A maior parte das regras já está pronta nos crates. O que falta é a "cola": janelas, rede, disco e página do jogo.
 - Nada que clica, gasta, troca de caça ou entra na Torre existe até aqui. A única ação automática é recarregar a página que falhou, desligada de fábrica.
 
@@ -13,7 +13,7 @@ Levantado em 25/12 no commit `3ae68a8` (versão 1.4.0-beta.1). As telas não sã
 
 | Peça | Hoje (Electron) | Em Rust |
 | --- | --- | --- |
-| Telas | `rail`, `status`, `index`, `toggle`, `grid-shortcut`, `cards` (4), `report`, `unlock` | As mesmas, menos `unlock` (etapa 4) |
+| Telas | `rail`, `status`, `index`, `toggle`, `grid-shortcut`, `cards` (4), `report`, `unlock` | As mesmas |
 | Ponte | `preload.js` cria `window.poke` com 4 funções | `rust/app/ponte.js` cria o mesmo `window.poke` |
 | Pedido | `ipcMain.handle('command')`, com conferência de quem pediu | Comando `comando` do Tauri, liberado só para as telas, com a mesma conferência |
 | Estado | `webContents.send('state')` | O Rust entrega o mesmo formato à função registrada em `onState` |
@@ -48,6 +48,7 @@ janela das telas, então a permissão cita as telas pelo nome e nunca a janela. 
 | `quiet-options`, `alert-rules` (etapa 3) | Não incomodar, avisos privados e as regras da pessoa | `util` (`quiet_hours`), `regras` (`alert_rules`) |
 | `remote-options`, `remote-test`, `remote-discover` (etapa 3) | Discord, Telegram e ntfy, pela internet do Windows (WinHTTP). O link ou token fica cifrado (DPAPI) | `remoto` (`remote_alerts`), `ponte` (`celular`) |
 | `period-options`, `period-test` (etapa 3) | Resumo por dia e por semana no celular | `dados` (`period_summary`) |
+| `password-save`, `password-remove`, `password-now`, `password-unlock` (etapa 4) | Senha do app, bloqueio na hora, por inatividade e ao abrir. O `password-lock.json` é o mesmo do app atual | `preferencias` (`bloqueio`, `senha`), `ponte` (`bloqueio`) |
 
 Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de uma vez vêm de `preferencias`
 (`guarda`, `gravacao`). A validação campo a campo de `main.js` está em `ponte/src/config.rs`, chamando o crate de cada campo.
@@ -58,7 +59,7 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 
 | Etapa | Pedidos | Pronto | Falta |
 | --- | --- | --- | --- |
-| 4. App no Windows | `keep-awake`, `tray-mode`, `start-with-windows`, `economy`, `hidden-economy`, `memory-options`, `profile-apply`, `profile-undo`, `backup-export`, `backup-preview`, `backup-apply`, `backup-restart`, `problem-report-copy`, `browsers`, `estrito-sites`, `open-live`, `close-popups`, `schedule-save`, `password-save`, `password-remove`, `password-now`, `password-unlock`, `release-notes-dismiss` | `preferencias` (backup e bloqueio), `util` (perfis, agenda), `updates` (novidades), `suporte`* (relatório) | Bandeja, abrir navegador, janelas de votação, atalhos dentro do jogo e global, diálogos de arquivo, **cálculo da senha** |
+| 4. App no Windows | `keep-awake`, `tray-mode`, `start-with-windows`, `economy`, `hidden-economy`, `memory-options`, `profile-apply`, `profile-undo`, `backup-export`, `backup-preview`, `backup-apply`, `backup-restart`, `problem-report-copy`, `browsers`, `estrito-sites`, `open-live`, `close-popups`, `schedule-save`, `release-notes-dismiss` | `preferencias` (backup), `util` (perfis, agenda), `updates` (novidades), `suporte`* (relatório) | Bandeja, abrir navegador, janelas de votação, atalhos dentro do jogo e global, diálogos de arquivo |
 | 5. Extensões | `sniper-import`, `sniper-folder`, `sniper-auto-update`, `sniper-remove`, `sniper-enabled`, `sniper-cockpit`, `sniper-copy`, `hunt-import`, `hunt-folder`, `hunt-auto-update`, `hunt-remove`, `hunt-enabled` | `suporte`* (conferência); instalação já provada no app de teste | Juntar os dois e a cópia de regras |
 | 6. Lives | `lives-app-config`, `lives-app-login`, `lives-app-logout`, `lives-app-open`, `lives-app-close`, `lives-app-reload`, `twitch-config`, `twitch-login`, `twitch-logout`, `twitch-watch`, `kick-options`, `kick-install`, `kick-violentmonkey`, `kick-copy` | `lives`, `kick`, `regras` (`lives_policy`) | Janelas das lives; servidor local da Kick; `kick-userscript.js` |
 | 7. Automações | `ultra`, `passe`, `daily`, `passe-auto`, `auto-hunt`, `auto-hunt-v2-config`, `torre-swap`, `torre-escolha`, `torre-auto` | `jogo`, `hunt`, `torre` (`torre2`* refeita) | Executar na página, uma automação por vez; `torre-swap.js` |
@@ -84,9 +85,18 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 
 | Etapa | Pergunta | Por quê |
 | --- | --- | --- |
-| 4 | Pode entrar a biblioteca `scrypt` da família RustCrypto? | É a conta da senha do app. Sem ela, o bloqueio por senha não abre a senha de hoje |
 | 4 | O modo estrito de sites continua sempre ligado? | Na etapa 1 fica ligado, como no app de teste. Votação e outros sites ficam bloqueados |
 | 9 | Os logins serão refeitos na troca de app? | O WebView2 não lê os cookies do Electron. O provável é entrar de novo em cada conta |
+
+Já decidido: a biblioteca `scrypt` da RustCrypto pode entrar (26/12). Porquê e lista em `crates/preferencias/README.md`.
+
+## Diferenças da etapa 4 para o app atual
+
+- **Travado, as contas continuam abertas e jogando**, sem som, como no app atual. O WebView2 as deixa fora da área visível, em vez de escondê-las.
+- **Mensagens e janela de salvar:** travar fecha as que estiverem abertas. As mensagens novas esperam a senha.
+- **Preferências ilegíveis:** a pergunta "começar com os padrões?" aparece depois da senha. No app atual, com senha, ela não aparece.
+- **Temporário:** se a gravação da senha falhar, o arquivo temporário é apagado. No app atual ele fica, com o hash dentro.
+- **Toda parte nova precisa respeitar a trava.** Os pedidos das telas já são recusados em `Nucleo::comando`. O que não passa por ali (bandeja, atalho global, janela nova, aviso novo) precisa perguntar a `Nucleo::bloqueado()`.
 
 ## Diferenças da etapa 3 para o app atual
 

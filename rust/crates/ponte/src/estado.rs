@@ -95,6 +95,9 @@ impl Nucleo {
     }
 
     pub fn estado(&self) -> Value {
+        if self.bloqueado() {
+            return json!({ "locked": true });
+        }
         let (c, agora) = (&self.config, self.mundo.agora());
         let versao = env!("CARGO_PKG_VERSION");
         // O que cada opção faz de verdade agora, para os perfis não dizerem que algo está ligado.
@@ -114,7 +117,7 @@ impl Nucleo {
             .collect();
         json!({
             "mobileAccess": { "available": false, "enabled": false }, "estritoSites": true, "setupOpen": self.assistente, "shortcuts": c["shortcuts"],
-            "shortcutWarning": "", "schedules": schedule::normalize(&Value::Null), "passwordLock": { "enabled": false, "minutes": 0 },
+            "shortcutWarning": "", "schedules": schedule::normalize(&Value::Null), "passwordLock": self.estado_do_bloqueio(),
             "performanceProfiles": performance_profiles::describe(&efetivo).unwrap_or_default(), "profile": null, "canUndoProfile": false,
             "focusColumn": c["focusColumn"], "accountMenu": self.menu, "activeAccount": self.selecionada.unwrap_or(self.ultima), "appearance": c["appearance"],
             "rail": c["rail"], "sectionRequest": self.pedido_secao.as_ref().map(|p| json!({ "section": p.secao, "serial": p.serie })),
@@ -163,8 +166,12 @@ impl Nucleo {
         json!({ "appearance": aparencia, "cards": cartoes })
     }
 
-    /// O estado que cada tela recebe quando algo muda.
+    /// O estado que cada tela recebe quando algo muda. Nulo: esta tela não recebe nada agora. Travado o app, as que mostram
+    /// dados das contas ficam sem notícia, e a principal só sabe que está travado.
     pub fn publicacao(&self, tela: Tela) -> Value {
+        if self.bloqueado() && tela != Tela::Principal {
+            return Value::Null;
+        }
         let aparencia = &self.config["appearance"];
         match tela {
             Tela::Principal => self.estado(),
@@ -196,6 +203,7 @@ impl Nucleo {
                 "version": env!("CARGO_PKG_VERSION"), "reportOpen": self.relatorio.is_some() }),
             Tela::Controles => json!({ "appearance": aparencia, "headerHidden": self.barra_oculta }),
             Tela::VoltarAoGrid => json!({ "appearance": aparencia }),
+            Tela::Bloqueio => Value::Null,
             Tela::Cartao(i) => self.cartao(i),
             // `publishReport`: as contas ligadas, na ordem da grade.
             Tela::Relatorio => {

@@ -1,10 +1,12 @@
 //! Avisos da etapa 3: o que vai para a Atividade, o que vira notificação do Windows e o que fica em silêncio. É a parte
 //! de avisar de `createMonitor` (`src/monitor.js`) e de `src/main.js`; as regras vêm de `regras` e `util`.
 //! Aqui nada clica, gasta ou troca de caça. A única ação é recarregar a página que FALHOU, e só com a opção da pessoa.
+use crate::bloqueio::BLOQUEADO;
 use crate::guardados::Prefs;
 use crate::js::{conta, sim};
 use crate::leitura::{self, de_dados, para_dados, Acontecimento, Leitura, Lida, RESUMO_DO_ESTOQUE};
 use crate::nucleo::{Efeito, Nucleo, CONTAS};
+use crate::telas::Tela;
 use dados::estoque_monitor::Resumo;
 use dados::estoque_resumo::{Persistencia, ResumoEstoque};
 use dados::js::Js;
@@ -29,6 +31,8 @@ const FALHA_REPETIDA_MS: f64 = 3_600_000.0;
 /// Avisos guardados na lista de Atividade.
 const RECENTES: usize = 150;
 const APP: &str = "PokeIdle Multi";
+/// O que uma notificação diz com o app travado pela senha.
+const SEM_DETALHES: &str = "Há uma atualização de atividade no aplicativo.";
 pub(crate) const SEM_REDE: &str = "Rede indisponível no Windows";
 const OPCOES_INVALIDAS: &str = "Opções inválidas";
 /// Os tipos que a tela pode ligar e desligar (`NOTIFY_KEYS` de `src/main.js`).
@@ -270,6 +274,9 @@ impl Nucleo {
         if conta.is_some_and(|i| !self.conta_avisa_no_windows(i)) {
             return;
         }
+        if self.bloqueado() {
+            return self.pedir(Efeito::Notificar(Notificacao { titulo: APP.into(), texto: SEM_DETALHES.into(), conta: None, espera: None }));
+        }
         let saida = quiet_hours::outing(&self.config["privateAlerts"], &titulo.into(), &texto.into());
         let campo = |k: &str| saida[k].as_str().unwrap_or_default().to_string();
         self.pedir(Efeito::Notificar(Notificacao { titulo: campo("title"), texto: campo("text"), conta, espera: None }));
@@ -410,12 +417,20 @@ impl Nucleo {
 
     /// Regras de aviso da pessoa (`evaluateRules`).
     pub(crate) fn avaliar_regras(&mut self, i: usize, dados: &Value) {
+        if self.bloqueado() {
+            return;
+        }
         let mono = self.mundo.mono();
         for a in self.avisador.regras.sample(&self.config["alertRules"], &i.into(), dados, mono) {
             if !self.lembrar(Some(i), a.tipo, &a.texto, true) && self.notifica(a.tipo) {
                 self.notificar(&format!("Conta {}", i + 1), &a.texto, Some(i));
             }
         }
+    }
+
+    /// Travou: as contagens das regras recomeçam depois.
+    pub(crate) fn interromper_regras(&mut self) {
+        self.avisador.regras.interrupt(None, None);
     }
 
     /// `checkVote`. A leitura já separa um voto de verdade de uma saída para o login.
@@ -628,7 +643,8 @@ impl Nucleo {
     }
 
     pub(crate) fn responder(&mut self, espera: u64, r: Result<(), String>) {
-        let resposta = r.map(|_| self.estado());
+        // Travou enquanto a tela esperava: ela não recebe mais nada.
+        let resposta = if self.bloqueado() { Err(BLOQUEADO.into()) } else { r.map(|_| self.estado()) };
         self.pedir(Efeito::Responder { espera, resposta });
     }
 
@@ -651,6 +667,10 @@ impl Nucleo {
     /// A pessoa clicou numa notificação (`focusAccount`).
     pub fn notificacao_clicada(&mut self, conta: Option<usize>) {
         match conta.filter(|&i| i < self.quantas() && self.contas[i].aberta) {
+            _ if self.bloqueado() => {
+                self.pedir(Efeito::MostrarJanela);
+                self.pedir(Efeito::FocarTela(Tela::Bloqueio));
+            }
             Some(i) => self.mostrar_conta(i),
             None => self.pedir(Efeito::MostrarJanela),
         }

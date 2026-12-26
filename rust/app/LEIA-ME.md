@@ -89,7 +89,17 @@ O link ou token fica guardado cifrado: só o seu usuário, neste computador, con
 
 **Tentar recuperar automaticamente** vem desligado. Ligado, o programa recarrega sozinho a página que falhou, até 3 vezes. Ele não clica em nada dentro do jogo.
 
-### 6. Medir a memória
+### 6. Senha do programa (se quiser)
+Em **Ajustes > Bloqueio**. Invente uma senha só para o teste, com pelo menos 6 caracteres.
+1. Salve a senha e clique em **Bloquear agora**. As contas somem e o som para? Só a tela da senha aparece?
+2. Digite uma senha errada. Ela é recusada e pede para esperar. Depois digite a certa: tudo volta como estava?
+3. Trave de novo e aumente a janela arrastando a borda. Alguma conta aparece, mesmo por um instante?
+4. Feche e abra o programa. Ele abre pedindo a senha?
+5. No fim, digite a senha atual e clique em **Remover senha**.
+
+As contas continuam jogando com o programa travado. Se esquecer a senha, me chame antes de apagar qualquer coisa.
+
+### 7. Medir a memória
 1. Deixe as 4 contas no jogo por uns 10 minutos.
 2. Anote a **RAM** que aparece no rodapé do programa.
 3. Abra o Gerenciador de Tarefas (Ctrl+Shift+Esc) e anote a memória do grupo **PokeIdle Multi em Rust** ou **pokeidle-multi-rust**. Se houver itens **WebView2** separados com esse nome, some.
@@ -105,7 +115,7 @@ Isto **não é defeito**. O lugar aparece apagado ou com o aviso "Ainda não dis
 - **Toda automação**: ULTRA, Passe, caça e Torre. O programa não clica, não compra, não vota e não troca de caça.
 - Avisos do Rotom Sniper, da Kick, do Passe e da Torre automática. Eles aparecem apagados em Alertas, ou só chegam junto com essas partes.
 - Extensões, como o Rotom Sniper e a /hunt.
-- Lives dentro do programa, acesso pelo celular, backup, senha, bandeja e atualização automática. Com o programa fechado, nenhum aviso sai.
+- Lives dentro do programa, acesso pelo celular, backup, bandeja e atualização automática. Com o programa fechado, nenhum aviso sai.
 
 Outras diferenças:
 - Votação, downloads e links para outros sites ficam bloqueados.

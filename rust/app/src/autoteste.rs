@@ -352,9 +352,12 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       Tela::Controles => "document.querySelector('#toggle').getAttribute('aria-expanded') === 'true'",
       Tela::VoltarAoGrid => "document.querySelector('#back-grid') !== null",
       Tela::Cartao(_) => "typeof PokeCards === 'object'",
+      Tela::Bloqueio => "document.querySelector('#unlock-form').onsubmit !== null && window.poke !== undefined",
       Tela::Relatorio => "false", // Tem janela própria: ver o passo 11.
     };
-    let js = format!("document.readyState === 'complete' && document.documentElement.dataset.palette !== undefined && ({pronto})");
+    // A tela da senha não recebe estado, nem a cor escolhida pela pessoa.
+    let cor = if *t == Tela::Bloqueio { "true" } else { "document.documentElement.dataset.palette !== undefined" };
+    let js = format!("document.readyState === 'complete' && {cor} && ({pronto})");
     passo(format!("{} ({}): carrega e recebe o estado", t.rotulo(), t.arquivo()), ate(v, &js));
   }
 
@@ -600,7 +603,43 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     let seguiu = auto.servico.recebeu("GET /depois", "").or(auto.servico.recebeu("POST /depois", "")).is_some();
     passo("o envio não segue redirecionamento".into(), exigir(r == RespostaLeitura::Http { status: 302, corpo: Vec::new() } && !seguiu, format!("{r:?} seguiu={seguiu}")));
 
-    // 15. Preferências para a segunda abertura.
+    // 15. Senha do app: trava, recusa a errada, abre com a certa e sai. Termina sem senha, para a segunda abertura.
+    let porta = ctx.tela(Tela::Bloqueio);
+    let quadros = navegador::quadro(&ctx.contas[0].webview).and_then(|(conta, lugar)| Ok((conta, navegador::quadro(&porta.webview)?.0, (lugar.left + lugar.right) / 2, (lugar.top + lugar.bottom) / 2)));
+    let recebe_o_clique = |esperado: &str| -> Result<String, String> {
+      let (conta, senha, x, y) = quadros.clone()?;
+      let mut quem = None;
+      let ok = esperar(|| {
+        quem = sistema::quem_esta_por_cima(x, y, &[conta, senha]).map(|i| ["jogo", "senha"][i]);
+        quem == Some(esperado)
+      });
+      exigir(ok, format!("em {x},{y}: {quem:?}, esperava {esperado}"))
+    };
+    let arquivo_da_senha = ctx.base.join("password-lock.json");
+    let salvar = "poke.command('password-save', { current: '', password: 'SEGREDO-da-porta', confirmation: 'SEGREDO-da-porta', minutes: 0 }).then(() => poke.command('password-now')).then(() => true, e => e.message)";
+    let r = avaliar(principal, salvar).and_then(|r| exigir(r == true && ctx.nucleo().bloqueado(), r.to_string())).and_then(|_| recebe_o_clique("senha")).and_then(|_| {
+      let r = avaliar(principal, "poke.command('state').then(() => 'ACEITOU', e => e.message)")?;
+      exigir(r == "Aplicativo bloqueado.", r.to_string())
+    });
+    passo("a senha trava o app, e só a tela dela recebe o clique".into(), r);
+    let digitar = |senha: &str| avaliar(porta, &format!("document.querySelector('#unlock-input').value = {}; document.querySelector('#unlock-form').requestSubmit(); 1", Value::from(senha)));
+    let r = digitar("SEGREDO-errado").and_then(|_| ate(porta, "document.querySelector('#unlock-error').textContent === 'Senha incorreta. Aguarde 1 s.'")).and_then(|_| {
+      exigir(ctx.nucleo().bloqueado(), "abriu com a senha errada")?;
+      std::thread::sleep(Duration::from_millis(1_500));
+      digitar("SEGREDO-da-porta")?;
+      exigir(esperar(|| !ctx.nucleo().bloqueado()), "não abriu com a senha certa")?;
+      recebe_o_clique("jogo")
+    });
+    passo("travado, a senha errada não abre e a certa abre".into(), r);
+    let gravado = std::fs::read_to_string(&arquivo_da_senha).unwrap_or_default();
+    let r = avaliar(principal, "poke.command('password-remove', { current: 'SEGREDO-da-porta' }).then(() => poke.command('log-read'))").and_then(|registro| {
+      let registro = registro.as_str().unwrap_or_default().to_string();
+      let limpo = gravado.contains("\"hash\"") && !gravado.contains("SEGREDO") && registro.contains("desbloqueado") && !registro.contains("SEGREDO");
+      exigir(limpo && !arquivo_da_senha.exists(), format!("limpo={limpo} existe={}", arquivo_da_senha.exists()))
+    });
+    passo("remover a senha apaga o arquivo, e ela não aparece nele nem no registro".into(), r);
+
+    // 16. Preferências para a segunda abertura.
     for (i, nome) in NOMES.iter().enumerate() {
       let _ = avaliar(principal, &format!("poke.command('identity', {}).then(() => true)", json!({ "id": i, "name": nome, "color": "#abcdef" })));
     }

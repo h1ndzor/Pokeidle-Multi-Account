@@ -3,6 +3,7 @@
 use crate::avisador::{Avisador, Notificacao, SEM_REDE};
 use crate::avisos::{venceu, Avisos};
 use crate::celular::{Celular, Despacho};
+use crate::bloqueio::{self, CofreDoApp, BLOQUEADO};
 use crate::catalogo::{self, NAO_DISPONIVEL};
 use crate::config;
 use crate::disco::Disco;
@@ -16,6 +17,7 @@ use crate::relatorio::{self, Lugar};
 use crate::telas::Tela;
 use crate::uso::{Medidor, Processos};
 pub use dados::history_command::{Dialogo, Escolha};
+use preferencias::bloqueio::Bloqueio;
 use registro::app_log::{local_stamp, Opcoes, Registro};
 use registro::js::{comprimento, trim, Js};
 use regras::account_health::Saude;
@@ -79,6 +81,12 @@ pub enum Efeito {
     Responder { espera: u64, resposta: Result<Value, String> },
     /// Abrir a janela de salvar e chamar [`Nucleo::exportar`]. A tela só recebe a resposta depois disso.
     EscolherArquivo(Dialogo),
+    /// O app travou: apagar o que estava digitado nos campos de senha das telas.
+    LimparSenhas,
+    /// O app travou: fechar as janelas do Windows que ele abriu (salvar, mensagens), como quem desiste.
+    FecharDialogos,
+    /// O app travou: tirar as notificações dele da tela e da central do Windows.
+    RecolherNotificacoes,
 }
 
 /// Relógio e sorteio, para os testes poderem fixá-los.
@@ -94,6 +102,10 @@ pub trait Mundo: Send {
     /// `false` só quando o Windows tem certeza de que não há rede.
     fn online(&self) -> bool {
         true
+    }
+    /// Segundos desde a última vez que alguém mexeu no mouse ou no teclado do computador.
+    fn ocioso(&self) -> f64 {
+        0.0
     }
     /// Cifra de um jeito que só este usuário deste computador abre. None: não deu, e nada pode ser guardado.
     fn cifrar(&self, _claro: &str) -> Option<Vec<u8>> {
@@ -186,6 +198,7 @@ pub struct Nucleo {
     avisos: Avisos,
     pub(crate) avisador: Avisador,
     pub(crate) celular: Celular,
+    pub(crate) bloqueio: Bloqueio<CofreDoApp>,
     efeitos: Vec<Efeito>,
 }
 
@@ -248,12 +261,14 @@ impl Nucleo {
             avisos: Avisos::default(),
             avisador: Avisador::novo(agora),
             celular: Celular::novo(),
+            bloqueio: bloqueio::abrir(pasta),
             efeitos: Vec::new(),
         };
         n.anotar("info", "app", &format!("Início do PokeIdle Multi em Rust {versao}"));
         if let Some(aviso) = aberta.aviso {
             n.anotar("erro", "preferencias", &aviso);
         }
+        n.anotar_bloqueio();
         n.preparar_celular();
         for i in 0..CONTAS {
             let ligada = sim(&n.config["enabled"][i]);
@@ -350,6 +365,9 @@ impl Nucleo {
 
     /// Só depois de a pessoa confirmar que quer começar com os padrões.
     pub fn recriar_preferencias(&mut self) -> Result<(), String> {
+        if self.bloqueado() {
+            return invalido(BLOQUEADO);
+        }
         let sorteio = self.mundo.sorteio(6);
         match self.preferencias.recriar(&sorteio) {
             Ok(config) => {
@@ -507,16 +525,25 @@ impl Nucleo {
 
     /// Título da janela: o que a pessoa precisa saber agora e, no fim, o nome do programa.
     pub fn titulo(&self, programa: &str) -> String {
+        if self.bloqueado() {
+            return programa.into();
+        }
         let sem_protecao: Vec<usize> = (0..CONTAS).filter(|&i| self.contas[i].sem_protecao).collect();
         self.avisos.titulo(programa, &sem_protecao)
     }
 
-    /// Mensagem que ainda não foi mostrada. Quem chama precisa mostrá-la: ela não volta.
+    /// Mensagem que ainda não foi mostrada. Quem chama precisa mostrá-la: ela não volta. Travado o app, ela espera.
     pub fn tomar_mensagem(&mut self) -> Option<String> {
+        if self.bloqueado() {
+            return None;
+        }
         self.avisos.mensagem()
     }
 
     pub fn conta_em_foco(&mut self, i: usize) {
+        if self.bloqueado() {
+            return self.pedir(Efeito::FocarTela(Tela::Bloqueio)); // O teclado não pode ficar com um jogo que ninguém vê.
+        }
         if self.contas[i].aberta && self.ultima != i {
             self.ultima = i;
             self.pedir(Efeito::Organizar);
@@ -527,7 +554,7 @@ impl Nucleo {
     /// Abre as contas ligadas. Chamado quando as travas de cada uma já estão no lugar.
     pub fn conta_pronta(&mut self, i: usize) {
         if self.contas[i].aberta {
-            self.pedir(Efeito::Som { conta: i, mudo: sim(&self.config["muted"][i]) });
+            self.pedir(Efeito::Som { conta: i, mudo: self.bloqueado() || sim(&self.config["muted"][i]) });
             self.pedir(Efeito::Abrir(i));
         }
     }
@@ -571,6 +598,7 @@ impl Nucleo {
 
     /// Passaram 20 s: consulta todas as contas. Chamado cerca de uma vez por segundo.
     pub fn bater(&mut self) {
+        self.conferir_ociosidade();
         let agora = self.mundo.mono();
         // A primeira também espera: antes disso a página ainda está abrindo e pareceria estar no login.
         if agora - *self.ultima_consulta.get_or_insert(agora) >= leitura::CONSULTA_MS {
@@ -739,6 +767,9 @@ impl Nucleo {
 
     /// Resposta da janela de salvar: `true` se o CSV foi gravado, `false` se a pessoa desistiu.
     pub fn exportar(&mut self, escolha: Result<Escolha, String>) -> Result<Value, String> {
+        if self.bloqueado() {
+            return invalido(BLOQUEADO);
+        }
         let antes = self.exportando.take().ok_or(INVALIDO)?;
         let privado = sim(&self.config["privateAlerts"]);
         let r = escolha.and_then(|e| self.guardados.exportar(antes, &e, privado, self.quantas(), self.mundo.agora(), self.mundo.fuso()));
@@ -747,6 +778,11 @@ impl Nucleo {
             self.anotar("aviso", "historico", &format!("O CSV não foi gravado ({e})"));
         }
         r.map(Value::from)
+    }
+
+    /// O que a pessoa escolher na janela de salvar aberta não vale mais.
+    pub(crate) fn esquecer_exportacao(&mut self) {
+        self.exportando = None;
     }
 
     // ---- relatório flutuante ----
@@ -867,6 +903,9 @@ impl Nucleo {
 
     /// Atende um pedido. `valor` é None quando a tela não mandou nada (`undefined`).
     pub fn comando(&mut self, tela: Tela, nome: &str, valor: Option<&Value>) -> Result<Value, String> {
+        if self.bloqueado() {
+            return self.comando_travado(tela, nome, valor); // Antes de tudo: nenhum outro caminho confere a senha.
+        }
         if catalogo::falta(nome) {
             return invalido(NAO_DISPONIVEL);
         }
@@ -889,11 +928,11 @@ impl Nucleo {
                 Ok(Value::Null)
             }
             Tela::Relatorio => self.do_relatorio(nome, valor),
-            Tela::Rodape | Tela::VoltarAoGrid => invalido(INVALIDO),
+            Tela::Rodape | Tela::VoltarAoGrid | Tela::Bloqueio => invalido(INVALIDO),
         }
     }
 
-    fn mudou_a_tela(&mut self) {
+    pub(crate) fn mudou_a_tela(&mut self) {
         self.pedir(Efeito::Organizar);
         self.pedir(Efeito::Publicar);
     }
@@ -1126,6 +1165,7 @@ impl Nucleo {
                 self.pedir(Efeito::EscolherArquivo(dialogo));
                 return Ok(Value::Null);
             }
+            "password-save" | "password-remove" | "password-now" => return self.da_senha(nome, valor),
             "rare-reset" => {
                 if !permitido("ui") {
                     return invalido(INVALIDO);

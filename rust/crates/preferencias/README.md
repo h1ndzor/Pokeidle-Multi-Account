@@ -7,6 +7,7 @@
 | `guarda` | `src/preferences-guard.js` |
 | `gravacao` | `src/restricted-write.js` |
 | `bloqueio` | política de `src/password-lock.js` |
+| `senha` | `derive()` de `src/password-lock.js`: o scrypt de verdade |
 | `validadores` | só as regras que o backup consulta em outros módulos |
 
 Disco, relógio, sorteio, registro e derivação de senha entram por traits. Paridade:
@@ -36,16 +37,26 @@ inventados. Conferência pesada (fora do repositório): os geradores de `backup`
 
 ## O que este crate NÃO faz
 
-- **Não calcula `scrypt`** (`Cofre::derivar` é do chamador): antes de usar de verdade é preciso
-  escolher a dependência e provar o vetor Node → Rust com N=32768, r=8, p=1. Os testes usam uma
-  derivação de brinquedo. A comparação evita atalho no primeiro byte, sem garantia do compilador.
 - **Não tem disco real**: a exclusão (`create_new`) e o 0600 ficam a cargo de quem implementar os
-  traits.
+  traits. O do bloqueio está em `ponte/src/bloqueio.rs`.
+- A comparação do hash evita atalho no primeiro byte, sem garantia do compilador.
 - `validadores` repete regras já portadas em `crates/util` (outro branch); trocar na junção.
+
+## A biblioteca `scrypt`
+
+Aprovada pelo Yuri em 26/12: só ela e o que ela puxa da própria RustCrypto. Versão exata `=0.12.0`, sem `default-features`
+(nada de formato de senha, sorteio próprio nem threads). Pacotes que entraram no `Cargo.lock`: `scrypt` 0.12.0, `pbkdf2` 0.13.0,
+`salsa20` 0.11.0, `cipher` 0.5.3 e `inout` 0.2.6, todos MIT OR Apache-2.0. O resto (`sha2`, `hmac`, `digest`, `cfg-if`…) já
+estava lá pelo crate `remoto`, nas mesmas versões.
+
+`tests/senha.rs` confere 14 vetores do `crypto.scryptSync` do Node (`tests/gerar-senha.cjs`): acento, emoji, zero no meio,
+64, 65 e 256 letras. A mesma fixture traz registros inteiros gravados pelo `password-lock.js`, que a `ponte` abre.
+O sal tem 16 bytes do sorteio do sistema (`remoto::cripto::sortear`). Sem sorteio ou sem a conta, a senha é recusada e nada muda.
 
 ## Comportamentos do original mantidos (para decidir depois)
 
-- Bloqueio: se gravar a contagem de tentativas falha, o erro sai e o atraso não avança; o
-  temporário do `password-lock.json` não é apagado.
+- Bloqueio: se gravar a contagem de tentativas falha, o erro sai e o atraso não avança. O
+  temporário também não é apagado por aqui; o cofre da `ponte` o apaga.
+- Bloqueio: o atraso usa o relógio do computador. Relógio atrasado depois de um erro: a espera dura até ele alcançar a hora do erro.
 - Sessão de backup: a recusa de exportar por cima das preferências compara o texto do caminho
   (sem diferenciar maiúsculas), sem normalizá-lo.

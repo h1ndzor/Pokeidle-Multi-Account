@@ -4,12 +4,13 @@ Junta os crates e atende às telas de `src/*.html`. Não abre janela, página ne
 
 | Módulo | O que faz | Origem |
 | --- | --- | --- |
-| `telas` | As 9 telas da janela e o relatório, o nome de cada webview e o único endereço que cada uma pode ter | conferência de origem do `main.js` |
-| `catalogo` | Os 131 pedidos: 50 funcionam, 81 respondem "ainda não disponível" | `main.js`, `command-guard.js` |
+| `telas` | As 10 telas da janela e o relatório, o nome de cada webview e o único endereço que cada uma pode ter | conferência de origem do `main.js` |
+| `catalogo` | Os 131 pedidos: 65 funcionam, 66 respondem "ainda não disponível" | `main.js`, `command-guard.js` |
 | `nucleo` | Atende os pedidos e guarda o estado | `ipcMain.handle('command')` |
 | `leitura` | Mensagens do jogo e consulta a cada 20 s, por conta. Só lê | a parte de leitura de `createMonitor` (`monitor.js`) |
 | `guardados` | Histórico por dia e contadores de raros no disco | `flushRare`, `history-command.js` |
 | `estado` | O que as telas recebem | `state()`, `publishRail`, `publishCards` |
+| `bloqueio` | Senha do app: arquivo, sorteio e o que muda com ele travado | `password-lock.js`, `enterLock()` |
 | `desenho` | Onde fica cada webview | `layout()` |
 | `uso` | CPU e memória do programa e de cada conta, a cada 3 s | `measureUsage`, `process-usage.js` |
 | `relatorio` | Relatório flutuante: lugar da janela e modo mini | `report.js`, `openReport`, `changeMiniReport` |

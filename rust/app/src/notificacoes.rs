@@ -20,14 +20,27 @@ pub enum Retorno {
   Clicada(Option<usize>),
 }
 
+/// O que a thread das notificações sabe fazer.
+pub enum Ordem {
+  Mostrar(Notificacao),
+  /// Tira da tela e da central do Windows tudo que este programa mostrou.
+  Recolher,
+}
+
 /// Liga a thread das notificações. `id` é o nome do programa para o Windows; `ouvir` é chamado de qualquer thread.
-pub fn ligar(id: &'static str, ouvir: impl Fn(Retorno) + Clone + Send + 'static) -> Sender<Notificacao> {
-  let (pedidos, fila) = mpsc::channel::<Notificacao>();
+pub fn ligar(id: &'static str, ouvir: impl Fn(Retorno) + Clone + Send + 'static) -> Sender<Ordem> {
+  let (pedidos, fila) = mpsc::channel::<Ordem>();
   std::thread::spawn(move || {
     let mut programa = None;
     // Guardadas até vencer: sem a referência, o clique se perde.
     let mut vivas: Vec<(Instant, ToastNotification)> = Vec::new();
-    while let Ok(n) = fila.recv() {
+    while let Ok(ordem) = fila.recv() {
+      let Ordem::Mostrar(n) = ordem else {
+        vivas.clear();
+        // Sem nenhuma notificação ainda, o Windows pode não conhecer o programa: não há o que recolher.
+        let _ = ToastNotificationManager::History().and_then(|h| h.ClearWithId(&HSTRING::from(id)));
+        continue;
+      };
       vivas.retain(|(desde, _)| desde.elapsed() < DURA);
       let espera = n.espera;
       let resultado = mostrar(id, &mut programa, &n, ouvir.clone()).map(|t| vivas.push((Instant::now(), t)));

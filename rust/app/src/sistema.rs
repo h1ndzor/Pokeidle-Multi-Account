@@ -16,14 +16,16 @@ use windows::Win32::System::Com::{
   COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
 };
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2};
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::{
   CreateMutexW, GetCurrentThreadId, GetProcessTimes, OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_VM_READ,
 };
 use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{FileSaveDialog, IFileSaveDialog, ShellExecuteW, FOS_FORCEFILESYSTEM, SIGDN_FILESYSPATH};
 use windows::Win32::UI::WindowsAndMessaging::{
-  CallNextHookEx, FindWindowExW, FindWindowW, GetAncestor, GetWindowTextW, IsWindowVisible, MessageBoxW, PostMessageW, SetWindowsHookExW, WindowFromPoint,
+  CallNextHookEx, FindWindowExW, FindWindowW, GetAncestor, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, MessageBoxW, PostMessageW, SetWindowsHookExW, WindowFromPoint,
   GA_PARENT, HCBT_DESTROYWND, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, SW_SHOWNORMAL, WH_CBT, WM_CLOSE,
 };
 
@@ -74,6 +76,12 @@ impl Mundo for MundoReal {
   /// Só olha o que o Windows já sabe: não faz nenhum acesso à internet.
   fn online(&self) -> bool {
     unsafe { InternetGetConnectedState(&mut INTERNET_CONNECTION::default(), None) }.is_ok()
+  }
+  /// Vale para o computador inteiro, e não só para a janela do app.
+  fn ocioso(&self) -> f64 {
+    let mut ultimo = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    // SAFETY: o ponteiro é de uma variável desta função, com o tamanho dela. Os dois relógios são o mesmo e dão a volta juntos.
+    unsafe { GetLastInputInfo(&mut ultimo).as_bool().then(|| f64::from(GetTickCount().wrapping_sub(ultimo.dwTime)) / 1000.0) }.unwrap_or(0.0)
   }
   fn cifrar(&self, claro: &str) -> Option<Vec<u8>> {
     // SAFETY: ver passar_pelo_cofre().
@@ -291,6 +299,31 @@ pub fn ler_e_fechar_mensagem() -> Option<String> {
   }
   let _ = unsafe { PostMessageW(Some(caixa), WM_CLOSE, WPARAM(0), LPARAM(0)) };
   Some(texto)
+}
+
+/// Fecha, como quem desiste, as mensagens e janelas de salvar que este programa abriu. Com uma delas aberta a janela do app
+/// não recebe cliques, e a pessoa não conseguiria digitar a senha. Volta logo; uma que demore a obedecer recebe outros pedidos.
+pub fn fechar_dialogos() {
+  std::thread::spawn(|| {
+    for _ in 0..30 {
+      let (mut achou, mut anterior) = (false, None);
+      // "#32770" é a classe das caixas de mensagem e das janelas de salvar.
+      while let Ok(caixa) = unsafe { FindWindowExW(None, anterior, w!("#32770"), None) } {
+        let mut dono = 0;
+        // SAFETY: só consulta a janela e põe um aviso na fila dela; se ela sumiu no meio, as chamadas falham.
+        unsafe { GetWindowThreadProcessId(caixa, Some(&mut dono)) };
+        if dono == std::process::id() && unsafe { IsWindowVisible(caixa) }.as_bool() {
+          achou = true;
+          let _ = unsafe { PostMessageW(Some(caixa), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+        }
+        anterior = Some(caixa);
+      }
+      if !achou {
+        return;
+      }
+      std::thread::sleep(Duration::from_millis(100));
+    }
+  });
 }
 
 /// Só para a conferência automática: se há uma janela do Windows com este título na tela, fecha-a como quem desiste.

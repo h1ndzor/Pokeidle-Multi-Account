@@ -4,7 +4,8 @@ use std::fs;
 use std::path::Path;
 
 /// As telas desta etapa. Mesma lista de crates/ponte/src/telas.rs; um teste da ponte confere.
-const PAGINAS: [&str; 7] = ["rail.html", "status.html", "index.html", "toggle.html", "grid-shortcut.html", "cards.html", "report.html"];
+const PAGINAS: [&str; 8] = ["rail.html", "status.html", "index.html", "toggle.html", "grid-shortcut.html", "cards.html", "report.html",
+  "unlock.html"];
 
 /// Os arquivos que a página pede em src="…" e href="…". Só nomes simples: nada fora da pasta.
 fn pedidos(html: &str) -> impl Iterator<Item = &str> {

@@ -37,6 +37,9 @@
       "desistir à espera da resposta ou no meio dela derruba a conexão na hora",
       "desistir no meio de muitos envios responde uma vez a cada um e solta tudo",
       "o envio não segue redirecionamento",
+      "a senha trava o app, e só a tela dela recebe o clique",
+      "travado, a senha errada não abre e a certa abre",
+      "remover a senha apaga o arquivo, e ela não aparece nele nem no registro",
       "mudanças nas telas vão para o arquivo"
     ],
     "reler": [
@@ -53,7 +56,8 @@
     "tela-rodape (status.html)",
     "tela-principal (index.html)",
     "tela-controles (toggle.html)",
-    "tela-voltar (grid-shortcut.html)"
+    "tela-voltar (grid-shortcut.html)",
+    "tela-bloqueio (unlock.html)"
   ],
   "porTela": [
     "carrega e recebe o estado",

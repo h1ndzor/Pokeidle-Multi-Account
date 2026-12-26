@@ -3,9 +3,8 @@
 use crate::navegador::{self, Fato, Ouvinte, Pids};
 use crate::sistema::{self, Abertura, Dona, MundoReal};
 use crate::internet::Internet;
-use crate::notificacoes::{self, Retorno};
+use crate::notificacoes::{self, Ordem, Retorno};
 use crate::autoteste;
-use ponte::avisador::Notificacao;
 use ponte::catalogo::NAO_DISPONIVEL;
 use ponte::celular::RespostaLeitura;
 use ponte::desenho::{Area, JanelaSalva};
@@ -108,7 +107,7 @@ pub struct Contexto {
   adiada: Mutex<Option<Resposta>>,
   /// Telas esperando um `Efeito::Responder`.
   esperas: Mutex<HashMap<u64, Resposta>>,
-  notificacoes: Sender<Notificacao>,
+  notificacoes: Sender<Ordem>,
   internet: Internet,
 }
 
@@ -144,6 +143,9 @@ impl Vista {
 
   /// Manda o estado para a tela, se mudou desde o último envio.
   fn receber(&self, estado: String) {
+    if estado == "null" {
+      return; // Nada para esta tela agora (ver Nucleo::publicacao).
+    }
     let Ok(mut ultimo) = self.ultimo_estado.lock() else { return };
     if *ultimo != estado && self.webview.eval(format!("window.__pokeReceber?.('state', {estado})")).is_ok() {
       *ultimo = estado;
@@ -253,7 +255,14 @@ impl Contexto {
         Efeito::FecharRelatorio => self.fechar_relatorio(),
         Efeito::Medir => self.medir(),
         Efeito::Notificar(n) => {
-          let _ = self.notificacoes.send(n);
+          let _ = self.notificacoes.send(Ordem::Mostrar(n));
+        }
+        Efeito::RecolherNotificacoes => drop(self.notificacoes.send(Ordem::Recolher)),
+        Efeito::FecharDialogos => sistema::fechar_dialogos(),
+        Efeito::LimparSenhas => {
+          for t in [Tela::Principal, Tela::Bloqueio] {
+            let _ = self.tela(t).webview.eval("window.__pokeReceber?.('senhas')");
+          }
         }
         Efeito::Enviar(d) => {
           let (ficha, fila) = (d.ficha, self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone());
@@ -291,12 +300,17 @@ impl Contexto {
   }
 
   pub fn mostrar(&self) -> bool {
-    self.janela.show().and_then(|_| self.janela.unminimize()).and_then(|_| self.janela.set_focus()).is_ok()
+    let apareceu = self.janela.show().and_then(|_| self.janela.unminimize()).and_then(|_| self.janela.set_focus()).is_ok();
+    if self.nucleo().bloqueado() {
+      let _ = self.tela(Tela::Bloqueio).webview.set_focus();
+    }
+    apareceu
   }
 
   fn organizar(&self) {
     let d = self.nucleo().desenho();
-    let fora = self.medida().map_or(10_000.0, |(l, _)| l + 50.0);
+    // Travado, bem longe: aumentar a janela de repente não pode descobrir uma conta antes de a tela da senha crescer.
+    let fora = self.medida().filter(|_| !self.nucleo().bloqueado()).map_or(10_000.0, |(l, _)| l + 50.0);
     for (v, area) in self.contas.iter().zip(d.contas) {
       v.colocar(area, fora);
     }
@@ -492,6 +506,9 @@ impl Contexto {
           u.clear();
         }
         self.publicar();
+        if t == Tela::Bloqueio && self.nucleo().bloqueado() {
+          let _ = self.tela(t).webview.set_focus();
+        }
       }
       Pedido::Pagina(i, fato) => {
         if matches!(fato, Fato::Abriu { .. }) && self.contas[i].caiu.swap(false, Ordering::SeqCst) {
@@ -543,7 +560,7 @@ impl Contexto {
       Pedido::RecriarPreferencias => {
         let r = self.nucleo().recriar_preferencias();
         self.aplicar();
-        if r.is_err() {
+        if r.is_err() && !self.nucleo().bloqueado() {
           let dona = self.dona();
           std::thread::spawn(move || sistema::alertar(dona, "Não deu para começar com os padrões. O arquivo continua como estava. O motivo está em Ajustes > Registro de erros."));
         }
@@ -714,6 +731,16 @@ impl Mostrador {
   }
 }
 
+fn oferecer_padroes(dona: Dona, pedidos: Sender<Pedido>) {
+  std::thread::spawn(move || {
+    let sim = sistema::confirmar_com_cuidado(dona, "As preferências não puderam ser lidas. O app está sem gravar mudanças, para não substituir o arquivo.\n\n\
+      OK: começar com os padrões. O arquivo atual fica guardado numa cópia ao lado, e os logins não são tocados.\n\nCancelar: deixar como está.");
+    if sim {
+      let _ = pedidos.send(Pedido::RecriarPreferencias);
+    }
+  });
+}
+
 /// Travas de cada webview, contas e depois a fila. Tudo que espera o navegador roda aqui, nunca na thread da janela.
 fn trabalhar(ctx: Arc<Contexto>, fila: Receiver<Pedido>, pedidos: Sender<Pedido>, auto: Option<Arc<autoteste::Auto>>) {
   ctx.janela_mudou();
@@ -752,18 +779,13 @@ fn trabalhar(ctx: Arc<Contexto>, fila: Receiver<Pedido>, pedidos: Sender<Pedido>
     }
     ctx.aplicar();
   }
-  if auto.is_none() && ctx.nucleo().preferencias_suspensas() {
-    let dona = ctx.dona();
-    std::thread::spawn(move || {
-      let sim = sistema::confirmar_com_cuidado(dona, "As preferências não puderam ser lidas. O app está sem gravar mudanças, para não substituir o arquivo.\n\n\
-        OK: começar com os padrões. O arquivo atual fica guardado numa cópia ao lado, e os logins não são tocados.\n\nCancelar: deixar como está.");
-      if sim {
-        let _ = pedidos.send(Pedido::RecriarPreferencias);
-      }
-    });
-  }
+  let mut perguntar = (auto.is_none() && ctx.nucleo().preferencias_suspensas()).then_some(pedidos);
   let mut mostrador = Mostrador::default();
   loop {
+    // Travado o app, a pergunta espera a senha.
+    if let Some(pedidos) = perguntar.take_if(|_| !ctx.nucleo().bloqueado()) {
+      oferecer_padroes(ctx.dona(), pedidos);
+    }
     // Sem pedidos, olha uma vez por segundo: os avisos vencem e a mensagem seguinte espera a anterior fechar.
     match fila.recv_timeout(Duration::from_secs(1)) {
       Ok(pedido) => ctx.atender(pedido),

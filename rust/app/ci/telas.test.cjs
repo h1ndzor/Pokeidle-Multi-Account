@@ -15,7 +15,7 @@ const ferramentas = process.env.TELAS_FERRAMENTAS;
 const skip = !ferramentas && 'sem Chromium: defina TELAS_FERRAMENTAS';
 const TELAS = { 'tela-trilho': ['rail.html', 208, 900], 'tela-rodape': ['status.html', 1152, 26], 'tela-principal': ['index.html', 1152, 874], 'tela-controles': ['toggle.html', 30, 28],
   'tela-voltar': ['grid-shortcut.html', 36, 36], 'tela-cartao-0': ['cards.html', 576, 412], 'tela-cartao-1': ['cards.html', 230, 825],
-  'tela-relatorio': ['report.html', 300, 260] };
+  'tela-bloqueio': ['unlock.html', 1360, 900], 'tela-relatorio': ['report.html', 300, 260] };
 const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png' };
 
 let aoResponder; // Quem quiser ver o que o Rust mandou a janela fazer.
@@ -34,7 +34,8 @@ async function abrirTudo(usar) {
     const r = await ler();
     aoResponder?.(r);
     const recebe = t => r.efeitos.includes('Publicar') || (r.efeitos.includes('PublicarMedida') && ['tela-rodape', 'tela-relatorio'].includes(t));
-    for (const [t, p] of Object.entries(paginas)) if (recebe(t)) await p.evaluate(e => window.__pokeReceber('state', e), r.telas[t]);
+    for (const [t, p] of Object.entries(paginas)) if (recebe(t) && r.telas[t] !== null) await p.evaluate(e => window.__pokeReceber('state', e), r.telas[t]);
+    if (r.efeitos.includes('LimparSenhas')) for (const t of ['tela-principal', 'tela-bloqueio']) await paginas[t]?.evaluate(() => window.__pokeReceber('senhas'));
     return r;
   }));
   const { abrir } = require(path.join(ferramentas, 'navegador.js'));
@@ -300,6 +301,42 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   assert.equal(await texto(cartao, '#issue-error'), '');
   await cartao.click('#retry'); await quieto(cartao);
   assert.deepEqual(recargas, ['Recarregar { conta: 0, sem_cache: false }']);
+
+  // Senha: guardar, travar, errar, abrir e remover, pelas telas reais.
+  const porta = paginas['tela-bloqueio'], arquivoDaSenha = path.join(dados, 'password-lock.json');
+  await pedir('tela-trilho', 'open-section', 'settings'); await principal.click('[data-panel="password-panel"]'); await quieto(principal);
+  assert.deepEqual(await principal.evaluate(() => ['#pw-new', '#estrito-sites'].map(s => Boolean(document.querySelector(s).closest('[inert]')))), [false, true]);
+  assert.equal(await principal.locator('#pw-lock').isVisible(), false, 'sem senha não há o que travar');
+  const nova = async (atual, senha, outra = senha) => {
+    if (atual) await principal.fill('#pw-current', atual);
+    await principal.fill('#pw-new', senha); await principal.fill('#pw-confirm', outra); await principal.click('#password-settings .action-primary');
+  };
+  await nova('', 'SECRETA-1', 'SECRETA-2'); await apareceu('#pw-result', '^Informe e confirme');
+  await nova('', 'SECRETA-1'); await apareceu('#pw-result', '^Proteção atualizada');
+  await principal.locator('#pw-lock').waitFor();
+  await foto(principal, '15-senha');
+  // O app atual abre com o arquivo gravado aqui: a volta também funciona.
+  const copia = path.join(dados, 'copia.json');
+  fs.copyFileSync(arquivoDaSenha, copia);
+  require(path.join(raiz, 'src/password-lock.js')).passwordLock(copia).unlock('SECRETA-1');
+  await principal.fill('#pw-current', 'rascunho SECRETA');
+  await principal.evaluate(() => { document.querySelector('#remote-secret').value = 'rascunho SECRETA'; });
+  await principal.click('#pw-lock'); await quieto(principal);
+  assert.deepEqual(await principal.evaluate(() => ['#pw-current', '#pw-new', '#remote-secret'].map(s => document.querySelector(s).value)), ['', '', ''], 'travar apaga os rascunhos');
+  assert.match(await principal.evaluate(() => window.poke.command('state').catch(e => e.message)), /^Aplicativo bloqueado\.$/);
+  await foto(porta, '16-travado');
+  const abrirCom = async senha => { await porta.fill('#unlock-input', senha); await porta.click('#unlock-form button'); };
+  await abrirCom('SECRETA-errada');
+  await porta.waitForFunction(() => document.querySelector('#unlock-error').textContent === 'Senha incorreta. Aguarde 1 s.');
+  assert.equal(await porta.inputValue('#unlock-input'), '');
+  await foto(porta, '17-senha-errada');
+  await mandar({ passar: 60000 });
+  await abrirCom('SECRETA-1');
+  await porta.waitForFunction(() => document.querySelector('#unlock-error').textContent === '');
+  await principal.waitForFunction(() => window.poke.command('state').then(s => s.passwordLock.enabled, () => false));
+  await principal.fill('#pw-current', 'SECRETA-1'); await principal.click('#pw-remove'); await apareceu('#pw-result', '^Proteção atualizada');
+  assert.equal(fs.existsSync(arquivoDaSenha), false);
+  for (const p of [principal, porta]) assert.ok(!(await p.evaluate(() => document.documentElement.outerHTML)).includes('SECRETA'));
 
   for (const [t, p] of Object.entries(paginas)) assert.deepEqual(await p.evaluate(() => window.__pokeErros), [], t);
 }));
