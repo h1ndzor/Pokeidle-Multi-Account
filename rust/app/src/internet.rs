@@ -43,6 +43,8 @@ impl Internet {
     self.envios.enviar(d.ficha, PRAZO, move |linha| pedir(&d.pedido, falso, linha), pronto);
   }
 
+  /// Volta depois da chamada ao WinHTTP que já estava autorizada, se houver uma. Só a thread de trabalho chama, sem trava
+  /// nenhuma presa: nem a janela nem os avisos do Windows esperam por isto.
   pub fn cancelar(&self, fichas: &[u64]) {
     self.envios.cancelar(fichas);
   }

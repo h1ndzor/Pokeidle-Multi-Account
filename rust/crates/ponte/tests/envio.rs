@@ -89,6 +89,8 @@ struct Falsa {
     recusa: &'static str,
     /// Roda dentro da chamada com este nome.
     gancho: Option<(&'static str, Gancho)>,
+    /// Roda com o passo já autorizado, antes de a chamada com este nome entrar no Windows.
+    na_porta: Option<(&'static str, Gancho)>,
     /// Quanto o Windows leva para acabar de fechar.
     fecha_em: Duration,
     partes: Vec<Vec<u8>>,
@@ -104,14 +106,22 @@ impl Falsa {
             parada_em: "",
             recusa: "",
             gancho: None,
+            na_porta: None,
             fecha_em: ms(0),
             partes: vec![b"abc".to_vec(), b"de".to_vec()],
             parte: Vec::new(),
         }
     }
 
-    fn chamar(&mut self, nome: &'static str, fim: Sinal) -> bool {
+    fn entrar(&mut self, nome: &'static str) {
+        if let Some((_, f)) = self.na_porta.take_if(|g| g.0 == nome) {
+            f();
+        }
         self.w.entrar(nome);
+    }
+
+    fn chamar(&mut self, nome: &'static str, fim: Sinal) -> bool {
+        self.entrar(nome);
         if let Some((_, f)) = self.gancho.take_if(|g| g.0 == nome) {
             f();
         }
@@ -147,7 +157,7 @@ impl Conexao for Falsa {
     }
 
     fn status(&mut self) -> Option<u16> {
-        self.w.entrar("status");
+        self.entrar("status");
         if let Some((_, f)) = self.gancho.take_if(|g| g.0 == "status") {
             f();
         }
@@ -294,6 +304,52 @@ fn desistir_com_um_passo_parado_derruba_na_hora() {
         w.conferir(passo);
         envios.cancelar(&[1]); // De novo, e tarde: nada acontece.
         assert!(rx.recv().is_err(), "{passo}: uma resposta só");
+    }
+}
+
+/// A thread dona para entre a autorização do passo e a entrada no Windows, e a desistência chega nesse intervalo: de quem
+/// cancela ou do prazo. Ninguém é dado como desistido antes de essa chamada voltar, e depois nenhuma outra começa. O aviso
+/// do Windows vem de dentro da chamada, com o cancelamento à espera: nenhuma trava dele pode estar presa.
+#[test]
+fn passo_ja_autorizado_entra_antes_de_a_desistencia_voltar() {
+    for (passo, antes) in [("enviar", vec![]), ("receber", vec!["enviar"]), ("status", vec!["enviar", "receber"]), ("ler", vec!["enviar", "receber", "status"])] {
+        for pelo_prazo in [false, true] {
+            let caso = format!("{passo}, pelo prazo: {pelo_prazo}");
+            let envios = Arc::new(Envios::default());
+            let (chegou, na_porta) = mpsc::channel();
+            let (abrir, porta) = mpsc::channel::<()>();
+            let prazo = if pelo_prazo { ms(300) } else { LONGE };
+            let (w, rx) = em_segundo_plano(&envios, 1, prazo, move |f| {
+                f.na_porta = Some((passo, Box::new(move || {
+                    chegou.send(()).unwrap();
+                    porta.recv().unwrap();
+                })));
+            });
+            na_porta.recv_timeout(ms(10_000)).unwrap();
+            let (voltou, cancelou) = mpsc::channel();
+            if !pelo_prazo {
+                let (envios, w) = (envios.clone(), w.clone());
+                thread::spawn(move || {
+                    envios.cancelar(&[1]);
+                    voltou.send(w.passos()).unwrap();
+                });
+            }
+            assert!(rx.recv_timeout(ms(600)).is_err(), "{caso}: respondeu com uma chamada por começar");
+            assert!(cancelou.try_recv().is_err(), "{caso}: voltou com uma chamada por começar");
+            // Enquanto isso, outro envio começa e termina.
+            let (_, outro) = em_segundo_plano(&envios, 2, LONGE, |_| ());
+            assert!(matches!(outro.recv_timeout(ms(5_000)), Ok(Http { .. })), "{caso}: o outro envio ficou preso");
+            abrir.send(()).unwrap();
+            let ate_ali = [antes.clone(), vec![passo]].concat();
+            if !pelo_prazo {
+                let vistos = cancelou.recv_timeout(ms(5_000)).unwrap();
+                assert!(vistos == ate_ali || vistos == [ate_ali.clone(), vec!["fechar"]].concat(), "{caso}: {vistos:?}");
+            }
+            assert_eq!(rx.recv_timeout(ms(5_000)), Ok(Abortado), "{caso}");
+            ate("a thread termina", || envios.trabalhando() == 0);
+            assert_eq!(w.passos(), [ate_ali, vec!["fechar"]].concat(), "{caso}");
+            w.conferir(&caso);
+        }
     }
 }
 

@@ -5,6 +5,10 @@
 //! pedido enquanto outra está dentro de uma chamada com ele, nem usá-lo depois de fechado; e a memória entregue ao Windows
 //! precisa existir até o último aviso, o de que ele fechou. Por isso só a thread dona do envio chama o Windows: começa um
 //! passo, espera o aviso, começa o próximo, e é ela que fecha. Quem desiste só a acorda.
+//!
+//! O ponto sem volta de um passo é a autorização, em `Linha::entrar`: na mesma trava, ou a desistência já estava marcada e a
+//! chamada não acontece, ou a chamada fica anotada como em curso. Quem desiste por [`Envios`] espera as anotadas voltarem.
+//! Então, depois que [`Envios::cancelar`] volta, a única chamada que ainda acontece nesses envios é a que fecha.
 use crate::celular::RespostaLeitura;
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Sender};
@@ -47,6 +51,8 @@ fn trancar<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Default)]
 struct Estado {
     desistiu: bool,
+    /// A thread dona está autorizada a fazer uma chamada, ou dentro dela.
+    chamando: bool,
     sinal: Option<Sinal>,
     fechado: bool,
 }
@@ -58,8 +64,19 @@ pub struct Linha {
     mudou: Condvar,
 }
 
+/// A chamada autorizada terminou, também se quebrou no meio.
+struct Chamando<'a>(&'a Linha);
+
+impl Drop for Chamando<'_> {
+    fn drop(&mut self) {
+        trancar(&self.0.estado).chamando = false;
+        self.0.mudou.notify_all();
+    }
+}
+
 impl Linha {
-    /// Não espera nada: a thread dona acorda e fecha o pedido.
+    /// Não espera nada: a thread dona acorda e fecha o pedido. Sozinho não é barreira: uma chamada já autorizada ainda pode
+    /// começar depois da volta. Quem precisa da barreira espera também por `esperar_chamada`.
     pub fn desistir(&self) {
         trancar(&self.estado).desistiu = true;
         self.mudou.notify_all();
@@ -79,9 +96,27 @@ impl Linha {
         self.mudou.notify_all();
     }
 
+    /// Faz uma chamada ao Windows, se ninguém desistiu. A trava é solta antes dela: o Windows pode avisar lá de dentro.
+    fn entrar<T>(&self, chamada: impl FnOnce() -> T) -> Option<T> {
+        let mut e = trancar(&self.estado);
+        if e.desistiu {
+            return None;
+        }
+        e.chamando = true;
+        drop(e);
+        let _chamando = Chamando(self);
+        Some(chamada())
+    }
+
+    /// Depois de [`Linha::desistir`]: quando volta, nenhuma chamada está em curso e nenhuma outra começa, fora a de fechar.
+    /// Espera só a chamada voltar, não o aviso dela nem o fechamento. Nunca chamar de dentro de um aviso do Windows.
+    fn esperar_chamada(&self) {
+        drop(self.mudou.wait_while(trancar(&self.estado), |e| e.chamando));
+    }
+
     /// Começa um passo e espera o aviso dele. None: não começou ou desistiram, antes ou durante.
     fn passo(&self, comecar: impl FnOnce() -> bool) -> Option<Sinal> {
-        if self.desistiu() || !comecar() {
+        if !self.entrar(comecar)? {
             return None;
         }
         let mut e = self.mudou.wait_while(trancar(&self.estado), |e| !e.desistiu && e.sinal.is_none()).unwrap_or_else(|e| e.into_inner());
@@ -118,7 +153,7 @@ pub fn sem_resposta(linha: &Linha) -> RespostaLeitura {
 fn passos(c: &mut impl Conexao, linha: &Linha, com_corpo: bool) -> Option<RespostaLeitura> {
     linha.passo(|| c.enviar()).filter(|s| *s == Sinal::Enviado)?;
     linha.passo(|| c.receber()).filter(|s| *s == Sinal::Cabecalhos)?;
-    let status = c.status()?;
+    let status = linha.entrar(|| c.status())??;
     let mut corpo = Vec::new();
     while com_corpo {
         let Sinal::Lido(quantos) = linha.passo(|| c.ler())? else { return None };
@@ -144,7 +179,9 @@ pub struct Envios {
 }
 
 impl Envios {
-    /// Faz `trabalho` noutra thread e chama `pronto` uma vez, no máximo depois de `prazo`, mesmo que o trabalho demore a voltar.
+    /// Faz `trabalho` noutra thread e chama `pronto` uma vez, no máximo depois de `prazo`, mesmo que o trabalho demore a
+    /// voltar. A exceção é uma chamada ao Windows em curso no fim do prazo: `pronto` espera ela voltar. Sem isso, a ficha
+    /// sairia da lista com uma chamada por começar, e uma troca de destino logo depois não a alcançaria.
     pub fn enviar(&self, ficha: u64, prazo: Duration, trabalho: impl FnOnce(&Arc<Linha>) -> RespostaLeitura + Send + 'static, pronto: impl FnOnce(RespostaLeitura) + Send + 'static) {
         let (avisar, chegou) = mpsc::channel();
         let linha = Arc::new(Linha::default());
@@ -158,6 +195,7 @@ impl Envios {
             // Sem resposta no prazo, ou a pessoa mudou o destino. O que já saiu do computador não volta.
             let r = chegou.recv_timeout(prazo).ok().flatten().unwrap_or_else(|| {
                 linha.desistir();
+                linha.esperar_chamada();
                 RespostaLeitura::Abortado
             });
             trancar(&em_curso).remove(&ficha);
@@ -165,11 +203,18 @@ impl Envios {
         });
     }
 
-    /// Quando volta, nenhum destes envios começa mais um passo. Uma resposta que já tinha chegado continua valendo.
+    /// Quando volta, nenhum destes envios faz mais uma chamada ao Windows, fora a de fechar. Uma já autorizada termina antes:
+    /// é por ela, e só por ela, que isto espera, sem prazo. O que ela entregou ao Windows ainda pode sair até a conexão
+    /// cair. Uma resposta que já tinha chegado continua valendo. Nunca chamar de dentro de um aviso do Windows.
     pub fn cancelar(&self, fichas: &[u64]) {
-        let e = trancar(&self.em_curso);
-        for (quem, linha) in fichas.iter().filter_map(|f| e.get(f)) {
+        // Uma cópia: a lista não fica presa durante a espera.
+        let deles: Vec<EmCurso> = trancar(&self.em_curso).iter().filter(|(f, _)| fichas.contains(f)).map(|(_, e)| e.clone()).collect();
+        // Primeiro marca todos: enquanto espera um, outro não começa um passo.
+        for (_, linha) in &deles {
             linha.desistir();
+        }
+        for (quem, linha) in &deles {
+            linha.esperar_chamada();
             let _ = quem.send(None);
         }
     }
