@@ -579,12 +579,16 @@ fn pagina_sem_responder_vira_cartao_e_sai_quando_responde() {
     let mut app = App::novo(1_766_600_000_000);
     app.quatro_no_jogo();
     assert_eq!(app.n.processo_falhou(0, 2, Some(1), None), Queda::SemResponder);
-    app.n.tomar_efeitos();
+    let efeitos = app.n.tomar_efeitos();
+    let pergunta: Vec<_> = efeitos.iter().filter_map(|e| if let Efeito::Consultar { conta, ficha } = e { Some((*conta, *ficha)) } else { None }).collect();
+    assert!(efeitos.iter().all(|e| !matches!(e, Efeito::Recarregar { .. })), "não recarrega sozinho");
     assert_eq!(app.n.publicacao(Tela::Cartao(0))["issue"]["reason"], "Página sem responder");
     assert!(app.n.desenho().contas[0].is_none() && app.n.desenho().contas[1].is_some());
     assert!(app.n.tomar_efeitos().iter().all(|e| !matches!(e, Efeito::Recarregar { .. })), "não recarrega sozinho");
-    // A página respondeu a uma consulta: voltou.
-    app.consultar_todas(5);
+    // A página respondeu à pergunta feita na hora: voltou, sem esperar os 20 s.
+    assert!(pergunta.len() == 1 && pergunta[0].0 == 0, "{pergunta:?}");
+    app.n.consulta(0, pergunta[0].1, Some(&pagina(json!({})).to_string()));
+    app.n.tomar_efeitos();
     assert!(app.n.publicacao(Tela::Cartao(0))["issue"].is_null());
     assert!(app.n.desenho().contas[0].is_some());
     // Resposta vazia (a página não respondeu) não tira o cartão.

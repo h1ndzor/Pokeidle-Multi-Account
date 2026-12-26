@@ -513,6 +513,7 @@ impl Contexto {
             Fato::Foco => n.conta_em_foco(i),
             Fato::Rede { metodo, dados } => n.rede(i, metodo, &dados),
             Fato::Consulta { ficha, texto } => n.consulta(i, ficha, texto.as_deref()),
+            Fato::ConsultaForaDoJogo { ficha } => n.consulta_fora_do_jogo(i, ficha),
             Fato::ConsultaAdiada { ficha } => n.consulta_adiada(i, ficha),
             Fato::AbrirAqui(endereco) => {
               drop(n);

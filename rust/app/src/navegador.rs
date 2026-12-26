@@ -44,6 +44,8 @@ pub enum Fato {
   Rede { metodo: &'static str, dados: String },
   /// Resposta da consulta à página; None = ela não respondeu.
   Consulta { ficha: u64, texto: Option<String> },
+  /// A página não é do jogo: nada rodou nela.
+  ConsultaForaDoJogo { ficha: u64 },
   /// A consulta não foi feita: outra página está abrindo.
   ConsultaAdiada { ficha: u64 },
 }
@@ -345,7 +347,7 @@ pub fn consultar(wv: &Webview, ficha: u64, em_curso: Arc<EmCurso>, ouvinte: Ouvi
       let consulta = match como_consultar(em_curso.pendente(), &texto(|t| unsafe { core.Source(t) })?) {
         Consulta::Rodar(consulta) => consulta,
         Consulta::ForaDoJogo => {
-          ouvinte(Fato::Consulta { ficha, texto: Some(r#"{"inGame":false}"#.into()) });
+          ouvinte(Fato::ConsultaForaDoJogo { ficha });
           return Ok(());
         }
         Consulta::Abrindo => {

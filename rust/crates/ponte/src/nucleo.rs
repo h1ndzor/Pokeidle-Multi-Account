@@ -119,6 +119,11 @@ pub struct Conta {
     pub(crate) leitura: Leitura,
     /// Muda a cada vez que a conta é ligada: o histórico não soma uma sessão com a outra.
     pub(crate) abertura: u64,
+    /// A última navegação não deu certo ou a página caiu: o que está na tela é uma página de erro, que também responde à
+    /// consulta. Vale até uma página boa abrir.
+    pagina_ruim: bool,
+    /// A consulta feita porque a página travou.
+    pergunta_da_trava: Option<u64>,
     /// Memória da página na última medida e a "de base", em MB.
     pub(crate) memoria: Option<f64>,
     pub(crate) memoria_base: Option<f64>,
@@ -401,6 +406,7 @@ impl Nucleo {
         if !self.contas[i].aberta {
             return;
         }
+        self.contas[i].pagina_ruim = http >= 400;
         if http >= 400 {
             self.contas[i].situacao = format!("Erro: o servidor respondeu {http}");
             return self.cuidar(i, |s, ctx| s.falha(ctx, &format!("Servidor respondeu HTTP {http}"), http >= 500, None));
@@ -415,6 +421,7 @@ impl Nucleo {
 
     pub fn pagina_falhou(&mut self, i: usize, codigo: i32) {
         if self.contas[i].aberta {
+            self.contas[i].pagina_ruim = true;
             self.contas[i].situacao = "A página não abriu. Use ↻ para tentar novamente.".into();
             self.cuidar(i, |s, ctx| s.falha(ctx, "A página não abriu", true, Some(&format!("código {codigo}"))));
         }
@@ -429,6 +436,7 @@ impl Nucleo {
         if self.contas[i].aberta {
             let agora = self.mundo.agora();
             self.contas[i].leitura.pagina_caiu(agora);
+            self.contas[i].pagina_ruim = true;
             self.contas[i].situacao = "Página interrompida. Use ↻.".into();
             self.cuidar(i, |s, ctx| s.falha(ctx, "Página interrompida", true, detalhe));
         }
@@ -442,7 +450,14 @@ impl Nucleo {
         match queda {
             Queda::Pagina => self.pagina_parou(i, Some(&detalhe)),
             // Como o `unresponsive` do app atual. Sai quando a página responder de novo.
-            Queda::SemResponder if self.contas[i].aberta => self.cuidar(i, |s, ctx| s.falha(ctx, SEM_RESPONDER, true, None)),
+            // Pergunta já: a resposta só vem quando ela destravar, e cancela a recarga marcada (15 s). Esperar a consulta
+            // dos 20 s recarregaria um jogo que já voltou. O navegador repete o aviso; a pergunta pendente serve.
+            Queda::SemResponder if self.contas[i].aberta => {
+                self.cuidar(i, |s, ctx| s.falha(ctx, SEM_RESPONDER, true, None));
+                if self.consultar(i) {
+                    self.contas[i].pergunta_da_trava = Some(self.fichas);
+                }
+            }
             Queda::SemResponder => {}
             Queda::SoRegistro => {
                 let conta = processo::e_de_uma_conta(tipo).then_some(i);
@@ -638,16 +653,21 @@ impl Nucleo {
     fn consultar_todas(&mut self) {
         self.ultima_consulta = Some(self.mundo.mono());
         for i in 0..CONTAS {
-            self.fichas += 1;
-            if self.contas[i].aberta {
-                if self.contas[i].leitura.consultar(self.fichas) {
-                    self.pedir(Efeito::Consultar { conta: i, ficha: self.fichas });
-                } else {
-                    self.avaliar_regras(i, &json!({ "missing": true }));
-                }
+            if self.contas[i].aberta && !self.consultar(i) {
+                self.avaliar_regras(i, &json!({ "missing": true }));
             }
             self.diagnosticar(i);
         }
+    }
+
+    /// Consulta a página da conta, se a consulta anterior já respondeu.
+    fn consultar(&mut self, i: usize) -> bool {
+        self.fichas += 1;
+        let livre = self.contas[i].leitura.consultar(self.fichas);
+        if livre {
+            self.pedir(Efeito::Consultar { conta: i, ficha: self.fichas });
+        }
+        livre
     }
 
     /// O `diagnose` de `src/main.js`: o resultado da consulta vai para o registro quando muda. Explica um "—" na tela.
@@ -669,6 +689,15 @@ impl Nucleo {
 
     /// Resposta de [`Efeito::Consultar`]; None = a página não respondeu.
     pub fn consulta(&mut self, i: usize, ficha: u64, texto: Option<&str>) {
+        self.respondida(i, ficha, texto, true);
+    }
+
+    /// A página não é do jogo (login): nada rodou nela, e quem responde a [`Efeito::Consultar`] é o próprio app.
+    pub fn consulta_fora_do_jogo(&mut self, i: usize, ficha: u64) {
+        self.respondida(i, ficha, Some(r#"{"inGame":false}"#), false);
+    }
+
+    fn respondida(&mut self, i: usize, ficha: u64, texto: Option<&str>, pela_pagina: bool) {
         let agora = self.mundo.agora();
         let lida = self.ler_com_estoque(i, |l, avisar, resumo| l.resposta(ficha, texto, agora, avisar, resumo));
         self.diagnosticar(i);
@@ -678,9 +707,17 @@ impl Nucleo {
             Lida::Nova { estoque, novos } => (estoque, novos),
         };
         // A página respondeu: se estava travada, voltou (o `responsive` do app atual). O mesmo com a rede de volta: sem
-        // isto, o cartão de queda ficaria por cima do jogo até alguém recarregar.
-        let saude = self.contas[i].saude.estado();
-        if saude.problem && (saude.message == SEM_RESPONDER || (saude.message == SEM_REDE && self.mundo.online())) {
+        // isto, o cartão de queda ficaria por cima do jogo até alguém recarregar. Uma página de erro também responde, e
+        // continua precisando da recarga: só o jogo na tela a desmente.
+        let c = &self.contas[i];
+        let saude = c.saude.estado();
+        let voltou = match saude.message.as_str() {
+            // No login a resposta é do app e sai na hora, com a página travada ou não: a pergunta da trava não prova nada.
+            SEM_RESPONDER => pela_pagina || c.pergunta_da_trava != Some(ficha),
+            SEM_REDE => self.mundo.online(),
+            _ => false,
+        };
+        if saude.problem && voltou && (!c.pagina_ruim || c.leitura.no_jogo()) {
             self.cuidar(i, |s, ctx| s.carregada(ctx));
         }
         self.avisar_estoque(i, estoque);

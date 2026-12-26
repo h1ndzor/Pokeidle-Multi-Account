@@ -334,3 +334,136 @@ fn texto_da_notificacao_nao_vira_marcacao() {
     let longa = Notificacao { texto: "&".repeat(100_000), ..n };
     assert!(longa.xml().len() < 5_000, "o Windows recusa acima de 5 KB: {}", longa.xml().len());
 }
+
+/// Passa o tempo e devolve em que segundo cada recarga foi pedida. As consultas ficam sem resposta.
+fn recargas_em(a: &mut App, segundos: u64) -> Vec<u64> {
+    let mut quando = Vec::new();
+    for s in 1..=segundos {
+        a.passar(1_000);
+        quando.extend(a.recargas().iter().map(|_| s));
+    }
+    quando
+}
+
+fn com_problema(a: &App, i: usize) -> Value {
+    a.n.estado()["accounts"][i]["health"]["problem"].clone()
+}
+
+/// M1 da pré-revisão de 26/12. A página de erro do navegador também responde à consulta, e diz "fora do jogo": isso não
+/// prova que o jogo voltou. Vale para a que não abriu, a que o servidor recusou e a que caiu.
+#[test]
+fn pagina_de_erro_nao_vira_pagina_boa_quando_a_rede_volta() {
+    let falhas: [(&str, fn(&mut App)); 3] = [
+        ("não abriu", |a| a.n.pagina_falhou(0, 12)),
+        ("HTTP 503", |a| a.n.pagina_abriu(0, 503)),
+        ("caiu", |a| a.n.pagina_caiu(0)),
+    ];
+    for (nome, falhar) in falhas {
+        let mut a = App::novo(json!({ "autoRecover": true }));
+        a.passar(16_000);
+        a.mundo.online.store(false, Ordering::SeqCst);
+        a.n.pagina_comecou(0);
+        falhar(&mut a);
+        a.passar(20_000);
+        a.mundo.online.store(true, Ordering::SeqCst);
+        a.recargas();
+        a.ler(0, Some(json!({ "inGame": false })));
+        assert_eq!(com_problema(&a, 0), true, "{nome}: o cartão Recarregar fica");
+        assert_eq!((com_problema(&a, 1), com_problema(&a, 2)), (json!(false), json!(false)), "{nome}: as páginas boas voltam sozinhas");
+        let quando = recargas_em(&mut a, 300);
+        assert_eq!(quando.len(), 3, "{nome}: {quando:?}");
+        // Abriu de novo: o caso acabou, e a próxima queda da rede volta a sair sozinha, até na tela de login.
+        a.n.pagina_abriu(0, 200);
+        assert_eq!(com_problema(&a, 0), false, "{nome}");
+        a.mundo.online.store(false, Ordering::SeqCst);
+        a.passar(16_000);
+        assert_eq!(com_problema(&a, 0), true, "{nome}");
+        a.mundo.online.store(true, Ordering::SeqCst);
+        a.ler(0, Some(json!({ "inGame": false })));
+        assert_eq!(com_problema(&a, 0), false, "{nome}");
+    }
+}
+
+/// O jogo na tela prova que a página está boa, mesmo que o servidor a tenha mandado com um número de erro.
+#[test]
+fn jogo_aberto_encerra_a_queda_da_rede() {
+    let mut a = App::novo(json!({}));
+    a.passar(16_000);
+    a.n.pagina_abriu(0, 404);
+    a.mundo.online.store(false, Ordering::SeqCst);
+    a.passar(16_000);
+    a.mundo.online.store(true, Ordering::SeqCst);
+    a.ler(0, Some(pagina(json!({}))));
+    assert_eq!(com_problema(&a, 0), false);
+}
+
+/// Consultas pedidas e ainda sem resposta: conta e número.
+fn consultas(a: &mut App) -> Vec<(usize, u64)> {
+    a.tirar(|e| if let Efeito::Consultar { conta, ficha } = e { Some((*conta, *ficha)) } else { None })
+}
+
+/// M2 da pré-revisão de 26/12: a página trava logo depois de uma consulta, e a próxima só sairia depois da recarga.
+#[test]
+fn pagina_que_travou_e_voltou_nao_recarrega() {
+    let travar = |a: &mut App| {
+        a.passar(20_000);
+        a.ler(0, Some(pagina(json!({}))));
+        a.passar(1_000);
+        assert!(consultas(a).is_empty());
+        a.n.processo_falhou(0, 2, None, None);
+        assert_eq!(com_problema(a, 0), true);
+        consultas(a)
+    };
+    let mut a = App::novo(json!({ "autoRecover": true }));
+    let pedidas = travar(&mut a);
+    assert!(pedidas.len() == 1 && pedidas[0].0 == 0, "pergunta na hora, e só a ela: {pedidas:?}");
+    // O navegador repete o aviso enquanto a página está travada: a pergunta pendente serve, sem empilhar outras.
+    a.passar(1_000);
+    a.n.processo_falhou(0, 2, None, None);
+    assert!(consultas(&mut a).is_empty());
+    a.n.consulta(0, pedidas[0].1, Some(&pagina(json!({})).to_string()));
+    assert_eq!(com_problema(&a, 0), false);
+    assert!(recargas_em(&mut a, 300).is_empty(), "o jogo já funcionava");
+
+    // Continua travada: recarrega aos 15 s, como antes.
+    let mut a = App::novo(json!({ "autoRecover": true }));
+    travar(&mut a);
+    assert_eq!(recargas_em(&mut a, 20), [15]);
+
+    // A consulta dos 20 s já estava no ar quando travou: a resposta dela basta.
+    let mut a = App::novo(json!({ "autoRecover": true }));
+    a.passar(21_000);
+    let no_ar = consultas(&mut a).into_iter().find(|c| c.0 == 0).unwrap();
+    a.n.processo_falhou(0, 2, None, None);
+    assert!(consultas(&mut a).is_empty());
+    a.n.consulta(0, no_ar.1, Some(&pagina(json!({})).to_string()));
+    assert!(com_problema(&a, 0) == false && recargas_em(&mut a, 100).is_empty());
+
+    // Conta desligada: nem cartão, nem pergunta.
+    let mut a = App::novo(json!({ "enabled": [false, true, true, true] }));
+    a.n.processo_falhou(0, 2, None, None);
+    assert!(consultas(&mut a).is_empty());
+}
+
+/// Fora do jogo (login) nada roda na página: quem responde é o app. Essa resposta, dada na hora, não prova que ela destravou.
+#[test]
+fn resposta_do_app_no_login_nao_destrava_a_pagina() {
+    let mut a = App::novo(json!({ "autoRecover": true }));
+    a.passar(20_000);
+    a.ler(0, Some(json!({ "inGame": false })));
+    a.n.processo_falhou(0, 2, None, None);
+    let c = consultas(&mut a)[0];
+    a.n.consulta_fora_do_jogo(0, c.1);
+    assert_eq!(com_problema(&a, 0), true);
+    assert_eq!(recargas_em(&mut a, 16), [15], "travada de verdade, ainda é recuperada");
+    // Sem trava, a resposta serve como sempre: a queda de rede sai também no login.
+    a.n.pagina_comecou(0);
+    a.n.pagina_abriu(0, 200);
+    a.mundo.online.store(false, Ordering::SeqCst);
+    a.passar(20_000);
+    assert_eq!(com_problema(&a, 0), true);
+    a.mundo.online.store(true, Ordering::SeqCst);
+    let c = consultas(&mut a).into_iter().rfind(|c| c.0 == 0).unwrap();
+    a.n.consulta_fora_do_jogo(0, c.1);
+    assert_eq!(com_problema(&a, 0), false);
+}

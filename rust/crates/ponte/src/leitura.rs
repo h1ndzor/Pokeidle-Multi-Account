@@ -276,6 +276,11 @@ impl Leitura {
         self.estoque.tentativa_resumo()
     }
 
+    /// O jogo estava na tela na última consulta.
+    pub fn no_jogo(&self) -> bool {
+        self.no_jogo
+    }
+
     /// O que as regras de aviso da pessoa olham depois de uma consulta: as taxas, ou que não há leitura do jogo.
     pub fn para_as_regras(&self) -> Value {
         let mut dados = if self.no_jogo { self.jogo.summary() } else { json!({}) };
