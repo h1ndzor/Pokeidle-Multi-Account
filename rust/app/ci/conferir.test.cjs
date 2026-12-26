@@ -30,8 +30,8 @@ test('a lista tem exatamente os passos do autoteste.rs, sem nome repetido', () =
   const { gerais, porConta, porTela } = LISTA;
   const daLista = [...Object.values(gerais).flat(), ...Object.values(porConta).flat().map(p => 'CONTA ' + p), ...porTela.map(p => 'TELA ' + p)];
   assert.deepEqual(nomes.sort(), daLista.sort());
-  // Conta feita à mão: gravar 37 gerais + 10 telas × 2 + 4 contas × 14; reler 8 + 10 × 2 + 4 × 13.
-  for (const [fase, total] of [['gravar', 113], ['reler', 80]]) {
+  // Conta feita à mão: gravar 42 gerais + 10 telas × 2 + 4 contas × 14; reler 8 + 10 × 2 + 4 × 13.
+  for (const [fase, total] of [['gravar', 118], ['reler', 80]]) {
     assert.equal(passos(fase).length, total);
     assert.equal(new Set(passos(fase).map(p => p.passo)).size, total);
   }

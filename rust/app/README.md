@@ -24,7 +24,8 @@ Windows (`enc:`). O `Debug` do pedido esconde endereço e corpo; `tests/celular.
 mensagem de erro. Na conferência automática todo envio vai para um servidor falso no próprio computador.
 
 **Senha do app:** no arquivo só vão o sal e o hash (`password-lock.json`, o formato do app atual). Travado, `ponte` só atende a
-`tela-bloqueio`, que fica por cima de tudo; as contas vão para longe da área visível. O bloqueio não protege os arquivos de quem
+`tela-bloqueio`; as contas e as outras telas são escondidas e desligadas no Windows (`app.rs`, `esconder`), e o que
+nasceu antes de travar perde a validade (`ponte/src/trava.rs`). O bloqueio não protege os arquivos de quem
 entra no Windows com o app fechado: apagar o `password-lock.json` tira a senha, como no app atual.
 
 **Fora da pasta de dados:** a chave `HKCU\Software\Classes\AppUserModelId\PokeIdleMultiRust`, só com o nome do programa. Sem ela

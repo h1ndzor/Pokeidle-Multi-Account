@@ -2,10 +2,12 @@
 //! aqui ficam o arquivo, o sorteio e o que muda no app travado: só a tela de desbloqueio aparece, só ela é atendida, e
 //! nada com nome ou número das contas sai em aviso, título ou celular. As contas continuam jogando, sem som.
 //! A senha chega no pedido e morre nele: nunca vai para registro, erro, efeito ou estado.
+use crate::celular::RespostaLeitura;
 use crate::disco::{codigo, Disco};
 use crate::js::{para_js, sim};
 use crate::nucleo::{Efeito, Nucleo, CONTAS};
 use crate::telas::Tela;
+use crate::trava::Trava;
 use preferencias::bloqueio::{Bloqueio, Cofre, Erro, Pedido};
 use preferencias::gravacao::{DiscoGravacao, ErroDisco};
 use preferencias::senha;
@@ -13,9 +15,12 @@ use regras::command_guard;
 use remoto::cripto::sortear;
 use serde_json::{json, Value};
 use std::path::Path;
+use std::sync::Arc;
 
 pub const ARQUIVO: &str = "password-lock.json";
 pub(crate) const BLOQUEADO: &str = "Aplicativo bloqueado.";
+/// Sem conferir por mais que isto, o app esteve parado. A conferência é de segundo em segundo.
+const LACUNA_MS: f64 = 10_000.0;
 
 /// Disco, sorteio e conta de verdade. O relógio é acertado antes de cada uso.
 #[derive(Default)]
@@ -110,11 +115,15 @@ impl Nucleo {
         }
         let senha = valor.map(para_js);
         self.com_o_bloqueio(|b| b.unlock(senha.as_ref()))?;
+        self.trava.destravar();
+        self.ultimo_uso = self.mundo.mono(); // A pessoa acabou de digitar.
+        self.mudou_a_tela();
+        self.escondido = false;
+        self.pedir(Efeito::Esconder(false));
+        self.pedir(Efeito::FocarTela(Tela::Principal));
         for i in (0..CONTAS).filter(|&i| self.conta_aberta(i)).collect::<Vec<_>>() {
             self.pedir(Efeito::Som { conta: i, mudo: sim(&self.config["muted"][i]) });
         }
-        self.mudou_a_tela();
-        self.pedir(Efeito::FocarTela(Tela::Principal));
         Ok(Value::Null)
     }
 
@@ -140,16 +149,41 @@ impl Nucleo {
         Ok(self.estado_do_bloqueio())
     }
 
-    /// Trava depois do tempo sem ninguém mexer no computador. Chamado por [`Nucleo::bater`].
-    pub(crate) fn conferir_ociosidade(&mut self) {
-        if !self.bloqueado() && self.bloqueio.idle(self.mundo.ocioso()) {
+    /// Trava depois do tempo sem ninguém mexer no computador. Chamado por [`Nucleo::bater`], e pela janela antes de atender
+    /// cada pedido: ao acordar o computador, o primeiro pedido já encontra o app travado.
+    ///
+    /// O Windows só conta o último toque. Se o app ficou sem conferir (computador dormindo), o toque que o acordou apagaria o
+    /// tempo dormido; por isso, depois de uma lacuna, vale o toque conhecido antes dela. O relógio (`Mundo::mono`) conta o
+    /// tempo dormido. Sem resposta do Windows também vale o último toque conhecido.
+    pub fn conferir_ociosidade(&mut self) {
+        let agora = self.mundo.mono();
+        let ultimo = self.mundo.ocioso().map_or(self.ultimo_uso, |s| agora - s * 1000.0);
+        let lacuna = agora - std::mem::replace(&mut self.conferido, agora) > LACUNA_MS;
+        let desde = if lacuna { ultimo.min(self.ultimo_uso) } else { ultimo };
+        self.ultimo_uso = ultimo;
+        if !self.bloqueado() && self.bloqueio.idle((agora - desde) / 1000.0) {
             self.travou();
         }
     }
 
-    /// `enterLock`. Primeiro some com as contas; o resto vem depois.
+    /// `enterLock`. A trava das outras threads fecha aqui mesmo. A ordem dos efeitos é a de [`Nucleo::tomar_efeitos`]: os
+    /// envios ao celular param, as contas somem, e só depois vem o que pode demorar.
     fn travou(&mut self) {
+        self.trava.travar();
         self.anotar_bloqueio();
+        self.parar_envios();
+        // Um envio que nem chegou a sair do núcleo não sai mais.
+        let (por_sair, ficam) = std::mem::take(&mut self.efeitos).into_iter().partition(|e| matches!(e, Efeito::Enviar(_)));
+        self.efeitos = ficam;
+        for e in por_sair {
+            if let Efeito::Enviar(d) = e {
+                self.envio_respondido(d.ficha, RespostaLeitura::Abortado);
+            }
+        }
+        self.recusar_esperas();
+        self.escondido = false;
+        self.nao_escondeu = false;
+        self.pedir(Efeito::Esconder(true));
         self.mudou_a_tela();
         self.pedir(Efeito::FocarTela(Tela::Bloqueio));
         self.fechar_relatorio();
@@ -161,6 +195,51 @@ impl Nucleo {
             self.pedir(Efeito::Som { conta: i, mudo: true });
         }
         self.interromper_regras();
-        self.parar_envios();
+    }
+
+    /// Resposta de [`Efeito::Esconder`]. Uma falha não desfaz o bloqueio, e também não conta como feito: a janela é
+    /// minimizada, o título avisa e o pedido se repete em [`Nucleo::bater`] até dar certo.
+    pub fn escondeu(&mut self, esconder: bool, r: Result<(), String>) {
+        if esconder != self.bloqueado() {
+            return; // Resposta de antes de travar ou destravar.
+        }
+        self.escondido = r.is_ok();
+        let Err(e) = r else { return };
+        if !std::mem::replace(&mut self.nao_escondeu, true) {
+            let o_que = if esconder { "esconder as contas ao bloquear" } else { "mostrar as contas ao desbloquear" };
+            self.anotar("erro", "bloqueio", &format!("Não foi possível {o_que} ({e}). Tentando de novo."));
+            if esconder {
+                self.pedir(Efeito::Minimizar);
+            }
+        }
+    }
+
+    pub(crate) fn repetir_esconder(&mut self) {
+        if !self.escondido {
+            self.pedir(Efeito::Esconder(self.bloqueado()));
+        }
+    }
+
+    /// Travado e confirmado: as contas estão escondidas, e nenhuma janela do Windows de antes continua aberta.
+    pub fn bloqueio_completo(&self) -> bool {
+        self.bloqueado() && self.escondido && self.trava.caixas_antigas().is_empty()
+    }
+
+    /// A resposta de `password-now`, depois dos efeitos: só é um sucesso se as contas sumiram mesmo.
+    pub fn resposta_do_bloqueio(&self, r: Result<Value, String>) -> Result<Value, String> {
+        if self.bloqueado() && !self.bloqueio_completo() {
+            return Err("O app foi bloqueado, mas não confirmou que escondeu as contas. Feche a janela do app.".into());
+        }
+        r
+    }
+
+    /// Fechando agora, o app só abre de novo com a senha?
+    pub fn protegido(&self) -> bool {
+        self.bloqueio.state().0
+    }
+
+    /// Para as threads que agem fora da fila do app.
+    pub fn trava(&self) -> &Arc<Trava> {
+        &self.trava
     }
 }

@@ -13,7 +13,7 @@ use crate::celular::RespostaLeitura;
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// A leitura das mensagens do bot traz até 100 delas. Acima disto a resposta não serve.
 pub const MAX_RESPOSTA: usize = 4 << 20;
@@ -114,6 +114,12 @@ impl Linha {
         drop(self.mudou.wait_while(trancar(&self.estado), |e| e.chamando));
     }
 
+    /// O mesmo, até `fim`. `false`: a chamada não voltou a tempo.
+    fn esperar_chamada_ate(&self, fim: Instant) -> bool {
+        let falta = fim.saturating_duration_since(Instant::now());
+        !self.mudou.wait_timeout_while(trancar(&self.estado), falta, |e| e.chamando).unwrap_or_else(|e| e.into_inner()).0.chamando
+    }
+
     /// Começa um passo e espera o aviso dele. None: não começou ou desistiram, antes ou durante.
     fn passo(&self, comecar: impl FnOnce() -> bool) -> Option<Sinal> {
         if !self.entrar(comecar)? {
@@ -207,16 +213,37 @@ impl Envios {
     /// é por ela, e só por ela, que isto espera, sem prazo. O que ela entregou ao Windows ainda pode sair até a conexão
     /// cair. Uma resposta que já tinha chegado continua valendo. Nunca chamar de dentro de um aviso do Windows.
     pub fn cancelar(&self, fichas: &[u64]) {
-        // Uma cópia: a lista não fica presa durante a espera.
-        let deles: Vec<EmCurso> = trancar(&self.em_curso).iter().filter(|(f, _)| fichas.contains(f)).map(|(_, e)| e.clone()).collect();
-        // Primeiro marca todos: enquanto espera um, outro não começa um passo.
-        for (_, linha) in &deles {
-            linha.desistir();
-        }
-        for (quem, linha) in &deles {
+        for (quem, linha) in self.desistir_de(fichas) {
             linha.esperar_chamada();
             let _ = quem.send(None);
         }
+    }
+
+    /// Para o bloqueio por senha, em que as contas ainda estão na tela durante a espera: igual a [`Envios::cancelar`], mas
+    /// espera no máximo `prazo`. `false`: uma chamada autorizada antes ainda não voltou do Windows. Mesmo aí nenhuma outra
+    /// começa, porque a desistência é marcada em todos antes da espera.
+    pub fn cancelar_ate(&self, fichas: &[u64], prazo: Duration) -> bool {
+        let fim = Instant::now() + prazo;
+        let mut voltaram = true;
+        for (quem, linha) in self.desistir_de(fichas) {
+            voltaram &= linha.esperar_chamada_ate(fim);
+            let _ = quem.send(None);
+        }
+        voltaram
+    }
+
+    /// Sem esperar nada: nenhum envio começa outra chamada ao Windows. Uma já autorizada ainda pode acontecer; quem precisa
+    /// dessa barreira chama também [`Envios::cancelar`] ou [`Envios::cancelar_ate`].
+    pub fn desistir_de_todos(&self) {
+        trancar(&self.em_curso).values().for_each(|(_, linha)| linha.desistir());
+    }
+
+    /// Marca todos antes de qualquer espera: enquanto se espera um, outro não começa um passo.
+    fn desistir_de(&self, fichas: &[u64]) -> Vec<EmCurso> {
+        // Uma cópia: a lista não fica presa durante a espera.
+        let deles: Vec<EmCurso> = trancar(&self.em_curso).iter().filter(|(f, _)| fichas.contains(f)).map(|(_, e)| e.clone()).collect();
+        deles.iter().for_each(|(_, linha)| linha.desistir());
+        deles
     }
 
     /// Envios cuja thread ainda não terminou, inclusive os abandonados que o Windows ainda não acabou de fechar.

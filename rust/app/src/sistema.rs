@@ -1,11 +1,12 @@
 //! Windows: avisos, abertura única, quadros das contas, relógio. Trazido do app de teste já revisado
 //! (experimentos/rust-real, 9b39f8c), sem o que esta etapa não usa.
 use ponte::nucleo::{Dialogo, Escolha, Mundo};
+use ponte::trava::{Promessa, Trava};
 use ponte::uso::{Processo, Tempo};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::marker::PhantomData;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, LocalFree, HLOCAL, ERROR_CANCELLED, ERROR_INVALID_PARAMETER, FILETIME, HWND, LPARAM, LRESULT, POINT, WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM};
@@ -21,12 +22,12 @@ use windows::Win32::System::Threading::{
   CreateMutexW, GetCurrentThreadId, GetProcessTimes, OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_VM_READ,
 };
 use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetLastInputInfo, IsWindowEnabled, LASTINPUTINFO};
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{FileSaveDialog, IFileSaveDialog, ShellExecuteW, FOS_FORCEFILESYSTEM, SIGDN_FILESYSPATH};
 use windows::Win32::UI::WindowsAndMessaging::{
-  CallNextHookEx, FindWindowExW, FindWindowW, GetAncestor, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, MessageBoxW, PostMessageW, SetWindowsHookExW, WindowFromPoint,
-  GA_PARENT, HCBT_DESTROYWND, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, SW_SHOWNORMAL, WH_CBT, WM_CLOSE,
+  CallNextHookEx, FindWindowExW, FindWindowW, GetAncestor, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, MessageBoxW, PostMessageW, SetWindowsHookExW, ShowWindow, WindowFromPoint,
+  GA_PARENT, HCBT_DESTROYWND, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, SW_HIDE, SW_SHOWNA, SW_SHOWNORMAL, WH_CBT, WM_CLOSE,
 };
 
 const TITULO: &str = "PokeIdle Multi em Rust";
@@ -56,6 +57,7 @@ impl Mundo for MundoReal {
   fn agora(&self) -> f64 {
     std::time::UNIX_EPOCH.elapsed().map_or(0.0, |d| d.as_millis() as f64)
   }
+  /// No Windows, `Instant` é o QueryPerformanceCounter, que conta também o tempo com o computador dormindo ou hibernando.
   fn mono(&self) -> f64 {
     static INICIO: std::sync::LazyLock<std::time::Instant> = std::sync::LazyLock::new(std::time::Instant::now);
     INICIO.elapsed().as_secs_f64() * 1000.0
@@ -78,10 +80,10 @@ impl Mundo for MundoReal {
     unsafe { InternetGetConnectedState(&mut INTERNET_CONNECTION::default(), None) }.is_ok()
   }
   /// Vale para o computador inteiro, e não só para a janela do app.
-  fn ocioso(&self) -> f64 {
+  fn ocioso(&self) -> Option<f64> {
     let mut ultimo = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
     // SAFETY: o ponteiro é de uma variável desta função, com o tamanho dela. Os dois relógios são o mesmo e dão a volta juntos.
-    unsafe { GetLastInputInfo(&mut ultimo).as_bool().then(|| f64::from(GetTickCount().wrapping_sub(ultimo.dwTime)) / 1000.0) }.unwrap_or(0.0)
+    unsafe { GetLastInputInfo(&mut ultimo).as_bool().then(|| f64::from(GetTickCount().wrapping_sub(ultimo.dwTime)) / 1000.0) }
   }
   fn cifrar(&self, claro: &str) -> Option<Vec<u8>> {
     // SAFETY: ver passar_pelo_cofre().
@@ -301,29 +303,66 @@ pub fn ler_e_fechar_mensagem() -> Option<String> {
   Some(texto)
 }
 
-/// Fecha, como quem desiste, as mensagens e janelas de salvar que este programa abriu. Com uma delas aberta a janela do app
-/// não recebe cliques, e a pessoa não conseguiria digitar a senha. Volta logo; uma que demore a obedecer recebe outros pedidos.
-pub fn fechar_dialogos() {
-  std::thread::spawn(|| {
-    for _ in 0..30 {
-      let (mut achou, mut anterior) = (false, None);
+/// Abre uma janela do Windows nesta thread, se o app não travou desde a promessa. None: travou, e nada foi aberto.
+pub fn cumprir<T>(p: &Promessa, abrir: impl FnOnce() -> T) -> Option<T> {
+  // SAFETY: só pergunta o número desta thread.
+  p.cumprir(unsafe { GetCurrentThreadId() }).then(abrir)
+}
+
+/// Fecha, como quem desiste, as mensagens e janelas de salvar abertas antes de travar. Com uma delas aberta a janela do app
+/// não recebe cliques, e a pessoa não conseguiria digitar a senha. Volta logo; outra thread insiste até a última sumir,
+/// inclusive com as que já foram pedidas ao Windows e ainda não apareceram. As abertas depois de destravar não são tocadas.
+pub fn fechar_dialogos(trava: Arc<Trava>) {
+  std::thread::spawn(move || {
+    let inicio = Instant::now();
+    loop {
+      let threads = trava.caixas_antigas();
+      if threads.is_empty() {
+        return;
+      }
+      let mut anterior = None;
       // "#32770" é a classe das caixas de mensagem e das janelas de salvar.
       while let Ok(caixa) = unsafe { FindWindowExW(None, anterior, w!("#32770"), None) } {
-        let mut dono = 0;
+        let mut processo = 0;
         // SAFETY: só consulta a janela e põe um aviso na fila dela; se ela sumiu no meio, as chamadas falham.
-        unsafe { GetWindowThreadProcessId(caixa, Some(&mut dono)) };
-        if dono == std::process::id() && unsafe { IsWindowVisible(caixa) }.as_bool() {
-          achou = true;
+        let thread = unsafe { GetWindowThreadProcessId(caixa, Some(&mut processo)) };
+        if processo == std::process::id() && threads.contains(&thread) && unsafe { IsWindowVisible(caixa) }.as_bool() {
           let _ = unsafe { PostMessageW(Some(caixa), WM_CLOSE, WPARAM(0), LPARAM(0)) };
         }
         anterior = Some(caixa);
       }
-      if !achou {
-        return;
-      }
-      std::thread::sleep(Duration::from_millis(100));
+      std::thread::sleep(Duration::from_millis(if inicio.elapsed() < Duration::from_secs(5) { 20 } else { 500 }));
     }
   });
+}
+
+/// Esconde estes quadros e desliga o teclado e o mouse neles, ou desfaz isso, e confere cada um. Chamar na thread da janela.
+/// O WebView2 não fica sabendo (`IsVisible` dele não muda): a página continua rodando como se estivesse na tela.
+pub fn esconder(quadros: &[isize], esconder: bool) -> Result<(), String> {
+  let mut falhas = 0;
+  for q in quadros {
+    let h = HWND(*q as *mut _);
+    // SAFETY: só muda e consulta a janela. Se ela não existe mais, as chamadas falham, e ela conta como escondida.
+    unsafe {
+      let _ = ShowWindow(h, if esconder { SW_HIDE } else { SW_SHOWNA });
+      let _ = EnableWindow(h, !esconder);
+    }
+    let certo = if esconder { escondido(*q) } else { unsafe { IsWindowEnabled(h) }.as_bool() };
+    falhas += usize::from(!certo);
+  }
+  if falhas == 0 { Ok(()) } else { Err(format!("{falhas} de {} não obedeceram", quadros.len())) }
+}
+
+/// Fora da tela e sem receber teclado nem mouse.
+pub fn escondido(quadro: isize) -> bool {
+  let h = HWND(quadro as *mut _);
+  // SAFETY: só consulta a janela.
+  unsafe { !IsWindowVisible(h).as_bool() && !IsWindowEnabled(h).as_bool() }
+}
+
+/// Só para a conferência automática: há uma janela de mensagem ou de salvar visível com este título?
+pub fn dialogo_visivel(titulo: &str) -> bool {
+  unsafe { FindWindowW(w!("#32770"), &HSTRING::from(titulo)).is_ok_and(|h| IsWindowVisible(h).as_bool()) }
 }
 
 /// Só para a conferência automática: se há uma janela do Windows com este título na tela, fecha-a como quem desiste.

@@ -95,7 +95,10 @@ Em **Ajustes > Bloqueio**. Invente uma senha só para o teste, com pelo menos 6 
 2. Digite uma senha errada. Ela é recusada e pede para esperar. Depois digite a certa: tudo volta como estava?
 3. Trave de novo e aumente a janela arrastando a borda. Alguma conta aparece, mesmo por um instante?
 4. Feche e abra o programa. Ele abre pedindo a senha?
-5. No fim, digite a senha atual e clique em **Remover senha**.
+5. Clique em **Testar** nas notificações do Windows e trave em seguida. O aviso some da tela e da central do Windows (Win+N)?
+6. Ponha **5 minutos** sem mexer, coloque o computador para dormir por uns 10 minutos e acorde-o. O programa está travado?
+7. Se o alto da janela disser **BLOQUEIO INCOMPLETO** por mais de alguns segundos, me avise e diga o que estava aberto.
+8. No fim, digite a senha atual e clique em **Remover senha**.
 
 As contas continuam jogando com o programa travado. Se esquecer a senha, me chame antes de apagar qualquer coisa.
 

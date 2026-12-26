@@ -22,5 +22,6 @@ pub mod processo;
 pub mod preferencias_app;
 pub mod relatorio;
 pub mod telas;
+pub mod trava;
 pub mod uso;
 pub mod vaga;

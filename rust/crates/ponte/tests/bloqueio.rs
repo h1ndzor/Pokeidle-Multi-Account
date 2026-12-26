@@ -128,7 +128,7 @@ fn arquivo_corrompido_nao_abre_sem_senha_nem_perde_a_senha() {
         assert_eq!(ui(&mut a, "password-remove", json!({ "current": SENHA })), Err(TRAVADO.into()));
         assert_eq!(salvar(&mut a, "", OUTRA, 0), Err(TRAVADO.into()));
         a.passar(3_000);
-        assert!(a.n.bloqueado() && a.n.recriar_preferencias().is_err());
+        assert!(a.n.bloqueado() && a.n.recriar_preferencias(a.n.trava().geracao()).is_err());
         assert_eq!(guardado(&a).as_deref(), Some(ruim.as_str()), "o arquivo fica como estava");
     }
     // Bytes que não são texto, e algo que não é arquivo.
@@ -276,7 +276,7 @@ fn travado_os_avisos_saem_sem_detalhe_e_o_celular_espera() {
     }
     a.passar(60_000);
     let avisos = a.notificacoes();
-    let sem_detalhe = Notificacao { titulo: "PokeIdle Multi".into(), texto: "Há uma atualização de atividade no aplicativo.".into(), conta: None, espera: None };
+    let sem_detalhe = Notificacao { titulo: "PokeIdle Multi".into(), texto: "Há uma atualização de atividade no aplicativo.".into(), conta: None, espera: None, geracao: None };
     assert!(!avisos.is_empty() && avisos.iter().all(|n| *n == sem_detalhe), "{avisos:?}");
     assert!(a.envios().is_empty());
 
@@ -285,18 +285,27 @@ fn travado_os_avisos_saem_sem_detalhe_e_o_celular_espera() {
     assert_eq!(a.envios().len(), 1, "destravado, o celular volta");
 }
 
-/// A janela de salvar aberta na hora de travar não grava nada, nem se a resposta chegar depois.
+/// A janela de salvar aberta na hora de travar não grava nada, nem se a resposta chegar depois de destravar e de a pessoa
+/// começar outra exportação: a resposta velha não vale, e a nova continua valendo.
 #[test]
 fn exportacao_em_andamento_morre_ao_travar() {
     let mut a = com_senha(5);
-    a.n.comando(Tela::Principal, "history-export", None).unwrap();
+    let pedir = |a: &mut App| {
+        a.n.comando(Tela::Principal, "history-export", None).unwrap();
+        a.tirar(|e| if let Efeito::EscolherArquivo { operacao, .. } = e { Some(*operacao) } else { None })[0]
+    };
+    let velha = pedir(&mut a);
     travar(&mut a);
-    let destino = a.pasta.join("vazou.csv");
-    let escolha = || Ok(Escolha { cancelado: false, caminho: Some(destino.to_string_lossy().into()) });
-    assert_eq!(a.n.exportar(escolha()), Err(TRAVADO.into()));
+    let (vazou, certo) = (a.pasta.join("vazou.csv"), a.pasta.join("certo.csv"));
+    let escolha = |p: &PathBuf| Ok(Escolha { cancelado: false, caminho: Some(p.to_string_lossy().into()) });
+    assert_eq!(a.n.exportar(velha, escolha(&vazou)), Err(TRAVADO.into()));
     destravar(&mut a, SENHA).unwrap();
-    assert!(a.n.exportar(escolha()).is_err() && !destino.exists());
-    a.n.comando(Tela::Principal, "history-export", None).unwrap(); // E exportar de novo continua possível.
+    assert!(a.n.exportar(velha, escolha(&vazou)).is_err());
+    let nova = pedir(&mut a);
+    assert_eq!(a.n.exportar(velha, escolha(&vazou)), Err(TRAVADO.into()));
+    assert!(!vazou.exists());
+    assert_eq!(a.n.exportar(nova, escolha(&certo)), Ok(json!(true)));
+    assert!(certo.exists());
 }
 
 #[test]
@@ -317,6 +326,17 @@ fn trava_sozinho_depois_do_tempo_sem_ninguem_mexer() {
     a.mundo.ocioso.store(1_000_000, Ordering::SeqCst);
     a.passar(2_000);
     assert!(!a.n.bloqueado(), "tempo desligado");
+    // O Windows deixa de responder: vale o último toque conhecido, em vez de a pessoa parecer sempre presente.
+    let mut a = com_senha(5);
+    a.passar(1_000);
+    a.mundo.ocioso.store(u64::MAX, Ordering::SeqCst);
+    a.passar(299_000);
+    assert!(!a.n.bloqueado());
+    a.passar(1_000);
+    assert!(a.n.bloqueado());
+    destravar(&mut a, SENHA).unwrap();
+    a.passar(299_000);
+    assert!(!a.n.bloqueado(), "digitar a senha também é mexer no computador");
 }
 
 /// Sem conseguir gravar, nada muda: nem a senha de antes, nem a falta dela, e não sobra temporário com hash.

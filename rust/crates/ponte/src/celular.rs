@@ -26,8 +26,8 @@ enum Direto {
     Teste(u64),
     /// Resumo por dia ou por semana: depois dele a rodada continua.
     Resumo,
-    /// `remote-discover`, e o destino de quando a busca começou.
-    Descoberta { espera: u64, destino: u64 },
+    /// `remote-discover`, com o destino e o bloqueio (`crate::trava`) de quando a busca começou.
+    Descoberta { espera: u64, destino: u64, geracao: u64 },
 }
 
 pub(crate) struct Celular {
@@ -235,8 +235,8 @@ impl Nucleo {
     /// Resposta de [`Efeito::Enviar`].
     pub fn envio_respondido(&mut self, ficha: u64, r: RespostaLeitura) {
         let direto = self.celular.diretos.remove(&ficha);
-        if let Some(Direto::Descoberta { espera, destino }) = direto {
-            return self.chat_descoberto(ficha, r, espera, destino);
+        if let Some(Direto::Descoberta { espera, destino, geracao }) = direto {
+            return self.chat_descoberto(ficha, r, espera, (destino, geracao));
         }
         let simples = match r {
             RespostaLeitura::Http { status, .. } => Resposta::Http(status),
@@ -255,9 +255,9 @@ impl Nucleo {
         }
     }
 
-    fn chat_descoberto(&mut self, ficha: u64, r: RespostaLeitura, espera: u64, destino: u64) {
+    fn chat_descoberto(&mut self, ficha: u64, r: RespostaLeitura, espera: u64, (destino, geracao): (u64, u64)) {
         let achado = self.celular.envios.chat_descoberto(ficha, r).and_then(|chat| match () {
-            _ if self.bloqueado() => Err(BLOQUEADO.into()),
+            _ if !self.trava.vale(geracao) => Err(BLOQUEADO.into()), // Também se já destravou.
             _ if destino != self.celular.destino => Err("As opções mudaram durante a busca. Clique de novo.".into()),
             _ if !valid_chat(Some(&chat.id.clone().into())) => Err("O Telegram mandou um chat que o app não reconhece.".to_string()),
             _ => Ok(chat.id),
@@ -300,8 +300,8 @@ impl Nucleo {
             }
             "remote-discover" if valor.is_none() => {
                 let d = self.com_envios(|e, m| e.descobrir_chat(m))?;
-                let (espera, destino) = (self.adiar(), self.celular.destino);
-                self.celular.diretos.insert(d.ficha, Direto::Descoberta { espera, destino });
+                let (espera, destino, geracao) = (self.adiar(), self.celular.destino, self.trava.geracao());
+                self.celular.diretos.insert(d.ficha, Direto::Descoberta { espera, destino, geracao });
                 self.pedir(Efeito::Enviar(d));
                 Ok(())
             }

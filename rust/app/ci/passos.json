@@ -39,6 +39,11 @@
       "o envio não segue redirecionamento",
       "a senha trava o app, e só a tela dela recebe o clique",
       "travado, a senha errada não abre e a certa abre",
+      "travar fecha a janela de salvar que ainda ia aparecer",
+      "travar derruba o aviso ao celular antes de mexer na janela",
+      "travar tira os avisos da central do Windows",
+      "travadas, as contas ficam escondidas, sem teclado, e continuam rodando",
+      "destravar traz as contas de volta",
       "remover a senha apaga o arquivo, e ela não aparece nele nem no registro",
       "mudanças nas telas vão para o arquivo"
     ],

@@ -23,6 +23,8 @@ impl Mundo for Fixo {
 
 struct App {
     n: Nucleo,
+    operacao: u64,
+    aberto: Option<(u64, Dialogo)>,
     pasta: PathBuf,
 }
 impl App {
@@ -38,17 +40,20 @@ impl App {
             n.rede(1, "Network.webSocketFrameReceived", &json!({ "requestId": "a", "response": { "opcode": 1, "payloadData": m.to_string() } }).to_string());
         }
         n.tomar_efeitos();
-        App { n, pasta }
+        App { n, pasta, operacao: 0, aberto: None }
     }
     fn pedir(&mut self) -> Result<Value, String> {
-        self.n.comando(Tela::Principal, "history-export", None)
+        let r = self.n.comando(Tela::Principal, "history-export", None);
+        self.aberto = self.n.tomar_efeitos().into_iter().find_map(|e| if let Efeito::EscolherArquivo { operacao, dialogo } = e { Some((operacao, dialogo)) } else { None });
+        self.operacao = self.aberto.as_ref().map_or(self.operacao, |(o, _)| *o);
+        r
     }
     fn dialogo(&mut self) -> Option<Dialogo> {
-        self.n.tomar_efeitos().into_iter().find_map(|e| if let Efeito::EscolherArquivo(d) = e { Some(d) } else { None })
+        self.aberto.take().map(|(_, d)| d)
     }
     fn escolher(&mut self, nome: &str) -> Result<Value, String> {
         let caminho = self.pasta.join(nome).to_string_lossy().into_owned();
-        self.n.exportar(Ok(Escolha { cancelado: false, caminho: Some(caminho) }))
+        self.n.exportar(self.operacao, Ok(Escolha { cancelado: false, caminho: Some(caminho) }))
     }
     fn linhas(&self, nome: &str) -> Vec<String> {
         std::fs::read_to_string(self.pasta.join(nome)).unwrap().split("\r\n").map(String::from).collect()
@@ -90,11 +95,11 @@ fn desistir_ou_extensao_errada_nao_grava() {
     let mut a = App::novo(json!({}));
     let antes = a.arquivos();
     a.pedir().unwrap();
-    assert_eq!(a.n.exportar(Ok(Escolha { cancelado: true, caminho: None })), Ok(json!(false)));
+    assert_eq!(a.n.exportar(a.operacao, Ok(Escolha { cancelado: true, caminho: None })), Ok(json!(false)));
     a.pedir().unwrap();
     assert_eq!(a.escolher("historico.txt"), Err("Extensão inválida".into()));
     a.pedir().unwrap();
-    assert!(a.n.exportar(Err("a janela de salvar falhou, código 0x1".into())).is_err());
+    assert!(a.n.exportar(a.operacao, Err("a janela de salvar falhou, código 0x1".into())).is_err());
     assert_eq!(a.arquivos(), antes);
     assert!(a.registro().contains("O CSV não foi gravado (a janela de salvar falhou, código 0x1)"));
 }

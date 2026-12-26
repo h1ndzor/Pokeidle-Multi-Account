@@ -90,9 +90,9 @@ fn main() {
         };
         let mut efeitos = n.tomar_efeitos();
         // Faz o papel da pessoa na janela de salvar: aceita o nome sugerido, na pasta de dados.
-        let nome = efeitos.iter().find_map(|e| if let Efeito::EscolherArquivo(d) = e { Some(d.caminho_padrao.clone()) } else { None });
+        let nome = efeitos.iter().find_map(|e| if let Efeito::EscolherArquivo { operacao, dialogo } = e { Some((*operacao, dialogo.caminho_padrao.clone())) } else { None });
         let r = match nome {
-            Some(nome) => n.exportar(Ok(Escolha { cancelado: false, caminho: Some(format!("{pasta}/{nome}")) })),
+            Some((operacao, nome)) => n.exportar(operacao, Ok(Escolha { cancelado: false, caminho: Some(format!("{pasta}/{nome}")) })),
             None => r,
         };
         // E o do Windows e dos serviços de aviso: toda notificação aparece, todo envio é aceito, e a tela que esperava recebe.
@@ -102,6 +102,7 @@ fn main() {
             for e in std::mem::take(&mut novos) {
                 match e {
                     Efeito::Notificar(x) => n.notificacao_mostrada(x.espera, Ok(())),
+                    Efeito::Esconder(esconder) => n.escondeu(esconder, Ok(())),
                     Efeito::Enviar(d) => {
                         let corpo = if d.pedido.json { "{}" } else { r#"{"result":[{"message":{"chat":{"id":777888}}}]}"# };
                         n.envio_respondido(d.ficha, RespostaLeitura::Http { status: 200, corpo: corpo.into() });

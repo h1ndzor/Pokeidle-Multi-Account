@@ -15,6 +15,7 @@ use crate::preferencias_app::Preferencias;
 use crate::processo::{self, Queda};
 use crate::relatorio::{self, Lugar};
 use crate::telas::Tela;
+use crate::trava::Trava;
 use crate::uso::{Medidor, Processos};
 pub use dados::history_command::{Dialogo, Escolha};
 use preferencias::bloqueio::Bloqueio;
@@ -25,6 +26,7 @@ use regras::{command_guard, objectives, url_policy};
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use util::{appearance, ui_layout};
 
 pub const CONTAS: usize = 4;
@@ -79,8 +81,13 @@ pub enum Efeito {
     CancelarEnvios(Vec<u64>),
     /// Responder à tela o pedido que ficou esperando (ver [`Nucleo::tomar_espera`]).
     Responder { espera: u64, resposta: Result<Value, String> },
-    /// Abrir a janela de salvar e chamar [`Nucleo::exportar`]. A tela só recebe a resposta depois disso.
-    EscolherArquivo(Dialogo),
+    /// Abrir a janela de salvar e chamar [`Nucleo::exportar`] com o mesmo número. A tela só recebe a resposta depois disso.
+    EscolherArquivo { operacao: u64, dialogo: Dialogo },
+    /// `true`: esconder e desligar todas as páginas, fora a da senha, e o relatório; `false`: trazê-las de volta. Conferir no
+    /// Windows e chamar [`Nucleo::escondeu`]. As contas continuam jogando.
+    Esconder(bool),
+    /// Não deu para esconder as contas: tirar a janela inteira da tela.
+    Minimizar,
     /// O app travou: apagar o que estava digitado nos campos de senha das telas.
     LimparSenhas,
     /// O app travou: fechar as janelas do Windows que ele abriu (salvar, mensagens), como quem desiste.
@@ -93,7 +100,7 @@ pub enum Efeito {
 pub trait Mundo: Send {
     /// Milissegundos desde 1970.
     fn agora(&self) -> f64;
-    /// Milissegundos de um relógio que nunca volta nem salta (`performance.now()`).
+    /// Milissegundos de um relógio que nunca volta nem salta (`performance.now()`), e que conta o tempo com o computador dormindo.
     fn mono(&self) -> f64;
     /// Minutos a leste de UTC (Brasília: -180).
     fn fuso(&self) -> i32;
@@ -103,9 +110,9 @@ pub trait Mundo: Send {
     fn online(&self) -> bool {
         true
     }
-    /// Segundos desde a última vez que alguém mexeu no mouse ou no teclado do computador.
-    fn ocioso(&self) -> f64 {
-        0.0
+    /// Segundos desde a última vez que alguém mexeu no mouse ou no teclado do computador. None: o Windows não disse.
+    fn ocioso(&self) -> Option<f64> {
+        Some(0.0)
     }
     /// Cifra de um jeito que só este usuário deste computador abre. None: não deu, e nada pode ser guardado.
     fn cifrar(&self, _claro: &str) -> Option<Vec<u8>> {
@@ -191,15 +198,23 @@ pub struct Nucleo {
     medidor: Medidor,
     pedi_medida: Option<f64>,
     medida_falhou: bool,
-    /// A janela de salvar está aberta; guarda se o modo privado valia ao abri-la.
-    exportando: Option<bool>,
+    /// A janela de salvar está aberta: o número da operação e se o modo privado valia ao abri-la.
+    exportando: Option<(u64, bool)>,
     preferencias: Preferencias,
     registro: Registro<Disco>,
     avisos: Avisos,
     pub(crate) avisador: Avisador,
     pub(crate) celular: Celular,
     pub(crate) bloqueio: Bloqueio<CofreDoApp>,
-    efeitos: Vec<Efeito>,
+    pub(crate) trava: Arc<Trava>,
+    /// O último toque conhecido no mouse ou no teclado, e quando isso foi conferido, no relógio que não volta.
+    pub(crate) ultimo_uso: f64,
+    pub(crate) conferido: f64,
+    /// O último [`Efeito::Esconder`] foi feito e conferido.
+    pub(crate) escondido: bool,
+    /// Uma falha dele neste bloqueio já foi anotada.
+    pub(crate) nao_escondeu: bool,
+    pub(crate) efeitos: Vec<Efeito>,
 }
 
 /// Seção pedida → página (`src/pages.js`).
@@ -221,7 +236,7 @@ fn invalido<T>(texto: &str) -> Result<T, String> {
 impl Nucleo {
     /// Abre as preferências e o registro da `pasta` desta versão. Nunca é a pasta do app atual.
     pub fn abrir(pasta: &Path, versao: &str, mundo: Box<dyn Mundo>) -> Nucleo {
-        let agora = mundo.agora();
+        let (agora, mono) = (mundo.agora(), mundo.mono());
         let carimbo = local_stamp(agora, mundo.fuso());
         let registro = Registro::abrir(pasta.join("logs"), Disco, Opcoes::default());
         let aberta = Preferencias::abrir(pasta, &carimbo, agora);
@@ -262,8 +277,20 @@ impl Nucleo {
             avisador: Avisador::novo(agora),
             celular: Celular::novo(),
             bloqueio: bloqueio::abrir(pasta),
+            trava: Arc::default(),
+            ultimo_uso: mono,
+            conferido: mono,
+            escondido: true,
+            nao_escondeu: false,
             efeitos: Vec::new(),
         };
+        if n.bloqueado() {
+            // Um aviso da vez anterior pode estar na central do Windows.
+            n.trava.travar();
+            n.escondido = false;
+            n.pedir(Efeito::RecolherNotificacoes);
+            n.pedir(Efeito::Esconder(true));
+        }
         n.anotar("info", "app", &format!("Início do PokeIdle Multi em Rust {versao}"));
         if let Some(aviso) = aberta.aviso {
             n.anotar("erro", "preferencias", &aviso);
@@ -286,12 +313,23 @@ impl Nucleo {
         self.contas[i].aberta
     }
 
-    /// Os efeitos pendentes, na ordem em que surgiram.
+    /// Os efeitos pendentes, na ordem em que surgiram. Travado o app, primeiro os envios ao celular param, depois as contas
+    /// somem e a tela da senha toma o lugar delas; o som fica por último, porque cada mudança pode esperar o navegador.
     pub fn tomar_efeitos(&mut self) -> Vec<Efeito> {
         if self.efeitos.contains(&Efeito::Publicar) {
             self.conferir_caidas();
         }
-        std::mem::take(&mut self.efeitos)
+        let mut efeitos = std::mem::take(&mut self.efeitos);
+        if self.bloqueado() {
+            efeitos.sort_by_key(|e| match e {
+                Efeito::CancelarEnvios(_) => 0,
+                Efeito::Esconder(_) => 1,
+                Efeito::Organizar => 2,
+                Efeito::Som { .. } => 4,
+                _ => 3,
+            });
+        }
+        efeitos
     }
 
     /// `recoveryOf`: só falha de página ou de conexão confirmada. Login e avisos do jogo continuam na tela, para a pessoa agir.
@@ -321,6 +359,8 @@ impl Nucleo {
         // Organizar e publicar valem pelo estado final: um de cada basta, e por último.
         if matches!(e, Efeito::Organizar | Efeito::Publicar | Efeito::PublicarMedida) {
             self.efeitos.retain(|x| *x != e);
+        } else if matches!(e, Efeito::Esconder(_)) {
+            self.efeitos.retain(|x| !matches!(x, Efeito::Esconder(_)));
         }
         self.efeitos.push(e);
     }
@@ -363,9 +403,10 @@ impl Nucleo {
         self.preferencias.suspensas()
     }
 
-    /// Só depois de a pessoa confirmar que quer começar com os padrões.
-    pub fn recriar_preferencias(&mut self) -> Result<(), String> {
-        if self.bloqueado() {
+    /// Só depois de a pessoa confirmar que quer começar com os padrões. `geracao`: a de [`crate::trava::Promessa`] da pergunta;
+    /// uma resposta de antes do último bloqueio não vale.
+    pub fn recriar_preferencias(&mut self, geracao: u64) -> Result<(), String> {
+        if !self.trava.vale(geracao) {
             return invalido(BLOQUEADO);
         }
         let sorteio = self.mundo.sorteio(6);
@@ -526,7 +567,8 @@ impl Nucleo {
     /// Título da janela: o que a pessoa precisa saber agora e, no fim, o nome do programa.
     pub fn titulo(&self, programa: &str) -> String {
         if self.bloqueado() {
-            return programa.into();
+            let falta = if self.bloqueio_completo() { "" } else { "BLOQUEIO INCOMPLETO | " };
+            return format!("{falta}{programa}");
         }
         let sem_protecao: Vec<usize> = (0..CONTAS).filter(|&i| self.contas[i].sem_protecao).collect();
         self.avisos.titulo(programa, &sem_protecao)
@@ -599,6 +641,7 @@ impl Nucleo {
     /// Passaram 20 s: consulta todas as contas. Chamado cerca de uma vez por segundo.
     pub fn bater(&mut self) {
         self.conferir_ociosidade();
+        self.repetir_esconder();
         let agora = self.mundo.mono();
         // A primeira também espera: antes disso a página ainda está abrindo e pareceria estar no login.
         if agora - *self.ultima_consulta.get_or_insert(agora) >= leitura::CONSULTA_MS {
@@ -765,12 +808,10 @@ impl Nucleo {
         self.contas[i].leitura.conexoes()
     }
 
-    /// Resposta da janela de salvar: `true` se o CSV foi gravado, `false` se a pessoa desistiu.
-    pub fn exportar(&mut self, escolha: Result<Escolha, String>) -> Result<Value, String> {
-        if self.bloqueado() {
-            return invalido(BLOQUEADO);
-        }
-        let antes = self.exportando.take().ok_or(INVALIDO)?;
+    /// Resposta da janela de salvar: `true` se o CSV foi gravado, `false` se a pessoa desistiu. A de uma operação de antes do
+    /// bloqueio não vale, nem depois de destravar, e não toca na que estiver aberta agora.
+    pub fn exportar(&mut self, operacao: u64, escolha: Result<Escolha, String>) -> Result<Value, String> {
+        let Some((_, antes)) = self.exportando.take_if(|(aberta, _)| *aberta == operacao) else { return invalido(BLOQUEADO) };
         let privado = sim(&self.config["privateAlerts"]);
         let r = escolha.and_then(|e| self.guardados.exportar(antes, &e, privado, self.quantas(), self.mundo.agora(), self.mundo.fuso()));
         // A tela mostra um texto só para qualquer falha: o motivo fica no registro, sem o caminho escolhido.
@@ -1161,8 +1202,9 @@ impl Nucleo {
                 }
                 let privado = sim(&self.config["privateAlerts"]);
                 let (dialogo, antes) = self.guardados.comecar_exportacao(valor, privado, self.quantas(), self.mundo.agora(), self.mundo.fuso())?;
-                self.exportando = Some(antes);
-                self.pedir(Efeito::EscolherArquivo(dialogo));
+                self.fichas += 1;
+                self.exportando = Some((self.fichas, antes));
+                self.pedir(Efeito::EscolherArquivo { operacao: self.fichas, dialogo });
                 return Ok(Value::Null);
             }
             "password-save" | "password-remove" | "password-now" => return self.da_senha(nome, valor),
