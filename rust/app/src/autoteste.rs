@@ -649,7 +649,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     });
     passo("travado, a senha errada não abre e a certa abre".into(), r);
     let destravar = || digitar("SEGREDO-da-porta").and_then(|_| exigir(esperar(|| !ctx.nucleo().bloqueado()), "não destravou"));
-    let completo = || exigir(esperar(|| ctx.nucleo().bloqueio_completo()), format!("bloqueado={} completo={}", ctx.nucleo().bloqueado(), ctx.nucleo().bloqueio_completo()));
+    let completo = || exigir(esperar(|| ctx.nucleo().bloqueio_completo()), "o bloqueio não ficou completo");
 
     // A janela de salvar é pedida e o app trava em seguida: ela costuma nem ter aparecido ainda.
     let r = avaliar(principal, "window.__exportou = null; poke.command('history-export').then(r => { window.__exportou = r; }, e => { window.__exportou = e.message; }); poke.command('password-now').catch(() => {}); 1").and_then(|_| {
