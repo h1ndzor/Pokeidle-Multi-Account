@@ -79,17 +79,27 @@ fn perfil_aplica_guarda_e_desfaz_devolve_o_que_estava() {
     for campo in ["/lightMode", "/economy", "/keepAwake"] {
         assert_eq!(s.pointer(campo), Some(&json!(true)), "{campo}");
     }
-    assert_eq!(s["memory"]["enabled"], json!(true));
-    assert_eq!(s["performanceProfile"], json!("Noite"));
+    // A recarga por memória não existe em Rust: nem o perfil liga.
+    assert_eq!(s["memory"]["enabled"], json!(false));
+    // Na tela o nome é Noite; no arquivo não, porque o app atual recalcula o nome com a memória na conta
+    // (`profiles.active` no salvar do main.js) e aqui ela está sempre desligada.
+    assert_eq!(s["performanceProfile"], json!(null));
+    assert_eq!(n.estado()["profile"], json!("Noite"));
     assert_eq!(n.estado()["canUndoProfile"], json!(true));
-    // `layout()` do original: o modo leve se reorganiza com os valores novos.
-    assert!(n.tomar_efeitos().iter().any(|e| matches!(e, Efeito::Organizar)));
+    let efeitos = n.tomar_efeitos();
+    // `layout()` do original: o modo leve se reorganiza com os valores novos; impedir a suspensão liga na hora.
+    assert!(efeitos.iter().any(|e| matches!(e, Efeito::Organizar)), "{efeitos:?}");
+    assert!(efeitos.iter().any(|e| matches!(e, Efeito::ManterAcordado(true))), "{efeitos:?}");
     ui(&mut n, "profile-undo", None).unwrap();
     let s = p.salvo();
     assert_eq!(s["lightMode"], json!(false));
     assert_eq!(s["economy"], json!(false));
-    assert_eq!(s["memory"]["enabled"], json!(true), "Equilibrado deixa a recarga por memória ligada");
-    assert_eq!(s["performanceProfile"], json!("Equilibrado"));
+    assert_eq!(s["memory"]["enabled"], json!(false), "o desfazer não traz recarga por memória");
+    // O retrato devolve o nome de antes na sessão (o padrão de fábrica é Equilibrado, pelos valores que agem); o
+    // arquivo segue sem nome, pelo mesmo motivo de cima.
+    assert_eq!(n.estado()["profile"], json!("Equilibrado"));
+    assert_eq!(s["performanceProfile"], json!(null));
+    assert!(n.tomar_efeitos().iter().any(|e| matches!(e, Efeito::ManterAcordado(false))));
     assert_eq!(n.estado()["canUndoProfile"], json!(false));
     assert_eq!(ui(&mut n, "profile-undo", None), Err("Nenhum perfil para desfazer".into()));
     assert_eq!(ui(&mut n, "profile-apply", Some(json!("Xique"))), Err("Perfil inválido".into()));
@@ -103,22 +113,31 @@ fn perfil_segundo_desfaz_para_o_penultimo() {
     ui(&mut n, "profile-apply", Some(json!("Noite"))).unwrap();
     ui(&mut n, "profile-apply", Some(json!("Jogando"))).unwrap();
     ui(&mut n, "profile-undo", None).unwrap();
+    // Na sessão o nome volta para Noite; no arquivo o nome não fica (a memória entra na conta dele lá).
+    assert_eq!(n.estado()["profile"], json!("Noite"));
     let s = p.salvo();
-    assert_eq!(s["performanceProfile"], json!("Noite"));
     assert_eq!(s["lightMode"], json!(true));
     assert_eq!(s["keepAwake"], json!(true));
 }
 
-/// O que o perfil diz de ativo só quando as opções agem de verdade (economia e recarga ainda não agem).
+/// O estado diz o perfil quando as opções que agem de verdade batem com o preset; a memória não entra na conta.
 #[test]
-fn perfil_no_estado_e_honesto_com_o_que_ainda_nao_age() {
+fn perfil_no_estado_mostra_o_que_age_de_verdade() {
     let p = Pasta::nova();
     let mut n = pronto(&p.0);
     ui(&mut n, "profile-apply", Some(json!("Máximo"))).unwrap();
     assert_eq!(n.estado()["profile"], json!("Máximo"));
+    n.tomar_efeitos();
     ui(&mut n, "profile-apply", Some(json!("Noite"))).unwrap();
-    // Noite precisaria de impedir suspensão, economia e recarga por memória: nada disso age nesta versão.
+    assert_eq!(n.estado()["profile"], json!("Noite"));
+    n.tomar_efeitos();
+    // Um valor fora do preset (a caixa desmarcada na mão) e o perfil sai do estado.
+    ui(&mut n, "keep-awake", Some(json!(false))).unwrap();
     assert_eq!(n.estado()["profile"], Value::Null);
+    n.tomar_efeitos();
+    // As prévias da tela nunca prometem a recarga por memória.
+    let previa = serde_json::to_string(&n.estado()["performanceProfiles"]).unwrap();
+    assert!(!previa.contains("Recarga por memória"), "{previa}");
     assert_eq!(ui(&mut n, "profile-apply", Some(json!("Jogando"))).unwrap()["profile"], json!("Jogando"));
 }
 
@@ -334,6 +353,9 @@ fn relatorio_diz_o_que_aconteceu_com_frases_fixas() {
     n.ram_total(Some(17_000_000_000.0));
     n.site_bloqueado(1, "ana-lima.invalid");
     n.anotar("erro", "novidade", "algo que o relatório não conhece");
+    n.anotar("aviso", "bandeja", "Não foi possível criar o ícone da bandeja (sem espaço). A opção Fechar = esconder na bandeja voltou a ficar desligada.");
+    n.anotar("aviso", "windows", "Falha ao sincronizar início com o Windows: recusado");
+    n.anotar("info", "desempenho", "Modo econômico: a mudança vale ao reabrir o programa nesta versão.");
     let t = relatorio(&mut n);
     for x in [
         "Relatório de problema do PokeIdle Multi",
@@ -342,9 +364,12 @@ fn relatorio_diz_o_que_aconteceu_com_frases_fixas() {
         "Contas configuradas: 4 (4 ligadas)",
         "Estado das contas",
         "Conta 1: ",
-        "Últimos eventos do Registro de erros (3)",
+        "Últimos eventos do Registro de erros (6)",
         "[info] app: o app abriu",
         "2025-12-24T15:13:20.000-03:00 [aviso] sites: conta 2: site bloqueado",
+        "[aviso] bandeja: o Windows não criou o ícone da bandeja; a opção de esconder na bandeja voltou a ficar desligada",
+        "[aviso] windows: o início com o Windows não pôde ser conferido no registro do Windows",
+        "[info] desempenho: o modo econômico mudou; vale ao reabrir o programa",
         "[erro] outra parte: detalhe omitido",
         "Fim do relatório.",
     ] {

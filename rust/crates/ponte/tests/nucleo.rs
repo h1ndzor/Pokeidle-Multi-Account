@@ -155,6 +155,7 @@ fn automacao_ligada_no_arquivo_aparece_desligada_e_nao_se_perde() {
     std::fs::write(p.arquivo(), json!({
         "torreAuto": { "enabled": ligado }, "torreSwap": { "enabled": ligado }, "torreEscolha": ligado, "passeAuto": ligado, "autoHunt": ligado,
         "autoRecover": true, "alerts": true, "economy": true, "keepAwake": true, "trayMode": true, "startWithWindows": true, "hiddenEconomy": true,
+        "memory": { "enabled": true },
         "privateAlerts": true, "quietHours": { "enabled": true, "start": "22:00", "end": "07:00" }, "remote": { "channel": "ntfy", "secret": "enc:QUJD", "chat": "123" },
         "kick": { "enabled": true }, "twitch": { "enabled": true, "acceptedRisk": true, "channel": "canal" }, "estritoSites": false, "opcaoNova": { "a": 1 },
         "schedules": [{ "enabled": true, "ranges": [{ "days": [1], "start": "08:00", "end": "09:00" }] }, { "enabled": false, "ranges": [] }, { "enabled": false, "ranges": [] }, { "enabled": false, "ranges": [] }],
@@ -166,8 +167,12 @@ fn automacao_ligada_no_arquivo_aparece_desligada_e_nao_se_perde() {
             assert_eq!(a.pointer(campo), Some(&json!(false)), "{campo}");
         }
     }
-    for campo in ["/economy", "/keepAwake", "/trayMode", "/startWithWindows", "/hiddenEconomy", "/notify/kick", "/notify/sniper", "/remote/hasSecret", "/remote/types/kick", "/remote/types/torre-dia", "/kick/enabled", "/twitch/enabled", "/livesApp/enabled", "/memory/enabled", "/schedules/0/enabled", "/mobileAccess/available"] {
+    for campo in ["/notify/kick", "/notify/sniper", "/remote/hasSecret", "/remote/types/kick", "/remote/types/torre-dia", "/kick/enabled", "/twitch/enabled", "/livesApp/enabled", "/schedules/0/enabled", "/mobileAccess/available", "/memory/enabled"] {
         assert_eq!(e.pointer(campo), Some(&json!(false)), "{campo}");
+    }
+    // As opções do app já valem: o que está no arquivo aparece na tela.
+    for campo in ["/economy", "/keepAwake", "/trayMode", "/startWithWindows", "/hiddenEconomy"] {
+        assert_eq!(e.pointer(campo), Some(&json!(true)), "{campo}");
     }
     // Os avisos já existem: valem como estão no arquivo. O segredo de outro Windows não abre aqui, e a tela pede outro.
     for campo in ["/autoRecover", "/alerts", "/privateAlerts", "/quietHours/enabled", "/notify/shiny", "/accounts/0/alerts/windows", "/accounts/0/alerts/remote", "/remote/types/shiny"] {

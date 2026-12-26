@@ -183,17 +183,20 @@ fn linha_da_janela(limites: &Value) -> String {
 const NIVEIS: [&str; 3] = ["info", "aviso", "erro"];
 
 /// As partes do app que escrevem no registro.
-const ORIGENS: [&str; 11] = ["app", "avisos", "conta", "historico", "janela", "memoria", "preferencias", "processo", "resumo", "sites", "vigia"];
+const ORIGENS: [&str; 15] = ["app", "avisos", "bandeja", "conta", "desempenho", "energia", "historico", "janela", "memoria", "preferencias", "processo", "resumo", "sites", "vigia", "windows"];
 
 /// (origem, começo do evento depois do número da conta, frase que sai). O começo só escolhe a frase: o resto da linha, onde
 /// ficam motivos, nomes e caminhos, nunca é copiado.
-const FRASES: [(&str, &str, &str); 30] = [
+const FRASES: [(&str, &str, &str); 41] = [
     ("app", "Início do PokeIdle Multi", "o app abriu"),
     ("app", "Fim", "o app fechou"),
     ("avisos", "O link ou token", "o link dos avisos no celular não pôde ser cifrado ou aberto"),
     ("avisos", "Um aviso no celular não foi entregue", "um aviso no celular não foi entregue"),
     ("avisos", "O Windows não mostrou a notificação", "o Windows não mostrou uma notificação"),
+    ("bandeja", "Não foi possível criar o ícone da bandeja", "o Windows não criou o ícone da bandeja; a opção de esconder na bandeja voltou a ficar desligada"),
+    ("bandeja", "Não foi possível tirar o ícone da bandeja", "o ícone da bandeja não pôde ser tirado"),
     ("conta", "as proteções não ligaram", "as proteções não ligaram e o jogo não foi aberto"),
+    ("conta", "não foi possível recarregar", "a conta não pôde ser recarregada"),
     ("conta", "se a página pedir para fechar", "a proteção contra fechar a página não ligou"),
     ("conta", "voltou", "voltou a funcionar"),
     ("conta", "Servidor respondeu HTTP", "o servidor do jogo respondeu com erro"),
@@ -201,11 +204,16 @@ const FRASES: [(&str, &str, &str); 30] = [
     ("conta", "Página interrompida", "a página parou"),
     ("conta", "Página sem responder", "a página ficou sem responder"),
     ("conta", "Rede indisponível", "o Windows ficou sem rede"),
+    ("desempenho", "Modo econômico", "o modo econômico mudou; vale ao reabrir o programa"),
+    ("energia", "Não foi possível impedir a suspensão do Windows", "o Windows recusou impedir a suspensão; a opção voltou a ficar desligada"),
+    ("energia", "Não foi possível soltar o impedimento de suspensão", "o Windows recusou soltar o impedimento de suspensão; a opção voltou a ficar ligada"),
     ("historico", "O CSV não foi gravado", "o CSV não foi gravado"),
     ("janela", "O relatório flutuante não abriu", "o relatório flutuante não abriu"),
     ("janela", "O relatório de problema não foi copiado", "o relatório de problema não foi copiado"),
     ("janela", "Não foi possível mudar", "o Windows recusou uma mudança"),
     ("janela", "As proteções da tela", "as proteções de uma tela não ligaram"),
+    ("janela", "Não foi possível esconder a janela na bandeja", "a janela não se escondeu na bandeja; ela continua à vista"),
+    ("janela", "Não foi possível mostrar ou esconder uma conta", "o Windows recusou mostrar ou esconder uma conta"),
     ("memoria", "Não foi possível medir", "não foi possível medir CPU e memória"),
     ("preferencias", "Não foi possível salvar", "as preferências não foram salvas"),
     ("preferencias", "O preferences.json não pôde ser lido", "as preferências não puderam ser lidas"),
@@ -214,10 +222,13 @@ const FRASES: [(&str, &str, &str); 30] = [
     ("preferencias", "Preferências recriadas", "as preferências foram recriadas"),
     ("processo", "quadro dentro do jogo encerrado", "um quadro dentro do jogo foi encerrado"),
     ("processo", "Processo auxiliar encerrado", "um processo auxiliar foi encerrado"),
+    ("resumo", "O resumo no celular não saiu", "o resumo no celular não foi entregue"),
     ("resumo", "", "falha no resumo, no histórico ou nos raros"),
     ("sites", "site bloqueado", "site bloqueado"),
     ("vigia", "a leitura do jogo não ligou", "a leitura do jogo não ligou"),
     ("vigia", "", "mudou o que a leitura do jogo encontra"),
+    ("windows", "Falha ao sincronizar início com o Windows", "o início com o Windows não pôde ser conferido no registro do Windows"),
+    ("windows", "Falha ao restaurar início com o Windows", "o início com o Windows não pôde ser devolvido ao valor anterior no registro do Windows"),
 ];
 
 /// `2026-12-26T10:00:00.000-03:00`, exatamente como o registro escreve.

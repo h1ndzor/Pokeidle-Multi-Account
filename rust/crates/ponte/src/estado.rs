@@ -106,10 +106,6 @@ impl Nucleo {
     pub fn estado(&self) -> Value {
         let (c, agora) = (&self.config, self.mundo.agora());
         let versao = self.versao.as_str();
-        // O que cada opção faz de verdade agora, para os perfis não dizerem que algo está ligado.
-        let efetivo = json!({ "lightMode": c["lightMode"], "economy": false, "keepAwake": false, "memory": { "enabled": false }, "performanceProfile": c["performanceProfile"] });
-        let mut memoria = c["memory"].clone();
-        memoria["enabled"] = false.into();
         let mut silencio = c["quietHours"].clone();
         silencio["active"] = self.em_silencio("").into();
         // Sniper, Kick e Torre automática são de outras etapas: nada avisa por eles ainda.
@@ -125,22 +121,24 @@ impl Nucleo {
             "mobileAccess": { "available": false, "enabled": false }, "estritoSites": true, "setupOpen": self.assistente, "shortcuts": c["shortcuts"],
             // A agenda ainda não acorda nem dorme contas (etapa da bandeja): a tela vê tudo desligado, e o arquivo guarda.
             "shortcutWarning": "", "schedules": schedule::normalize(&Value::Null), "passwordLock": { "enabled": false, "minutes": 0 },
-            "performanceProfiles": performance_profiles::describe(&efetivo).unwrap_or_default(),
-            "profile": performance_profiles::active(&efetivo).ok().flatten().map_or(Value::Null, Value::String),
+            // Prévias e perfil ativo sem a recarga por memória: a opção não existe neste app, então nenhuma prévia
+            // promete ligá-la e o perfil vale quando o que age de verdade bate com o preset.
+            "performanceProfiles": performance_profiles::describe_sem_memoria(c).unwrap_or_default(),
+            "profile": performance_profiles::active_sem_memoria(c).ok().flatten().map_or(Value::Null, Value::String),
             "canUndoProfile": self.perfil_desfazer.is_some(),
             "focusColumn": c["focusColumn"], "accountMenu": self.menu, "activeAccount": self.selecionada.unwrap_or(self.ultima), "appearance": c["appearance"],
             "rail": c["rail"], "sectionRequest": self.pedido_secao.as_ref().map(|p| json!({ "section": p.secao, "serial": p.serie })),
             "about": { "appVersion": versao, "electron": "não usado", "chrome": versao_limpa(&self.motor), "node": "não usado" }, "appVersion": versao,
             "releaseNotes": novidades_na_tela(versao, &self.novidades), "twitch": TwitchFarm::novo().state().valor(), "livesApp": LivesRunner::novo().state(), "kick": self.kick(),
             "reportOpen": self.relatorio.is_some(), "miniReport": c["miniReport"], "order": self.ordem(), "viewMode": c["viewMode"], "accountCount": self.quantas(), "alerts": c["alerts"],
-            "autoRecover": c["autoRecover"], "economy": false, "trayMode": false, "startWithWindows": false, "startWithWindowsSupported": false,
-            "lightMode": c["lightMode"], "lightPinned": c["lightPinned"], "keepAwake": false, "sniper": self.extensao("sniper"), "hunt": self.extensao("hunt"),
+            "autoRecover": c["autoRecover"], "economy": c["economy"], "trayMode": c["trayMode"], "startWithWindows": c["startWithWindows"], "startWithWindowsSupported": self.mundo.inicio_windows_suportado(),
+            "lightMode": c["lightMode"], "lightPinned": c["lightPinned"], "keepAwake": c["keepAwake"], "sniper": self.extensao("sniper"), "hunt": self.extensao("hunt"),
             "ultra": { "total": 0, "on": 0, "saved": 0, "busy": false }, "passe": { "total": 0, "ready": 0, "busy": false },
-            "notify": avisos(&c["notify"]), "quietHours": silencio, "privateAlerts": c["privateAlerts"], "hiddenEconomy": false,
+            "notify": avisos(&c["notify"]), "quietHours": silencio, "privateAlerts": c["privateAlerts"], "hiddenEconomy": c["hiddenEconomy"],
             "objectives": objectives::view_of(&c["objectives"]["tasks"], &objectives::autos_of(&diarias.into()).into(), agora),
             "alertRules": c["alertRules"], "periodSummary": c["periodSummary"],
             "remote": { "channel": c["remote"]["channel"], "hasSecret": self.celular.tem_segredo(), "chat": c["remote"]["chat"], "types": avisos(&c["remote"]["types"]), "status": self.celular.situacao() },
-            "rareLines": self.guardados.linhas(), "memory": memoria,
+            "rareLines": self.guardados.linhas(), "memory": c["memory"],
             "game": { "lives": [], "livesKnown": false, "recent": self.recentes, "recentKick": [], "nextDaily": numero(monitor::monitor::next_daily(18.0, agora)) },
             "usage": self.uso, "update": { "phase": "disabled", "version": versao, "channel": "stable", "nextVersion": "", "percent": 0, "message": NAO_DISPONIVEL, "waiting": false },
             "url": c["url"], "selected": self.selecionada, "page": self.pagina, "addressOpen": self.pagina != "contas", "headerHidden": self.barra_oculta,

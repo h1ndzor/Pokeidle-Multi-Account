@@ -36,10 +36,11 @@ impl Preferencias {
         let lido = std::fs::read(p.caminho());
         let motivo = lido.as_ref().err().map(codigo);
         let abertura = start_read(lido.as_deref().map_err(|_| motivo.as_deref()));
-        let config = match &abertura.saved {
+        let mut config = match &abertura.saved {
             Some(salvo) => config::montar(&para_valor(salvo), agora),
             None => config::padrao(abertura.exists),
         };
+        config::desligar_recarga_por_memoria(&mut config);
         let aviso = (abertura.decisao.outcome == "suspended").then(|| {
             p.guarda.suspend(abertura.decisao.reason);
             let mut texto = match &motivo {
@@ -65,10 +66,17 @@ impl Preferencias {
         self.guarda.suspended()
     }
 
-    pub fn salvar(&mut self, config: &Value, sorteio: &str) -> Result<(), String> {
-        if !self.guarda.can_save() {
-            return Err("As preferências não puderam ser lidas na abertura; as gravações automáticas estão suspensas e nada foi gravado.".into());
+    /// Quem muda algo fora do arquivo (como o registro do Windows) confere aqui ANTES de mudar.
+    pub fn pode_salvar(&self) -> Result<(), String> {
+        if self.guarda.can_save() {
+            Ok(())
+        } else {
+            Err("As preferências não puderam ser lidas na abertura; as gravações automáticas estão suspensas e nada foi gravado.".into())
         }
+    }
+
+    pub fn salvar(&mut self, config: &Value, sorteio: &str) -> Result<(), String> {
+        self.pode_salvar()?;
         self.gravar(config, sorteio).map_err(|e| format!("Não foi possível salvar as preferências ({e})."))
     }
 
@@ -107,7 +115,8 @@ impl Preferencias {
         }
         let cru = std::fs::read(&caminho).map_err(|e| codigo(&e))?;
         let copia = self.copiar(&cru)?;
-        let novo = config::padrao(false);
+        let mut novo = config::padrao(false);
+        config::desligar_recarga_por_memoria(&mut novo);
         let r = match std::fs::read(&copia) {
             Ok(c) if c == cru => self.gravar(&novo, sorteio),
             _ => Err("a cópia não confere com o original".into()),

@@ -77,6 +77,28 @@ pub fn restore(c: &mut Value, snap: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// Como [`describe`], sem o rótulo da recarga por memória: no app em Rust essa opção não existe, e nenhuma prévia
+/// pode prometê-la. Err replica o TypeError do JS (sem `memory`).
+pub fn describe_sem_memoria(c: &Value) -> Result<Value, String> {
+    let mut lista = describe(c)?;
+    for perfil in lista.as_array_mut().into_iter().flatten() {
+        if let Some(mudancas) = perfil.get_mut("changes").and_then(Value::as_array_mut) {
+            mudancas.retain(|m| !m.as_str().is_some_and(|t| t.ends_with(LABELS[3])));
+        }
+    }
+    Ok(lista)
+}
+
+/// Como [`active`], ignorando a recarga por memória (opção que não existe no app em Rust): o perfil vale quando os
+/// três valores que agem batem com o preset. Err replica o TypeError do JS (sem `memory`).
+pub fn active_sem_memoria(c: &Value) -> Result<Option<String>, String> {
+    let atual = read_values(c)?;
+    let Some(id) = c.get("performanceProfile").and_then(Value::as_str) else { return Ok(None) };
+    let Some(preset) = preset_de(id) else { return Ok(None) };
+    let bate = atual.len() == 4 && atual.iter().take(3).zip(preset.iter().take(3)).all(|(v, p)| *v == Value::Bool(*p));
+    Ok(if bate { Some(id.to_string()) } else { None })
+}
+
 /// Aplica um perfil; devolve o retrato de antes para permitir desfazer. Err replica os erros do JS.
 pub fn apply(c: &mut Value, id: &Value) -> Result<Value, String> {
     if !valid(id) {

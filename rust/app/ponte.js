@@ -85,10 +85,9 @@
     'health-panel': ['Os avisos do Windows e do celular funcionam. Os do Rotom Sniper, da Kick, do Passe e da Torre automática ainda não estão disponíveis em Rust.',
       ['#notify-options [data-key=sniper] < label', '#notify-options [data-key=kick] < label', '#remote-types [data-key=sniper] < label', '#remote-types [data-key=kick] < label', '#remote-types [data-key=torre-dia] < label']],
     'appearance-panel': ['Os atalhos funcionam com o foco nas telas do app. O atalho global ainda não está disponível em Rust.', ['#shortcut-global < label']],
-    'performance': ['Funcionam o Modo leve e o uso de CPU e memória. O resto ainda não está disponível em Rust.',
-      ['#profile-list < .card', '#ultra-binding < .card', '#economy < label', '#hidden-economy < label', '#keep-awake < label', '#tray-mode < label',
-        '#start-with-windows < label', '#memory-enabled < .card', '#close-popups < .card']],
-    'log-panel': ['O relatório de problema ainda não está disponível em Rust. Os arquivos ficam na pasta desta versão: use "Abrir pasta".', ['#problem-report-copy < .card']],
+    'performance': ['Funcionam o uso de CPU e memória, os modos, os perfis e as opções do Windows. O Modo econômico só vale depois de fechar e abrir o programa. "Liberar memória recarregando a conta" ainda não existe em Rust: nenhuma conta é recarregada por causa da memória, e os perfis não mexem nela. ULTRA e popups ainda não estão disponíveis.',
+      ['#ultra-binding < .card', '#memory-enabled < .card', '#close-popups < .card']],
+    'log-panel': ['Funcionam a leitura do registro, limpar, abrir a pasta e copiar o relatório de problema.', []],
     'password-panel': [NAO + ' O modo estrito de sites está sempre ligado: só abrem o jogo e os logins.'],
     'activity-panel': ['A lista, o histórico, o CSV e os raros funcionam. Avisos do Rotom Sniper e da Kick ainda não estão disponíveis em Rust.', []],
     'dailies-panel': [NAO], 'twitch-panel': [NAO], 'lives-app-panel': [NAO], 'kick-panel': [NAO], 'lives-panel': [NAO], 'sniper-panel': [NAO],
@@ -120,6 +119,18 @@
     for (const regra of ['#menu-browser < label']) { const el = achar(regra); if (el) parar(el); else faltou.push(regra); }
     // Uma tela que mudou de nome não pode perder o aviso em silêncio.
     if (faltou.length) erros.push('aviso sem lugar: ' + faltou.join(', '));
+
+    // O cartão de memória descreve uma recarga que não existe neste app: aqui ele explica isso em vez de prometer.
+    const memoria = document.querySelector('#memory-enabled')?.closest('.card');
+    if (memoria) {
+      const textos = [
+        ['small', 'Em Rust esta opção ainda não existe: nenhuma conta é recarregada por causa da memória.'],
+        ['details p', 'A recarga por memória do app atual ainda não existe neste programa. Se uma conta ficar pesada, use o botão ↻ dela.']];
+      for (const [seletor, texto] of textos) {
+        const el = memoria.querySelector(seletor);
+        if (el) el.textContent = texto; else erros.push('memória sem ' + seletor);
+      }
+    }
 
     // O assistente desenha cada passo na hora: os perfis de desempenho ainda não existem.
     const corpo = document.getElementById('setup-body');

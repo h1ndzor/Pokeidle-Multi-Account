@@ -3,6 +3,7 @@
 //! diz o que a janela deve fazer. Não abre janela, página nem rede; quem faz isso é `rust/app`.
 pub mod area;
 pub mod avisador;
+pub mod bandeja;
 mod avisos;
 pub mod catalogo;
 pub mod celular;
@@ -25,3 +26,6 @@ pub mod relatorio;
 pub mod telas;
 pub mod uso;
 pub mod vaga;
+
+/// Funções puras de `src/autostart.js` (o Windows fica em `rust/app`).
+pub use util::autostart;

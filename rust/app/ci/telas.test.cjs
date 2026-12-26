@@ -127,6 +127,58 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   assert.deepEqual(semAviso, ['summary-panel', 'about-panel']);
   assert.deepEqual(clicaveis, []);
 
+  // Desempenho: as opções do Windows funcionam. Quando ele recusa uma, a caixa desmarca e a tela diz por quê.
+  await pedir('tela-trilho', 'open-section', 'settings'); await quieto(principal);
+  await principal.click('[data-panel="performance"]');
+  const parado = id => principal.evaluate(id => Boolean(document.getElementById(id).closest('[inert]')), id);
+  for (const id of ['tray-mode', 'keep-awake', 'economy', 'hidden-economy', 'start-with-windows']) assert.equal(await parado(id), false, id);
+  for (const id of ['memory-enabled', 'memory-limit', 'memory-hours']) assert.equal(await parado(id), true, id);
+  assert.equal(await principal.isChecked('#memory-enabled'), false);
+  assert.match(await texto(principal, '#performance [data-sem-rust]'), /"Liberar memória recarregando a conta" ainda não existe em Rust/);
+  assert.equal(await parado('profile-list'), false, 'os perfis ficam clicáveis');
+  // O cartão de memória explica que a recarga não existe aqui, em vez de descrever como ela seria.
+  const cartaoMemoria = await principal.evaluate(() => document.querySelector('#memory-enabled').closest('.card').textContent);
+  assert.match(cartaoMemoria, /nenhuma conta é recarregada por causa da memória/);
+  assert.doesNotMatch(cartaoMemoria, /Uma conta por vez, só quando ela está caçando/);
+  for (const [id, campo, motivo] of [['tray-mode', 'trayMode', /ícone da bandeja \(sem espaço\)/], ['keep-awake', 'keepAwake', /impedir a suspensão do Windows \(sem espaço\)/]]) {
+    const clicar = async () => { await principal.locator('#' + id).evaluate(e => e.click()); await quieto(principal); };
+    await mandar({ recusar: 'sem espaço' });
+    await clicar();
+    assert.equal(await principal.isChecked('#' + id), false, id + ': a caixa não pode ficar marcada');
+    assert.match(await texto(principal, '#message'), motivo);
+    assert.equal(salvo()[campo], false);
+    await mandar({ recusar: null });
+    await clicar();
+    assert.equal(await principal.isChecked('#' + id), true, id);
+    assert.deepEqual([await texto(principal, '#message'), salvo()[campo]], ['', true]);
+    await clicar();
+    assert.equal(salvo()[campo], false);
+  }
+  // Sem caminho de recusa: ligar e desligar grava o valor.
+  for (const [id, campo] of [['economy', 'economy'], ['hidden-economy', 'hiddenEconomy']]) {
+    await principal.locator('#' + id).evaluate(e => e.click()); await quieto(principal);
+    assert.equal(await principal.isChecked('#' + id), true, id);
+    assert.equal(salvo()[campo], true, campo);
+    await principal.locator('#' + id).evaluate(e => e.click()); await quieto(principal);
+    assert.equal(salvo()[campo], false, campo);
+  }
+  // No exemplo, o início com o Windows não tem suporte: a caixa fica desabilitada (no .exe instalado ela liga).
+  assert.equal(await principal.isDisabled('#start-with-windows'), true);
+  // Perfis: as prévias não prometem a recarga por memória e aplicar age de verdade (caixa do impedir suspensão incluída).
+  assert.doesNotMatch(await texto(principal, '#preview-Noite'), /Recarga por memória/);
+  await principal.click('#profile-list [data-profile=Noite] button'); await quieto(principal);
+  assert.deepEqual([salvo().lightMode, salvo().economy, salvo().keepAwake, salvo().memory.enabled], [true, true, true, false]);
+  // O nome Noite vale na tela; no arquivo não fica, porque o app atual recalcula o nome com a memória na conta e
+  // aqui ela está sempre desligada.
+  assert.equal(salvo().performanceProfile, null);
+  assert.match(await texto(principal, '#profile-current'), /Perfil ativo: Noite/);
+  assert.equal(await principal.isChecked('#keep-awake'), true);
+  assert.equal(await principal.isDisabled('#profile-undo'), false);
+  await principal.click('#profile-undo'); await quieto(principal);
+  assert.deepEqual([salvo().lightMode, salvo().economy, salvo().keepAwake, salvo().memory.enabled], [false, false, false, false]);
+  assert.match(await texto(principal, '#profile-current'), /Perfil ativo: Equilibrado/);
+  await foto(principal, '04-desempenho');
+
   // Avisos do Windows: opções, regras, silêncio e privacidade chegam ao arquivo; o teste espera a resposta do Windows.
   await pedir('tela-trilho', 'open-section', 'settings'); await principal.click('[data-panel="health-panel"]');
   assert.equal(await principal.locator('#notify-options input:enabled').count(), 0, 'com os avisos desligados, os tipos não mudam');

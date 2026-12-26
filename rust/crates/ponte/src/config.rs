@@ -60,6 +60,18 @@ pub fn padrao(existe: bool) -> Value {
     })
 }
 
+/// A recarga automática por memória ainda não existe no app em Rust, então a opção abre sempre desligada. `padrao` e
+/// `montar` mantêm a paridade com o app atual (conferida por fixture), em que ela vem ligada: as versões anteriores deste
+/// app gravavam esse `true` sem ninguém ter escolhido, e ele não pode ligar a recarga sozinho quando ela existir. Os
+/// limites do arquivo ficam.
+pub fn desligar_recarga_por_memoria(c: &mut Value) {
+    c["memory"]["enabled"] = false.into();
+    // O nome do perfil acompanha a mudança pelo critério da tela (só os valores que agem): neste app a recarga por
+    // memória não existe, e um "Equilibrado" ou "Noite" salvo não pode sumir só porque ela está desligada. O que vai
+    // para o arquivo continua como no app atual (`texto`/`perfil_ativo`), conferido por fixture.
+    c["performanceProfile"] = performance_profiles::active_sem_memoria(c).ok().flatten().map_or(Value::Null, Value::String);
+}
+
 /// Lista com exatamente quatro itens; qualquer outra coisa não entra.
 fn quatro(v: &Value) -> Option<&Vec<Value>> {
     v.as_array().filter(|a| a.len() == 4)

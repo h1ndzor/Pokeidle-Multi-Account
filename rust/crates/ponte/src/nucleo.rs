@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use updates::release_notes::{self, Linha};
-use util::{appearance, performance_profiles, ui_layout};
+use util::{appearance, hidden_economy, performance_profiles, ui_layout};
 
 pub const CONTAS: usize = 4;
 
@@ -86,6 +86,10 @@ pub enum Efeito {
     Responder { espera: u64, resposta: Result<Value, String> },
     /// Abrir a janela de salvar e chamar [`Nucleo::exportar`]. A tela só recebe a resposta depois disso.
     EscolherArquivo(Dialogo),
+    /// Impedir a suspensão do sistema (`powerSaveBlocker` de `prevent-app-suspension` no app atual).
+    ManterAcordado(bool),
+    /// Criar ou tirar o ícone da bandeja (`trayControl.sync` no app atual).
+    Bandeja(bool),
 }
 
 /// Relógio e sorteio, para os testes poderem fixá-los.
@@ -108,6 +112,14 @@ pub trait Mundo: Send {
     }
     fn decifrar(&self, _cifrado: &[u8]) -> Option<String> {
         None
+    }
+    /// O início com o Windows existe neste programa? (Só no app instalado, não na conferência automática.)
+    fn inicio_windows_suportado(&self) -> bool {
+        false
+    }
+    /// Registra ou tira o programa do início do Windows. O app real usa o registro do usuário; os testes guardam o pedido.
+    fn definir_inicio_com_windows(&self, _ligado: bool) -> Result<(), String> {
+        Err("início com o Windows indisponível".into())
     }
 }
 
@@ -202,6 +214,24 @@ pub struct Nucleo {
     pub(crate) novidades: Vec<Linha>,
     /// RAM total que o Windows informou, em bytes.
     ram_total: Option<f64>,
+    /// O que o Windows recusou desde o último pedido de uma tela, no texto que a pessoa vai ler.
+    recusa_do_windows: Option<String>,
+}
+
+/// Retrato do que um perfil muda neste app: só o que age de verdade (modo leve, economia, impedir suspensão e o
+/// nome do perfil). A recarga por memória não entra: ela não existe em Rust.
+fn retrato_de_perfis(c: &Value) -> Value {
+    json!({
+        "lightMode": c["lightMode"].clone(), "economy": c["economy"].clone(), "keepAwake": c["keepAwake"].clone(),
+        "performanceProfile": c["performanceProfile"].clone(),
+    })
+}
+
+/// Devolve ao config o retrato de `retrato_de_perfis`.
+fn restaurar_perfis(c: &mut Value, retrato: &Value) {
+    for campo in ["lightMode", "economy", "keepAwake", "performanceProfile"] {
+        c[campo] = retrato[campo].clone();
+    }
 }
 
 /// Seção pedida → página (`src/pages.js`).
@@ -273,6 +303,7 @@ impl Nucleo {
             versao: versao.into(),
             novidades: Vec::new(),
             ram_total: None,
+            recusa_do_windows: None,
         };
         n.anotar("info", "app", &format!("Início do PokeIdle Multi em Rust {versao}"));
         if let Some(aviso) = aberta.aviso {
@@ -284,12 +315,40 @@ impl Nucleo {
             n.contas[i].aberta = ligada;
             n.contas[i].situacao = if ligada { CARREGANDO } else { "Desativada" }.into();
         }
+        n.sincronizar_inicio_com_windows();
+        if sim(&n.config["keepAwake"]) {
+            n.pedir(Efeito::ManterAcordado(true));
+        }
+        if sim(&n.config["trayMode"]) {
+            n.pedir(Efeito::Bandeja(true));
+        }
         // Diferente do app atual, só dispensar marca a versão como vista: quem abre pela primeira vez, ou vem de uma versão
         // sem novidades, também as vê, e uma versão sem texto não é marcada.
         if n.config["seenVersion"] != versao {
             n.novidades = release_notes::linhas_para(&updates::js::Js::Str(novidades.into()), &updates::js::Js::Str(versao.into()));
         }
         n
+    }
+
+    /// `autostart.apply(config.startWithWindows)` na abertura. Falha vai para o registro, sem impedir o app.
+    fn sincronizar_inicio_com_windows(&mut self) {
+        // Preferências ilegíveis (arquivo que não leu ou não é JSON) não são decisão da pessoa: não tocar no registro.
+        if self.preferencias.suspensas() {
+            return;
+        }
+        if !self.mundo.inicio_windows_suportado() {
+            return;
+        }
+        let ligado = sim(&self.config["startWithWindows"]);
+        if let Err(e) = self.mundo.definir_inicio_com_windows(ligado) {
+            self.anotar("aviso", "windows", &format!("Falha ao sincronizar início com o Windows: {e}"));
+        }
+    }
+
+    fn tentar_restaurar_inicio(&mut self, anterior: bool) {
+        if let Err(e) = self.mundo.definir_inicio_com_windows(anterior) {
+            self.anotar("aviso", "windows", &format!("Falha ao restaurar início com o Windows: {e}"));
+        }
     }
 
     /// A RAM total que o Windows informou, em bytes, para o relatório de problema.
@@ -388,6 +447,8 @@ impl Nucleo {
         match self.preferencias.recriar(&sorteio) {
             Ok(config) => {
                 self.config = config;
+                // Agora sim há uma decisão válida (os padrões): o início com o Windows volta a ser sincronizado.
+                self.sincronizar_inicio_com_windows();
                 self.mudou_o_destino();
                 self.anotar("info", "preferencias", "Preferências recriadas com os valores padrão; gravações liberadas.");
                 self.pedir(Efeito::Organizar);
@@ -653,7 +714,7 @@ impl Nucleo {
                 self.uso = self.medidor.medir(&p, nucleos, mono, self.mundo.agora());
                 for (i, c) in self.contas.iter_mut().enumerate().filter(|(_, c)| c.aberta) {
                     c.memoria = self.uso["accounts"][i]["memory"].as_f64().map(f64::round);
-                    if c.memoria_base.is_none() && c.aberta_em.is_some_and(|t| mono - t >= BASE_DE_MEMORIA_MS) {
+                    if c.memoria.is_some() && c.memoria_base.is_none() && c.aberta_em.is_some_and(|t| mono - t >= BASE_DE_MEMORIA_MS) {
                         c.memoria_base = c.memoria;
                     }
                 }
@@ -670,6 +731,52 @@ impl Nucleo {
         self.pedir(if self.pagina == "contas" { Efeito::PublicarMedida } else { Efeito::Publicar });
     }
 
+    /// Falha de qualquer recarga pedida ao app (pela pessoa ou pela saúde da página).
+    pub fn recarga_falhou(&mut self, i: usize, motivo: &str) {
+        self.contas[i].aviso.clear();
+        self.contas[i].situacao = "Falha ao recarregar.".into();
+        self.anotar("aviso", "conta", &format!("Conta {:02}: não foi possível recarregar ({motivo})", i + 1));
+        self.pedir(Efeito::Publicar);
+    }
+
+    /// Resultado de [`Efeito::ManterAcordado`] no Windows: falha vira registro e a opção volta ao que é verdade.
+    pub fn manter_acordado_resultado(&mut self, ligado: bool, r: Result<(), String>) {
+        let Err(e) = r else { return };
+        let alvo = !ligado;
+        let texto = if ligado {
+            format!("Não foi possível impedir a suspensão do Windows ({e}). A opção voltou a ficar desligada.")
+        } else {
+            format!("Não foi possível soltar o impedimento de suspensão do Windows ({e}). A opção voltou a ficar ligada.")
+        };
+        self.anotar("aviso", "energia", &texto);
+        self.recusa_do_windows = Some(texto);
+        if sim(&self.config["keepAwake"]) != alvo {
+            self.mudar_mesmo_sem_gravar(|c| c["keepAwake"] = alvo.into());
+            self.pedir(Efeito::Publicar);
+        }
+    }
+
+    /// Resultado de [`Efeito::Bandeja`] no Windows: sem ícone, "Fechar = esconder na bandeja" volta a ficar desligada.
+    pub fn bandeja_resultado(&mut self, ligada: bool, r: Result<(), String>) {
+        let Err(e) = r else { return };
+        if !ligada {
+            self.anotar("aviso", "bandeja", &format!("Não foi possível tirar o ícone da bandeja ({e})"));
+            return;
+        }
+        let texto = format!("Não foi possível criar o ícone da bandeja ({e}). A opção Fechar = esconder na bandeja voltou a ficar desligada.");
+        self.anotar("aviso", "bandeja", &texto);
+        self.recusa_do_windows = Some(texto);
+        if sim(&self.config["trayMode"]) {
+            self.mudar_mesmo_sem_gravar(|c| c["trayMode"] = false.into());
+            self.pedir(Efeito::Publicar);
+        }
+    }
+
+    /// O Windows não deixou esconder a janela na bandeja: ela continua à vista, e a visibilidade não muda.
+    pub fn janela_nao_escondeu(&mut self, motivo: &str) {
+        self.anotar("aviso", "janela", &format!("Não foi possível esconder a janela na bandeja ({motivo}); ela continua à vista."));
+    }
+
     fn gravar_guardados(&mut self) {
         let sorteio = self.mundo.sorteio(6);
         let r = self.guardados.descarregar(&sorteio);
@@ -680,9 +787,21 @@ impl Nucleo {
         self.gravacao_falhou = r.is_err();
     }
 
-    /// Minimizada, a janela não conta como tempo assistido no histórico.
-    pub fn janela_visivel(&mut self, visivel: bool) {
+    /// Janela à vista (visível e não minimizada). Escondida ou minimizada, não conta como tempo assistido.
+    /// Devolve se mudou, para quem precisa refazer o desenho (o modo econômico visual depende disto).
+    pub fn janela_visivel(&mut self, visivel: bool) -> bool {
+        let mudou = self.visivel != visivel;
         self.visivel = visivel;
+        // `updateMetrics`: escondida (e sem o relatório aberto), a tela não guarda números velhos no rodapé.
+        if mudou && !visivel && self.relatorio.is_none() {
+            self.esquecer_medida();
+        }
+        mudou
+    }
+
+    /// `hiddenEconomy.shouldHide(config.hiddenEconomy, win)`: a janela escondida ou minimizada conta como fora de foco.
+    pub fn jogos_escondidos(&self) -> bool {
+        hidden_economy::should_hide(&self.config["hiddenEconomy"], self.visivel, false)
     }
 
     fn consultar_todas(&mut self) {
@@ -901,6 +1020,7 @@ impl Nucleo {
 
     /// Atende um pedido. `valor` é None quando a tela não mandou nada (`undefined`).
     pub fn comando(&mut self, tela: Tela, nome: &str, valor: Option<&Value>) -> Result<Value, String> {
+        self.recusa_do_windows = None;
         if catalogo::falta(nome) {
             return invalido(NAO_DISPONIVEL);
         }
@@ -925,6 +1045,18 @@ impl Nucleo {
             Tela::Relatorio => self.do_relatorio(nome, valor),
             Tela::Rodape | Tela::VoltarAoGrid => invalido(INVALIDO),
         }
+    }
+
+    /// A resposta que a tela recebe, depois de a janela aplicar os efeitos do pedido `r`. O Windows pode ter recusado
+    /// uma opção no caminho: a tela recebe o motivo (e pede o estado de novo) ou o estado de agora, nunca o de antes.
+    pub fn resposta_depois_dos_efeitos(&mut self, r: Result<Value, String>) -> Result<Value, String> {
+        let v = r?;
+        if let Some(recusa) = self.recusa_do_windows.take() {
+            return Err(recusa);
+        }
+        // Só a resposta que é o estado inteiro envelhece; as outras (registro, histórico) passam como estão.
+        let estado = v["accounts"].is_array() && v["viewMode"].is_string();
+        Ok(if estado { self.estado() } else { v })
     }
 
     fn mudou_a_tela(&mut self) {
@@ -1273,6 +1405,9 @@ impl Nucleo {
                 self.de_avisos(nome, valor)?;
             }
             "remote-options" | "remote-test" | "remote-discover" => self.do_celular(nome, valor)?,
+            "keep-awake" | "tray-mode" | "start-with-windows" | "economy" | "hidden-economy" => {
+                self.opcoes_do_app(nome, valor)?;
+            }
             "focus" | "refresh" | "mute" | "zoom" => {
                 let Some(i) = conta(&v["id"]) else { return invalido("Conta inválida") };
                 if !self.contas[i].aberta {
@@ -1284,7 +1419,8 @@ impl Nucleo {
                 if !permitido("ui") {
                     return invalido("Perfil inválido");
                 }
-                let antes = performance_profiles::snapshot(&self.config)?;
+                let (acordado_antes, economia_antes) = (sim(&self.config["keepAwake"]), sim(&self.config["economy"]));
+                let retrato = retrato_de_perfis(&self.config);
                 let mut novo = self.config.clone();
                 if nome == "profile-apply" {
                     performance_profiles::apply(&mut novo, v)?;
@@ -1292,11 +1428,22 @@ impl Nucleo {
                     let Some(retrato) = &self.perfil_desfazer else {
                         return invalido("Nenhum perfil para desfazer");
                     };
-                    performance_profiles::restore(&mut novo, retrato)?;
+                    restaurar_perfis(&mut novo, retrato);
                 }
+                // A recarga por memória não existe no app em Rust: nem o perfil liga, nem o desfazer traz.
+                novo["memory"]["enabled"] = self.config["memory"]["enabled"].clone();
                 self.mudar(|c| *c = novo)?;
-                self.perfil_desfazer = if nome == "profile-apply" { Some(antes) } else { None };
-                // `layout()` no original: o modo leve pode mudar de mãos com os valores novos.
+                self.perfil_desfazer = if nome == "profile-apply" { Some(retrato) } else { None };
+                // O que mudou age de verdade: impedir a suspensão na hora (`applyKeepAwake` do app atual) e o modo
+                // econômico vale ao reabrir o programa. `layout()` no original: o modo leve se reorganiza com os
+                // valores novos.
+                let acordado = sim(&self.config["keepAwake"]);
+                if acordado != acordado_antes {
+                    self.pedir(Efeito::ManterAcordado(acordado));
+                }
+                if sim(&self.config["economy"]) != economia_antes {
+                    self.anotar("info", "desempenho", "Modo econômico: a mudança vale ao reabrir o programa nesta versão.");
+                }
                 self.mudou_a_tela();
             }
             "schedule-save" => {
@@ -1337,6 +1484,70 @@ impl Nucleo {
         }
         self.pedir(Efeito::Publicar);
         Ok(self.estado())
+    }
+
+    /// Os cinco pedidos de opções do app. Cada um confere do mesmo jeito que o `src/main.js`.
+    fn opcoes_do_app(&mut self, nome: &str, valor: Option<&Value>) -> Result<(), String> {
+        let v = valor.unwrap_or(&Value::Null);
+        match nome {
+            "start-with-windows" => {
+                if !v.is_boolean() {
+                    return invalido("Valor inválido");
+                }
+                if !self.mundo.inicio_windows_suportado() {
+                    return invalido("Disponível só no app instalado no Windows");
+                }
+                // Com as preferências ilegíveis, o valor em memória é o padrão, e não o que está no registro: qualquer
+                // mudança, mesmo desfeita em seguida, apagaria um início que a pessoa tinha ligado.
+                self.preferencias.pode_salvar()?;
+                let (anterior, novo) = (sim(&self.config["startWithWindows"]), sim(v));
+                if let Err(e) = self.mundo.definir_inicio_com_windows(novo) {
+                    self.tentar_restaurar_inicio(anterior);
+                    return Err(e);
+                }
+                if let Err(e) = self.mudar(|c| c["startWithWindows"] = novo.into()) {
+                    self.tentar_restaurar_inicio(anterior);
+                    return Err(e);
+                }
+            }
+            "hidden-economy" => {
+                if !command_guard::allowed("ui", &Value::String(nome.into()), valor, false) {
+                    return invalido("Valor inválido.");
+                }
+                let novo = sim(v);
+                self.mudar(|c| c["hiddenEconomy"] = novo.into())?;
+                self.mudou_a_tela();
+            }
+            "keep-awake" => {
+                if !v.is_boolean() {
+                    return invalido("Valor inválido");
+                }
+                let novo = sim(v);
+                self.mudar(|c| c["keepAwake"] = novo.into())?;
+                self.pedir(Efeito::ManterAcordado(novo));
+            }
+            "tray-mode" => {
+                if !v.is_boolean() {
+                    return invalido("Valor inválido");
+                }
+                let novo = sim(v);
+                self.mudar(|c| c["trayMode"] = novo.into())?;
+                self.pedir(Efeito::Bandeja(novo));
+            }
+            "economy" => {
+                if !v.is_boolean() {
+                    return invalido("Valor inválido");
+                }
+                let (anterior, novo) = (sim(&self.config["economy"]), sim(v));
+                self.mudar(|c| c["economy"] = novo.into())?;
+                if anterior != novo {
+                    self.anotar("info", "desempenho", "Modo econômico: a mudança vale ao reabrir o programa nesta versão.");
+                }
+                self.mudou_a_tela();
+            }
+            _ => return invalido(INVALIDO),
+        }
+        Ok(())
     }
 
     fn na_conta(&mut self, nome: &str, i: usize, v: &Value) -> Result<(), String> {
@@ -1488,8 +1699,7 @@ impl Nucleo {
             "memory": { "total": self.ram_total },
             "accountCount": self.quantas(),
             "accounts": contas,
-            // O que cada opção faz de verdade agora, como no estado: economia e recarga ainda não agem.
-            "performance": { "light": sim(&self.config["lightMode"]), "economy": false, "view": self.config["viewMode"] },
+            "performance": { "light": sim(&self.config["lightMode"]), "economy": sim(&self.config["economy"]), "view": self.config["viewMode"] },
             "window": {
                 "width": if largura > 0.0 { numero(largura) } else { Value::Null },
                 "height": if altura > 0.0 { numero(altura) } else { Value::Null },

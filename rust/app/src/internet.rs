@@ -37,7 +37,10 @@ impl Internet {
     Internet { falso, ..Internet::default() }
   }
 
-  /// Manda e chama `pronto` uma vez, em outra thread, em no máximo 10 s.
+  /// Manda e chama `pronto` uma vez, em outra thread. Os 10 s (`TIMEOUT_MS`) são o prazo em que o app desiste e
+  /// responde a desistência à tela; eles NÃO garantem a resposta. O envio pode continuar rodando e a resposta do
+  /// serviço pode chegar depois do prazo (e até após a tela ter desistido), por isso nada aqui promete resposta em
+  /// 10 s — só a desistência nesse prazo.
   pub fn enviar(&self, d: Despacho, pronto: impl FnOnce(RespostaLeitura) + Send + 'static) {
     let falso = self.falso;
     self.envios.enviar(d.ficha, PRAZO, move |linha| pedir(&d.pedido, falso, linha), pronto);
