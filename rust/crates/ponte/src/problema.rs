@@ -1,17 +1,16 @@
 //! Relatório de problema (`src/problem-report.js`): um texto em português, sem dados pessoais, para quem testa pedir ajuda.
-//! Só regra: tudo entra por parâmetro e o texto sai pronto para a área de transferência. De cada conta entram só o número e
-//! o estado. O filtro do registro (`sanitize`) esconde e-mail, token, senha, cookie e a pasta do usuário do Windows, que
-//! aqui vira `%USERPROFILE%`; os nomes escolhidos e os nicks da lista `private` viram `<conta>`. Nunca lança: dado faltando,
-//! de outro tipo ou hostil vale como "desconhecido".
+//! Só regra: tudo entra por parâmetro e o texto sai pronto para a área de transferência.
+//!
+//! **Lista de permissão.** Só saem números, datas e frases escritas neste arquivo. Nenhum texto que entra é copiado: ele só
+//! escolhe uma frase daqui, ou vale "desconhecido". O app atual copia as linhas do registro e apaga delas o que reconhece;
+//! isso deixa passar o que não reconhece (nome avulso, pasta de outro disco, endereço), e por isso aqui é diferente.
 use crate::js::sim;
-use registro::app_log::{local_stamp, sanitize_ate};
+use registro::app_log::local_stamp;
 use regras::pulse;
 use serde_json::Value;
 
 pub const MAX_EVENTOS: usize = 50; // Últimos eventos do registro que vão no relatório.
-const LIMITE_DE_LINHA: usize = 2200; // Cada linha chega de uma vez; o filtro só corta acima disto.
 const DESCONHECIDO: &str = "desconhecido";
-const PERFIL: &str = "%USERPROFILE%";
 const TITULO: &str = "Relatório de problema do PokeIdle Multi";
 
 const PULSOS: [(&str, &str); 6] = [
@@ -41,27 +40,25 @@ fn texto(v: &Value) -> String {
     v.as_str().map(str::trim).unwrap_or_default().to_string()
 }
 
-/// `^\d+(\.\d+){2,3}(?:[-+][a-zA-Z0-9.-]+)?$`, o formato de versão que Ajustes → Sobre aceita.
+fn so_numeros(v: &str) -> bool {
+    !v.is_empty() && v.len() <= 10 && v.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Números separados por ponto (`10.0.26100`).
+fn e_numerica(v: &str, partes: std::ops::RangeInclusive<usize>) -> bool {
+    partes.contains(&v.split('.').count()) && v.split('.').all(so_numeros)
+}
+
+/// `1.2.3`, com ou sem `-beta.4`. Outro sufixo é texto livre, e não entra.
 fn e_versao(v: &str) -> bool {
-    let (base, resto) = match v.find(|c: char| c == '-' || c == '+') {
-        Some(i) => (&v[..i], Some(&v[i + 1..])),
-        None => (v, None),
-    };
-    let partes: Vec<&str> = base.split('.').collect();
-    let numeros = (3..=4).contains(&partes.len()) && partes.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
-    let sufixo = resto.map_or(true, |r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-'));
-    numeros && sufixo
+    let (base, sufixo) = v.split_once('-').map_or((v, None), |(b, s)| (b, Some(s)));
+    let conhecido = |s: &str| s.split_once('.').is_some_and(|(nome, n)| ["alpha", "beta", "rc"].contains(&nome) && so_numeros(n));
+    e_numerica(base, 3..=4) && sufixo.is_none_or(conhecido)
 }
 
-/// `^[0-9A-Za-z._-]{1,40}$`: versão do Windows.
-fn e_versao_do_windows(v: &str) -> bool {
-    !v.is_empty() && v.len() <= 40 && v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-}
-
-/// Texto curto que bate com um formato; qualquer outra coisa vale "desconhecido".
-fn limpar(v: &Value, limite: usize, vale: impl Fn(&str) -> bool) -> String {
-    let bruto = texto(v);
-    if bruto.chars().count() <= limite && vale(&bruto) { bruto } else { DESCONHECIDO.into() }
+fn versao(v: &Value) -> String {
+    let v = texto(v);
+    if e_versao(&v) { v } else { DESCONHECIDO.into() }
 }
 
 fn inteiro_positivo(v: &Value) -> Option<i64> {
@@ -85,14 +82,14 @@ fn linha_do_sistema(os: &Value) -> String {
         return format!("Sistema operacional: {DESCONHECIDO}");
     };
     let versao = texto(&os["release"]);
-    format!("Sistema operacional: {nome}{}", if e_versao_do_windows(&versao) { format!(" {versao}") } else { String::new() })
+    format!("Sistema operacional: {nome}{}", if e_numerica(&versao, 1..=4) { format!(" {versao}") } else { String::new() })
 }
 
 fn ambiente(app: &Value, os: &Value, memoria: &Value) -> Vec<String> {
     let arquitetura = texto(&os["arch"]);
     vec![
-        format!("Versão do app: {}", limpar(&app["version"], 48, e_versao)),
-        format!("Electron: {}", limpar(&app["electron"], 48, e_versao)),
+        format!("Versão do app: {}", versao(&app["version"])),
+        format!("Electron: {}", versao(&app["electron"])),
         linha_do_sistema(os),
         format!("Arquitetura: {}", if ARQUITETURAS.contains(&arquitetura.as_str()) { arquitetura } else { DESCONHECIDO.into() }),
         format!("RAM total: {}", memoria_gb(&memoria["total"])),
@@ -181,141 +178,104 @@ fn linha_da_janela(limites: &Value) -> String {
     format!("Janela: {medida}{}", if sim(&limites["maximized"]) { " (maximizada)" } else { "" })
 }
 
-// ---- o que sai das linhas do registro ----
+// ---- eventos do registro ----
 
-/// Nome padrão ("Conta 2": não diz nada de pessoal) não entra na lista do que apagar.
-fn nome_padrao(palavra: &str) -> bool {
-    let baixa = palavra.to_lowercase();
-    let Some(resto) = baixa.strip_prefix("conta") else { return false };
-    let r = resto.trim_start();
-    !r.is_empty() && r.len() <= 2 && r.bytes().all(|b| b.is_ascii_digit())
+const NIVEIS: [&str; 3] = ["info", "aviso", "erro"];
+
+/// As partes do app que escrevem no registro.
+const ORIGENS: [&str; 11] = ["app", "avisos", "conta", "historico", "janela", "memoria", "preferencias", "processo", "resumo", "sites", "vigia"];
+
+/// (origem, começo do evento depois do número da conta, frase que sai). O começo só escolhe a frase: o resto da linha, onde
+/// ficam motivos, nomes e caminhos, nunca é copiado.
+const FRASES: [(&str, &str, &str); 30] = [
+    ("app", "Início do PokeIdle Multi", "o app abriu"),
+    ("app", "Fim", "o app fechou"),
+    ("avisos", "O link ou token", "o link dos avisos no celular não pôde ser cifrado ou aberto"),
+    ("avisos", "Um aviso no celular não foi entregue", "um aviso no celular não foi entregue"),
+    ("avisos", "O Windows não mostrou a notificação", "o Windows não mostrou uma notificação"),
+    ("conta", "as proteções não ligaram", "as proteções não ligaram e o jogo não foi aberto"),
+    ("conta", "se a página pedir para fechar", "a proteção contra fechar a página não ligou"),
+    ("conta", "voltou", "voltou a funcionar"),
+    ("conta", "Servidor respondeu HTTP", "o servidor do jogo respondeu com erro"),
+    ("conta", "A página não abriu", "a página não abriu"),
+    ("conta", "Página interrompida", "a página parou"),
+    ("conta", "Página sem responder", "a página ficou sem responder"),
+    ("conta", "Rede indisponível", "o Windows ficou sem rede"),
+    ("historico", "O CSV não foi gravado", "o CSV não foi gravado"),
+    ("janela", "O relatório flutuante não abriu", "o relatório flutuante não abriu"),
+    ("janela", "O relatório de problema não foi copiado", "o relatório de problema não foi copiado"),
+    ("janela", "Não foi possível mudar", "o Windows recusou uma mudança"),
+    ("janela", "As proteções da tela", "as proteções de uma tela não ligaram"),
+    ("memoria", "Não foi possível medir", "não foi possível medir CPU e memória"),
+    ("preferencias", "Não foi possível salvar", "as preferências não foram salvas"),
+    ("preferencias", "O preferences.json não pôde ser lido", "as preferências não puderam ser lidas"),
+    ("preferencias", "As preferências não puderam ser lidas", "as preferências não puderam ser lidas"),
+    ("preferencias", "Não foi possível recriar", "as preferências não foram recriadas"),
+    ("preferencias", "Preferências recriadas", "as preferências foram recriadas"),
+    ("processo", "quadro dentro do jogo encerrado", "um quadro dentro do jogo foi encerrado"),
+    ("processo", "Processo auxiliar encerrado", "um processo auxiliar foi encerrado"),
+    ("resumo", "", "falha no resumo, no histórico ou nos raros"),
+    ("sites", "site bloqueado", "site bloqueado"),
+    ("vigia", "a leitura do jogo não ligou", "a leitura do jogo não ligou"),
+    ("vigia", "", "mudou o que a leitura do jogo encontra"),
+];
+
+/// `2026-12-26T10:00:00.000-03:00`, exatamente como o registro escreve.
+fn e_carimbo(v: &str) -> bool {
+    const MOLDE: &[u8] = b"0000-00-00T00:00:00.000+00:00";
+    v.len() == MOLDE.len()
+        && v.bytes().zip(MOLDE).all(|(b, m)| match m {
+            b'0' => b.is_ascii_digit(),
+            b'+' => b == b'+' || b == b'-',
+            _ => b == *m,
+        })
 }
 
-/// O que apagar das linhas do registro: nomes escolhidos e nicks, sem repetição, do maior para o menor.
-fn palavras_privadas(lista: &Value) -> Vec<String> {
-    let mut v: Vec<String> = lista.as_array().map(|a| a.iter().filter_map(Value::as_str).map(|s| s.trim().to_string()).collect()).unwrap_or_default();
-    v.retain(|p| p.chars().count() >= 2 && !nome_padrao(p));
-    v.sort();
-    v.dedup();
-    v.sort_by_key(|p| std::cmp::Reverse(p.chars().count()));
-    v
-}
-
-/// Letra, número ou sublinha: o vizinho que impede um casamento no meio de uma palavra.
-fn continua(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
-}
-
-/// Apaga as palavras privadas da linha, só palavra inteira e sem ligar para maiúsculas. Viram `<conta>`.
-fn esconder_palavras(linha: &str, palavras: &[String]) -> String {
-    if palavras.is_empty() {
-        return linha.into();
-    }
-    let baixas: Vec<Vec<char>> = palavras.iter().map(|p| p.to_lowercase().chars().collect()).collect();
-    let linha_baixa: Vec<char> = linha.to_lowercase().chars().collect();
-    let original: Vec<char> = linha.chars().collect();
-    let mut saida = String::with_capacity(linha.len());
-    let mut i = 0;
-    while i < linha_baixa.len() {
-        let mut casou = None;
-        if i == 0 || !continua(linha_baixa[i - 1]) {
-            for (n, palavra) in baixas.iter().enumerate() {
-                let fim = i + palavra.len();
-                if fim <= linha_baixa.len() && linha_baixa[i..fim] == palavra[..] && (fim == linha_baixa.len() || !continua(linha_baixa[fim])) {
-                    casou = Some(n);
-                    break;
-                }
-            }
-        }
-        match casou {
-            Some(n) => {
-                saida.push_str("<conta>");
-                i += baixas[n].len();
-            }
-            None => {
-                saida.push(original[i]);
-                i += 1;
-            }
-        }
-    }
-    saida
-}
-
-/// Uma pasta parece pasta quando começa por unidade, duas barras ou barra e termina com um nome, sem barra sobrando.
-fn parece_pasta(p: &str) -> bool {
-    if p.is_empty() || p.ends_with('/') || p.ends_with('\\') { return false; }
-    let b = p.as_bytes();
-    let unidade = b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':';
-    let dupla = b.len() >= 2 && b[0] == b'\\' && b[1] == b'\\';
-    let barra = b[0] == b'/' || b[0] == b'\\';
-    (unidade || dupla || barra) && !p.chars().any(|c| matches!(c, '<' | '>' | '"' | '|' | '?' | '*'))
-}
-
-/// Troca `agulha` (sem ligar para maiúsculas) por `substituto`; não corta o começo de outro nome parecido.
-fn trocar_insensivel(linha: &str, agulha: &str, substituto: &str) -> String {
-    if !parece_pasta(agulha) {
-        return linha.into();
-    }
-    let alvo: Vec<char> = agulha.to_lowercase().chars().collect();
-    let linha_baixa: Vec<char> = linha.to_lowercase().chars().collect();
-    let original: Vec<char> = linha.chars().collect();
-    let mut saida = String::with_capacity(linha.len());
-    let mut i = 0;
-    while i < linha_baixa.len() {
-        let fim = i + alvo.len();
-        if linha_baixa[i..].starts_with(&alvo) && (fim >= linha_baixa.len() || linha_baixa[fim] == '/' || linha_baixa[fim] == '\\') {
-            saida.push_str(substituto);
-            i = fim;
-        } else {
-            saida.push(original[i]);
-            i += 1;
+/// "Conta 02: x" → (2, "x"). Só as contas que existem.
+fn separar_conta(evento: &str) -> (Option<usize>, &str) {
+    for n in 1..=crate::nucleo::CONTAS {
+        if let Some(resto) = evento.strip_prefix(&format!("Conta {n:02}")).filter(|r| r.starts_with([':', ' '])) {
+            return (Some(n), resto.trim_start_matches([':', ' ']));
         }
     }
-    saida
+    (None, evento)
 }
 
-/// A pasta do usuário do Windows vira `%USERPROFILE%`: a que o filtro do registro já virou `<usuario>`, e a pasta real do
-/// perfil informada em `home`.
-fn tirar_pastas(linha: &str, home: &Value) -> String {
-    let com_perfil = linha.replace("<usuario>", PERFIL);
-    match home.as_str().map(str::trim) {
-        Some(h) if !h.is_empty() => trocar_insensivel(&com_perfil, h, PERFIL),
-        _ => com_perfil,
+/// `CARIMBO [nível] [origem] evento` → a linha do relatório. Uma linha fora deste formato não foi escrita pelo registro e
+/// fica de fora; as do bloqueio por senha também, como no app atual.
+fn evento(linha: &str) -> Option<String> {
+    let (carimbo, resto) = linha.split_once(" [")?;
+    let (nivel, resto) = resto.split_once("] [")?;
+    let (origem, texto) = resto.split_once("] ")?;
+    let nivel = NIVEIS.iter().find(|n| **n == nivel)?;
+    if !e_carimbo(carimbo) || origem.eq_ignore_ascii_case("bloqueio") {
+        return None;
     }
+    let (conta, texto) = separar_conta(texto);
+    let conta = conta.map(|n| format!("conta {n}: ")).unwrap_or_default();
+    let frase = FRASES.iter().find(|(o, comeco, _)| *o == origem && texto.starts_with(comeco)).map_or("detalhe omitido", |f| f.2);
+    let origem = ORIGENS.iter().find(|o| **o == origem).unwrap_or(&"outra parte");
+    Some(format!("{carimbo} [{nivel}] {origem}: {conta}{frase}"))
 }
 
-/// Linha do registro como vai no relatório: limpa, sem pastas de usuário e sem palavras privadas; a última operação é
-/// sempre o filtro. Linha que não sobra sai de fora.
-fn linha_do_evento(linha: &str, home: &Value, palavras: &[String]) -> Option<String> {
-    let passada = esconder_palavras(&tirar_pastas(&sanitize_ate(linha, LIMITE_DE_LINHA), home), palavras);
-    let saida = sanitize_ate(&passada, LIMITE_DE_LINHA);
-    (!saida.is_empty()).then_some(saida)
-}
-
-fn linhas_dos_eventos(registro: &Value, home: &Value, palavras: &[String]) -> Vec<String> {
-    let guardadas: Vec<&str> = registro
-        .as_array()
-        .map(|l| l.iter().filter_map(Value::as_str).filter(|l| !l.to_lowercase().contains("[bloqueio]")).collect())
-        .unwrap_or_default();
-    let ultimas = guardadas.len().saturating_sub(MAX_EVENTOS);
-    guardadas[ultimas..].iter().filter_map(|l| linha_do_evento(l, home, palavras)).collect()
+fn eventos(registro: &Value) -> Vec<String> {
+    let mut linhas: Vec<String> = registro.as_array().into_iter().flatten().filter_map(Value::as_str).filter_map(evento).collect();
+    linhas.drain(..linhas.len().saturating_sub(MAX_EVENTOS));
+    linhas
 }
 
 /// Monta o relatório. `dados`: app { version, electron }, os { platform, release, arch }, memory { total } em bytes,
 /// accountCount, accounts [{ number, inMode, on, pageProblem, game { problem, slow, place }, readMs, rates, visible }],
-/// performance { light, economy, view }, window { width, height, maximized }, diagnostics (linhas prontas), log (linhas
-/// do registro, a mais antiga primeiro), private (o que apagar), home (pasta do perfil); `agora` em ms e `fuso` em minutos
-/// a leste de UTC. Devolve o texto pronto para a área de transferência.
+/// performance { light, economy, view }, window { width, height, maximized }, log (linhas do registro, a mais antiga
+/// primeiro); `agora` em ms e `fuso` em minutos a leste de UTC. Devolve o texto pronto para a área de transferência.
 pub fn texto_de(dados: &Value, agora: f64, fuso: i32) -> String {
-    let palavras = palavras_privadas(&dados["private"]);
     let (resumo, linhas) = secao_das_contas(&dados["accountCount"], &dados["accounts"]);
-    let eventos = linhas_dos_eventos(&dados["log"], &dados["home"], &palavras);
+    let eventos = eventos(&dados["log"]);
     let titulo_dos_eventos = if eventos.is_empty() {
         "Últimos eventos do Registro de erros: nenhum evento registrado ainda.".to_string()
     } else {
         format!("Últimos eventos do Registro de erros ({})", eventos.len())
     };
-    let diagnostico: Vec<String> = dados["diagnostics"].as_array().map(|l| l.iter().filter_map(Value::as_str).map(String::from).collect()).unwrap_or_default();
     let mut fora = vec![TITULO.to_string(), format!("Gerado em: {}", local_stamp(agora, fuso)), String::new()];
     fora.extend(ambiente(&dados["app"], &dados["os"], &dados["memory"]));
     fora.push(resumo);
@@ -325,10 +285,35 @@ pub fn texto_de(dados: &Value, agora: f64, fuso: i32) -> String {
     fora.push("Estado das contas".to_string());
     fora.extend(linhas);
     fora.push(String::new());
-    fora.extend(diagnostico);
     fora.push(titulo_dos_eventos);
     fora.extend(eventos);
     fora.push(String::new());
     fora.push("Fim do relatório.".to_string());
-    fora.iter().map(|l| if l.is_empty() { String::new() } else { sanitize_ate(l, LIMITE_DE_LINHA) }).collect::<Vec<_>>().join("\n")
+    fora.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Campos que hoje vêm do programa, com texto livre no lugar: nenhum passa.
+    #[test]
+    fn campo_com_texto_livre_vale_desconhecido() {
+        let livre = "Ana-Lima";
+        let dados = json!({
+            "app": { "version": "1.0.0-AnaLima", "electron": "1.0.0+Ana.Lima" }, "os": { "platform": "win32", "release": livre, "arch": livre },
+            "memory": { "total": livre }, "accountCount": livre, "performance": { "light": livre, "economy": livre, "view": livre },
+            "accounts": [{ "number": livre, "on": true, "game": { "problem": livre, "place": livre }, "readMs": livre, "rates": [livre], "visible": livre, "name": livre }],
+            "window": { "width": livre, "height": livre, "maximized": livre }, "log": [livre, null, 3], "diagnostics": [livre], "private": [livre], "home": livre,
+        });
+        let t = texto_de(&dados, 0.0, 0);
+        assert!(!t.contains("Ana") && !t.contains("Lima"), "{t}");
+    }
+
+    #[test]
+    fn versoes_aceitas() {
+        assert!(["0.1.0", "1.4.0-beta.1", "10.0.26100.1"].iter().all(|v| e_versao(v)));
+        assert!(!["1.0", "1.0.0-", "1.0.0-beta", "1.0.0-beta.x", "1.0.0-ana.1", "1.0.0+1", "１.0.0", ""].iter().any(|v| e_versao(v)));
+    }
 }

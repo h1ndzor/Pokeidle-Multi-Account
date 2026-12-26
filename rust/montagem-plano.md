@@ -5,7 +5,7 @@ Levantado em 25/12 no commit `3ae68a8` (versão 1.4.0-beta.1). As telas não sã
 
 ## Em linguagem simples
 
-- As telas fazem **131 pedidos** diferentes. Hoje **61** funcionam; os outros **70** respondem "ainda não disponível".
+- As telas fazem **131 pedidos** diferentes. Hoje **66** funcionam; os outros **65** respondem "ainda não disponível".
 - A maior parte das regras já está pronta nos crates. O que falta é a "cola": janelas, rede, disco e página do jogo.
 - Nada que clica, gasta, troca de caça ou entra na Torre existe até aqui. A única ação automática é recarregar a página que falhou, desligada de fábrica.
 
@@ -48,6 +48,10 @@ janela das telas, então a permissão cita as telas pelo nome e nunca a janela. 
 | `quiet-options`, `alert-rules` (etapa 3) | Não incomodar, avisos privados e as regras da pessoa | `util` (`quiet_hours`), `regras` (`alert_rules`) |
 | `remote-options`, `remote-test`, `remote-discover` (etapa 3) | Discord, Telegram e ntfy, pela internet do Windows (WinHTTP). O link ou token fica cifrado (DPAPI) | `remoto` (`remote_alerts`), `ponte` (`celular`) |
 | `period-options`, `period-test` (etapa 3) | Resumo por dia e por semana no celular | `dados` (`period_summary`) |
+| `profile-apply`, `profile-undo` (etapa 4) | Gravam as opções do perfil e desfazem o último. Economia, manter acordado e memória ainda não agem | `util` (`performance_profiles`) |
+| `schedule-save` (etapa 4) | Só guarda os horários. Nenhuma conta liga ou desliga por eles ainda | `util` (`schedule`) |
+| `release-notes-dismiss` (etapa 4) | Dispensa as novidades da versão e a marca como vista | `updates` (`release_notes`) |
+| `problem-report-copy` (etapa 4) | Copia o relatório de problema, só com campos de uma lista de permissão | `ponte` (`problema`, `area`) |
 
 Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de uma vez vêm de `preferencias`
 (`guarda`, `gravacao`). A validação campo a campo de `main.js` está em `ponte/src/config.rs`, chamando o crate de cada campo.
@@ -58,7 +62,7 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 
 | Etapa | Pedidos | Pronto | Falta |
 | --- | --- | --- | --- |
-| 4. App no Windows | `keep-awake`, `tray-mode`, `start-with-windows`, `economy`, `hidden-economy`, `memory-options`, `profile-apply`, `profile-undo`, `backup-export`, `backup-preview`, `backup-apply`, `backup-restart`, `problem-report-copy`, `browsers`, `estrito-sites`, `open-live`, `close-popups`, `schedule-save`, `password-save`, `password-remove`, `password-now`, `password-unlock`, `release-notes-dismiss` | `preferencias` (backup e bloqueio), `util` (perfis, agenda), `updates` (novidades), `suporte`* (relatório) | Bandeja, abrir navegador, janelas de votação, atalhos dentro do jogo e global, diálogos de arquivo, **cálculo da senha** |
+| 4. App no Windows | `keep-awake`, `tray-mode`, `start-with-windows`, `economy`, `hidden-economy`, `memory-options`, `backup-export`, `backup-preview`, `backup-apply`, `backup-restart`, `browsers`, `estrito-sites`, `open-live`, `close-popups`, `password-save`, `password-remove`, `password-now`, `password-unlock` | `preferencias` (backup e bloqueio) | Bandeja, abrir navegador, janelas de votação, atalhos dentro do jogo e global, diálogos de arquivo, **cálculo da senha** |
 | 5. Extensões | `sniper-import`, `sniper-folder`, `sniper-auto-update`, `sniper-remove`, `sniper-enabled`, `sniper-cockpit`, `sniper-copy`, `hunt-import`, `hunt-folder`, `hunt-auto-update`, `hunt-remove`, `hunt-enabled` | `suporte`* (conferência); instalação já provada no app de teste | Juntar os dois e a cópia de regras |
 | 6. Lives | `lives-app-config`, `lives-app-login`, `lives-app-logout`, `lives-app-open`, `lives-app-close`, `lives-app-reload`, `twitch-config`, `twitch-login`, `twitch-logout`, `twitch-watch`, `kick-options`, `kick-install`, `kick-violentmonkey`, `kick-copy` | `lives`, `kick`, `regras` (`lives_policy`) | Janelas das lives; servidor local da Kick; `kick-userscript.js` |
 | 7. Automações | `ultra`, `passe`, `daily`, `passe-auto`, `auto-hunt`, `auto-hunt-v2-config`, `torre-swap`, `torre-escolha`, `torre-auto` | `jogo`, `hunt`, `torre` (`torre2`* refeita) | Executar na página, uma automação por vez; `torre-swap.js` |
@@ -87,6 +91,13 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 | 4 | Pode entrar a biblioteca `scrypt` da família RustCrypto? | É a conta da senha do app. Sem ela, o bloqueio por senha não abre a senha de hoje |
 | 4 | O modo estrito de sites continua sempre ligado? | Na etapa 1 fica ligado, como no app de teste. Votação e outros sites ficam bloqueados |
 | 9 | Os logins serão refeitos na troca de app? | O WebView2 não lê os cookies do Electron. O provável é entrar de novo em cada conta |
+
+## Diferenças da etapa 4 para o app atual
+
+- **Relatório de problema sem texto livre.** O app atual copia as últimas linhas do registro e apaga delas o que reconhece como pessoal. O que ele não reconhece passa: um nome solto, uma pasta em outro disco, um endereço. Aqui vale o contrário: do registro só saem a hora, o nível, a parte do app, o número da conta e uma frase fixa do programa. O resto da linha nunca é copiado, e um evento sem frase vira "detalhe omitido". Segurança vale mais que paridade. O custo: o relatório não diz, por exemplo, qual site foi bloqueado nem o motivo do Windows. Isso continua em Ajustes > Registro de erros, no computador da pessoa.
+- **Evento novo no registro** precisa de uma frase em `FRASES` (`ponte/src/problema.rs`) para aparecer no relatório.
+- **Cópia confirmada:** a tela só diz "Copiado" depois de o Windows aceitar. Se ele recusar, a tela diz que não deu e o texto que já estava na área de transferência fica. Limite: se o Windows recusar justamente no último passo, só texto é devolvido; uma imagem ou um arquivo copiado antes se perde.
+- **Novidades** vão dentro do programa (`rust/app/NOVIDADES.md`), e não num arquivo ao lado dele. Só dispensar marca a versão como vista. Por isso elas aparecem também na primeira abertura, o que o app atual não faz.
 
 ## Diferenças da etapa 3 para o app atual
 

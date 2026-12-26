@@ -13,15 +13,16 @@ use lives::lives_runner::LivesRunner;
 use lives::twitch_farm::TwitchFarm;
 use regras::{objectives, pulse};
 use serde_json::{json, Value};
+use updates::release_notes::Linha;
 use util::{format, light_mode, performance_profiles, schedule};
 
 const KICK_PORTA: u16 = 38617;
 
 /// As novidades pendentes (`releaseNotes.view()`), ou nula.
-fn notas_na_tela(notas: Option<&updates::release_notes::Notas>) -> Value {
-    let Some((versao, linhas)) = notas.and_then(|n| n.ver()) else {
+fn novidades_na_tela(versao: &str, linhas: &[Linha]) -> Value {
+    if linhas.is_empty() {
         return Value::Null;
-    };
+    }
     json!({ "version": versao, "lines": linhas.iter().map(|l| json!({ "bullet": l.bullet, "text": l.text })).collect::<Vec<_>>() })
 }
 
@@ -104,7 +105,7 @@ impl Nucleo {
 
     pub fn estado(&self) -> Value {
         let (c, agora) = (&self.config, self.mundo.agora());
-        let versao = env!("CARGO_PKG_VERSION");
+        let versao = self.versao.as_str();
         // O que cada opção faz de verdade agora, para os perfis não dizerem que algo está ligado.
         let efetivo = json!({ "lightMode": c["lightMode"], "economy": false, "keepAwake": false, "memory": { "enabled": false }, "performanceProfile": c["performanceProfile"] });
         let mut memoria = c["memory"].clone();
@@ -130,7 +131,7 @@ impl Nucleo {
             "focusColumn": c["focusColumn"], "accountMenu": self.menu, "activeAccount": self.selecionada.unwrap_or(self.ultima), "appearance": c["appearance"],
             "rail": c["rail"], "sectionRequest": self.pedido_secao.as_ref().map(|p| json!({ "section": p.secao, "serial": p.serie })),
             "about": { "appVersion": versao, "electron": "não usado", "chrome": versao_limpa(&self.motor), "node": "não usado" }, "appVersion": versao,
-            "releaseNotes": notas_na_tela(self.notas.as_ref()), "twitch": TwitchFarm::novo().state().valor(), "livesApp": LivesRunner::novo().state(), "kick": self.kick(),
+            "releaseNotes": novidades_na_tela(versao, &self.novidades), "twitch": TwitchFarm::novo().state().valor(), "livesApp": LivesRunner::novo().state(), "kick": self.kick(),
             "reportOpen": self.relatorio.is_some(), "miniReport": c["miniReport"], "order": self.ordem(), "viewMode": c["viewMode"], "accountCount": self.quantas(), "alerts": c["alerts"],
             "autoRecover": c["autoRecover"], "economy": false, "trayMode": false, "startWithWindows": false, "startWithWindowsSupported": false,
             "lightMode": c["lightMode"], "lightPinned": c["lightPinned"], "keepAwake": false, "sniper": self.extensao("sniper"), "hunt": self.extensao("hunt"),

@@ -1,5 +1,6 @@
 //! Windows: avisos, abertura única, quadros das contas, relógio. Trazido do app de teste já revisado
 //! (experimentos/rust-real, 9b39f8c), sem o que esta etapa não usa.
+use ponte::area::{self, Area};
 use ponte::nucleo::{Dialogo, Escolha, Mundo};
 use ponte::uso::{Processo, Tempo};
 use std::hash::{BuildHasher, Hasher, RandomState};
@@ -8,13 +9,17 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::core::{w, HSTRING, PCWSTR};
-use windows::Win32::Foundation::{CloseHandle, LocalFree, HLOCAL, ERROR_CANCELLED, ERROR_INVALID_PARAMETER, FILETIME, HWND, LPARAM, LRESULT, POINT, WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM};
+use windows::Win32::Foundation::{
+  CloseHandle, GlobalFree, LocalFree, ERROR_CANCELLED, ERROR_INVALID_PARAMETER, FILETIME, HANDLE, HGLOBAL, HLOCAL, HWND, LPARAM, LRESULT, POINT, WAIT_ABANDONED, WAIT_OBJECT_0, WPARAM,
+};
 use windows::Win32::Networking::WinInet::{InternetGetConnectedState, INTERNET_CONNECTION};
 use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
 use windows::Win32::System::Com::{
   CoCreateInstance, CoGetApartmentType, CoInitializeEx, CoTaskMemFree, CoUninitialize, APTTYPE, APTTYPEQUALIFIER, APTTYPE_MAINSTA, APTTYPE_STA, CLSCTX_INPROC_SERVER,
   COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
 };
+use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, SetClipboardData};
+use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE};
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2};
 use windows::Win32::System::Threading::{
   CreateMutexW, GetCurrentThreadId, GetProcessTimes, OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_VM_READ,
@@ -42,32 +47,126 @@ pub fn alertar(dona: Dona, texto: &str) {
   unsafe { MessageBoxW(dona.janela(), &HSTRING::from(texto), &HSTRING::from(TITULO), MB_OK | MB_ICONWARNING | MB_SETFOREGROUND) };
 }
 
-/// Copia texto para a área de transferência como texto Unicode (`clipboard.writeText`). A memória passa a ser
-/// do Windows quando o texto entra; falha só quando o Windows recusa ou não entrega memória.
-pub fn copiar_para_area(texto: &str) -> Result<(), String> {
-  use windows::Win32::Foundation::{HANDLE, HGLOBAL};
-  use windows::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
-  use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
-  let utf16: Vec<u16> = texto.encode_utf16().chain(std::iter::once(0)).collect();
-  let bytes = utf16.len() * 2;
-  unsafe {
-    OpenClipboard(None).map_err(|e| e.to_string())?;
-    let resultado = (|| -> Result<(), String> {
-      EmptyClipboard().map_err(|e| e.to_string())?;
-      let bloco: HGLOBAL = GlobalAlloc(GMEM_MOVEABLE, bytes).map_err(|e| e.to_string())?;
-      let destino = GlobalLock(bloco);
+/// Um bloco de memória do Windows com texto UTF-16 terminado em zero. Solto, a memória é devolvida.
+struct Bloco(HGLOBAL);
+impl Bloco {
+  fn novo(utf16: &[u16]) -> Result<Bloco, String> {
+    // SAFETY: o bloco tem o tamanho exato do que é copiado para ele, e só este código o conhece.
+    unsafe {
+      let bloco = Bloco(GlobalAlloc(GMEM_MOVEABLE, std::mem::size_of_val(utf16)).map_err(|e| e.to_string())?);
+      let destino = GlobalLock(bloco.0);
       if destino.is_null() {
-        return Err("o Windows não entregou a memória da área de transferência".into());
+        return Err("o Windows não entregou a memória".into());
       }
-      std::ptr::copy_nonoverlapping(utf16.as_ptr().cast::<u8>(), destino.cast::<u8>(), bytes);
-      let _ = GlobalUnlock(bloco);
-      // CF_UNICODETEXT (13). A partir daqui a memória é do Windows; soltar é problema dele.
-      SetClipboardData(13, Some(HANDLE(bloco.0))).map_err(|e| e.to_string())?;
-      Ok(())
-    })();
-    let _ = CloseClipboard();
-    resultado
+      std::ptr::copy_nonoverlapping(utf16.as_ptr(), destino.cast(), utf16.len());
+      let _ = GlobalUnlock(bloco.0);
+      Ok(bloco)
+    }
   }
+}
+impl Drop for Bloco {
+  fn drop(&mut self) {
+    // SAFETY: entregar() esquece o bloco que passou a ser do Windows; os outros são deste programa.
+    let _ = unsafe { GlobalFree(Some(self.0)) };
+  }
+}
+
+/// A área de transferência, aberta em nome de `dona`. Sem dona, o Windows recusa o texto depois de já ter apagado o anterior.
+struct AreaDoWindows(Dona);
+impl Area for AreaDoWindows {
+  type Bloco = Bloco;
+  fn preparar(&mut self, texto: &str) -> Result<Bloco, String> {
+    Bloco::novo(&texto.encode_utf16().chain([0]).collect::<Vec<_>>())
+  }
+  /// Outro programa pode estar com ela aberta por um instante: tenta por meio segundo.
+  fn abrir(&mut self) -> Result<(), String> {
+    let dona = self.0.janela().ok_or("sem janela dona")?;
+    let mut r = Ok(());
+    for _ in 0..10 {
+      // SAFETY: o Windows confere a janela e recusa uma que não existe.
+      r = unsafe { OpenClipboard(Some(dona)) }.map_err(|e| e.to_string());
+      if r.is_ok() {
+        break;
+      }
+      std::thread::sleep(Duration::from_millis(50));
+    }
+    r
+  }
+  fn guardar(&mut self) -> Result<Option<Bloco>, String> {
+    texto_atual()?.map(|t| Bloco::novo(&t)).transpose()
+  }
+  fn esvaziar(&mut self) -> Result<(), String> {
+    // SAFETY: a área está aberta por esta thread.
+    unsafe { EmptyClipboard() }.map_err(|e| e.to_string())
+  }
+  fn entregar(&mut self, bloco: Bloco) -> Result<(), String> {
+    // SAFETY: a área está aberta por esta thread, com dona, e o bloco está completo e destravado.
+    unsafe { SetClipboardData(TEXTO_UNICODE, Some(HANDLE(bloco.0 .0))) }.map_err(|e| e.to_string())?;
+    std::mem::forget(bloco); // Agora é do Windows.
+    Ok(())
+  }
+  fn fechar(&mut self) {
+    // SAFETY: só desfaz o abrir() desta thread.
+    let _ = unsafe { CloseClipboard() };
+  }
+}
+
+const TEXTO_UNICODE: u32 = 13; // CF_UNICODETEXT
+
+/// O texto da área já aberta por esta thread, com o zero do fim; `None` se não há texto.
+fn texto_atual() -> Result<Option<Vec<u16>>, String> {
+  // SAFETY: com a área aberta, o bloco continua válido até fechar; a leitura não passa do tamanho dele.
+  unsafe {
+    if IsClipboardFormatAvailable(TEXTO_UNICODE).is_err() {
+      return Ok(None);
+    }
+    let bloco = HGLOBAL(GetClipboardData(TEXTO_UNICODE).map_err(|e| e.to_string())?.0);
+    let origem = GlobalLock(bloco);
+    if origem.is_null() {
+      return Err("o Windows não mostrou o texto que já estava lá".into());
+    }
+    let todos = std::slice::from_raw_parts(origem.cast::<u16>(), GlobalSize(bloco) / 2);
+    let texto = todos.iter().copied().take_while(|c| *c != 0).chain([0]).collect();
+    let _ = GlobalUnlock(bloco);
+    Ok(Some(texto))
+  }
+}
+
+/// Copia texto para a área de transferência (`clipboard.writeText`). `Ok` só depois de o Windows aceitar.
+pub fn copiar_para_area(dona: Dona, texto: &str) -> Result<(), String> {
+  // Duas threads com a mesma janela dona abririam a área ao mesmo tempo.
+  static UMA_POR_VEZ: Mutex<()> = Mutex::new(());
+  let _vez = UMA_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+  area::copiar(&mut AreaDoWindows(dona), texto)
+}
+
+/// Para a conferência: o texto que está na área de transferência.
+pub fn texto_da_area(dona: Dona) -> Result<String, String> {
+  let mut a = AreaDoWindows(dona);
+  a.abrir()?;
+  let r = texto_atual();
+  a.fechar();
+  Ok(r?.map(|t| String::from_utf16_lossy(&t).trim_end_matches('\0').into()).unwrap_or_default())
+}
+
+/// Para a conferência: roda `f` com a área presa por outra thread, como se fosse outro programa.
+pub fn com_area_ocupada<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+  let (prendeu, preso) = std::sync::mpsc::channel();
+  let (soltar, pode_soltar) = std::sync::mpsc::channel::<()>();
+  let quem = std::thread::spawn(move || {
+    // SAFETY: abre e fecha na mesma thread, sem tocar no conteúdo.
+    let r = unsafe { OpenClipboard(None) }.map_err(|e| e.to_string());
+    let abriu = r.is_ok();
+    let _ = prendeu.send(r);
+    let _ = pode_soltar.recv();
+    if abriu {
+      let _ = unsafe { CloseClipboard() };
+    }
+  });
+  let r = preso.recv().map_err(|e| e.to_string()).and_then(|r| r).map(|_| f());
+  drop(soltar);
+  let _ = quem.join();
+  r
 }
 
 /// RAM total do Windows, em bytes; None quando o Windows não informa.

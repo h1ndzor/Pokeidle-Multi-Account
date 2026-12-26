@@ -11,7 +11,7 @@ use ponte::celular::RespostaLeitura;
 use ponte::desenho::{Area, JanelaSalva};
 use ponte::monitores::{self, Monitores};
 use ponte::navegacao::{self, EmCurso, Politica};
-use ponte::nucleo::{Dialogo, Efeito, Escolha, Nucleo, CONTAS};
+use ponte::nucleo::{Dialogo, Efeito, Escolha, Nucleo, CONTAS, NOVIDADES};
 use ponte::prazo;
 use ponte::processo::Queda;
 use ponte::relatorio::{self, Lugar};
@@ -45,7 +45,7 @@ type Resposta = Sender<Result<Value, String>>;
 /// vencem como os outros.
 const DEMORADOS: [&str; 2] = ["history-export", "recovery-browser"];
 /// Pedidos que esperam o Windows ou a internet: o núcleo diz quando responder (`Efeito::Responder`).
-const ESPERAM: [&str; 4] = ["notify-test", "remote-test", "remote-discover", "period-test"];
+const ESPERAM: [&str; 5] = ["notify-test", "remote-test", "remote-discover", "period-test", "problem-report-copy"];
 
 pub enum Pedido {
   Comando { tela: Tela, nome: String, valor: Option<Value>, feito_em: Instant, resposta: Resposta },
@@ -60,6 +60,8 @@ pub enum Pedido {
   Notificacao(Retorno),
   /// O serviço de avisos respondeu, ou o prazo acabou.
   Enviado(u64, RespostaLeitura),
+  /// O Windows aceitou, ou não, o texto para a área de transferência.
+  Copiou(u64, Result<(), String>),
   /// A janela do relatório mudou de tamanho ou lugar.
   RelatorioMudou,
   /// A pessoa fechou o relatório pelo X.
@@ -260,7 +262,11 @@ impl Contexto {
           self.internet.enviar(d, move |r| drop(fila.send(Pedido::Enviado(ficha, r))));
         }
         Efeito::CancelarEnvios(fichas) => self.internet.cancelar(&fichas),
-        Efeito::CopiarTexto(texto) => self.anotar_falha("relatorio", sistema::copiar_para_area(&texto)),
+        // Fora da fila: outro programa pode estar segurando a área de transferência.
+        Efeito::CopiarTexto { espera, texto } => {
+          let (dona, fila) = (self.dona(), self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone());
+          std::thread::spawn(move || drop(fila.send(Pedido::Copiou(espera, sistema::copiar_para_area(dona, &texto)))));
+        }
         Efeito::Responder { espera, resposta } => {
           if let Some(quem) = self.esperas.lock().ok().and_then(|mut e| e.remove(&espera)) {
             let _ = quem.send(resposta);
@@ -486,6 +492,10 @@ impl Contexto {
         self.nucleo().envio_respondido(ficha, r);
         self.aplicar();
       }
+      Pedido::Copiou(espera, r) => {
+        self.nucleo().texto_copiado(espera, r);
+        self.aplicar();
+      }
       Pedido::TelaCarregou(t) => {
         let relatorio = self.relatorio();
         let vista = if t == Tela::Relatorio { relatorio.as_ref().map(|r| &r.vista) } else { Some(self.tela(t)) };
@@ -634,9 +644,7 @@ fn por_no_canto(janela: &Window, canto: Option<(i32, i32)>) -> tauri::Result<()>
 }
 
 fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'static str, Internet), fila: &Sender<Pedido>) -> tauri::Result<Contexto> {
-  // As novidades da versão vivem no ATUALIZACOES.md ao lado do programa.
-  let notas = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("ATUALIZACOES.md")));
-  let mut nucleo = Nucleo::abrir_com_notas(base, env!("CARGO_PKG_VERSION"), notas, Box::new(MundoReal));
+  let mut nucleo = Nucleo::abrir_com_novidades(base, env!("CARGO_PKG_VERSION"), NOVIDADES, Box::new(MundoReal));
   nucleo.ram_total(sistema::ram_total());
   let monitores = monitores(app.available_monitors()?, app.primary_monitor()?);
   let JanelaSalva { posicao, tamanho, maximizada } = nucleo.janela_salva(&monitores.areas());

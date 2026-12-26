@@ -366,6 +366,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     let r = avaliar(principal, "poke.command('remote-test').then(s => s.remote, e => ({ erro: e.message }))");
     let r = r.and_then(|r| exigir(r["status"]["ok"] == true && auto.servico.recebeu("POST / ", "SEGREDO-do-teste").is_some(), r.to_string()));
     passo("o link cifrado abre na segunda abertura, e o aviso sai".into(), r);
+    passo("novidades dispensadas não voltam na segunda abertura".into(), ate(principal, "document.querySelector('#about-news').hidden"));
   } else {
     // 2. Cliques nas telas chegam ao Rust e ao arquivo.
     let aberto = ate(principal, "document.querySelector('#setup').open");
@@ -600,7 +601,37 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     let seguiu = auto.servico.recebeu("GET /depois", "").or(auto.servico.recebeu("POST /depois", "")).is_some();
     passo("o envio não segue redirecionamento".into(), exigir(r == RespostaLeitura::Http { status: 302, corpo: Vec::new() } && !seguiu, format!("{r:?} seguiu={seguiu}")));
 
-    // 15. Preferências para a segunda abertura.
+    // 15. Relatório de problema na área de transferência de verdade. O registro já tem sites bloqueados desta conferência.
+    let dona = ctx.dona();
+    let pedir = || avaliar(principal, "poke.command('problem-report-copy').then(() => true, e => e.message)");
+    let r = pedir().and_then(|r| exigir(r == true, r.to_string())).and_then(|_| {
+      let mut lido = String::new();
+      esperar(|| {
+        lido = sistema::texto_da_area(dona).unwrap_or_default();
+        lido.starts_with("Relatório de problema do PokeIdle Multi")
+      });
+      let livre: Vec<&str> = ["invalid", "SEGREDO", "Sintética", "leitor", "http", "\\"].into_iter().filter(|t| lido.contains(t)).collect();
+      exigir(lido.ends_with("Fim do relatório.") && lido.contains(": site bloqueado") && livre.is_empty(), format!("{} letras, texto livre: {livre:?}", lido.len()))
+    });
+    passo("o relatório de problema chega à área de transferência, sem texto livre".into(), r);
+    const ANTES: &str = "texto que já estava na área: ação İ 👩‍👧";
+    let r = sistema::copiar_para_area(dona, ANTES).and_then(|_| {
+      let (sem, falsa) = (sistema::copiar_para_area(Dona(0), "x"), sistema::copiar_para_area(Dona(1), "x"));
+      let ocupada = sistema::com_area_ocupada(pedir)??;
+      let depois = sistema::texto_da_area(dona)?;
+      let recusou = ocupada.as_str().is_some_and(|t| t.starts_with("Não foi possível copiar o relatório"));
+      exigir(sem.is_err() && falsa.is_err() && recusou && depois == ANTES, format!("sem dona: {sem:?}; dona falsa: {falsa:?}; ocupada: {ocupada}; ficou o anterior: {}", depois == ANTES))
+    });
+    passo("cópia recusada avisa a tela e não apaga o que já estava na área de transferência".into(), r);
+
+    // 16. As novidades saem de dentro do programa: aqui não há arquivo nenhum ao lado dele.
+    let r = ate(principal, "!document.querySelector('#about-news').hidden && document.querySelectorAll('#about-news li').length > 0")
+      .and_then(|_| exigir(preferencias()["seenVersion"] == "", format!("vista antes de dispensar: {}", preferencias()["seenVersion"])))
+      .and_then(|_| avaliar(principal, "document.querySelector('#about-news button').click(); true"))
+      .and_then(|_| exigir(esperar(|| preferencias()["seenVersion"] == env!("CARGO_PKG_VERSION")), preferencias()["seenVersion"].to_string()));
+    passo("as novidades desta versão aparecem, e só dispensar as marca como vistas".into(), r);
+
+    // 17. Preferências para a segunda abertura.
     for (i, nome) in NOMES.iter().enumerate() {
       let _ = avaliar(principal, &format!("poke.command('identity', {}).then(() => true)", json!({ "id": i, "name": nome, "color": "#abcdef" })));
     }

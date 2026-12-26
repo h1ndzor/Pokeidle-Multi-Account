@@ -2,7 +2,7 @@ mod comum;
 
 use comum::*;
 use updates::js::Js;
-use updates::release_notes::{self, Gravar, Ler, Notas};
+use updates::release_notes::{self, Notas};
 
 fn linha_js(l: &release_notes::Linha) -> Js {
     Js::obj([("bullet", Js::Bool(l.bullet)), ("text", Js::Str(l.text.clone()))])
@@ -95,13 +95,13 @@ fn versao_vista_igual() {
     }
 }
 
-type Gravadas = std::sync::Arc<std::sync::Mutex<Vec<Js>>>;
+type Gravadas = std::rc::Rc<std::cell::RefCell<Vec<Js>>>;
 
 /// createReleaseNotes com o arquivo e a gravação do cenário; devolve o registro das gravações.
 fn criar_notas(cenario: &Js) -> (Notas, Gravadas) {
     let leitura = campo(cenario, "leitura");
     let arquivo = Js::Str(texto(&campo(&fixture(include_str!("fixtures/release-notes.json")), "arquivo")));
-    let ler: Box<Ler> = match campo(&leitura, "tipo") {
+    let ler: Box<dyn FnMut() -> Result<Js, String>> = match campo(&leitura, "tipo") {
         Js::Str(t) if t == "texto" => {
             let conteudo = arquivo.clone();
             Box::new(move || Ok(conteudo.clone()))
@@ -117,11 +117,11 @@ fn criar_notas(cenario: &Js) -> (Notas, Gravadas) {
     let falha = campo(cenario, "gravarFalha").truthy();
     let gravadas: Gravadas = Default::default();
     let registro = gravadas.clone();
-    let gravar: Box<Gravar> = Box::new(move |v| {
+    let gravar: Box<dyn FnMut(&Js) -> Result<(), String>> = Box::new(move |v| {
         if falha {
             return Err("disco cheio".into());
         }
-        registro.lock().unwrap().push(v.clone());
+        registro.borrow_mut().push(v.clone());
         Ok(())
     });
     let notas = Notas::criar(versao, campo(cenario, "vista"), ler, gravar);
@@ -161,6 +161,6 @@ fn cenarios_da_fabrica_iguais() {
         let esperado = campo(cenario, "saida");
         igual(&Js::Arr(visoes), &campo(&esperado, "visoes"), &format!("{nome}: visões"));
         igual(&Js::Arr(erros), &campo(&esperado, "erros"), &format!("{nome}: erros"));
-        igual(&Js::Arr(gravadas.lock().unwrap().clone()), &campo(&esperado, "gravadas"), &format!("{nome}: gravadas"));
+        igual(&Js::Arr(gravadas.borrow().clone()), &campo(&esperado, "gravadas"), &format!("{nome}: gravadas"));
     }
 }
