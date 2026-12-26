@@ -167,6 +167,13 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   assert.deepEqual([s.remote.channel, s.remote.chat, s.remote.types.estoque, s.remote.types.kick], ['telegram', '777888', true, true]);
   assert.match(s.remote.secret, /^enc:/);
   assert.ok(!JSON.stringify(s).includes('SEGREDO') && !(await principal.evaluate(() => document.documentElement.outerHTML)).includes('SEGREDO'));
+  await mudar('#period-daily', true); await principal.selectOption('#period-hour', '9'); await quieto(principal);
+  assert.deepEqual(salvo().periodSummary, { daily: true, weekly: false, hour: 9 });
+  const envios = [];
+  aoResponder = r => envios.push(...r.efeitos.filter(e => e.startsWith('Enviar')));
+  await principal.click('#period-test'); await quieto(principal);
+  aoResponder = undefined;
+  assert.deepEqual(envios.map(e => /Pedido\((POST), oculto\)/.exec(e)?.[1]), ['POST'], 'um envio, sem mostrar endereço nem token');
   await principal.selectOption('#remote-channel', 'off'); await quieto(principal);
   assert.equal(salvo().remote.secret, '');
 

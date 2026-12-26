@@ -5,9 +5,9 @@ Levantado em 25/12 no commit `3ae68a8` (versão 1.4.0-beta.1). As telas não sã
 
 ## Em linguagem simples
 
-- As telas fazem **131 pedidos** diferentes. Hoje **50** funcionam; os outros **81** respondem "ainda não disponível".
+- As telas fazem **131 pedidos** diferentes. Hoje **61** funcionam; os outros **70** respondem "ainda não disponível".
 - A maior parte das regras já está pronta nos crates. O que falta é a "cola": janelas, rede, disco e página do jogo.
-- Nada que clica, gasta, troca de caça ou entra na Torre existe até aqui.
+- Nada que clica, gasta, troca de caça ou entra na Torre existe até aqui. A única ação automática é recarregar a página que falhou, desligada de fábrica.
 
 ## Como uma tela fala com o Rust
 
@@ -43,6 +43,11 @@ janela das telas, então a permissão cita as telas pelo nome e nunca a janela. 
 | `history-export` (etapa 2) | Exportar o histórico em CSV, no arquivo que a pessoa escolher | `dados` (`history_command`) |
 | `recovery-refresh`, `recovery-browser` (etapa 2) | Botões Recarregar e Abrir no navegador do cartão de página ou conexão caída. O navegador é o padrão do computador | `ponte` |
 | `report-toggle`, `report-mini`, `report-open` (etapa 2) | Relatório flutuante, normal e em faixa mini | `ponte` (`relatorio`), `util` (`light_mode`) |
+| `health-options` (etapa 3) | Liga os avisos do Windows e a recarga da página que falhou (até 3, desligada de fábrica) | `regras` (`account_health`) |
+| `notify-options`, `notify-test`, `account-alerts` (etapa 3) | O que avisa, em quais contas, e o teste. A notificação é a do Windows | `ponte` (`avisador`) |
+| `quiet-options`, `alert-rules` (etapa 3) | Não incomodar, avisos privados e as regras da pessoa | `util` (`quiet_hours`), `regras` (`alert_rules`) |
+| `remote-options`, `remote-test`, `remote-discover` (etapa 3) | Discord, Telegram e ntfy, pela internet do Windows (WinHTTP). O link ou token fica cifrado (DPAPI) | `remoto` (`remote_alerts`), `ponte` (`celular`) |
+| `period-options`, `period-test` (etapa 3) | Resumo por dia e por semana no celular | `dados` (`period_summary`) |
 
 Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de uma vez vêm de `preferencias`
 (`guarda`, `gravacao`). A validação campo a campo de `main.js` está em `ponte/src/config.rs`, chamando o crate de cada campo.
@@ -53,7 +58,6 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 
 | Etapa | Pedidos | Pronto | Falta |
 | --- | --- | --- | --- |
-| 3. Avisos | `health-options`, `notify-options`, `notify-test`, `quiet-options`, `alert-rules`, `period-options`, `period-test`, `remote-options`, `remote-test`, `remote-discover`, `account-alerts` | `remoto` (`remote_alerts`), `util` (`quiet_hours`), `regras` (`alert_rules`), `dados` (`period_summary`) | Notificação do Windows; envio pela internet; cifrar o token no Windows |
 | 4. App no Windows | `keep-awake`, `tray-mode`, `start-with-windows`, `economy`, `hidden-economy`, `memory-options`, `profile-apply`, `profile-undo`, `backup-export`, `backup-preview`, `backup-apply`, `backup-restart`, `problem-report-copy`, `browsers`, `estrito-sites`, `open-live`, `close-popups`, `schedule-save`, `password-save`, `password-remove`, `password-now`, `password-unlock`, `release-notes-dismiss` | `preferencias` (backup e bloqueio), `util` (perfis, agenda), `updates` (novidades), `suporte`* (relatório) | Bandeja, abrir navegador, janelas de votação, atalhos dentro do jogo e global, diálogos de arquivo, **cálculo da senha** |
 | 5. Extensões | `sniper-import`, `sniper-folder`, `sniper-auto-update`, `sniper-remove`, `sniper-enabled`, `sniper-cockpit`, `sniper-copy`, `hunt-import`, `hunt-folder`, `hunt-auto-update`, `hunt-remove`, `hunt-enabled` | `suporte`* (conferência); instalação já provada no app de teste | Juntar os dois e a cópia de regras |
 | 6. Lives | `lives-app-config`, `lives-app-login`, `lives-app-logout`, `lives-app-open`, `lives-app-close`, `lives-app-reload`, `twitch-config`, `twitch-login`, `twitch-logout`, `twitch-watch`, `kick-options`, `kick-install`, `kick-violentmonkey`, `kick-copy` | `lives`, `kick`, `regras` (`lives_policy`) | Janelas das lives; servidor local da Kick; `kick-userscript.js` |
@@ -67,7 +71,7 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 
 1. **Janela, telas, 4 contas e preferências** (feita).
 2. **Ler o jogo, sem agir** (feita: leitura, relatório flutuante, CPU e memória, exportar e abrir no navegador). Tudo que vem depois depende dessa leitura. Dá para comparar os números com o app atual.
-3. **Avisos.** Usam só leitura e já dão utilidade diária.
+3. **Avisos** (feita). Usam só leitura e já dão utilidade diária. Os do Sniper, da Kick, do Passe e da Torre chegam com as etapas deles.
 4. **App no Windows.** Fecha o que a pessoa espera de um programa: bandeja, backup, senha.
 5. **Extensões.** O caminho está provado no app de teste.
 6. **Lives.** Independente das contas do jogo.
@@ -80,10 +84,17 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 
 | Etapa | Pergunta | Por quê |
 | --- | --- | --- |
-| 3 | Qual biblioteca de internet usar para mandar avisos? | O projeto não tem nenhuma. Alternativa sem dependência nova: a do próprio Windows, pelo crate `windows` que já usamos |
 | 4 | Pode entrar a biblioteca `scrypt` da família RustCrypto? | É a conta da senha do app. Sem ela, o bloqueio por senha não abre a senha de hoje |
 | 4 | O modo estrito de sites continua sempre ligado? | Na etapa 1 fica ligado, como no app de teste. Votação e outros sites ficam bloqueados |
 | 9 | Os logins serão refeitos na troca de app? | O WebView2 não lê os cookies do Electron. O provável é entrar de novo em cada conta |
+
+## Diferenças da etapa 3 para o app atual
+
+- **Envio:** não segue redirecionamento. Um servidor de ntfy próprio que redirecione aparece como "recusou (301)".
+- **Rede do computador:** quando ela volta e a página responde, o cartão de queda sai sozinho. No app atual, só recarregando.
+- **Link que não abre** (arquivo trazido de outro Windows): a tela pede outro, em vez de dizer "Salvo". O valor do arquivo fica.
+- **Falha ao mostrar uma notificação** aparece para quem clicou em Testar e no registro.
+- A tela ainda não mostra a lista de lives no ar (etapa 6), mas o aviso de que uma começou ou acabou já sai.
 
 ## Diferenças da etapa 1 para o app atual
 

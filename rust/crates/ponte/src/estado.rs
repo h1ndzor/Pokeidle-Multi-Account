@@ -126,7 +126,7 @@ impl Nucleo {
             "ultra": { "total": 0, "on": 0, "saved": 0, "busy": false }, "passe": { "total": 0, "ready": 0, "busy": false },
             "notify": avisos(&c["notify"]), "quietHours": silencio, "privateAlerts": c["privateAlerts"], "hiddenEconomy": false,
             "objectives": objectives::view_of(&c["objectives"]["tasks"], &objectives::autos_of(&diarias.into()).into(), agora),
-            "alertRules": c["alertRules"], "periodSummary": { "daily": false, "weekly": false, "hour": c["periodSummary"]["hour"] },
+            "alertRules": c["alertRules"], "periodSummary": c["periodSummary"],
             "remote": { "channel": c["remote"]["channel"], "hasSecret": self.celular.tem_segredo(), "chat": c["remote"]["chat"], "types": avisos(&c["remote"]["types"]), "status": self.celular.situacao() },
             "rareLines": self.guardados.linhas(), "memory": memoria,
             "game": { "lives": [], "livesKnown": false, "recent": self.recentes, "recentKick": [], "nextDaily": numero(monitor::monitor::next_daily(18.0, agora)) },

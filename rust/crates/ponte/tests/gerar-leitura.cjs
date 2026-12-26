@@ -17,8 +17,7 @@ const abrir = () => {
   m.attach(0, wc);
   return { rede: (metodo, p) => wc.debugger.emit('message', {}, metodo, p), sonda: async r => { resposta = r; await m.probeAll(); }, ver: () => {
     const { memory, memoryLimit, reload, ...estado } = m.accountState(0);
-    // Votos, lives e avisos de estoque não entram nesta etapa.
-    return { estado, recentes: m.state().recent.filter(r => !['reminders', 'lives', 'estoque'].includes(r.type)) };
+    return { estado, recentes: m.state().recent };
   } };
 };
 const criar = (id, url = 'wss://pokeidle.io/ws') => ({ rede: ['Network.webSocketCreated', { requestId: id, url }] });

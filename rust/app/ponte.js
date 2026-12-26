@@ -59,7 +59,7 @@
     'account-panel': ['Funcionam: nome, cor, lugar, ligar, som, modo leve, estoque e avisos. O resto ainda não está disponível em Rust.',
       ['#pa-torre-swap < .card', '#pa-passe-auto < .card', '#pa-sniper < .card', '#pa-hunt2']],
     'health-panel': ['Os avisos do Windows e do celular funcionam. Os do Rotom Sniper, da Kick, do Passe e da Torre automática ainda não estão disponíveis em Rust.',
-      ['#period-card', ...['#notify-options [data-key=sniper]', '#notify-options [data-key=kick]', '#remote-types [data-key=sniper]', '#remote-types [data-key=kick]', '#remote-types [data-key=torre-dia]'].map(s => s + ' < label')]],
+      ['#notify-options [data-key=sniper] < label', '#notify-options [data-key=kick] < label', '#remote-types [data-key=sniper] < label', '#remote-types [data-key=kick] < label', '#remote-types [data-key=torre-dia] < label']],
     'appearance-panel': ['Os atalhos funcionam com o foco nas telas do app. O atalho global ainda não está disponível em Rust.', ['#shortcut-global < label']],
     'performance': ['Funcionam o Modo leve e o uso de CPU e memória. O resto ainda não está disponível em Rust.',
       ['#profile-list < .card', '#ultra-binding < .card', '#economy < label', '#hidden-economy < label', '#keep-awake < label', '#tray-mode < label',

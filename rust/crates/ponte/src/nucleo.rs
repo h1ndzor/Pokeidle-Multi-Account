@@ -670,12 +670,12 @@ impl Nucleo {
     /// Resposta de [`Efeito::Consultar`]; None = a página não respondeu.
     pub fn consulta(&mut self, i: usize, ficha: u64, texto: Option<&str>) {
         let agora = self.mundo.agora();
-        let lida = self.contas[i].leitura.resposta(ficha, texto, agora);
+        let lida = self.ler_com_estoque(i, |l, avisar, resumo| l.resposta(ficha, texto, agora, avisar, resumo));
         self.diagnosticar(i);
-        let novos = match lida {
+        let (estoque, novos) = match lida {
             Lida::Velha => return,
             Lida::Falhou => return self.avaliar_regras(i, &json!({ "missing": true })),
-            Lida::Nova(novos) => novos,
+            Lida::Nova { estoque, novos } => (estoque, novos),
         };
         // A página respondeu: se estava travada, voltou (o `responsive` do app atual). O mesmo com a rede de volta: sem
         // isto, o cartão de queda ficaria por cima do jogo até alguém recarregar.
@@ -683,6 +683,7 @@ impl Nucleo {
         if saude.problem && (saude.message == SEM_RESPONDER || (saude.message == SEM_REDE && self.mundo.online())) {
             self.cuidar(i, |s, ctx| s.carregada(ctx));
         }
+        self.avisar_estoque(i, estoque);
         self.avaliar_regras(i, &self.contas[i].leitura.para_as_regras());
         let vendo = self.visivel && self.desenho().contas[i].is_some();
         self.guardados.amostra(i, texto.unwrap_or_default(), vendo, agora, self.contas[i].abertura, self.mundo.fuso());
@@ -1195,7 +1196,9 @@ impl Nucleo {
                 }
             }
             "objective-add" | "objective-toggle" | "objective-remove" => self.objetivo(nome, v)?,
-            "health-options" | "notify-options" | "notify-test" | "quiet-options" | "alert-rules" | "account-alerts" => self.de_avisos(nome, valor)?,
+            "health-options" | "notify-options" | "notify-test" | "quiet-options" | "alert-rules" | "account-alerts" | "period-options" | "period-test" => {
+                self.de_avisos(nome, valor)?;
+            }
             "remote-options" | "remote-test" | "remote-discover" => self.do_celular(nome, valor)?,
             "focus" | "refresh" | "mute" | "zoom" => {
                 let Some(i) = conta(&v["id"]) else { return invalido("Conta inválida") };

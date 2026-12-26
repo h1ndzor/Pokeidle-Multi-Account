@@ -1,9 +1,14 @@
 //! Avisos da etapa 3: o que vai para a Atividade, o que vira notificação do Windows e o que fica em silêncio. É a parte
 //! de avisar de `createMonitor` (`src/monitor.js`) e de `src/main.js`; as regras vêm de `regras` e `util`.
 //! Aqui nada clica, gasta ou troca de caça. A única ação é recarregar a página que FALHOU, e só com a opção da pessoa.
+use crate::guardados::Prefs;
 use crate::js::{conta, sim};
-use crate::leitura::{self, Acontecimento};
+use crate::leitura::{self, de_dados, para_dados, Acontecimento, Leitura, Lida, RESUMO_DO_ESTOQUE};
 use crate::nucleo::{Efeito, Nucleo, CONTAS};
+use dados::estoque_monitor::Resumo;
+use dados::estoque_resumo::{Persistencia, ResumoEstoque};
+use dados::js::Js;
+use dados::period_summary::{Despachante, Rodada};
 use monitor::monitor::next_daily;
 use regras::account_health::{Ctx, Saude, TimerAcao};
 use regras::alert_rules::Alertas;
@@ -102,6 +107,27 @@ pub(crate) struct Avisador {
     /// O pedido que está sendo atendido só terá resposta depois.
     adiada: Option<u64>,
     notificacao_falhou: bool,
+    /// Resumos por dia e por semana no celular: um envio de cada vez. Com número, foi a pessoa que pediu o teste.
+    resumos: Despachante,
+    rodada: Option<(Rodada, Option<u64>)>,
+    resumos_falharam: bool,
+    /// Resumo do estoque a cada 6 h: tentativas no ar, por conta.
+    estoque: ResumoEstoque,
+    tentativas: BTreeMap<u64, usize>,
+}
+
+/// As duas listas do resumo de estoque nas preferências.
+const LISTAS_DO_ESTOQUE: [&str; 2] = ["estoqueResumoAt", "estoqueResumoTentativaEm"];
+
+/// Só anota que há o que gravar: quem grava é o núcleo, depois.
+#[derive(Default)]
+struct Anotou(bool);
+impl Persistencia for Anotou {
+    fn gravar(&mut self, _: &Js) -> Result<(), ()> {
+        self.0 = true;
+        Ok(())
+    }
+    fn avisar(&mut self, _: &str) {}
 }
 
 impl Avisador {
@@ -122,6 +148,11 @@ impl Avisador {
             serie: 0,
             adiada: None,
             notificacao_falhou: false,
+            resumos: Despachante::default(),
+            rodada: None,
+            resumos_falharam: false,
+            estoque: ResumoEstoque::default(),
+            tentativas: BTreeMap::new(),
         }
     }
 
@@ -227,7 +258,7 @@ impl Nucleo {
         let silenciado = self.segura(conta, tipo);
         self.guardar_aviso(conta, tipo, texto, silenciado);
         if !silenciado {
-            self.encaminhar(conta, tipo, texto, titulo_fixo);
+            self.encaminhar(conta, tipo, texto, titulo_fixo, None);
         }
         silenciado
     }
@@ -270,6 +301,108 @@ impl Nucleo {
             if a.tipo == "drop" {
                 self.avaliar_regras(i, &json!({ "drop": true }));
             }
+        }
+    }
+
+    // ---- estoque ----
+
+    fn listas_do_estoque(&self) -> Js {
+        let listas: serde_json::Map<_, _> = LISTAS_DO_ESTOQUE.iter().map(|k| (k.to_string(), self.config[*k].clone())).collect();
+        para_dados(&listas.into()).unwrap_or_default()
+    }
+
+    fn guardar_listas_do_estoque(&mut self, prefs: &Js) {
+        let prefs = de_dados(prefs);
+        self.mudar_mesmo_sem_gravar(|c| LISTAS_DO_ESTOQUE.iter().for_each(|k| c[*k] = prefs[*k].clone()));
+    }
+
+    /// Lê a resposta da página com o que o estoque precisa saber: se avisa, e se o resumo de 6 h pode sair agora.
+    pub(crate) fn ler_com_estoque(&mut self, i: usize, ler: impl FnOnce(&mut Leitura, bool, &mut dyn Resumo) -> Lida) -> Lida {
+        let avisar = self.notifica("estoque") || self.celular_quer("estoque");
+        let (ligado, destino) = (self.celular_quer("estoqueResumo"), self.canal_pronto() && self.sai_no_celular(Some(i), "estoqueResumo"));
+        let silencio = self.segura(Some(i), "estoqueResumo");
+        let (mut prefs, mut anotou) = (self.listas_do_estoque(), Anotou::default());
+        let mut contrato = self.avisador.estoque.contrato(&mut prefs, i as i64, &mut anotou);
+        (contrato.ligado, contrato.destino_ok, contrato.silenciado) = (ligado, Ok(destino), Ok(silencio));
+        let lida = ler(&mut self.contas[i].leitura, avisar, &mut contrato);
+        if anotou.0 {
+            self.guardar_listas_do_estoque(&prefs); // A tentativa vai para o disco antes de a mensagem sair.
+        }
+        lida
+    }
+
+    /// Mensagens do estoque. O resumo de 6 h só vai para o celular e a Atividade.
+    pub(crate) fn avisar_estoque(&mut self, i: usize, mensagens: Vec<String>) {
+        for m in mensagens {
+            let texto = format!("Conta {}: {m}", i + 1);
+            if m.starts_with(RESUMO_DO_ESTOQUE) {
+                let tentativa = self.contas[i].leitura.tentativa_de_resumo();
+                if let Some(t) = tentativa {
+                    self.avisador.tentativas.insert(t, i);
+                }
+                self.guardar_aviso(Some(i), "estoqueResumo", &texto, false); // O silêncio já foi conferido acima.
+                self.encaminhar(Some(i), "estoqueResumo", &texto, true, tentativa);
+            } else if !self.lembrar(Some(i), "estoque", &texto, true) && self.notifica("estoque") {
+                self.notificar(APP, &texto, Some(i));
+            }
+        }
+    }
+
+    /// O resumo foi aceito pelo serviço, ou não: só aceito conta como enviado. Recusado, tenta de novo em 10 min.
+    pub(crate) fn resumo_do_estoque_respondido(&mut self, tentativa: u64, ok: bool) {
+        let Some(i) = self.avisador.tentativas.remove(&tentativa) else { return };
+        let (mut prefs, mut anotou, agora) = (self.listas_do_estoque(), Anotou::default(), self.mundo.agora());
+        self.avisador.estoque.confirmar(&mut prefs, i as i64, Some(tentativa), ok, agora, &mut anotou);
+        if anotou.0 {
+            self.guardar_listas_do_estoque(&prefs);
+        }
+    }
+
+    // ---- resumos por dia e por semana ----
+
+    /// `summaries(test)`. `espera`: a pessoa pediu um teste agora.
+    fn comecar_resumos(&mut self, espera: Option<u64>) {
+        let pronto = self.canal_pronto();
+        match self.avisador.resumos.iniciar(espera.is_some(), !pronto) {
+            Some(rodada) => {
+                self.avisador.rodada = Some((rodada, espera));
+                self.seguir_resumos();
+            }
+            None => espera.into_iter().for_each(|e| self.responder(e, Ok(()))),
+        }
+    }
+
+    /// Manda o próximo resumo da rodada, ou a encerra. Chamado de novo quando o serviço responde.
+    pub(crate) fn seguir_resumos(&mut self) {
+        let Some((mut rodada, espera)) = self.avisador.rodada.take() else { return };
+        let fim = loop {
+            let prefs = Prefs {
+                resumo: &self.config["periodSummary"],
+                privado: sim(&self.config["privateAlerts"]),
+                contas: self.quantas(),
+                silencio: self.em_silencio(""),
+                canal_pronto: self.canal_pronto(),
+                agora: self.mundo.agora(),
+                minutos: self.mundo.fuso(),
+            };
+            match self.guardados.proximo_resumo(&mut self.avisador.resumos, &mut rodada, &prefs) {
+                Ok(Some(texto)) if self.mandar_resumo(&texto) => {
+                    self.avisador.rodada = Some((rodada, espera));
+                    return;
+                }
+                Ok(Some(_)) => {}
+                Ok(None) => break Ok(()),
+                Err(e) => break Err(e),
+            }
+        };
+        self.avisador.resumos.encerrar(rodada);
+        // Tenta de novo a cada 20 s; o registro recebe só a primeira falha.
+        if let (Err(e), false) = (&fim, self.avisador.resumos_falharam) {
+            self.anotar("aviso", "resumo", &format!("O resumo no celular não saiu ({e})"));
+        }
+        self.avisador.resumos_falharam = fim.is_err();
+        if let Some(espera) = espera {
+            self.responder(espera, fim);
         }
     }
 
@@ -470,6 +603,7 @@ impl Nucleo {
         }
         if mono - *self.avisador.vez.get_or_insert(mono) >= VEZ_MS {
             self.avisador.vez = Some(mono);
+            self.comecar_resumos(None);
             for texto in self.avisador.objetivos.tick(agora, &self.config["objectives"]["tasks"]) {
                 self.avisar(None, "objetivos", &texto);
                 self.pedir(Efeito::Publicar);
@@ -568,6 +702,19 @@ impl Nucleo {
                 };
                 self.mudar(|c| chaves.iter().for_each(|k| c["accountAlerts"][k][i] = v[k].clone()))?;
                 self.descartar_revogados();
+            }
+            "period-options" => {
+                if !permitido {
+                    return Err(OPCOES_INVALIDAS.into());
+                }
+                self.mudar(|c| c["periodSummary"] = v.clone())?;
+            }
+            "period-test" => {
+                if !permitido {
+                    return Err(OPCOES_INVALIDAS.into());
+                }
+                let espera = Some(self.adiar());
+                self.comecar_resumos(espera);
             }
             "notify-test" if valor.is_none() => {
                 let espera = Some(self.adiar());

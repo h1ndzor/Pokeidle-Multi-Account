@@ -30,8 +30,8 @@ test('a lista tem exatamente os passos do autoteste.rs, sem nome repetido', () =
   const { gerais, porConta, porTela } = LISTA;
   const daLista = [...Object.values(gerais).flat(), ...Object.values(porConta).flat().map(p => 'CONTA ' + p), ...porTela.map(p => 'TELA ' + p)];
   assert.deepEqual(nomes.sort(), daLista.sort());
-  // Conta feita à mão: gravar 29 gerais + 9 telas × 2 + 4 contas × 14; reler 8 + 9 × 2 + 4 × 13.
-  for (const [fase, total] of [['gravar', 103], ['reler', 78]]) {
+  // Conta feita à mão: gravar 30 gerais + 9 telas × 2 + 4 contas × 14; reler 8 + 9 × 2 + 4 × 13.
+  for (const [fase, total] of [['gravar', 104], ['reler', 78]]) {
     assert.equal(passos(fase).length, total);
     assert.equal(new Set(passos(fase).map(p => p.passo)).size, total);
   }
@@ -51,8 +51,8 @@ test('a CI publica o .exe e o guia por último, e só se tudo passou', () => {
   assert.ok(!passosDaCi.find(p => p.includes('conferencia-montagem')).includes('.exe'));
   const guia = ler('../LEIA-ME.md');
   for (const t of ['pokeidle-multi-rust.exe', '**Artifacts**, clique em **pokeidle-multi-rust**', '**PokeIdleMultiRust**', 'Feche o PokeIdle Multi', 'entrar de novo nas 4 contas', 'Não desligue essa proteção', 'Nunca mande a pasta de dados',
-    // Pré-revisão de 25/12, B2: o que a Atividade ainda não mostra, para não virar defeito anotado.
-    'Em **Atividade** ainda não aparecem "Voto disponível", o lembrete das 18h, live que começou nem os avisos de estoque'])
+    // O que ainda não avisa, para não virar defeito anotado; e o que o programa deixa fora da pasta dele.
+    'Avisos do Rotom Sniper, da Kick, do Passe e da Torre automática', 'AppUserModelId\\PokeIdleMultiRust'])
     assert.ok(guia.includes(t), t);
 });
 

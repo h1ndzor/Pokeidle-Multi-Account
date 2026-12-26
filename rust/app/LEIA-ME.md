@@ -1,12 +1,13 @@
-# PokeIdle Multi em Rust, etapas 1 e 2 (para o Yuri testar)
+# PokeIdle Multi em Rust, etapas 1 a 3 (para o Yuri testar)
 
-Este é o começo do novo PokeIdle Multi. Ele **ainda não substitui** o programa que você usa. O teste responde cinco perguntas:
+Este é o começo do novo PokeIdle Multi. Ele **ainda não substitui** o programa que você usa. O teste responde seis perguntas:
 
 1. Dá para entrar no jogo nas 4 contas, cada uma separada?
 2. Os logins continuam depois de fechar e abrir?
 3. As telas e os botões funcionam como você espera?
 4. Os números do jogo aparecem e batem com os do programa atual?
-5. Quanta memória ele gasta?
+5. Os avisos chegam, no Windows e no celular?
+6. Quanta memória ele gasta?
 
 ## Antes de começar
 
@@ -76,7 +77,19 @@ O programa agora **lê** o jogo a cada 20 segundos. Ele só olha: não clica nem
 4. Clique numa conta do relatório: o programa aparece com ela ampliada.
 5. Se você usa dois monitores, deixe o relatório no segundo, feche-o e abra de novo: ele volta no mesmo lugar.
 
-### 5. Medir a memória
+### 5. Avisos
+Em **Ajustes > Alertas**. Os avisos do Windows já vêm ligados.
+1. Clique em **Testar notificação**. Aparece uma notificação no canto da tela? Clique nela: o programa vem para a frente?
+2. Deixe as contas caçando. Um shiny ou drop raro avisa uma vez só? Clicar no aviso abre a conta certa?
+3. Ligue o **Não incomodar** com uma janela que valha agora. Só shiny e lendário podem avisar; o resto fica em **Atividade**, marcado como silenciado. Desligue depois.
+4. **No celular (se quiser):** escolha Discord, Telegram ou ntfy, siga a instrução que aparece, clique em **Salvar** e depois em **Testar**. A linha embaixo diz se o serviço aceitou. Confira no celular se chegou.
+5. Feche e abra o programa. O campo mostra "Salvo", e **Testar** continua funcionando?
+
+O link ou token fica guardado cifrado: só o seu usuário, neste computador, consegue abrir. **Não mande esse link nem o token para ninguém**, nem em foto. Quem tiver um deles pode mandar mensagens no seu canal.
+
+**Tentar recuperar automaticamente** vem desligado. Ligado, o programa recarrega sozinho a página que falhou, até 3 vezes. Ele não clica em nada dentro do jogo.
+
+### 6. Medir a memória
 1. Deixe as 4 contas no jogo por uns 10 minutos.
 2. Anote a **RAM** que aparece no rodapé do programa.
 3. Abra o Gerenciador de Tarefas (Ctrl+Shift+Esc) e anote a memória do grupo **PokeIdle Multi em Rust** ou **pokeidle-multi-rust**. Se houver itens **WebView2** separados com esse nome, some.
@@ -88,10 +101,9 @@ Os números servem para comparar por alto. Diferença pequena não quer dizer na
 
 Isto **não é defeito**. O lugar aparece apagado ou com o aviso "Ainda não disponível nesta versão em Rust":
 - **Toda automação**: ULTRA, Passe, caça e Torre. O programa não clica, não compra, não vota e não troca de caça.
-- Avisos do Windows e do celular.
+- Avisos do Rotom Sniper, da Kick, do Passe e da Torre automática. Eles aparecem apagados em Alertas, ou só chegam junto com essas partes.
 - Extensões, como o Rotom Sniper e a /hunt.
-- Lives, celular, backup, senha, bandeja e atualização automática.
-- Em **Atividade** ainda não aparecem "Voto disponível", o lembrete das 18h, live que começou nem os avisos de estoque. O app atual mostra.
+- Lives dentro do programa, acesso pelo celular, backup, senha, bandeja e atualização automática. Com o programa fechado, nenhum aviso sai.
 
 Outras diferenças:
 - Votação, downloads e links para outros sites ficam bloqueados.
@@ -104,6 +116,7 @@ Outras diferenças:
 - O login funcionou nas 4? Continuou depois de fechar e abrir?
 - O nome de cada site bloqueado, se houve algum.
 - Os números do jogo apareceram? Algum estava errado ou ficou em "—" com a conta caçando?
+- Os avisos: qual não chegou, chegou repetido ou chegou na hora errada.
 - O que estranhou nas telas. Foto ajuda, mas confira antes se ela não mostra e-mail ou outro dado seu.
 - Os números de memória: o do rodapé e os dois do Gerenciador de Tarefas. O do rodapé fica perto do Gerenciador?
 
@@ -116,5 +129,6 @@ Outras diferenças:
 3. Aperte **Windows+R**, cole `%LOCALAPPDATA%` e aperte Enter.
 4. Apague a pasta **PokeIdleMultiRust**. Ali ficam os logins e as preferências deste programa.
 5. Apague o **pokeidle-multi-rust.exe** e o arquivo que você baixou.
+6. Se quiser, apague também o nome do programa nas notificações: aperte **Windows+R**, cole `reg delete HKCU\Software\Classes\AppUserModelId\PokeIdleMultiRust`, aperte Enter e confirme. Ali só há o nome, nenhum dado seu.
 
-Cuidado para não apagar outra pasta: a do programa de verdade se chama **PokeIdleMulti** e fica em outro lugar. Este programa não instala nada e não abre junto com o Windows.
+Cuidado para não apagar outra pasta: a do programa de verdade se chama **PokeIdleMulti** e fica em outro lugar. Este programa não abre junto com o Windows. Fora da pasta dele, só fica o nome do passo 6.

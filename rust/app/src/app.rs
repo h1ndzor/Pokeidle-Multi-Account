@@ -45,7 +45,7 @@ type Resposta = Sender<Result<Value, String>>;
 /// vencem como os outros.
 const DEMORADOS: [&str; 2] = ["history-export", "recovery-browser"];
 /// Pedidos que esperam o Windows ou a internet: o núcleo diz quando responder (`Efeito::Responder`).
-const ESPERAM: [&str; 3] = ["notify-test", "remote-test", "remote-discover"];
+const ESPERAM: [&str; 4] = ["notify-test", "remote-test", "remote-discover", "period-test"];
 
 pub enum Pedido {
   Comando { tela: Tela, nome: String, valor: Option<Value>, feito_em: Instant, resposta: Resposta },

@@ -1,7 +1,7 @@
 //! Leitura do jogo de uma conta (a parte de `createMonitor`, em `src/monitor.js`, que só lê): as mensagens que a página
 //! recebe do servidor e uma consulta curta à página. Nada aqui envia, clica, recarrega ou troca algo no jogo.
 use crate::js::numero;
-use dados::estoque_monitor::{painel_de, Estoque};
+use dados::estoque_monitor::{painel_de, Estoque, Resumo};
 use dados::js::Js;
 use monitor::game_watch::{purchase_text, EstadoJogo};
 use monitor::monitor::{is_slow, place_name};
@@ -70,10 +70,10 @@ pub fn como_consultar(abrindo: bool, endereco: &str) -> Consulta {
 }
 
 /// O `Js` do crate `dados` a partir do JSON comum, e de volta.
-fn para_dados(v: &Value) -> Option<Js> {
+pub(crate) fn para_dados(v: &Value) -> Option<Js> {
     Js::parse(&v.to_string()).ok()
 }
-fn de_dados(v: &Js) -> Value {
+pub(crate) fn de_dados(v: &Js) -> Value {
     serde_json::from_str(&v.stringify()).unwrap_or_default()
 }
 
@@ -83,8 +83,15 @@ pub enum Lida {
     Velha,
     /// A página não respondeu, ou respondeu algo que não serve.
     Falhou,
-    Nova(Vec<Acontecimento>),
+    Nova {
+        /// Avisos de estoque; o resumo de 6 h é o que começa com [`RESUMO_DO_ESTOQUE`].
+        estoque: Vec<String>,
+        novos: Vec<Acontecimento>,
+    },
 }
+
+/// Como o app atual reconhece o resumo de 6 h entre as mensagens do estoque.
+pub(crate) const RESUMO_DO_ESTOQUE: &str = "Estoque — ";
 
 #[derive(Default)]
 pub struct Leitura {
@@ -229,7 +236,8 @@ impl Leitura {
     }
 
     /// Resposta de uma consulta (None = a página não respondeu).
-    pub fn resposta(&mut self, ficha: u64, texto: Option<&str>, agora: f64) -> Lida {
+    /// `avisar_estoque`: a pessoa quer os avisos de estoque em algum lugar. `resumo`: ver `dados::estoque_resumo`.
+    pub fn resposta(&mut self, ficha: u64, texto: Option<&str>, agora: f64, avisar_estoque: bool, resumo: &mut dyn Resumo) -> Lida {
         if self.esperando != Some(ficha) {
             return Lida::Velha;
         }
@@ -255,12 +263,17 @@ impl Leitura {
         self.votou |= (self.voto, voto) == (Some(true), Some(false));
         self.voto = voto;
         let entrada = self.jogo.entrada_estoque(agora).and_then(|e| para_dados(&e));
-        self.estoque.ler(entrada.as_ref(), agora, false, None);
+        let estoque = self.estoque.ler(entrada.as_ref(), agora, avisar_estoque, Some(resumo));
         let compras = r["purchases"].as_array().into_iter().flatten().take(COMPRAS_POR_CONSULTA);
         let mut novos: Vec<_> = compras.filter_map(purchase_text).map(|t| aconteceu("sniper", t)).collect();
         novos.extend(self.conferir_problema(agora));
         novos.extend(self.conferir_ritmo(agora));
-        Lida::Nova(novos)
+        Lida::Nova { estoque, novos }
+    }
+
+    /// A tentativa de resumo de estoque que a última consulta abriu.
+    pub fn tentativa_de_resumo(&self) -> Option<u64> {
+        self.estoque.tentativa_resumo()
     }
 
     /// O que as regras de aviso da pessoa olham depois de uma consulta: as taxas, ou que não há leitura do jogo.

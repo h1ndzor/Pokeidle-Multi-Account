@@ -7,7 +7,7 @@ use crate::nucleo::{Efeito, Mundo, Nucleo, CONTAS};
 use registro::js::trim;
 use remoto::mobile_auth::{base64url, decode};
 pub use remoto::remote_alerts::{Despacho, Pedido, RespostaLeitura, TIMEOUT_MS};
-use remoto::remote_alerts::{valid_chat, valid_secret, Ambiente, Aviso, Passo, RemoteAlerts, Resposta, CHANNELS, DEFAULT_TYPES};
+use remoto::remote_alerts::{ready, valid_chat, valid_secret, Ambiente, Aviso, Passo, RemoteAlerts, Resposta, CHANNELS, DEFAULT_TYPES};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use util::quiet_hours;
@@ -23,6 +23,8 @@ const NAO_CIFROU: &str = "O Windows não conseguiu cifrar o link ou token dos av
 enum Direto {
     /// `remote-test`, com o pedido da tela que aguarda.
     Teste(u64),
+    /// Resumo por dia ou por semana: depois dele a rodada continua.
+    Resumo,
     /// `remote-discover`, e o destino de quando a busca começou.
     Descoberta { espera: u64, destino: u64 },
 }
@@ -61,6 +63,8 @@ struct Momento {
     contas: [bool; CONTAS],
     agora: f64,
     mudou: bool,
+    /// Avisos que pediram para saber o resultado.
+    confirmados: Vec<(u64, bool)>,
 }
 
 impl Ambiente for Momento {
@@ -75,6 +79,9 @@ impl Ambiente for Momento {
     }
     fn mudou(&mut self) {
         self.mudou = true;
+    }
+    fn confirmar(&mut self, ficha: u64, ok: bool) {
+        self.confirmados.push((ficha, ok));
     }
 }
 
@@ -142,23 +149,41 @@ impl Nucleo {
             contas: std::array::from_fn(|i| self.conta_avisa_no_celular(i)),
             agora: self.mundo.agora(),
             mudou: false,
+            confirmados: Vec::new(),
         };
         let saida = f(&mut self.celular.envios, &mut m);
         if m.mudou {
             self.pedir(Efeito::Publicar);
         }
+        for (tentativa, ok) in m.confirmados {
+            self.resumo_do_estoque_respondido(tentativa, ok);
+        }
         saida
     }
 
+    /// `remote.configured()`.
+    pub(crate) fn canal_pronto(&self) -> bool {
+        let r = &self.config["remote"];
+        ready(Some(&json!({ "channel": r["channel"], "secret": self.celular.aberto, "chat": r["chat"] })))
+    }
+
+    /// Resumo por dia ou por semana, fora da fila. Devolve se saiu.
+    pub(crate) fn mandar_resumo(&mut self, texto: &str) -> bool {
+        let Ok(d) = self.com_envios(|e, m| e.resumo(m, texto)) else { return false };
+        self.celular.diretos.insert(d.ficha, Direto::Resumo);
+        self.pedir(Efeito::Enviar(d));
+        true
+    }
+
     /// O que foi para a Atividade segue para o celular, se a pessoa quis. Com avisos privados, sem detalhe nenhum.
-    pub(crate) fn encaminhar(&mut self, conta: Option<usize>, tipo: &str, texto: &str, titulo_fixo: bool) {
+    pub(crate) fn encaminhar(&mut self, conta: Option<usize>, tipo: &str, texto: &str, titulo_fixo: bool, confirmar: Option<u64>) {
         let titulo = match conta.filter(|_| !titulo_fixo) {
             Some(i) => format!("PokeIdle · {}", self.config["names"][i].as_str().unwrap_or_default()),
             None => APP.into(),
         };
         let saida = quiet_hours::outing(&self.config["privateAlerts"], &titulo.into(), &texto.into());
         let campo = |k: &str| saida[k].as_str().map(String::from);
-        let aviso = Aviso { tipo: Some(tipo.into()), titulo: campo("title"), texto: campo("text"), conta: conta.map(Value::from), confirmar: None };
+        let aviso = Aviso { tipo: Some(tipo.into()), titulo: campo("title"), texto: campo("text"), conta: conta.map(Value::from), confirmar };
         let passo = self.com_envios(|e, m| if e.encaminhar(m, aviso) { e.despachar(m) } else { Passo::Ocupado });
         self.seguir_fila(passo);
     }
@@ -215,6 +240,7 @@ impl Nucleo {
         }
         match direto {
             Some(Direto::Teste(espera)) => self.responder(espera, Ok(())), // A tela mostra o resultado do envio.
+            Some(Direto::Resumo) => self.seguir_resumos(),
             _ => self.seguir_fila(passo),
         }
     }

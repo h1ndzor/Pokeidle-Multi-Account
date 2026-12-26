@@ -279,3 +279,86 @@ fn valores_ruins_nao_mudam_nada() {
     assert!(a.ui("remote-test", json!(1)).is_err() && a.ui("remote-discover", json!(1)).is_err());
     assert_eq!((a.n.estado(), a.salvo()), antes);
 }
+
+/// Leitura com XP em dois momentos: o dia de hoje passa a ter o que resumir.
+fn com_historico(a: &mut App) {
+    for (min, xp) in [(1, 100), (2, 350)] {
+        a.ler(0, Some(pagina(json!({ "session": { "ms": min * 60_000, "xpTreinador": xp, "gold": 5, "abates": 1 } }))));
+        a.mundo.relogio.fetch_add(20_000, Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn resumo_de_teste_responde_so_no_fim() {
+    let mut a = com_canal("ntfy", NTFY);
+    com_historico(&mut a);
+    a.sem_valor("period-test").unwrap();
+    let espera = a.n.tomar_espera().unwrap();
+    let d = a.envios();
+    let corpo = d[0].pedido.body.clone().unwrap();
+    assert!(d.len() == 1 && corpo.contains("Resumo no celular") && corpo.contains("XP: 250"), "{corpo}");
+    assert!(a.respostas().is_empty());
+    // Outro clique enquanto este não termina: responde na hora e não manda dois.
+    a.sem_valor("period-test").unwrap();
+    let outro = a.n.tomar_espera().unwrap();
+    assert!(a.envios().is_empty() && a.respostas()[0].0 == outro);
+    a.n.envio_respondido(d[0].ficha, RespostaLeitura::Http { status: 500, corpo: Vec::new() });
+    let r = a.respostas();
+    assert_eq!((r[0].0, &r[0].1.as_ref().unwrap()["remote"]["status"]["text"]), (espera, &json!("o ntfy recusou (500)")));
+    assert!(a.ui("period-test", json!(1)).is_err() && a.ui("period-options", json!({ "daily": true })).is_err());
+    // Sem canal, a tela não fica esperando.
+    a.ui("remote-options", json!({ "channel": "off" })).unwrap();
+    a.sem_valor("period-test").unwrap();
+    assert!(a.n.tomar_espera().is_some() && a.respostas().len() == 1 && a.envios().is_empty());
+}
+
+#[test]
+fn resumo_do_dia_e_reservado_no_disco_antes_de_sair() {
+    let mut a = com_canal("ntfy", NTFY);
+    a.ui("period-options", json!({ "daily": true, "weekly": false, "hour": 18 })).unwrap();
+    assert_eq!(a.n.estado()["periodSummary"], json!({ "daily": true, "weekly": false, "hour": 18 }));
+    com_historico(&mut a);
+    a.passar(20_000);
+    let arquivo = a.pasta.join("period-stats.json");
+    a.mundo.relogio.fetch_add(27 * 3_600_000, Ordering::SeqCst); // Amanhã, depois das 18h: hoje já é um dia completo.
+    // Sem disco não há reserva, e sem reserva nada sai: um resumo repetido a cada 20 s seria pior.
+    let conteudo = std::fs::read(&arquivo).unwrap();
+    std::fs::remove_file(&arquivo).unwrap();
+    std::fs::create_dir(&arquivo).unwrap();
+    std::fs::write(arquivo.join("x"), "").unwrap();
+    a.passar(90_000);
+    let resumos = |a: &mut App| a.envios().into_iter().filter(|d| d.pedido.body.as_ref().unwrap().contains("Resumo no celular")).count();
+    assert_eq!((resumos(&mut a), a.registro().matches("O resumo no celular não saiu").count()), (0, 1));
+    std::fs::remove_dir_all(&arquivo).unwrap();
+    std::fs::write(&arquivo, conteudo).unwrap();
+    a.passar(40_000);
+    assert_eq!(resumos(&mut a), 1);
+    a.passar(120_000);
+    a.reabrir();
+    a.passar(60_000);
+    assert_eq!(resumos(&mut a), 0, "um por dia, mesmo depois de reabrir");
+}
+
+/// Reiniciar com um resumo no ar não manda outro na hora: a tentativa já estava gravada.
+#[test]
+fn resumo_do_estoque_nao_se_repete_ao_reabrir() {
+    let mut a = com_canal("ntfy", NTFY);
+    a.ui("remote-options", json!({ "types": { "estoqueResumo": true, "shiny": false } })).unwrap();
+    let ler = |a: &mut App, qtd: u64| {
+        a.quadro(0, json!({ "t": "welcome", "estado": { "nick": "Ana", "items": { "10": qtd }, "automation": { "potionIds": [10], "autoPotion": true } } }));
+        a.ler(0, Some(pagina(json!({}))));
+        a.envios()
+    };
+    let saiu = ler(&mut a, 900);
+    assert!(saiu.len() == 1 && saiu[0].pedido.body.as_ref().unwrap().contains("Conta 1: Estoque — "));
+    assert_eq!((&a.salvo()["estoqueResumoTentativaEm"][0], &a.salvo()["estoqueResumoAt"][0]), (&json!(apoio::INICIO), &json!(0)));
+    assert!(a.avisos().is_empty(), "só celular e Atividade");
+    a.reabrir();
+    a.conectar(0, json!({ "nick": "Ana" }));
+    assert!(ler(&mut a, 890).is_empty());
+    a.mundo.relogio.fetch_add(10 * 60_000, Ordering::SeqCst);
+    let saiu = ler(&mut a, 880);
+    assert_eq!(saiu.len(), 1, "sem resposta, tenta de novo depois de 10 min");
+    a.n.envio_respondido(saiu[0].ficha, ACEITO);
+    assert_eq!((&a.salvo()["estoqueResumoTentativaEm"][0], &a.salvo()["estoqueResumoAt"][0]), (&json!(0), &json!(apoio::INICIO + 600_000)));
+}

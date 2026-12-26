@@ -4,7 +4,7 @@
 pub const NAO_DISPONIVEL: &str = "Ainda não disponível nesta versão em Rust.";
 
 /// Já atendidos. Nenhum clica, gasta, troca de caça ou mexe na Torre.
-pub const FUNCIONAM: [&str; 59] = [
+pub const FUNCIONAM: [&str; 61] = [
     "state", "open-section", "close-panels", "address", "account-menu", "command-overlay", "rail-indicators", "toggle-header", "back-grid",
     "grid", "view-mode", "focus", "focus-switch", "report-focus", "rail-collapse", "focus-collapse", "light-mode", "light-pin", "light-focus",
     "set-palette", "set-density", "set-text", "set-motion", "identity", "order", "account-count", "enabled", "url", "refresh", "refresh-active",
@@ -12,12 +12,11 @@ pub const FUNCIONAM: [&str; 59] = [
     "log-read", "log-clear", "log-open-folder", "history-read", "rare-reset", "recovery-refresh",
     "report-toggle", "report-mini", "report-open", "history-export", "recovery-browser",
     "health-options", "notify-options", "notify-test", "quiet-options", "alert-rules", "account-alerts",
-    "remote-options", "remote-test", "remote-discover",
+    "remote-options", "remote-test", "remote-discover", "period-options", "period-test",
 ];
 
 /// (etapa do plano, pedidos)
-pub const FALTAM: [(u8, &[&str]); 7] = [
-    (3, &["period-options", "period-test"]),
+pub const FALTAM: [(u8, &[&str]); 6] = [
     (4, &["keep-awake", "tray-mode", "start-with-windows", "economy", "hidden-economy", "memory-options", "profile-apply", "profile-undo",
         "backup-export", "backup-preview", "backup-apply", "backup-restart", "problem-report-copy", "browsers", "estrito-sites", "open-live",
         "close-popups", "schedule-save", "password-save", "password-remove", "password-now", "password-unlock", "release-notes-dismiss"]),

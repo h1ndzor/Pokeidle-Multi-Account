@@ -3,7 +3,7 @@
 use crate::disco::Disco;
 use dados::history_command::{self, Ambiente, Dialogo, Escolha, OpcoesTela, Passo};
 use dados::js::Js;
-use dados::period_summary::{Disco as DiscoDoHistorico, Store};
+use dados::period_summary::{ConfigResumo, ContextoResumo, Despachante, Disco as DiscoDoHistorico, Rodada, Store};
 use dados::tempo::{Dia, Fuso};
 use preferencias::gravacao::write_restricted;
 use regras::command_guard;
@@ -101,6 +101,11 @@ impl Guardados {
         }
     }
 
+    /// O próximo resumo do celular a enviar nesta rodada, já reservado no disco (`src/period-summary.js`). None: acabou.
+    pub fn proximo_resumo(&mut self, d: &mut Despachante, rodada: &mut Rodada, prefs: &Prefs) -> Result<Option<String>, String> {
+        d.proxima(rodada, &mut self.historico, &mut Disco, &mut Momento(prefs)).map_err(|e| e.to_string())
+    }
+
     fn pedido<'a>(&'a self, valor: Option<&'a Value>, privado: bool, contas: usize, agora: f64, minutos: i32) -> Pedido<'a> {
         Pedido { guardados: self, valor, tela: OpcoesTela { privado, contas: Some(contas as f64) }, hoje: fuso(minutos).agora(agora as i64).dia }
     }
@@ -116,6 +121,33 @@ impl Guardados {
     /// Depois da janela de salvar: `false` se a pessoa desistiu. Se o modo privado valia antes ou vale agora, saem só os totais.
     pub fn exportar(&self, privado_antes: bool, escolha: &Escolha, privado: bool, contas: usize, agora: f64, minutos: i32) -> Result<bool, String> {
         history_command::concluir(privado_antes, escolha, &mut self.pedido(None, privado, contas, agora, minutos))
+    }
+}
+
+/// O que os resumos do celular olham nas preferências, agora.
+pub struct Prefs<'a> {
+    pub resumo: &'a Value,
+    pub privado: bool,
+    pub contas: usize,
+    pub silencio: bool,
+    pub canal_pronto: bool,
+    pub agora: f64,
+    pub minutos: i32,
+}
+struct Momento<'a>(&'a Prefs<'a>);
+impl ContextoResumo for Momento<'_> {
+    fn pausado(&mut self) -> bool {
+        !self.0.canal_pronto
+    }
+    fn configuracao(&mut self) -> ConfigResumo {
+        let p = self.0;
+        ConfigResumo {
+            agora: fuso(p.minutos).agora(p.agora as i64),
+            resumo: Js::parse(&p.resumo.to_string()).unwrap_or_default(),
+            privado: p.privado,
+            contas: Some(p.contas as f64),
+            silencio: p.silencio,
+        }
     }
 }
 

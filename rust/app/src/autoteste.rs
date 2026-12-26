@@ -460,6 +460,11 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       exigir(certo && r["hasSecret"] == true && r["status"]["ok"] == true && !r.to_string().contains("SEGREDO"), format!("{r}; corpo certo={certo}"))
     });
     passo("o aviso de teste sai do app e chega ao serviço falso".into(), r);
+    let r = avaliar(principal, "poke.command('period-test').then(() => true, e => e.message)").and_then(|r| {
+      let chegou = auto.servico.recebeu("POST / ", "Resumo no celular").is_some();
+      exigir(r == true && chegou, format!("{r}; chegou={chegou}"))
+    });
+    passo("o resumo de teste chega ao serviço falso".into(), r);
     let texto = std::fs::read_to_string(ctx.base.join("preferences.json")).unwrap_or_default();
     let guardado = preferencias()["remote"]["secret"].as_str().unwrap_or_default().to_string();
     let r = exigir(guardado.starts_with("enc:") && guardado.len() > 100 && !texto.contains("SEGREDO") && !texto.contains("ntfy.invalid"), format!("{} letras cifradas", guardado.len()));
