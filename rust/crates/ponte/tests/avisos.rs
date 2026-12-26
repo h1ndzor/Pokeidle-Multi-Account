@@ -467,3 +467,22 @@ fn resposta_do_app_no_login_nao_destrava_a_pagina() {
     a.n.consulta_fora_do_jogo(0, c.1);
     assert_eq!(com_problema(&a, 0), false);
 }
+
+/// L3 da pré-revisão de 26/12: o Windows aceita a notificação e diz depois que ela falhou. Uma linha, e não uma por aviso.
+#[test]
+fn notificacao_que_falha_depois_de_aceita_nao_enche_o_registro() {
+    let mut a = App::novo(json!({}));
+    let linhas = |a: &mut App| a.registro().matches("não mostrou a notificação").count();
+    let aviso = |a: &mut App, motivo: &str| {
+        a.n.notificacao_mostrada(None, Ok(()));
+        a.n.notificacao_mostrada(None, Err(motivo.into()));
+    };
+    (0..5).for_each(|_| aviso(&mut a, "código 0x1"));
+    assert_eq!(linhas(&mut a), 1);
+    // Um motivo diferente é outra notícia; alternar entre os dois, não.
+    (0..5).for_each(|_| ["código 0x2", "código 0x1"].iter().for_each(|m| aviso(&mut a, m)));
+    assert_eq!(linhas(&mut a), 2);
+    a.mundo.relogio.fetch_add(3_600_000, Ordering::SeqCst);
+    aviso(&mut a, "código 0x1");
+    assert_eq!(linhas(&mut a), 3, "uma hora depois, continua falhando: vale lembrar");
+}

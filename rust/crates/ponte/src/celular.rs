@@ -125,14 +125,18 @@ impl Nucleo {
         }
     }
 
-    /// Na abertura. Um valor em claro, de um arquivo antigo, passa a cifrado na próxima gravação.
+    /// Na abertura. Um valor em claro, de um arquivo antigo, passa a cifrado na próxima gravação. Se o Windows não cifrar,
+    /// ele continua valendo e continua em claro no arquivo, como no app atual: apagá-lo calaria os avisos sem a pessoa saber.
     pub(crate) fn preparar_celular(&mut self) {
         self.reler_segredo();
         match self.celular.aberto.clone() {
             Some(claro) if !self.celular.guardado.starts_with(CIFRADO) => {
-                if let Ok(novo) = cifrar(&claro, self.mundo.as_ref()) {
-                    self.config["remote"]["secret"] = novo.into();
-                    self.reler_segredo();
+                match cifrar(&claro, self.mundo.as_ref()) {
+                    Ok(novo) => {
+                        self.config["remote"]["secret"] = novo.into();
+                        self.reler_segredo();
+                    }
+                    Err(_) => self.anotar("aviso", "avisos", "O link ou token dos avisos no celular continua sem cifra no arquivo de preferências: o Windows não conseguiu cifrar. Nova tentativa na próxima abertura."),
                 }
             }
             None if !self.celular.guardado.is_empty() => {

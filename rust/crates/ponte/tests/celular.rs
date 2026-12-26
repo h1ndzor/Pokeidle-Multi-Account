@@ -136,6 +136,29 @@ fn valor_antigo_em_claro_passa_a_cifrado() {
     assert_eq!(a.envios().len(), 1);
 }
 
+/// L2 da pré-revisão de 26/12: sem o cofre, o valor antigo continua em claro no arquivo. A pessoa precisa poder saber.
+#[test]
+fn valor_antigo_que_nao_pode_ser_cifrado_deixa_aviso_sem_o_valor() {
+    let mut a = App::novo(json!({ "remote": { "channel": "ntfy", "secret": NTFY } }));
+    let avisos = |a: &mut App| a.registro().matches("continua sem cifra no arquivo").count();
+    assert_eq!(avisos(&mut a), 0, "com o cofre bom não há o que avisar");
+    // O arquivo ainda tem o valor em claro: a abertura não grava nada.
+    a.mundo.cofre.store(false, Ordering::SeqCst);
+    a.n = App::abrir(&a.pasta, &a.mundo);
+    a.ui("mute", json!({ "id": 0 })).unwrap();
+    assert_eq!(a.salvo()["remote"]["secret"], NTFY, "nada se perde");
+    assert_eq!(avisos(&mut a), 1);
+    assert!(!a.registro().contains("SEGREDO"));
+    a.sem_valor("remote-test").unwrap();
+    assert_eq!(a.envios().len(), 1, "e os avisos continuam saindo");
+    // O cofre voltou: a abertura seguinte cifra.
+    a.mundo.cofre.store(true, Ordering::SeqCst);
+    a.reabrir();
+    a.ui("mute", json!({ "id": 0 })).unwrap();
+    assert!(a.salvo()["remote"]["secret"].as_str().unwrap().starts_with("enc:"));
+    assert_eq!(avisos(&mut a), 1);
+}
+
 #[test]
 fn sem_cofre_ou_sem_disco_nada_e_guardado() {
     let mut a = com_canal("ntfy", NTFY);

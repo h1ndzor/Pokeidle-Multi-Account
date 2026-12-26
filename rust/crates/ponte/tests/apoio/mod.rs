@@ -66,7 +66,7 @@ impl App {
         App { n: Self::abrir(&pasta, &mundo), mundo, pasta, feitos: Vec::new() }
     }
 
-    fn abrir(pasta: &std::path::Path, mundo: &Falso) -> Nucleo {
+    pub fn abrir(pasta: &std::path::Path, mundo: &Falso) -> Nucleo {
         let mut n = Nucleo::abrir(pasta, "0.1.0", Box::new(mundo.clone()));
         n.janela_medida(1360.0, 900.0);
         for i in 0..4 {

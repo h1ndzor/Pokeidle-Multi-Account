@@ -25,6 +25,7 @@ const VOTO_MS: f64 = 24.0 * 3_600_000.0;
 const VEZ_MS: f64 = 20_000.0;
 const REDE_MS: f64 = 15_000.0;
 const DIA_MS: f64 = 86_400_000.0;
+const FALHA_REPETIDA_MS: f64 = 3_600_000.0;
 /// Avisos guardados na lista de Atividade.
 const RECENTES: usize = 150;
 const APP: &str = "PokeIdle Multi";
@@ -106,7 +107,8 @@ pub(crate) struct Avisador {
     serie: u64,
     /// O pedido que está sendo atendido só terá resposta depois.
     adiada: Option<u64>,
-    notificacao_falhou: bool,
+    /// Motivos de falha já anotados, e quando.
+    falhas_de_notificacao: BTreeMap<String, f64>,
     /// Resumos por dia e por semana no celular: um envio de cada vez. Com número, foi a pessoa que pediu o teste.
     resumos: Despachante,
     rodada: Option<(Rodada, Option<u64>)>,
@@ -147,7 +149,7 @@ impl Avisador {
             temporizadores: Vec::new(),
             serie: 0,
             adiada: None,
-            notificacao_falhou: false,
+            falhas_de_notificacao: BTreeMap::new(),
             resumos: Despachante::default(),
             rodada: None,
             resumos_falharam: false,
@@ -630,13 +632,17 @@ impl Nucleo {
         self.pedir(Efeito::Responder { espera, resposta });
     }
 
-    /// Resultado de [`Efeito::Notificar`]. O registro recebe só a primeira falha seguida.
+    /// Resultado de [`Efeito::Notificar`]. O registro recebe cada motivo de falha uma vez por hora. Um aceite no meio não
+    /// recomeça a conta: o Windows pode aceitar a notificação e só depois dizer que ela falhou.
     pub fn notificacao_mostrada(&mut self, espera: Option<u64>, r: Result<(), String>) {
-        let falhou = r.is_err();
-        if let (Err(e), false) = (&r, self.avisador.notificacao_falhou) {
-            self.anotar("aviso", "avisos", &format!("O Windows não mostrou a notificação ({e})"));
+        if let Err(e) = &r {
+            let (mono, anotadas) = (self.mundo.mono(), &mut self.avisador.falhas_de_notificacao);
+            anotadas.retain(|_, desde| mono - *desde < FALHA_REPETIDA_MS);
+            if !anotadas.contains_key(e) {
+                anotadas.insert(e.clone(), mono);
+                self.anotar("aviso", "avisos", &format!("O Windows não mostrou a notificação ({e})"));
+            }
         }
-        self.avisador.notificacao_falhou = falhou;
         if let Some(espera) = espera {
             self.responder(espera, r.map_err(|e| format!("O Windows não mostrou a notificação: {e}.")));
         }
