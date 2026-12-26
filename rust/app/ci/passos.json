@@ -34,6 +34,8 @@
       "o link dos avisos fica cifrado no arquivo",
       "sem conexão segura, o aviso não sai",
       "desistir de um aviso derruba a conexão na hora",
+      "desistir à espera da resposta ou no meio dela derruba a conexão na hora",
+      "desistir no meio de muitos envios responde uma vez a cada um e solta tudo",
       "o envio não segue redirecionamento",
       "mudanças nas telas vão para o arquivo"
     ],

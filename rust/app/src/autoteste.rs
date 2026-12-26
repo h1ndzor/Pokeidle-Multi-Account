@@ -5,6 +5,7 @@ use crate::app::{fechar, Contexto, Relatorio, Vista};
 use crate::{internet, navegador, notificacoes, sistema::{self, Dona}};
 use ponte::catalogo::NAO_DISPONIVEL;
 use ponte::celular::{Despacho, Pedido, RespostaLeitura};
+use ponte::envio::Linha;
 use ponte::nucleo::{Dialogo, CONTAS};
 use ponte::telas::Tela;
 use serde_json::{json, Value};
@@ -95,32 +96,90 @@ fn envio_sem_tls() -> Result<(RespostaLeitura, Vec<u8>), String> {
     inicio
   });
   let pedido = Pedido { url: format!("https://127.0.0.1:{porta}/SEGREDO"), method: "POST", json: true, body: Some("SEGREDO".into()) };
-  let r = internet::pedir(&pedido, None, &internet::Desistencia::default());
+  let r = internet::pedir(&pedido, None, &Arc::default());
   Ok((r, vistos.join().map_err(|_| "servidor falso")?))
 }
 
-/// Um servidor que aceita a ligação e não responde nada: o aviso fica parado antes de sair. Ao desistir, a conexão precisa
-/// cair na hora. Sem o corte ela só cairia no prazo do Windows, de 10 s, e um servidor lento ainda receberia o texto.
-fn envio_cortado() -> Result<String, String> {
+/// Um servidor que aceita a ligação e para: `falar` faz a parte dele antes disso. Ao desistir, a conexão precisa cair na
+/// hora. Sem o corte ela só cairia no prazo do Windows, de 10 s, e um servidor lento ainda receberia o texto. Devolve o que
+/// chegou ao servidor.
+fn envio_cortado(sem_tls: bool, pedido: Pedido, falar: fn(&mut TcpStream) -> std::io::Result<()>) -> Result<Vec<u8>, String> {
   let ouvido = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
   let porta = ouvido.local_addr().map_err(|e| e.to_string())?.port();
   let (fim, fechou) = mpsc::channel();
   std::thread::spawn(move || {
     let mut vistos = Vec::new();
     // Volta quando o outro lado fecha, com aviso ou de repente.
-    let _ = ouvido.accept().and_then(|(mut c, _)| c.read_to_end(&mut vistos));
+    let _ = ouvido.accept().and_then(|(mut c, _)| falar(&mut c).and_then(|_| c.read_to_end(&mut vistos)));
     let _ = fim.send(vistos);
   });
-  let rede = internet::Internet::nova(None);
+  let rede = internet::Internet::nova(sem_tls.then_some(porta));
   let (tx, rx) = mpsc::channel();
-  let pedido = Pedido { url: format!("https://127.0.0.1:{porta}/SEGREDO"), method: "POST", json: true, body: Some("SEGREDO".into()) };
+  let pedido = Pedido { url: pedido.url.replace("PORTA", &porta.to_string()), ..pedido };
   rede.enviar(Despacho { ficha: 1, pedido }, move |r| drop(tx.send(r)));
   let esperava = fechou.recv_timeout(Duration::from_secs(3)).is_err(); // Controle: sozinha, a conexão continua aberta.
   rede.cancelar(&[1]);
   let resposta = rx.recv_timeout(Duration::from_secs(2));
   let vistos = fechou.recv_timeout(Duration::from_secs(4));
-  let certo = vistos.as_ref().is_ok_and(|v| v.first() == Some(&0x16) && !String::from_utf8_lossy(v).contains("SEGREDO"));
-  exigir(esperava && resposta == Ok(RespostaLeitura::Abortado) && certo, format!("esperava={esperava} {resposta:?} fechou={:?}", vistos.map(|v| v.len())))
+  let soltou = esperar(|| rede.trabalhando() == 0); // O Windows avisou que fechou, e a memória do envio foi solta.
+  let r = format!("esperava={esperava} {resposta:?} soltou={soltou} fechou={:?}", vistos.as_ref().map(|v| v.len()));
+  exigir(esperava && resposta == Ok(RespostaLeitura::Abortado) && soltou, r.clone())?;
+  vistos.map_err(|_| r)
+}
+
+/// Durante a conexão: o servidor não fala TLS, e o texto ainda não saiu.
+fn cortar_na_conexao() -> Result<String, String> {
+  let pedido = Pedido { url: "https://127.0.0.1:PORTA/SEGREDO".into(), method: "POST", json: true, body: Some("SEGREDO".into()) };
+  let vistos = envio_cortado(false, pedido, |_| Ok(()))?;
+  exigir(vistos.first() == Some(&0x16) && !String::from_utf8_lossy(&vistos).contains("SEGREDO"), format!("{} bytes", vistos.len()))
+}
+
+/// O pedido já saiu: à espera da resposta, e no meio da leitura dela.
+fn cortar_na_resposta() -> Result<String, String> {
+  let busca = || Pedido { url: "https://ntfy.invalid/parado".into(), method: "GET", json: false, body: None };
+  let espera = envio_cortado(true, busca(), |_| Ok(()))?;
+  let leitura = envio_cortado(true, busca(), |c| c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\ncomeco"))?;
+  let saiu = |v: &[u8]| v.starts_with(b"GET /parado ");
+  exigir(saiu(&espera) && saiu(&leitura), format!("{} e {} bytes", espera.len(), leitura.len()))
+}
+
+/// Desistir antes de começar não abre conexão. Depois, muitos envios de uma vez, com a desistência caindo em momentos
+/// diferentes e envios novos no meio: cada um responde uma vez, e quem não foi abandonado chega.
+fn cortar_muitos() -> Result<String, String> {
+  let servico = ServicoFalso::ligar().map_err(|e| e.to_string())?;
+  let pedido = |i: u64| Pedido { url: format!("https://ntfy.invalid/envio-{i}/getUpdates"), method: "GET", json: false, body: None };
+  let antes = Arc::new(Linha::default());
+  antes.desistir();
+  let r = internet::pedir(&pedido(0), Some(servico.porta), &antes);
+  let nada_saiu = r == RespostaLeitura::Abortado && servico.recebidos.lock().is_ok_and(|l| l.is_empty());
+
+  let rede = internet::Internet::nova(Some(servico.porta));
+  let (tx, rx) = mpsc::channel();
+  let total = 80u64;
+  for i in 1..=total {
+    let tx = tx.clone();
+    rede.enviar(Despacho { ficha: i, pedido: pedido(i) }, move |r| drop(tx.send((i, r))));
+    match i % 4 {
+      1 => rede.cancelar(&[i]),
+      2 => {
+        std::thread::sleep(Duration::from_millis(i % 13));
+        rede.cancelar(&[i]);
+      }
+      3 if i > 4 => rede.cancelar(&[i - 4]), // Os múltiplos de 4 nunca são abandonados.
+      _ => {}
+    }
+  }
+  drop(tx);
+  // Termina quando todos os `pronto` já foram chamados ou soltos.
+  let respostas: Vec<_> = std::iter::from_fn(|| rx.recv_timeout(Duration::from_secs(20)).ok()).collect();
+  let mut fichas: Vec<_> = respostas.iter().map(|(i, _)| *i).collect();
+  fichas.sort_unstable();
+  let chegou = |r: &RespostaLeitura| matches!(r, RespostaLeitura::Http { status: 200, corpo } if String::from_utf8_lossy(corpo).contains("777888"));
+  let estranhas: Vec<_> = respostas.iter().filter(|(i, r)| !(chegou(r) || *r == RespostaLeitura::Abortado && i % 4 != 0)).collect();
+  let abortados = respostas.iter().filter(|(_, r)| *r == RespostaLeitura::Abortado).count();
+  let soltou = esperar(|| rede.trabalhando() == 0);
+  let certo = nada_saiu && fichas == (1..=total).collect::<Vec<_>>() && estranhas.is_empty() && abortados > 0 && soltou;
+  exigir(certo, format!("nada_saiu={nada_saiu} respostas={} abortados={abortados} soltou={soltou} estranhas={estranhas:?}", respostas.len()))
 }
 
 impl Auto {
@@ -533,9 +592,11 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       exigir(seguro && r == RespostaLeitura::SemConexao, format!("{r:?}; {} bytes, começo {:?}", vistos.len(), vistos.first()))
     });
     passo("sem conexão segura, o aviso não sai".into(), r);
-    passo("desistir de um aviso derruba a conexão na hora".into(), envio_cortado());
+    passo("desistir de um aviso derruba a conexão na hora".into(), cortar_na_conexao());
+    passo("desistir à espera da resposta ou no meio dela derruba a conexão na hora".into(), cortar_na_resposta());
+    passo("desistir no meio de muitos envios responde uma vez a cada um e solta tudo".into(), cortar_muitos());
     let desvio = Pedido { url: "https://ntfy.invalid/redireciona".into(), method: "POST", json: true, body: Some("{}".into()) };
-    let r = internet::pedir(&desvio, Some(auto.servico.porta), &internet::Desistencia::default());
+    let r = internet::pedir(&desvio, Some(auto.servico.porta), &Arc::default());
     let seguiu = auto.servico.recebeu("GET /depois", "").or(auto.servico.recebeu("POST /depois", "")).is_some();
     passo("o envio não segue redirecionamento".into(), exigir(r == RespostaLeitura::Http { status: 302, corpo: Vec::new() } && !seguiu, format!("{r:?} seguiu={seguiu}")));
 

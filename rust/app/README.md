@@ -12,7 +12,7 @@ Janela com as telas atuais, 4 contas do jogo separadas, preferências, leitura d
 | `src/navegador.rs` | Travas do WebView2, trazidas do app de teste revisado |
 | `src/sistema.rs` | Mensagens do Windows, abertura única, relógio, rede ligada ou não, e o cofre (DPAPI) que cifra o link dos avisos |
 | `src/notificacoes.rs` | Notificações do Windows. O texto vem pronto e escapado de `ponte/src/avisador.rs` |
-| `src/internet.rs` | Envio dos avisos no celular pelo WinHTTP: só conexão segura, sem redirecionamento, sem cookies, 10 s no máximo |
+| `src/internet.rs` | Envio dos avisos no celular pelo WinHTTP: só conexão segura, sem redirecionamento, sem cookies, 10 s no máximo. Modo assíncrono: a ordem das chamadas e a desistência são de `ponte/src/envio.rs`, testado sem Windows |
 | `src/autoteste.rs`, `ci/` | Conferência da CI com páginas sintéticas |
 | `ci/passos.json` | Lista completa do que o autoteste relata. A CI exige cada passo **uma vez**: faltou, repetiu ou sobrou, reprova |
 | `LEIA-ME.md` | Guia de quem testa. A CI o publica junto do `.exe`, só se todas as conferências passarem |

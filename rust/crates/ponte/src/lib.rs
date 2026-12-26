@@ -8,6 +8,7 @@ pub mod celular;
 pub mod config;
 pub mod desenho;
 pub mod disco;
+pub mod envio;
 pub mod estado;
 mod guardados;
 pub mod js;

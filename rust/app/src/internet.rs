@@ -1,10 +1,12 @@
 //! Envio dos avisos no celular, com a internet do próprio Windows (WinHTTP). Só conexão segura, sem seguir
 //! redirecionamento, sem cookies e sem mandar a senha do Windows a ninguém. O endereço leva o token: nenhum erro daqui o cita.
+//!
+//! O WinHTTP roda em modo assíncrono. A ordem das chamadas, a desistência e a espera pelo fechamento são de `ponte::envio`,
+//! testado sem Windows: só a thread dona de um envio usa e fecha as alças dele.
 use ponte::celular::{Despacho, Pedido, RespostaLeitura, TIMEOUT_MS};
-use std::collections::HashMap;
+use ponte::envio::{conduzir, sem_resposta, Conexao, Envios, Linha, Sinal};
 use std::ffi::c_void;
-use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::Arc;
 use std::time::Duration;
 use tauri::Url;
 use windows::core::{w, Error, Result as Com, HSTRING, PCWSTR};
@@ -12,15 +14,20 @@ use windows::Win32::Foundation::E_INVALIDARG;
 use windows::Win32::Networking::WinHttp::*;
 
 const PRAZO: Duration = Duration::from_millis(TIMEOUT_MS);
-/// A leitura das mensagens do bot traz até 100 delas. Acima disto a resposta não serve.
-const MAX_RESPOSTA: usize = 4 << 20;
+/// Acima dos 8 KB que o Windows usa por dentro, como ele recomenda.
 const PARTE: usize = 16 << 10;
 const SEM_EXTRAS: u32 = WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_AUTHENTICATION;
+/// Todos os fins de passo (`WINHTTP_CALLBACK_FLAG_ALL_COMPLETIONS`) que usamos, e o fechamento da alça (`…_FLAG_HANDLES`).
+const AVISOS: u32 = WINHTTP_CALLBACK_FLAG_SENDREQUEST_COMPLETE
+  | WINHTTP_CALLBACK_FLAG_HEADERS_AVAILABLE
+  | WINHTTP_CALLBACK_FLAG_READ_COMPLETE
+  | WINHTTP_CALLBACK_FLAG_REQUEST_ERROR
+  | WINHTTP_CALLBACK_STATUS_HANDLE_CREATED
+  | WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING;
 
-/// Envios em curso, para poder desistir deles.
 #[derive(Default)]
 pub struct Internet {
-  em_curso: Arc<Mutex<HashMap<u64, Sender<Option<RespostaLeitura>>>>>,
+  envios: Envios,
   /// Só na conferência automática: tudo vai para este programa falso, no próprio computador.
   falso: Option<u16>,
 }
@@ -32,87 +39,22 @@ impl Internet {
 
   /// Manda e chama `pronto` uma vez, em outra thread, em no máximo 10 s.
   pub fn enviar(&self, d: Despacho, pronto: impl FnOnce(RespostaLeitura) + Send + 'static) {
-    let (avisar, chegou) = mpsc::channel();
-    if let Ok(mut e) = self.em_curso.lock() {
-      e.insert(d.ficha, avisar.clone());
-    }
-    let (em_curso, falso, desistencia) = (self.em_curso.clone(), self.falso, Arc::new(Desistencia::default()));
-    let parar = desistencia.clone();
-    let trabalho = std::thread::spawn(move || {
-      let _ = avisar.send(Some(pedir(&d.pedido, falso, &parar)));
-    });
-    std::thread::spawn(move || {
-      // Sem resposta no prazo, ou a pessoa mudou o destino. O que já saiu do computador não volta.
-      let r = chegou.recv_timeout(PRAZO).ok().flatten().unwrap_or(RespostaLeitura::Abortado);
-      if let Ok(mut e) = em_curso.lock() {
-        e.remove(&d.ficha);
-      }
-      pronto(r);
-      // Ninguém abre outra alça até a chamada interrompida voltar: o Windows poderia dar o mesmo número a outro envio.
-      let _abrindo = trancar(&ABRINDO);
-      if desistencia.desistir() {
-        let _ = trabalho.join();
-      }
-    });
+    let falso = self.falso;
+    self.envios.enviar(d.ficha, PRAZO, move |linha| pedir(&d.pedido, falso, linha), pronto);
   }
 
   pub fn cancelar(&self, fichas: &[u64]) {
-    if let Ok(e) = self.em_curso.lock() {
-      fichas.iter().filter_map(|f| e.get(f)).for_each(|quem| drop(quem.send(None)));
-    }
+    self.envios.cancelar(fichas);
+  }
+
+  /// Envios que o Windows ainda não acabou de fechar.
+  pub fn trabalhando(&self) -> usize {
+    self.envios.trabalhando()
   }
 }
 
-static ABRINDO: Mutex<()> = Mutex::new(());
-
-fn trancar<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-  m.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Interrompe um envio. A alça do pedido mora aqui: fechá-la de outra thread faz a chamada em curso voltar com erro e
-/// derruba a conexão, e o que ainda não saiu não sai mais.
-#[derive(Default)]
-pub struct Desistencia(Mutex<(bool, Option<Alca>)>);
-
-impl Desistencia {
-  /// Devolve se havia um envio em curso.
-  fn desistir(&self) -> bool {
-    let mut e = trancar(&self.0);
-    e.0 = true;
-    e.1.take().is_some()
-  }
-
-  fn desistiu(&self) -> bool {
-    trancar(&self.0).0
-  }
-
-  /// None: já desistiram, e a alça foi fechada sem uso.
-  fn guardar(&self, pedido: Alca) -> Option<EmUso<'_>> {
-    let mut e = trancar(&self.0);
-    if e.0 {
-      return None;
-    }
-    let alca = pedido.0;
-    e.1 = Some(pedido);
-    Some(EmUso { alca, dona: self })
-  }
-}
-
-/// Quem envia usa a alça por aqui. No fim ela é fechada, se quem desistiu já não a fechou.
-struct EmUso<'a> {
-  alca: *mut c_void,
-  dona: &'a Desistencia,
-}
-impl Drop for EmUso<'_> {
-  fn drop(&mut self) {
-    let alca = trancar(&self.dona.0).1.take();
-    drop(alca);
-  }
-}
-
+/// Uma alça do WinHTTP. Não passa de uma thread a outra: o ponteiro cru não é `Send`, e o compilador cobra.
 struct Alca(*mut c_void);
-// SAFETY: uma alça do WinHTTP não pertence a uma thread, e fechá-la de outra é o jeito previsto de interromper o pedido.
-unsafe impl Send for Alca {}
 impl Alca {
   fn nova(h: *mut c_void) -> Com<Alca> {
     if h.is_null() { Err(Error::from_thread()) } else { Ok(Alca(h)) }
@@ -124,12 +66,90 @@ impl Drop for Alca {
   }
 }
 
-/// Bloqueia até responder: chamar numa thread só para isto.
-pub fn pedir(p: &Pedido, falso: Option<u16>, desistencia: &Desistencia) -> RespostaLeitura {
-  tentar(p, falso, desistencia).unwrap_or(if desistencia.desistiu() { RespostaLeitura::Abortado } else { RespostaLeitura::SemConexao })
+/// Um pedido aberto e a memória que o Windows usa enquanto ele existe. `conduzir` só a solta depois do último aviso.
+struct Aberto {
+  /// None depois de fechado: não sobra número para usar por engano.
+  pedido: Option<Alca>,
+  contexto: usize,
+  cabecalhos: Option<Vec<u16>>,
+  corpo: Vec<u8>,
+  parte: Vec<u8>,
+  // Fechadas depois do pedido, e nesta ordem: a inversa da criação.
+  _conexao: Alca,
+  _sessao: Alca,
 }
 
-fn tentar(p: &Pedido, falso: Option<u16>, desistencia: &Desistencia) -> Com<RespostaLeitura> {
+impl Aberto {
+  fn alca(&self) -> *mut c_void {
+    self.pedido.as_ref().map_or(std::ptr::null_mut(), |p| p.0)
+  }
+}
+
+// SAFETY (todas as chamadas): a alça é válida ou nula, e nula o Windows recusa. Os textos e buffers são desta estrutura e não
+// mudam de lugar nem são mexidos durante um passo; `conduzir` só a solta depois de o Windows avisar que fechou o pedido.
+impl Conexao for Aberto {
+  fn enviar(&mut self) -> bool {
+    let (corpo, tamanho) = (&self.corpo, self.corpo.len() as u32);
+    let corpo = (tamanho > 0).then_some(corpo.as_ptr().cast());
+    unsafe { WinHttpSendRequest(self.alca(), self.cabecalhos.as_deref(), corpo, tamanho, tamanho, self.contexto) }.is_ok()
+  }
+
+  fn receber(&mut self) -> bool {
+    unsafe { WinHttpReceiveResponse(self.alca(), std::ptr::null_mut()) }.is_ok()
+  }
+
+  fn status(&mut self) -> Option<u16> {
+    let (mut status, mut tamanho) = (0u32, std::mem::size_of::<u32>() as u32);
+    let consulta = WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER;
+    unsafe { WinHttpQueryHeaders(self.alca(), consulta, PCWSTR::null(), Some((&raw mut status).cast()), &mut tamanho, std::ptr::null_mut()) }.ok()?;
+    u16::try_from(status).ok()
+  }
+
+  fn ler(&mut self) -> bool {
+    // No modo assíncrono a quantidade só vem no aviso; o último parâmetro tem de ser nulo.
+    unsafe { WinHttpReadData(self.alca(), self.parte.as_mut_ptr().cast(), PARTE as u32, std::ptr::null_mut()) }.is_ok()
+  }
+
+  fn lido(&self, quantos: usize) -> &[u8] {
+    &self.parte[..quantos.min(PARTE)]
+  }
+
+  fn fechar(&mut self) {
+    drop(self.pedido.take());
+  }
+}
+
+/// O Windows chama isto de qualquer thread, inclusive de dentro das chamadas acima. Só anota e acorda a thread dona.
+unsafe extern "system" fn avisou(_: *mut c_void, contexto: usize, aviso: u32, _: *mut c_void, tamanho: u32) {
+  let linha = contexto as *const Linha;
+  if linha.is_null() {
+    return;
+  }
+  let sinal = match aviso {
+    WINHTTP_CALLBACK_STATUS_SENDREQUEST_COMPLETE => Sinal::Enviado,
+    WINHTTP_CALLBACK_STATUS_HEADERS_AVAILABLE => Sinal::Cabecalhos,
+    WINHTTP_CALLBACK_STATUS_READ_COMPLETE => Sinal::Lido(tamanho as usize),
+    WINHTTP_CALLBACK_STATUS_REQUEST_ERROR => Sinal::Falhou,
+    // SAFETY: é o último aviso desta alça, e vem uma vez: devolve a cópia que `abrir` entregou ao Windows. A linha continua
+    // viva até o fim daqui, mesmo que a thread dona acorde e termine antes.
+    WINHTTP_CALLBACK_STATUS_HANDLE_CLOSING => return unsafe { Arc::from_raw(linha) }.avisar(Sinal::Fechado),
+    _ => return,
+  };
+  // SAFETY: a cópia do Windows só é devolvida no último aviso, então ela ainda existe.
+  unsafe { &*linha }.avisar(sinal);
+}
+
+/// Bloqueia até responder ou alguém desistir pela `linha`: chamar numa thread só para isto. Cada envio usa uma linha nova.
+pub fn pedir(p: &Pedido, falso: Option<u16>, linha: &Arc<Linha>) -> RespostaLeitura {
+  // Dos envios só interessa se foi aceito. O texto da resposta só é lido na busca do chat.
+  match abrir(p, falso, linha) {
+    Ok(aberto) => conduzir(aberto, linha, !p.json),
+    Err(_) => sem_resposta(linha),
+  }
+}
+
+/// Prepara tudo sem usar a rede.
+fn abrir(p: &Pedido, falso: Option<u16>, linha: &Arc<Linha>) -> Com<Aberto> {
   let u = Url::parse(&p.url).ok().filter(|u| u.scheme() == "https").ok_or(E_INVALIDARG)?;
   let site = u.host_str().ok_or(E_INVALIDARG)?;
   let (site, porta, seguranca) = match falso {
@@ -137,44 +157,34 @@ fn tentar(p: &Pedido, falso: Option<u16>, desistencia: &Desistencia) -> Com<Resp
     None => (site, u.port_or_known_default().ok_or(E_INVALIDARG)?, WINHTTP_FLAG_SECURE),
   };
   let caminho = HSTRING::from(u.query().map_or(u.path().to_string(), |q| format!("{}?{q}", u.path())));
-  let cabecalhos: Vec<u16> = "Content-Type: application/json\r\n".encode_utf16().collect();
-  let corpo = p.body.as_deref().unwrap_or_default().as_bytes();
   let prazo = TIMEOUT_MS as i32;
-  // SAFETY: as alças da sessão e da conexão vivem até o fim da função. A do pedido é fechada antes delas (a ordem inversa da
-  // criação), ou por quem desistiu; daí em diante o WinHTTP recusa o número dela, que `ABRINDO` impede de ser reaproveitado
-  // até esta função voltar. Os textos e o corpo vivem até o fim das chamadas, que são síncronas.
+  // SAFETY: os textos vivem até o fim das chamadas, que aqui terminam ao voltar mesmo no modo assíncrono. Se algo falhar, as
+  // alças fecham na ordem inversa da criação, sem nenhum passo começado.
   unsafe {
-    let abrindo = trancar(&ABRINDO);
-    let sessao = Alca::nova(WinHttpOpen(w!("PokeIdle Multi"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0))?;
+    let sessao = Alca::nova(WinHttpOpen(w!("PokeIdle Multi"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), WINHTTP_FLAG_ASYNC))?;
     WinHttpSetTimeouts(sessao.0, prazo, prazo, prazo, prazo)?;
     let conexao = Alca::nova(WinHttpConnect(sessao.0, &HSTRING::from(site), porta, 0))?;
     let pedido = Alca::nova(WinHttpOpenRequest(conexao.0, &HSTRING::from(p.method), &caminho, PCWSTR::null(), PCWSTR::null(), std::ptr::null(), seguranca))?;
     WinHttpSetOption(Some(pedido.0), WINHTTP_OPTION_DISABLE_FEATURE, Some(&SEM_EXTRAS.to_ne_bytes()))?;
-    let Some(pedido) = desistencia.guardar(pedido) else { return Ok(RespostaLeitura::Abortado) };
-    drop(abrindo);
-    WinHttpSendRequest(pedido.alca, p.json.then_some(cabecalhos.as_slice()), Some(corpo.as_ptr().cast()), corpo.len() as u32, corpo.len() as u32, 0)?;
-    WinHttpReceiveResponse(pedido.alca, std::ptr::null_mut())?;
-    let (mut status, mut tamanho) = (0u32, std::mem::size_of::<u32>() as u32);
-    let consulta = WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER;
-    WinHttpQueryHeaders(pedido.alca, consulta, PCWSTR::null(), Some((&raw mut status).cast()), &mut tamanho, std::ptr::null_mut())?;
-    // Dos envios só interessa se foi aceito. O texto da resposta só é lido na busca do chat.
-    let corpo = if p.json { Vec::new() } else { ler(pedido.alca)? };
-    Ok(RespostaLeitura::Http { status: status as u16, corpo })
-  }
-}
-
-/// SAFETY: `pedido` precisa ser uma alça que já recebeu a resposta.
-unsafe fn ler(pedido: *mut c_void) -> Com<Vec<u8>> {
-  let mut tudo = Vec::new();
-  loop {
-    let (mut parte, mut veio) = (vec![0u8; PARTE], 0u32);
-    unsafe { WinHttpReadData(pedido, parte.as_mut_ptr().cast(), PARTE as u32, &mut veio)? };
-    if veio == 0 {
-      return Ok(tudo);
+    // Uma cópia da linha fica com o Windows até o último aviso. O contexto vem antes da função: sem ele não há último aviso.
+    let contexto = Arc::into_raw(linha.clone()) as usize;
+    let ligou = WinHttpSetOption(Some(pedido.0), WINHTTP_OPTION_CONTEXT_VALUE, Some(&contexto.to_ne_bytes())).and_then(|_| {
+      let anterior = WinHttpSetStatusCallback(pedido.0, Some(avisou), AVISOS, 0);
+      // WINHTTP_INVALID_STATUS_CALLBACK é -1.
+      if anterior.is_some_and(|f| f as usize == usize::MAX) { Err(Error::from_thread()) } else { Ok(()) }
+    });
+    if let Err(e) = ligou {
+      drop(Arc::from_raw(contexto as *const Linha)); // O Windows não ficou com a função: ninguém mais usa a cópia.
+      return Err(e);
     }
-    tudo.extend_from_slice(&parte[..veio as usize]);
-    if tudo.len() > MAX_RESPOSTA {
-      return Err(E_INVALIDARG.into());
-    }
+    Ok(Aberto {
+      pedido: Some(pedido),
+      contexto,
+      cabecalhos: p.json.then(|| "Content-Type: application/json\r\n".encode_utf16().collect()),
+      corpo: p.body.as_deref().unwrap_or_default().as_bytes().to_vec(),
+      parte: vec![0; PARTE],
+      _conexao: conexao,
+      _sessao: sessao,
+    })
   }
 }
