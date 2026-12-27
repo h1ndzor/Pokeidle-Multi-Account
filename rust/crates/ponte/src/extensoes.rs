@@ -573,7 +573,8 @@ impl Nucleo {
             self.extensao(qual).carregada[i] = matches!(resposta, Some(Ok(())));
             let texto = match (&r, resposta) {
                 (_, Some(Err(e))) => format!("Conta {numero}: {} {} não carregou ({e}).", qual.artigo(), qual.titulo()),
-                (Err(e), _) if self.extensoes.importada(qual) => {
+                // A recusada fica com o motivo dela.
+                (Err(e), _) if matches!(self.extensao(qual).situacao, Situacao::Boa(_)) => {
                     format!("Conta {numero}: não consegui conferir as extensões ({e}). O que está ligado nela pode não ser o que a tela mostra: feche e abra o app.")
                 }
                 _ => continue,

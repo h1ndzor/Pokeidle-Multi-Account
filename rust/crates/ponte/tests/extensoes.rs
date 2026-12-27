@@ -425,6 +425,12 @@ fn pasta_trocada_com_o_app_fechado_nao_carrega() {
         assert!(aviso.contains("Rotom Sniper não foi carregada") && !aviso.contains("/hunt"), "{caso}: {aviso}");
         assert!(m.a.registro().contains("A conferência recusou o Rotom Sniper"), "{caso}");
         assert!(m.ligar(Qual::Sniper, 0, true).unwrap_err().starts_with("Não carreguei."), "{caso}");
+        m.mudo = true;
+        m.pedir("enabled", Some(json!({ "id": 3, "enabled": false }))).unwrap();
+        m.ligar(Qual::Hunt, 2, true).unwrap_err();
+        assert!(m.mensagem(Qual::Sniper).starts_with("Não carreguei."), "{caso}: o motivo não some com a falha de outra");
+        m.mudo = false;
+        m.ligar(Qual::Hunt, 2, false).unwrap();
         // Importar de novo resolve, e as contas que a pessoa tinha ligado voltam.
         m.importar(Qual::Sniper, &manifesto(Qual::Sniper, "1.0")).unwrap();
         assert_eq!(m.versoes(Qual::Sniper), [v("1.0"), v("1.0"), None, None], "{caso}");

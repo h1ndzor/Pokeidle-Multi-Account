@@ -514,43 +514,36 @@ fn nome_da_extensao(e: &Extensao) -> Com<String> {
   texto(|t| unsafe { e.Name(t) })
 }
 
-/// Liga ou desliga. Quem confirma de verdade é a lista pedida de novo no fim de acertar_extensoes: medido na CI, o mesmo
-/// objeto pode dizer que mudou e a lista seguinte mostrar que não.
-fn mudar(e: &Extensao, ligar: bool, depois: impl FnOnce(Com<()>) + 'static) -> Com<()> {
-  if ligada(e)? == ligar {
-    depois(Ok(()));
-    return Ok(());
-  }
-  let dela = e.clone();
-  let fim = BrowserExtensionEnableCompletedHandler::create(Box::new(move |r| {
-    let foi = r.and_then(|_| ligada(&dela)).and_then(|l| if l == ligar { Ok(()) } else { Err(Error::from_hresult(HRESULT(0x80004005u32 as i32))) });
-    depois(foi);
-    Ok(())
-  }));
-  unsafe { e.Enable(ligar, &fim) }
-}
-
-/// Desliga as nossas, sem desinstalar: a documentação não garante que as regras da pessoa sobrevivam a uma desinstalação.
-fn desligar_todas(wv: &Webview, prazo: Duration) -> Result<(), String> {
-  pedir_em(wv, prazo, |pw, tx| {
+/// Liga ou desliga, no perfil, cada extensão que `quais` escolher. Parte sempre de uma lista nova: medido na CI, o objeto que
+/// o WebView2 devolve ao instalar, ou ao mudar, pode dizer "ligada" com ela desligada. Quem confirma é acertar_extensoes.
+fn mudar_extensoes(wv: &Webview, prazo: Duration, ligar: bool, quais: impl Fn(&Extensao) -> Com<bool> + Send + 'static) -> Result<(), String> {
+  pedir_em(wv, prazo, move |pw, tx| {
     listar(pw, move |r| {
-      // As internas do navegador ficam como estão. Uma sem nome legível não dá para reconhecer: é erro.
-      let nossas = r.and_then(|l| l.into_iter().map(|e| Ok((e_nossa(&nome_da_extensao(&e)?), e))).collect::<Com<Vec<_>>>());
-      let lista: Vec<Extensao> = match nossas {
-        Ok(l) if l.iter().any(|(nossa, _)| *nossa) => l.into_iter().filter(|(nossa, _)| *nossa).map(|(_, e)| e).collect(),
+      let escolher = |l: Vec<Extensao>| -> Com<Vec<Extensao>> {
+        let mut mudam = Vec::new();
+        for e in l {
+          if quais(&e)? && ligada(&e)? != ligar {
+            mudam.push(e);
+          }
+        }
+        Ok(mudam)
+      };
+      let mudam = match r.and_then(escolher) {
+        Ok(l) if !l.is_empty() => l,
         r => return drop(tx.send(r.map(drop).map_err(erro))),
       };
       // A primeira falha já responde; sem falha, responde a última que terminar.
-      let faltam = std::rc::Rc::new(std::cell::Cell::new(lista.len()));
-      for e in &lista {
-        let (tx2, faltam) = (tx.clone(), faltam.clone());
-        let r = mudar(e, false, move |r| {
+      let faltam = std::rc::Rc::new(std::cell::Cell::new(mudam.len()));
+      for e in &mudam {
+        let (fim, faltam) = (tx.clone(), faltam.clone());
+        let fim = BrowserExtensionEnableCompletedHandler::create(Box::new(move |r| {
           faltam.set(faltam.get() - 1);
           if r.is_err() || faltam.get() == 0 {
-            let _ = tx2.send(r.map_err(erro));
+            let _ = fim.send(r.map_err(erro));
           }
-        });
-        if let Err(e) = r {
+          Ok(())
+        }));
+        if let Err(e) = unsafe { e.Enable(ligar, &fim) } {
           let _ = tx.send(Err(erro(e)));
         }
       }
@@ -558,16 +551,13 @@ fn desligar_todas(wv: &Webview, prazo: Duration) -> Result<(), String> {
   })
 }
 
-/// Instala a pasta no perfil, ou lê de novo a que já estava instalada, e a deixa ligada.
-fn ligar_extensao(wv: &Webview, pasta: &str, prazo: Duration) -> Result<(), String> {
+/// Instala a pasta no perfil, ou lê de novo a que já estava instalada, e devolve o ID. Uma que estava desligada continua assim.
+fn instalar_extensao(wv: &Webview, pasta: &str, prazo: Duration) -> Result<String, String> {
   let pasta = HSTRING::from(pasta);
   pedir_em(wv, prazo, move |pw, tx| {
     let fim = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(move |r, e: Option<Extensao>| {
-      let tx2 = tx.clone();
-      let r = r.and_then(|_| mudar(&e.ok_or(Error::from_hresult(HRESULT(0x80004005u32 as i32)))?, true, move |r| drop(tx2.send(r.map_err(erro)))));
-      if let Err(e) = r {
-        let _ = tx.send(Err(erro(e)));
-      }
+      let id = r.and_then(|_| texto(|t| unsafe { e.ok_or(Error::from_hresult(HRESULT(0x80004005u32 as i32)))?.Id(t) }));
+      let _ = tx.send(id.map_err(erro));
       Ok(())
     }));
     unsafe { perfil(pw)?.AddBrowserExtension(&pasta, &fim) }
@@ -593,8 +583,14 @@ pub fn extensoes(wv: &Webview) -> Result<Vec<Instalada>, String> {
 pub fn acertar_extensoes(wv: &Webview, pastas: &[String]) -> Result<Vec<Result<(), String>>, String> {
   let fim = Instant::now() + PRAZO_DAS_EXTENSOES;
   let falta = || fim.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
-  desligar_todas(wv, falta())?;
-  let r: Vec<_> = pastas.iter().map(|p| ligar_extensao(wv, p, falta())).collect();
+  // As internas do navegador ficam como estão. Desligar, e não desinstalar: a documentação não garante que as regras da pessoa
+  // sobrevivam a uma desinstalação.
+  mudar_extensoes(wv, falta(), false, |e| Ok(e_nossa(&nome_da_extensao(e)?)))?;
+  let por = |pasta: &String| {
+    let id = instalar_extensao(wv, pasta, falta())?;
+    mudar_extensoes(wv, falta(), true, move |e| Ok(texto(|t| unsafe { e.Id(t) })? == id))
+  };
+  let r: Vec<_> = pastas.iter().map(por).collect();
   let (ha, devia) = (extensoes_em(wv, falta())?.iter().filter(|e| e.ligada && e_nossa(&e.nome)).count(), r.iter().filter(|r| r.is_ok()).count());
   if ha == devia { Ok(r) } else { Err(format!("{ha} ligadas, e deviam ser {devia}")) }
 }
