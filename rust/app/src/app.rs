@@ -572,13 +572,15 @@ impl Contexto {
     if self.nucleo().bloqueado() {
       return Err("o app foi bloqueado antes".into());
     }
-    let (aberta, passos) = Aberta::nova(alvo, quality160, opcoes, self.agora())?;
+    Aberta::nova(alvo, quality160, opcoes, 0.0)?; // Destino que não vale nem cria janela.
     let titulo = format!("{} · Lives", navegacao::nome_do_site(url));
     let poupar_dados = Arc::new(AtomicBool::new(opcoes.is_some_and(|o| o["saveData"] == true)));
     let escutar = Arc::new(AtomicBool::new(false));
     let fila = self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let ouvinte: Ouvinte = Arc::new(move |fato| drop(fila.send(Pedido::Live(ficha, fato))));
     let (janela, vista, quadro) = self.janela_de_live(ficha, &titulo, entrada, poupar_dados.clone(), escutar.clone(), ouvinte)?;
+    // Só agora o prazo da página começa a contar.
+    let (aberta, passos) = Aberta::nova(alvo, quality160, opcoes, self.agora()).inspect_err(|_| self.destruir_janela(&janela, quadro))?;
     vista.regra(Politica::Live(JanelaDeLive::nova(alvo.clone())));
     escutar.store(true, Ordering::SeqCst);
     // Já na lista antes de aparecer ou abrir: travar, sair e fechar o app a encontram.
