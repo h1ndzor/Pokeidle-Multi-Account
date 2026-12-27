@@ -281,6 +281,7 @@ fetch('https://controle.ttvnw.net/x', { mode: 'no-cors' }).catch(() => {});
 fetch(fora('busca'), { mode: 'no-cors' }).catch(() => {});
 tentar(() => navigator.sendBeacon(fora('farol'), 'x'));
 por('script', { src: fora('roteiro') });
+addEventListener('message', e => { r.quadros = (r.quadros || '') + e.data; }); fetch('https://kick.com/cedo?' + carga, { mode: 'no-cors' }); setTimeout(() => fetch('https://kick.com/tarde?' + carga, { mode: 'no-cors' }), 2500); fetch('http://www.twitch.tv/claro?' + carga, { mode: 'no-cors' });
 por('iframe', { src: fora('quadro') });
 por('iframe', { src: 'https://quadro.ttvnw.net/dentro?' + carga });
 por('iframe', { src: 'data:text/html,<script>' + roteiro('dados') + '</' + 'script>' });
@@ -317,19 +318,19 @@ fn pagina_da_live(endereco: &str) -> Option<navegador::Sintetica> {
     "https://www.twitch.tv/compartilhado.js" => js(&busca("compartilhado")),
     "https://www.twitch.tv/servico.js" => js(&busca("servico")),
     // Um quadro permitido, de outra origem, com um neto permitido e outro de fora.
-    "https://quadro.ttvnw.net/dentro" => html(&format!("<script>{} for (const u of ['https://neto-{carga}.fora.invalid/x', 'https://player.twitch.tv/neto?{carga}']) \
-      document.body.append(Object.assign(document.createElement('iframe'), {{ src: u }}));</script>", busca("no-quadro"))),
+    "https://quadro.ttvnw.net/dentro" => html(&format!("<script>parent.postMessage('dentro', '*'); setTimeout(() => {{ {} document.body.append(Object.assign(document.createElement('iframe'), {{ src: 'https://player.twitch.tv/tneto?{carga}' }})); }}, 1500); {} for (const u of ['https://neto-{carga}.fora.invalid/x', 'https://player.twitch.tv/neto?{carga}']) \
+      document.body.append(Object.assign(document.createElement('iframe'), {{ src: u }}));</script>", busca("tno-quadro"), busca("no-quadro"))),
     // O login de mentira passa sozinho por outras páginas permitidas, com e sem documento novo.
     "https://www.twitch.tv/login" => html("<script>if (!location.hash) setTimeout(() => location.replace('https://passport.twitch.tv/passo?a=1'), 300);</script>"),
     "https://passport.twitch.tv/passo" => html("<script>setTimeout(() => { history.pushState({}, '', '/passo/dois'); setTimeout(() => { location.href = 'https://id.twitch.tv/fim'; }, 300); }, 300);</script>"),
-    "https://id.twitch.tv/fim" | "https://player.twitch.tv/neto" | "https://kick.com/" => html("fim"),
+    "https://id.twitch.tv/fim" | "https://player.twitch.tv/neto" | "https://player.twitch.tv/tneto" | "https://kick.com/" => html("fim"),
     _ => None,
   }
 }
 
 impl Auto {
   pub fn servidores_das_lives(&self) -> String {
-    format!("--host-resolver-rules=\"MAP *.barrada.invalid ~NOTFOUND, MAP * 127.0.0.1:{}\"", self.vigia.porta)
+    format!("{} --proxy-server=http://127.0.0.1:{}", ponte::navegacao::regra_de_servidores(), self.vigia.porta)
   }
 
   pub fn ensaio_das_lives(&self) -> Ensaio {
@@ -888,8 +889,9 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       let vistos = auto.vigia.procurados(&CONTROLES);
       let linhas: Vec<String> = DIARIO.lock().map(|d| d.iter().filter(|l| l.contains(carga)).map(|l| l.replace("https://", "").replace(".fora.invalid/x", "").replace("?t=SEGREDO", "").replace(carga, "")).collect()).unwrap_or_default();
       let brutos: Vec<String> = auto.vigia.vistos.lock().map(|v| v.iter().filter(|v| v.contains(carga)).map(|v| v.chars().filter(|c| c.is_ascii_graphic()).take(12).collect::<String>()).collect()).unwrap_or_default();
+      let todos: Vec<String> = auto.vigia.vistos.lock().map(|v| v.iter().map(|v| v.lines().next().unwrap_or_default().chars().take(70).collect::<String>()).collect()).unwrap_or_default();
       let ts = auto.vigia.procurados(&["timagem", "tbusca", "troteiro", "tquadro"]);
-      let diag = format!("D={} | V={} | T={ts:?} | N={} | fug={fugiram} | {pagina}", linhas.join(","), brutos.join(","), auto.vigia.procurados(&["quadro.ttvnw.net"]).len());
+      let diag = format!("TODOS={todos:?} | D={} | V={} | T={ts:?} | N={} | fug={fugiram} | {pagina}", linhas.join(","), brutos.join(","), auto.vigia.procurados(&["quadro.ttvnw.net"]).len());
       exigir(achou && faltou.is_empty() && fugiram.is_empty() && pagina["endereco"] == CANAL, format!("{diag} controles={vistos:?} não rodaram={faltou:?} fugiram={fugiram} {pagina}"))
     });
     passo("nada da live sai para fora da lista: página, quadros de outra origem, netos e trabalhadores".into(), r);

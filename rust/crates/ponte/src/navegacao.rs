@@ -90,11 +90,14 @@ pub fn permite_pedido(politica: &Politica, tipo: Pedido, da_pagina: bool, poupar
     !(poupar_dados && tipo == Pedido::Imagem) && permite_recurso(politica, endereco)
 }
 
-/// Segunda barreira das lives, no navegador só delas: fora destes servidores nenhum nome é encontrado, venha o pedido de
-/// onde vier. Cobre o que o filtro de pedidos não vê (WebSocket, conexão antecipada, redirecionamento de imagem ou vídeo).
+/// A barreira de rede das lives, no navegador só delas: fora destes servidores nenhuma conexão é aberta, venha o pedido de onde
+/// vier. É ela que segura o que o filtro do WebView2 não avisa: os pedidos das primeiras linhas da página (medido na CI),
+/// WebSocket, conexão antecipada e redirecionamento de sub-recurso. A primeira opção vale para a busca de nomes; a segunda, também
+/// atrás de um proxy, onde quem busca o nome é ele.
 pub fn regra_de_servidores() -> String {
     let livres: String = lives_policy::servidores().iter().map(|s| format!(", EXCLUDE {s}")).collect();
-    format!("--host-resolver-rules=\"MAP * ~NOTFOUND{livres}\"")
+    let regra = format!("MAP * ~NOTFOUND{livres}");
+    format!("--host-resolver-rules=\"{regra}\" --host-rules=\"{regra}\"")
 }
 
 /// A navegação da página principal que começou e ainda não terminou, pelo número que o navegador dá a ela. Enquanto existe,
@@ -319,8 +322,10 @@ mod testes {
     #[test]
     fn a_rede_das_lives_so_conhece_os_servidores_da_lista() {
         let r = regra_de_servidores();
-        assert!(r.starts_with("--host-resolver-rules=\"MAP * ~NOTFOUND, EXCLUDE www.twitch.tv, ") && r.ends_with(", EXCLUDE *.playback.live-video.net\""), "{r}");
-        assert_eq!(r.matches("EXCLUDE").count(), lives_policy::servidores().len());
+        let regra = r.strip_prefix("--host-resolver-rules=\"").unwrap().split_once('"').unwrap().0;
+        assert_eq!(r, format!("--host-resolver-rules=\"{regra}\" --host-rules=\"{regra}\""));
+        assert!(regra.starts_with("MAP * ~NOTFOUND, EXCLUDE www.twitch.tv, ") && regra.ends_with(", EXCLUDE *.playback.live-video.net"), "{r}");
+        assert_eq!(regra.matches("EXCLUDE").count(), lives_policy::servidores().len());
     }
 
     #[test]
