@@ -203,71 +203,51 @@ async function rewardPage(target) {
 }
 
 for (const platform of [tw, kick]) {
-  test(platform.platform + ': só saldo da tela e baú de pontos visível com rótulo exato', async () => {
-    const { button, view, doc } = await rewardPage(platform);
+  test(platform.platform + ': só lê o saldo; baú e Daily não clicam mesmo com botões na página', async () => {
+    const { button, view } = await rewardPage(platform);
     assert.equal(await view.reward('mostrarPontos'), 2500);
-    assert.equal(await view.reward('autoBau'), 'missing');
-    const bad = [button('Claim Reward'), button('Claim Bonus','Comprar XP'), button('Claim'), button('Claim Bonus!')];
-    for (const patch of [{ checkVisibility: () => false }, { matches: () => true }, { closest: () => ({}) },
-      { form:{} }, { contains: () => false }, { getBoundingClientRect: () => ({ width:0, height:2 }) }]) {
-      bad.push(Object.assign(button('Claim Bonus'), patch));
-    }
-    assert.equal(await view.reward('autoBau'), 'idle');
-    const a = button('Resgatar bônus'), b = button('Claim Bonus');
-    assert.equal(await view.reward('autoBau'), 'clicked');
-    assert.equal(a.clicks, 1);
-    doc.querySelector = () => null;
-    assert.equal(await view.reward('autoBau'), 'missing');
-    assert.equal(a.clicks, 1);
-    assert.ok([...bad,b].every(x => !x.clicks));
+    const buttons = [button('Claim Reward'), button('Claim Bonus', 'Comprar XP'), button('Claim'), button('Resgatar bônus'),
+      button('Claim Bonus'), button('Daily Reward'), button('', 'Claim Reward', 'Daily Reward')];
+    assert.throws(() => view.reward('autoBau'), /Recompensa indisponível/);
+    assert.throws(() => view.reward('dailyKick'), /Recompensa indisponível/);
+    assert.ok(buttons.every(x => !x.clicks), 'nenhum botão é clicado');
   });
 }
 
-test('Daily: não clica em anúncio, compra, painel errado ou botão desabilitado; só abre uma vez', async () => {
+test('Daily e baú não clicam em anúncio, compra, painel ou botão habilitado', async () => {
   const { view, button } = await rewardPage(kick);
-  const bad = [button('', 'Claim Reward', 'Promotion'), button('', 'Claim'), button('Buy', 'Claim Reward', 'Daily Reward'),
-    button('', 'Claim Reward for XP', 'Daily Reward'), button('Daily Reward', 'Comprar')];
-  bad.push(Object.assign(button('', 'Claim Reward', 'Daily Reward'), { matches: () => true }));
-  assert.equal(await view.reward('dailyKick'), 'idle');
-  const tracker = button('Daily Reward');
-  assert.equal(await view.reward('dailyKick'), 'tracker');
-  assert.equal(await view.reward('dailyKick', true), 'idle');
-  const claim = button('', 'Claim Reward', 'Daily Reward');
-  assert.equal(await view.reward('dailyKick', true), 'clicked');
-  assert.equal(tracker.clicks, 1);
-  assert.equal(claim.clicks, 1);
-  assert.ok(bad.every(x => !x.clicks));
+  const buttons = [button('', 'Claim Reward', 'Promotion'), button('', 'Claim'), button('Buy', 'Claim Reward', 'Daily Reward'),
+    button('', 'Claim Reward for XP', 'Daily Reward'), button('Daily Reward', 'Comprar'), button('Daily Reward'),
+    button('', 'Claim Reward', 'Daily Reward')];
+  assert.throws(() => view.reward('dailyKick'), /Recompensa indisponível/);
+  assert.throws(() => view.reward('dailyKick', true), /Recompensa indisponível/);
+  assert.throws(() => view.reward('autoBau'), /Recompensa indisponível/);
+  assert.ok(buttons.every(x => !x.clicks));
 });
 
 test('revalida URL antes e dentro do mundo isolado; nunca opera em login ou durante carga', async () => {
-  const { w, view, button } = await rewardPage(kick);
-  const b = button('Claim Bonus');
+  const { w, view } = await rewardPage(kick);
   const wc = w.webContents;
   wc.isLoadingMainFrame = () => true;
-  assert.throws(() => view.reward('autoBau'));
+  assert.throws(() => view.reward('mostrarPontos'));
   wc.isLoadingMainFrame = () => false;
   const original = wc.mainFrame.url;
   wc.mainFrame.url += '/other';
-  assert.throws(() => view.reward('autoBau'));
+  assert.throws(() => view.reward('mostrarPontos'));
   wc.mainFrame.url = original;
   w.context.location = new URL(original + '/other');
-  assert.throws(() => view.reward('autoBau'));
-  assert.equal(b.clicks, 0);
+  assert.throws(() => view.reward('mostrarPontos'));
   const login = fixture().open({ platform:'kick' });
-  assert.throws(() => login.reward('dailyKick'));
+  assert.throws(() => login.reward('mostrarPontos'));
 });
 
-test('Daily: sem painel ou confirmação não equivale a prêmio indisponível reconhecido', async () => {
+test('Daily: mesmo com painel e confirmação visíveis, não clica nem abre o painel', async () => {
   const { view, button } = await rewardPage(kick);
-  const ad = button('', 'Claim Reward', 'Promotion');
-  assert.equal(await view.reward('dailyKick'), 'missing');
   const tracker = button('Daily Reward');
-  assert.equal(await view.reward('dailyKick'), 'tracker');
-  assert.equal(await view.reward('dailyKick', true), 'missing');
-  const disabled = button('', 'Claim Reward', 'Daily Reward');
-  disabled.matches = () => true;
-  assert.equal(await view.reward('dailyKick', true), 'idle');
-  assert.deepEqual([tracker.clicks, ad.clicks, disabled.clicks], [1, 0, 0]);
+  const claim = button('', 'Claim Reward', 'Daily Reward');
+  assert.throws(() => view.reward('dailyKick'), /Recompensa indisponível/);
+  assert.throws(() => view.reward('dailyKick', true), /Recompensa indisponível/);
+  assert.deepEqual([tracker.clicks, claim.clicks], [0, 0]);
 });
 
 function monitored(t) {
@@ -281,7 +261,7 @@ function monitored(t) {
     now: () => f.time ?? 0, rewardError: message => logs.push(message),
     setTimer: tick => f.tick = tick, clearTimer: () => { f.tick = null; }
   });
-  runner.command('lives-app-config', { acceptedRisk:true, enabled:true, dailyKick:true });
+  runner.command('lives-app-config', { acceptedRisk:true, enabled:true, mostrarPontos:true });
   t.after(() => runner.stop());
   return Object.assign(f, runner, { logs, start: () => runner.command('lives-app-open') });
 }
@@ -326,7 +306,7 @@ for (const phase of ['loadURL', 'quality', 'read', 'reward']) {
   });
 }
 
-test('unresponsive invalida leitura e Daily; resultado tardio não chega ao novo player nem encurta a carência', async t => {
+test('unresponsive invalida leitura e saldo; resultado tardio não chega ao novo player nem encurta a carência', async t => {
   const f = monitored(t);
   f.start();
   await settle();
@@ -339,21 +319,21 @@ test('unresponsive invalida leitura e Daily; resultado tardio não chega ao novo
   wc.emit('unresponsive');
   await settle();
   resolve[0]('pausado');
-  resolve[1]('clicked');
+  resolve[1](999);
   const next = f.windows[1].webContents;
   next.isLoadingMainFrame = () => false;
   let calls = 0;
-  next.executeJavaScriptInIsolatedWorld = () => (++calls === 3 ? 'clicked' : 'tocando');
+  next.executeJavaScriptInIsolatedWorld = () => (++calls === 3 ? 777 : 'tocando');
   f.tick();
   await settle();
   assert.equal(calls, 1);
   assert.equal(f.state().lives[0].status, 'tocando');
-  assert.equal(f.state().lives[0].ultimoResgate, null);
+  assert.equal(f.state().lives[0].pontos, null);
   f.time = 600000;
   f.tick();
   await settle();
   assert.equal(calls, 3);
-  assert.equal(f.state().lives[0].ultimoResgate, new Date(f.time).toISOString());
+  assert.equal(f.state().lives[0].pontos, 777);
   t.mock.timers.tick(60000);
   assert.equal(f.logs.length, 1);
   assert.equal(f.windows[1].isDestroyed(), false);

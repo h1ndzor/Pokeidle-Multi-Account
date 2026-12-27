@@ -139,7 +139,7 @@ let config = { estritoSites: false, setupDone: setup.completed(fs.existsSync(con
   // Ações pelo celular: opt-in próprio, desligado por padrão e fora do backup.
   mobileActionsEnabled: false,
   // Vigia da live da Kick (script no Firefox): só para a conta que usa os bônus da Kick.
-  kick: { priorityEnabled: false, priority: [], enabled: false, account: 3, autoSwitch: true, autoReload: true, dailyReward: true, token: '' },
+  kick: { priorityEnabled: false, priority: [], enabled: false, account: 3, autoSwitch: true, autoReload: true, dailyReward: false, token: '' },
   remote: { channel: 'off', secret: '', chat: '', types: { ...REMOTE_DEFAULT_TYPES } } };
 // Padrões de fábrica congelados antes de qualquer atribuição do arquivo: a redefinição explícita ("começar com
 // os padrões") volta para esta cópia de verdade, e não para a meia carga que a abertura pode ter aplicado antes
@@ -273,7 +273,9 @@ if (prefsLoad.outcome !== 'first-run') try {
   loaded.quietHours = quietOf(saved.quietHours); loaded.privateAlerts = privacyOf(saved.privateAlerts);
   if (isOrder(saved.order)) loaded.order = [...saved.order];
   if (saved.kick && typeof saved.kick === 'object') {
-    for (const key of ['enabled', 'autoSwitch', 'autoReload', 'dailyReward', 'priorityEnabled']) if (typeof saved.kick[key] === 'boolean') loaded.kick[key] = saved.kick[key];
+    for (const key of ['enabled', 'autoSwitch', 'autoReload', 'priorityEnabled']) if (typeof saved.kick[key] === 'boolean') loaded.kick[key] = saved.kick[key];
+    // O app não clica mais no Daily Reward; uma preferência antiga salva como ligada vale como desligada.
+    loaded.kick.dailyReward = false;
     if (validPriority(saved.kick.priority)) loaded.kick.priority = [...saved.kick.priority];
     if (Number.isInteger(saved.kick.account) && saved.kick.account >= 0 && saved.kick.account <= 3) loaded.kick.account = saved.kick.account;
     if (typeof saved.kick.token === 'string' && /^[a-f0-9]{32}$/.test(saved.kick.token)) loaded.kick.token = saved.kick.token;
@@ -1097,7 +1099,7 @@ const { about } = require('./settings-tools');
 function state() {
   if (gate.locked) return { locked: true };
   const kickAccount = config.kick.account, kickGame = kickInfo(kickAccount);
-  const kick = { priorityEnabled: config.kick.priorityEnabled, priority: config.kick.priority, enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: config.kick.dailyReward,
+  const kick = { priorityEnabled: config.kick.priorityEnabled, priority: config.kick.priority, enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: false,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
   return { mobileAccess: mobile.summary(), estritoSites: config.estritoSites, setupOpen, shortcuts: config.shortcuts, shortcutWarning, schedules: config.schedules, passwordLock: gate.state(), performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), livesApp: livesApp.state(), kick, reportOpen: Boolean(reportWindow), miniReport: config.miniReport, order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify }, quietHours: { ...config.quietHours, active: isQuiet(config.quietHours, new Date()) }, privateAlerts: config.privateAlerts,
@@ -2484,7 +2486,9 @@ else {
         if (value.priority !== undefined && !validPriority(value.priority)) throw new Error('Use até 10 canais diferentes com 2–25 letras minúsculas, números, _ ou -.');
         const previous = { ...config.kick };
         if (value.priority !== undefined) config.kick.priority = [...value.priority];
-        for (const key of ['enabled', 'autoSwitch', 'autoReload', 'dailyReward', 'priorityEnabled', 'account']) if (value[key] !== undefined) config.kick[key] = value[key];
+        for (const key of ['enabled', 'autoSwitch', 'autoReload', 'priorityEnabled', 'account']) if (value[key] !== undefined) config.kick[key] = value[key];
+        // O resgate automático do Daily Reward foi retirado: mesmo um comando antigo não religa.
+        config.kick.dailyReward = false;
         try { save(); } catch (error) { config.kick = previous; throw error; }
         await applyKick();
       }

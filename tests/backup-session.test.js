@@ -574,6 +574,18 @@ test('abertura: erro tardio no carregamento não aplica meia carga e suspende co
   assert.ok([...disk.store.keys()].some(name => name.includes('.quebrado-')), 'o original foi preservado na cópia');
 });
 
+test('carregamento real: opções de clique salvas como ligadas voltam desligadas', () => {
+  const disk = fakeDisk({ [FILE]: JSON.stringify({
+    kick: { enabled: true, dailyReward: true },
+    twitch: { acceptedRisk: true, enabled: true, autoClaim: true, channel: 'abc' }
+  }) });
+  const loaded = loadMain(disk);
+  assert.equal(loaded.kick.dailyReward, false, 'Daily Reward da Kick sempre desligado');
+  assert.equal(loaded.twitch.autoClaim, false, 'baú da Twitch sempre desligado');
+  assert.equal(loaded.kick.enabled, true);
+  assert.equal(loaded.twitch.enabled, true);
+});
+
 test('ponta a ponta: o que o backup exporta e aplica passa pelo carregamento real das preferências (src/main.js) quando o app reinicia', () => {
   // Duas máquinas: a que exporta (A) e a que recebe o backup (B). Cada uma com os próprios segredos e dados.
   const A = { appearance: { palette: 'brasa', density: 'compact' }, rail: { collapsed: true }, names: ['Principal', 'Farm', 'Conta 3', 'Conta 4'], url: 'https://beta.pokeidle.io/',

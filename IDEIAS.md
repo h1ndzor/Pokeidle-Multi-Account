@@ -39,7 +39,7 @@
 
 Pode se inspirar na organização das telas; nunca copiar código, textos, imagens ou o visual idêntico deles.
 
-- **Farm de Twitch e Kick dentro do app, 24 h:** pontos, baús, qualidade mínima (160p), várias lives ao mesmo tempo e resgate dos bônus do jogo. A2a e A2b feitas: login e leitura isolados, com tela nas Configurações. Etapa B parcialmente feita: baú automático opcional no canal assistido, ainda sem teste real do clique. Faltam bônus do PokeIdle, vários canais, 160p e Kick interna. A qualidade de 160p via configuração do player ficou de fora porque exigiria escrever no armazenamento da página.
+- **Farm de Twitch e Kick dentro do app, 24 h:** pontos, qualidade mínima (160p), várias lives ao mesmo tempo e bônus do jogo. A2a e A2b feitas: login e leitura isolados, com tela nas Configurações. O resgate automático de baú e Daily foi retirado: o app só lê o saldo. Faltam bônus do PokeIdle, vários canais, 160p e Kick interna. A qualidade de 160p via configuração do player ficou de fora porque exigiria escrever no armazenamento da página.
 - **Avisos novos:** venda concluída no mercado, mensagem privada (DM), live parou; shiny com espécie e IV.
 
 ## Feito
@@ -80,7 +80,7 @@ Pode se inspirar na organização das telas; nunca copiar código, textos, image
 - **Alerta falso do GitHub:** token de mentira trocado nos testes.
 - **Vigia da Kick:** script no Firefox (Violentmonkey) manda live, player, login e pontos para o app (127.0.0.1); avisos quando para e troca sozinha para outra live oficial quando a atual acaba (`src/kick-*.js`). A conferir ao vivo: de onde sai o saldo de pontos na página da Kick.
 - **Avisos separados:** "Últimos avisos das contas" e "📺 Avisos da Kick" em quadros separados, com rolagem (até 150 de cada).
-- **Kick: Daily Reward sozinho:** a aba mais antiga abre o Daily Reward e resgata quando liberar (script 1.2.0).
+- **Kick: Daily Reward sozinho (retirado):** o app não clica mais no Daily Reward; a opção fica indisponível e o script 1.3.0 só lê estado e saldo.
 - **Kick: pontos parados e recarga:** o aviso de pontos só conta desde que a aba chegou no canal; aba em segundo plano não é mais recarregada em ciclo.
 - **Sniper:** aviso de compra sem "N×" repetido no nome e sem "por 0".
 

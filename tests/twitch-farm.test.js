@@ -3,8 +3,9 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
+const fs = require('node:fs');
 const { PARTITION, normalizeConfig, validChannel, isAllowedUrl, watchUrl, parsePoints, sanitizeReading,
-  READ_SCRIPT, CLAIM_SCRIPT, validCommandConfig, createTwitchFarm } = require('../src/twitch-farm');
+  READ_SCRIPT, validCommandConfig, createTwitchFarm } = require('../src/twitch-farm');
 const empty = { playing: false, points: null, claimable: false };
 const config = { enabled: true, acceptedRisk: true, channel: 'abc' };
 
@@ -132,39 +133,24 @@ test('vigia apenas com os requisitos, expõe cópias e limpa leituras vencidas',
   assert.equal(farm.state().channel, 'abc');
 });
 
-test('comando exige quatro chaves; preferências antigas mantêm o baú desligado', () => {
+test('comando exige quatro chaves; preferência antiga com baú ligado vale como desligada', () => {
   const full = { ...config, autoClaim: true };
   assert.equal(validCommandConfig(full), true);
   assert.equal(validCommandConfig(config), false);
   assert.equal(validCommandConfig({ ...full, extra: 1 }), false);
   assert.equal(normalizeConfig(config).autoClaim, false);
-  assert.equal(normalizeConfig(full).autoClaim, true);
+  assert.equal(normalizeConfig(full).autoClaim, false);
   for (const key of ['enabled', 'acceptedRisk', 'autoClaim']) {
     assert.equal(validCommandConfig({ ...full, [key]: 1 }), false);
     for (const v of [false, 'true', 1]) assert.equal(normalizeConfig({ ...full, [key]: v }).autoClaim, false);
   }
 });
 
-test('baú só clica uma vez dentro do resumo, em botão compatível, visível e habilitado', () => {
-  assert.doesNotMatch(CLAIM_SCRIPT, /fetch|XMLHttpRequest|WebSocket|localStorage|sessionStorage|document\.cookie|indexedDB|eval|Function|innerHTML|dispatchEvent|postMessage|window\.open|location/);
-  function run(entries) {
-    const clicks = [];
-    const buttons = entries.map(([label, opts = {}], i) => ({ label, ...opts,
-      matches: selector => selector === ':disabled' && opts.disabled,
-      closest: () => opts.ariaDisabled,
-      checkVisibility: () => !opts.hidden,
-      getBoundingClientRect: () => ({ width: 3, height: 4, ...opts }),
-      click: () => clicks.push(i) }));
-    const select = (items, selector) => selector === 'button[aria-label*="Claim" i], button[aria-label*="Resgatar" i]'
-      ? items.filter(b => /claim|resgatar/i.test(b.label)) : [];
-    const document = { querySelector: s => s === '[data-test-selector="community-points-summary"]'
-      ? { querySelectorAll: sel => select(buttons.filter(b => !b.outside), sel) } : null,
-      querySelectorAll: sel => select(buttons, sel) };
-    return [vm.runInNewContext(CLAIM_SCRIPT, { document }), clicks];
-  }
-  const invalid = [['Claim', { outside: true }], ['Resgatar', { hidden: true }], ['Claim', { width: 0 }],
-    ['Claim', { height: 0 }], ['Claim', { disabled: true }], ['Claim', { ariaDisabled: true }], ['Comprar']];
-  for (const entries of [[], invalid]) assert.deepEqual(run(entries), [false, []]);
-  assert.deepEqual(run([...invalid, ['RESGATAR'], ['Claim']]), [true, [invalid.length]]);
-  assert.equal(vm.runInNewContext(CLAIM_SCRIPT, { document: { querySelector() { throw Error(); } } }), false);
+test('não existe mais script de clique do baú; o módulo só lê a página', () => {
+  const mod = require('../src/twitch-farm');
+  assert.equal('CLAIM_SCRIPT' in mod, false);
+  assert.equal('clickable' in mod, false);
+  const source = fs.readFileSync(require.resolve('../src/twitch-farm'), 'utf8');
+  assert.doesNotMatch(source, /\.click\s*\(|CLAIM_SCRIPT|function clickable/);
+  assert.doesNotMatch(READ_SCRIPT, /\.click\s*\(/);
 });

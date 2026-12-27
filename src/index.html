@@ -132,7 +132,7 @@
               <div class="card twitch-options"><h3>⚠ Ativação e risco</h3><p id="twitch-risk">O farming pode violar os termos da Twitch. O risco para a conta é seu. O app não guarda sua senha e a vigia começa desligada.</p>
               <label><input id="twitch-accept" type="checkbox" aria-describedby="twitch-risk"> Entendo o risco</label>
               <label class="setting"><span class="setting-text"><strong>Ligar a Twitch</strong><small>Ativa a vigia do canal escolhido.</small></span><input id="twitch-enable" type="checkbox" class="switch" role="switch" disabled></label>
-              <label class="setting"><span class="setting-text"><strong>Pegar o baú de pontos sozinho</strong><small>Clica no botão de bônus do canal, como você faria. A Twitch pode considerar automação contra os termos.</small></span><input id="twitch-claim" type="checkbox" class="switch" role="switch" disabled></label>
+              <label class="setting"><span class="setting-text"><strong>Pegar o baú de pontos sozinho</strong><small>Indisponível: o app não clica no botão de bônus da Twitch. A vigia só lê o vídeo, o saldo e se o baú está disponível.</small></span><input id="twitch-claim" type="checkbox" class="switch" role="switch" disabled></label>
               <label>Canal (3 a 25 letras, números ou _) <input id="twitch-channel" pattern="[A-Za-z0-9_]{3,25}" maxlength="25"></label>
               <div>
                 <button class="action-primary" id="twitch-login" type="button" disabled>Entrar na Twitch</button>
@@ -172,13 +172,13 @@
               <div class="card"><h3>Economia</h3>
                 <label class="setting"><span class="setting-text"><strong>Qualidade de vídeo em 160p</strong><small>Reduz o uso de dados e memória. Se mudar esta opção, você precisará reabrir as lives.</small></span><input id="livesAppQuality160" type="checkbox" class="switch" role="switch" disabled></label>
                 <label class="setting"><span class="setting-text"><strong>Poupar dados</strong><small>Bloqueia imagens sem alterar o vídeo.</small></span><input id="livesAppSaveData" type="checkbox" class="switch" role="switch" disabled></label>
-                <label class="setting"><span class="setting-text"><strong>Ocultar o chat</strong><small>Pode ocultar o botão do baú e impedir o resgate automático.</small></span><input id="livesAppHideChat" type="checkbox" class="switch" role="switch" disabled></label>
+                <label class="setting"><span class="setting-text"><strong>Ocultar o chat</strong><small>Pode ocultar o botão do baú na página. O saldo de pontos não depende dele.</small></span><input id="livesAppHideChat" type="checkbox" class="switch" role="switch" disabled></label>
                 <label class="setting"><span class="setting-text"><strong>Monitorar a memória</strong><small>Recarrega lives que usam mais de 500 MB e avisa se o uso de memória do PC passar de 85%.</small></span><input id="livesAppMemoryGuard" type="checkbox" class="switch" role="switch" disabled></label>
               </div>
               <div class="card"><h3>Recompensas</h3>
-                <label class="setting"><span class="setting-text"><strong>Resgatar o Baú de pontos automaticamente</strong></span><input id="livesAppAutoBau" type="checkbox" class="switch" role="switch" disabled></label>
+                <label class="setting"><span class="setting-text"><strong>Resgatar o Baú de pontos automaticamente</strong><small>Indisponível: o app não clica no baú. O saldo de pontos continua sendo lido.</small></span><input id="livesAppAutoBau" type="checkbox" class="switch" role="switch" disabled></label>
                 <label class="setting"><span class="setting-text"><strong>Mostrar o Saldo de pontos</strong></span><input id="livesAppMostrarPontos" type="checkbox" class="switch" role="switch" disabled></label>
-                <label class="setting"><span class="setting-text"><strong>Resgatar o Daily Kick (recompensa diária da Kick)</strong></span><input id="livesAppDailyKick" type="checkbox" class="switch" role="switch" disabled></label>
+                <label class="setting"><span class="setting-text"><strong>Resgatar o Daily Kick (recompensa diária da Kick)</strong><small>Indisponível: o app não clica no Daily Reward da Kick.</small></span><input id="livesAppDailyKick" type="checkbox" class="switch" role="switch" disabled></label>
               </div>
               <div class="card"><h3>Lives abertas</h3>
                 <p id="livesAppMemoryWarning" class="lives-app-warning" role="status" hidden>O uso de memória do PC passou de 85%.</p>
@@ -331,7 +331,7 @@
                 </label>
                 <label class="setting" for="kick-priority-list"><span class="setting-text"><strong>Ordem de prioridade</strong><small>Separe até 10 canais por vírgulas, sem kick.com/. O vigia tenta os canais oficiais na ordem da lista. Se nenhum estiver disponível, usa a live oficial mais vista.</small></span><input type="text" id="kick-priority-list" maxlength="268" placeholder="canal_um, canal_dois"></label>
                 <label class="setting" for="kick-reload"><span class="setting-text"><strong>Recarregar a aba se o player travar</strong><small>Antes, o script tenta dar play de novo. Recarrega depois de 3 min parado.</small></span><input type="checkbox" id="kick-reload" class="switch"></label>
-                <label class="setting" for="kick-daily"><span class="setting-text"><strong>Pegar o Daily Reward sozinho</strong><small>A Kick libera um prêmio por dia (emotes e selos) depois de 1 h assistindo. A primeira aba confere a cada 10 min e clica em "Claim Reward" assim que ele libera; depois de pegar, só volta a conferir 20 h depois.</small></span><input type="checkbox" id="kick-daily" class="switch"></label>
+                <label class="setting" for="kick-daily"><span class="setting-text"><strong>Pegar o Daily Reward sozinho</strong><small>Indisponível: o app não clica no Daily Reward da Kick. O script 1.3.0 só lê o estado da live e o saldo de pontos.</small></span><input type="checkbox" id="kick-daily" class="switch" disabled></label>
               </div>
               <div class="card">
                 <h3>Instalar no Firefox (uma vez)</h3>

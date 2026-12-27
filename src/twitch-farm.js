@@ -31,7 +31,8 @@ function validCommandConfig(value) {
 function normalizeConfig(value) {
   const acceptedRisk = field(value, 'acceptedRisk') === true;
   const enabled = acceptedRisk && field(value, 'enabled') === true;
-  return { enabled, acceptedRisk, autoClaim: enabled && field(value, 'autoClaim') === true, channel: validChannel(field(value, 'channel')) };
+  // O app não clica mais no baú: a opção fica indisponível e uma escolha antiga vale como desligada.
+  return { enabled, acceptedRisk, autoClaim: false, channel: validChannel(field(value, 'channel')) };
 }
 
 function isAllowedUrl(value, { purpose } = {}) {
@@ -80,27 +81,6 @@ function pageRead(parse) {
 
 // Apenas funções locais constantes entram na expressão, nunca configuração ou dados externos.
 const READ_SCRIPT = '(' + pageRead.toString() + ')(' + parsePoints.toString() + ')';
-
-function clickable(button) {
-  if (button.matches(':disabled') || button.closest('[aria-disabled="true" i]')) return false;
-  if (!button.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
-  const rect = button.getBoundingClientRect();
-  return rect.width > 0 && rect.height > 0;
-}
-
-const CLAIM_SCRIPT = `((canClick) => {
-  try {
-    const summary = document.querySelector('[data-test-selector="community-points-summary"]');
-    if (!summary) return false;
-    const buttons = summary.querySelectorAll('button[aria-label*="Claim" i], button[aria-label*="Resgatar" i]');
-    for (const button of buttons) {
-      if (!canClick(button)) continue;
-      button.click();
-      return true;
-    }
-  } catch {}
-  return false;
-})(${clickable.toString()})`;
 
 function sanitizeReading(value) {
   const points = field(value, 'points');
@@ -152,4 +132,4 @@ function createTwitchFarm({ now = Date.now, onChange = () => {} } = {}) {
   };
 }
 
-module.exports = { PARTITION, CONSENT_TEXT, validChannel, validCommandConfig, normalizeConfig, isAllowedUrl, watchUrl, parsePoints, clickable, READ_SCRIPT, CLAIM_SCRIPT, sanitizeReading, createTwitchFarm };
+module.exports = { PARTITION, CONSENT_TEXT, validChannel, validCommandConfig, normalizeConfig, isAllowedUrl, watchUrl, parsePoints, READ_SCRIPT, sanitizeReading, createTwitchFarm };

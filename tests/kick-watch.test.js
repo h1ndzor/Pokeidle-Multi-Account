@@ -212,12 +212,12 @@ test('player parado em aba de fundo explica o bloqueio do Firefox', () => {
   assert.match(watch.problem().text, /segundo plano: o Firefox só dá play depois que você abre a aba uma vez/);
 });
 
-test('Daily Reward: só a aba mais antiga cuida, e só com a opção ligada', () => {
+test('o app nunca manda o script clicar no Daily, mesmo com a opção ligada', () => {
   const { report, t, opts } = setup({ settings: { dailyReward: true } });
-  assert.equal(report({ tab: 'abaum1' }).daily, true);
+  assert.equal(report({ tab: 'abaum1' }).daily, false);
   t.now += 1000;
   assert.equal(report({ tab: 'abadois2', slug: 'canal2' }).daily, false, 'a segunda aba não');
-  assert.equal(report({ tab: 'abaum1' }).daily, true);
+  assert.equal(report({ tab: 'abaum1' }).daily, false);
   opts.dailyReward = false;
   assert.equal(report({ tab: 'abaum1' }).daily, false);
 });

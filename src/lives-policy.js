@@ -20,7 +20,9 @@ function normalizeConfig(value) {
   const enabled = acceptedRisk && field(value, 'enabled') === true;
   return {
     acceptedRisk, enabled,
-    ...Object.fromEntries(rewardFlags.map(k => [k, enabled && field(value, k) === true])),
+    autoBau: false,
+    mostrarPontos: enabled && field(value, 'mostrarPontos') === true,
+    dailyKick: false,
     maxTwitch: validLimit(tw, 2) ? tw : 1, maxKick: validLimit(kick, 4) ? kick : 1,
     quality160: field(value, 'quality160') === true, saveData: field(value, 'saveData') === true,
     hideChat: field(value, 'hideChat') === true, memoryGuard: field(value, 'memoryGuard') === true

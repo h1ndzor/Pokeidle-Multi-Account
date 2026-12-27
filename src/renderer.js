@@ -615,7 +615,7 @@ function renderTwitch(state) {
   twitchAccept.checked = view.acceptedRisk;
   twitchEnable.checked = view.enabled;
   twitchClaim.checked = view.autoClaim;
-  twitchClaim.disabled = !view.enabled;
+  twitchClaim.disabled = true;
   twitchEnable.disabled = !view.acceptedRisk;
   if (document.activeElement !== twitchChannel) twitchChannel.value = view.channel;
   twitchControl('login').disabled = !view.canLogin;
@@ -675,6 +675,8 @@ function renderLivesApp(state) {
   if (livesAppEnabled.checked !== view.enabled) livesAppEnabled.checked = view.enabled;
   livesAppEnabled.disabled = !view.acceptedRisk;
   for (const el of livesAppSettings) el.disabled = !view.enabled;
+  livesAppAutoBau.disabled = true;
+  livesAppDailyKick.disabled = true;
   const selectValue = (el, value) => { if (el.value !== String(value)) el.value = String(value); };
   selectValue(livesAppMaxTwitch, view.maxTwitch);
   selectValue(livesAppMaxKick, view.maxKick);
@@ -1106,7 +1108,6 @@ bind(pa('#kick-priority-on'), () => command('kick-options', { priorityEnabled: p
 const priorityInput = pa('#kick-priority-list');
 bind(priorityInput, () => command('kick-options', { priority: priorityInput.value.trim() ? priorityInput.value.split(',').map(s => s.trim()) : [] }));
 bind(pa('#kick-reload'), () => command('kick-options', { autoReload: pa('#kick-reload').checked }));
-bind(pa('#kick-daily'), () => command('kick-options', { dailyReward: pa('#kick-daily').checked }));
 for (const [selector, name, done] of [['#kick-vm', 'kick-violentmonkey', 'Abri a página do Violentmonkey no Firefox.'], ['#kick-install', 'kick-install', 'Abri o script no Firefox: confirme a instalação no Violentmonkey.'], ['#kick-copy', 'kick-copy', 'Link do script copiado: cole na barra de endereço do Firefox.']]) {
   pa(selector).onclick = async event => {
     const button = event.currentTarget; button.disabled = true;
@@ -1122,7 +1123,7 @@ function renderKick(state) {
   check('#kick-priority-on', k.priorityEnabled, !k.enabled || !k.autoSwitch);
   if (document.activeElement !== priorityInput) priorityInput.value = (k.priority || []).join(', ');
   check('#kick-reload', k.autoReload, !k.enabled);
-  check('#kick-daily', k.dailyReward, !k.enabled);
+  check('#kick-daily', false, true);
   const select = pa('#kick-account');
   const options = state.order.map(id => [String(id), state.accounts[id].name]);
   if ([...select.options].map(o => [o.value, o.textContent]).join('|') !== options.join('|')) {
@@ -1153,8 +1154,7 @@ function renderKick(state) {
     ['Kick logada', w.login ? `${w.login}${w.linked ? (w.login === w.linked ? ' · vinculada ao treinador ✓' : ` · ⚠ o treinador está vinculado a ${w.linked}`) : ''}`
       : w.loggedIn === true ? `sim${w.linked ? ` (o treinador está vinculado a ${w.linked})` : ''}` : w.loggedIn === false ? 'não' : '—'],
     ['Bônus valendo', bonus === null ? '—' : bonus.length ? bonus.join(' · ') : 'nenhum'],
-    ['Daily Reward', !k.dailyReward ? 'desligado' : w.daily?.claimedAt ? `pego há ${ago(t - w.daily.claimedAt)}${w.daily.status === 'waiting' ? ' · o próximo ainda não liberou' : ''}`
-      : w.daily?.status === 'waiting' ? 'ainda não liberou (precisa de 1 h assistindo no dia)' : w.daily?.status === 'missing' ? 'não achei na página da Kick' : w.daily?.checkedAt ? 'conferindo' : 'a primeira aba confere a cada 10 min'],
+    ['Daily Reward', 'indisponível (o app não clica)'],
     ['Lives oficiais no ar', w.lives.length ? w.lives.join(', ') : 'nenhuma agora']
   ];
   pa('#kick-status').replaceChildren(...rows.map(([label, value, title]) => {

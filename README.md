@@ -165,7 +165,7 @@ Para a conta que usa os bônus da Kick (os pontos do canal das lives oficiais vi
 - **Script desatualizado:** o app avisa e basta clicar de novo em **Instalar o script**. Da versão 1.1.0 em diante, o Violentmonkey também procura atualização sozinho.
 - **Player travado:** o script tenta dar play de novo; com **Recarregar a aba** ligado, recarrega depois de 3 min parado. Aba em segundo plano não é recarregada: o Firefox não dá play numa aba que ainda não foi aberta desde que carregou, então a recarga só repetia o problema. Para as duas abas tocarem sem precisar abrir cada uma, mude no Firefox `about:config` → `media.block-autoplay-until-in-foreground` para `false`.
 - **Pontos parados:** o aviso só conta a partir de quando a aba chegou no canal. Uma aba que volta para um canal visitado horas antes começa a conta do zero.
-- **Daily Reward (script 1.2.0):** a Kick libera um prêmio por dia (emotes e selos) depois de 1 h assistindo. Com **Pegar o Daily Reward sozinho** ligado (começa ligado), a aba mais antiga confere a cada 10 min: abre o rastreador do Daily Reward, clica em **Claim Reward** se já liberou e fecha a janela do prêmio depois da roleta. Depois de pegar, só volta a conferir 20 h depois. "Agora" mostra quando pegou; se o script não achar o Daily Reward na página por 30 min, aparece um aviso (a Kick pode ter mudado a tela). Ele não dá pontos de canal.
+- **Daily Reward (retirado):** o app não clica mais no Daily Reward da Kick; **Pegar o Daily Reward sozinho** aparece indisponível e uma opção antiga salva como ligada vale como desligada. O script 1.3.0 não tem código de clique e só lê o estado da live e o saldo de pontos. Se o script 1.2.0 ainda estiver instalado, o app responde sem pedir o clique, então ele para de clicar; para atualizar para a 1.3.0, use de novo **Instalar o script** (o Violentmonkey também procura atualização sozinho). Não testamos o script novo no Firefox nem na Kick reais.
 - O script só roda na kick.com e só fala com este PC (`127.0.0.1:38617`, com uma chave). O saldo de pontos vem do que a própria página da Kick recebe ou do número embaixo do chat.
 
 ## Passe de Batalha
@@ -371,7 +371,7 @@ Este README será atualizado junto com as novas funcionalidades.
 
 Em Farming → Twitch (experimental), leia o aviso: o farming pode violar os termos da Twitch e o risco é seu. Marque **Entendo o risco**, ligue a Twitch e use **Entrar na Twitch**. O login fica isolado das contas do jogo. Informe o canal e escolha **Assistir**.
 
-A vigia fica escondida e muda: por padrão, só lê se o vídeo está tocando, os pontos e se há baú disponível. **Pegar o baú de pontos sozinho** começa desligado. Se você ligar, a vigia pode clicar no botão de bônus do canal. A Twitch pode considerar isso automação contra os termos. O contador vale para a sessão atual e não confirma crédito de pontos. O app não guarda sua senha nem resgata bônus do PokeIdle. Use **Parar** para interromper a vigia ou **Sair da conta** e confirme para limpar a sessão.
+A vigia fica escondida e muda: lê se o vídeo está tocando, os pontos e se há baú disponível. **Pegar o baú de pontos sozinho** fica indisponível: o app não clica em botões da Twitch, e uma opção antiga salva como ligada vale como desligada. O app não guarda sua senha nem resgata bônus do PokeIdle. Use **Parar** para interromper a vigia ou **Sair da conta** e confirme para limpar a sessão.
 
 **Ctrl+K** abre ou fecha a busca de comandos. Use ↑/↓ e Enter ou Esc. Nos campos editáveis da interface, o atalho é preservado; use o botão Buscar comandos.
 
@@ -406,15 +406,15 @@ Para usar, leia o aviso e marque **Entendo o risco**: o farming e a automação 
 
 Em **Quantas lives** você escolhe separadamente o limite da Twitch (0 a 2) e o da Kick (0 a 4). Zero significa não abrir lives dessa plataforma.
 
-Em **Economia** ficam as opções que gastam menos recursos: **Qualidade 160p** economiza internet e memória (ao mudá-la, as janelas abertas fecham e é preciso abrir de novo); **Poupar dados** bloqueia imagens e não mexe no vídeo; **Esconder o chat** pode esconder também o botão do baú, então o baú automático pode deixar de funcionar; e **Vigia de memória** recarrega uma live que passa de 500 MB e avisa se a memória do PC passar de 85%.
+Em **Economia** ficam as opções que gastam menos recursos: **Qualidade 160p** economiza internet e memória (ao mudá-la, as janelas abertas fecham e é preciso abrir de novo); **Poupar dados** bloqueia imagens e não mexe no vídeo; **Esconder o chat** pode esconder também o botão do baú na página (o saldo de pontos não depende dele); e **Vigia de memória** recarrega uma live que passa de 500 MB e avisa se a memória do PC passar de 85%.
 
-Em **Recompensas** você pode ligar, cada uma de forma independente, **Pegar o baú de pontos sozinho**, **Mostrar o saldo de pontos** e **Pegar o Daily Reward da Kick**. Essas opções são experimentais e não há resgate de bônus do jogo.
+Só **Mostrar o saldo de pontos** fica disponível em **Recompensas**. **Resgatar o Baú de pontos automaticamente** e **Resgatar o Daily Kick (recompensa diária da Kick)** aparecem indisponíveis: o app não clica em baú nem em Daily Reward, e uma opção antiga salva como ligada vale como desligada. O saldo de pontos é só leitura; não há resgate de bônus do jogo.
 
 **Não sabemos se os pontos contam neste modo; use uma conta de teste primeiro.** Twitch e Kick podem considerar esse tipo de automação uma violação dos termos; por isso, use uma conta de teste primeiro e assuma o risco.
 
-Use **Abrir lives oficiais agora** para abrir as lives oficiais disponíveis até os limites escolhidos. Ligar o modo não abre nenhuma live sozinho. Cada live aberta aparece na lista com a plataforma, o canal, o estado (tocando, pausado, sem som no player ou verificando), o saldo de pontos (ou —), o aviso de baú pronto, o horário do último resgate, a mensagem de erro da live (quando houver), além de **Fechar** e **Recarregar**. Se a memória do computador passar de 85%, a lista mostra um aviso. As lives não são abertas sozinhas de novo quando acabam.
+Use **Abrir lives oficiais agora** para abrir as lives oficiais disponíveis até os limites escolhidos. Ligar o modo não abre nenhuma live sozinho. Cada live aberta aparece na lista com a plataforma, o canal, o estado (tocando, pausado, sem som no player ou verificando), o saldo de pontos (ou —) e a mensagem de erro da live (quando houver), além de **Fechar** e **Recarregar**. Se a memória do computador passar de 85%, a lista mostra um aviso. As lives não são abertas sozinhas de novo quando acabam.
 
-Se uma recompensa falhar, a live mostra um aviso temporário; depois de 3 falhas seguidas, aquela ação é pausada. Desligar e religar a opção limpa a pausa. Se você tentar abrir lives e nenhuma plataforma tiver vaga, o app avisa para aumentar o limite de uma plataforma com live ativa.
+Se a leitura do saldo falhar, a live mostra um aviso temporário; depois de 3 falhas seguidas, a leitura é pausada. Desligar e religar a opção limpa a pausa. Se você tentar abrir lives e nenhuma plataforma tiver vaga, o app avisa para aumentar o limite de uma plataforma com live ativa.
 
 **Sair da Twitch e da Kick** apaga o login guardado só para as Lives no app, mesmo com as Lives desligadas; o app pede confirmação antes.
 
