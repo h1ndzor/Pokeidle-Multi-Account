@@ -669,7 +669,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     let quadro = ctx.contas[0].quadro();
     let r = destravar().and_then(|_| avaliar(principal, "poke.command('notify-test').then(() => true, e => e.message)")).and_then(|r| {
       exigir(r == true, r.to_string())?;
-      exigir(esperar(|| notificacoes::na_central(ID).is_ok_and(|l| !l.is_empty())), "a notificação não chegou à central")?;
+      exigir(esperar(|| notificacoes::na_central(ID).is_ok_and(|l| l.iter().any(|t| t.contains("Teste: ")))), "a notificação não chegou à central")?;
       auto.servico.segurar.store(true, Ordering::SeqCst);
       avaliar(principal, "poke.command('remote-test').catch(() => {}); 1")?;
       let presas = || auto.servico.presas.lock().map(|p| (p.0, p.1.first().copied())).unwrap_or_default();
@@ -697,9 +697,10 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     let mut central = Ok(Vec::new());
     let limpa = esperar(|| {
       central = notificacoes::na_central(ID);
-      central.as_ref().is_ok_and(|l| l.is_empty())
+      // Os que nascem com o app travado saem sem detalhe, e podem estar lá.
+      central.as_ref().is_ok_and(|l| l.iter().all(|t| t == "PokeIdle MultiHá uma atualização de atividade no aplicativo."))
     });
-    passo("travar tira os avisos da central do Windows".into(), exigir(limpa && ctx.nucleo().bloqueado(), format!("{central:?}")));
+    passo("travar tira da central do Windows os avisos com detalhe".into(), exigir(limpa && ctx.nucleo().bloqueado(), format!("{central:?}")));
     // Escondida de verdade, nem com um pedido de foco nem com outro tamanho de janela a conta volta. E o jogo continua.
     let r = quadro.and_then(|quadro| {
       let _ = ctx.contas[0].webview.set_focus();
