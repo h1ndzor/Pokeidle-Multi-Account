@@ -1,6 +1,7 @@
 //! Windows: avisos, abertura única, quadros das contas, relógio. Trazido do app de teste já revisado
 //! (experimentos/rust-real, 9b39f8c), sem o que esta etapa não usa.
 use ponte::area::{self, Area};
+use ponte::live::Quadro;
 use ponte::nucleo::{Dialogo, Escolha, Mundo};
 use ponte::trava::{Promessa, Trava};
 use ponte::uso::{Processo, Tempo};
@@ -33,8 +34,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetLastInputInfo
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{FileSaveDialog, IFileSaveDialog, ShellExecuteW, FOS_FORCEFILESYSTEM, SIGDN_FILESYSPATH};
 use windows::Win32::UI::WindowsAndMessaging::{
-  CallNextHookEx, FindWindowExW, FindWindowW, GetAncestor, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, MessageBoxW, PostMessageW, SetWindowsHookExW, ShowWindow, WindowFromPoint,
-  GA_PARENT, HCBT_DESTROYWND, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, SW_HIDE, SW_SHOWNA, SW_SHOWNORMAL, WH_CBT, WM_CLOSE,
+  CallNextHookEx, DestroyWindow, FindWindowExW, FindWindowW, GetAncestor, GetPropW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, MessageBoxW, PostMessageW, SetPropW, SetWindowsHookExW, ShowWindow, WindowFromPoint,
+  GA_PARENT, HCBT_DESTROYWND, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, SW_HIDE, SW_SHOWNA, SW_SHOWNORMAL, WH_CBT, WM_CLOSE, WM_COMMAND,
 };
 
 const TITULO: &str = "PokeIdle Multi em Rust";
@@ -411,6 +412,13 @@ pub fn proteger_quadro(quadro: HWND) -> windows::core::Result<()> {
   Ok(())
 }
 
+/// Só para a conferência automática: desfaz o de cima para um quadro.
+pub fn soltar_quadro(quadro: isize) {
+  if let Ok(mut q) = QUADROS.lock() {
+    q.retain(|h| *h != quadro);
+  }
+}
+
 /// Ao fechar o programa, os quadros precisam poder sair.
 pub fn liberar_quadros() {
   if let Ok(mut q) = QUADROS.lock() {
@@ -538,7 +546,9 @@ pub fn ler_e_fechar_mensagem() -> Option<String> {
     texto += &String::from_utf16_lossy(&letras[..n]);
     anterior = Some(parte);
   }
-  let _ = unsafe { PostMessageW(Some(caixa), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+  // A pergunta de sair das lives é a única que a conferência aceita; as outras ela fecha como quem desiste.
+  let (aviso, botao) = if texto.starts_with("Sair da Twitch e da Kick") { (WM_COMMAND, IDOK.0 as usize) } else { (WM_CLOSE, 0) };
+  let _ = unsafe { PostMessageW(Some(caixa), aviso, WPARAM(botao), LPARAM(0)) };
   Some(texto)
 }
 
@@ -590,6 +600,34 @@ pub fn esconder(quadros: &[isize], esconder: bool) -> Result<(), String> {
     falhas += usize::from(!certo);
   }
   if falhas == 0 { Ok(()) } else { Err(format!("{falhas} de {} não obedeceram", quadros.len())) }
+}
+
+/// Marca posta nas janelas das lives. Ela some com a janela: um número que o Windows deu depois a outra janela não a tem.
+const MARCA_DE_LIVE: PCWSTR = w!("PokeIdleMultiRust.Live");
+
+pub fn marcar_live(q: Quadro) -> Result<(), String> {
+  // SAFETY: só guarda um número na janela, que é deste programa; não é um ponteiro para nada.
+  let r = unsafe { SetPropW(HWND(q.janela as *mut _), MARCA_DE_LIVE, Some(HANDLE(q.ficha as usize as *mut _))) };
+  r.map_err(|e| format!("código {:#010x}", e.code().0)).and_then(|_| if live_existe(q) { Ok(()) } else { Err("a marca não ficou".into()) })
+}
+
+/// A janela desta live ainda existe, e é ela mesma?
+pub fn live_existe(q: Quadro) -> bool {
+  // SAFETY: só consulta; uma janela que não existe responde nulo.
+  q.ficha != 0 && unsafe { GetPropW(HWND(q.janela as *mut _), MARCA_DE_LIVE) }.0 as usize as u64 == q.ficha
+}
+
+/// Só para a conferência automática: a janela desta live está à vista?
+pub fn live_visivel(q: Quadro) -> bool {
+  live_existe(q) && unsafe { IsWindowVisible(HWND(q.janela as *mut _)) }.as_bool()
+}
+
+/// Destrói direto no Windows. Chamar na thread da janela.
+pub fn destruir_live(q: Quadro) {
+  if live_existe(q) {
+    // SAFETY: a janela é deste programa e desta thread.
+    let _ = unsafe { DestroyWindow(HWND(q.janela as *mut _)) };
+  }
 }
 
 /// Fora da tela e sem receber teclado nem mouse.

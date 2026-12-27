@@ -305,16 +305,41 @@ fn a_camada_do_windows_passa_pela_trava() {
     assert_eq!(app.matches("self.mostrar()").count(), 1, "só o Efeito::MostrarJanela mostra a janela");
     assert_eq!(app.matches("ctx.mostrar()").count(), 0);
     assert_eq!(app.matches("janela.show()").count(), 4, "mostrar(), o relatório, a abertura do programa e a janela de entrada das lives");
-    // A janela da live nunca aparece; a única visível é a de entrada, e o bloqueio fecha as duas.
-    let (live, com_entrada) = trecho("fn abrir_live(", "\n  }").split_once("if entrada {").expect("entrada");
-    assert!(!live.contains("janela.show()"), "a janela da live é sempre escondida");
-    assert!(com_entrada.contains("janela.show()"), "a entrada aparece (e o bloqueio fecha)");
+    // A da live nunca aparece: só `ponte::live` pede para mostrar, só na entrada, e não com o app travado.
+    assert!(app.contains("Passo::Mostrar if travado => Err(") && app.contains("Passo::Mostrar => l.janela.show()"));
     assert!(trecho("fn mostrar(&self)", "\n  }").trim_start_matches(" -> bool {").contains("if !self.nucleo().pode_mostrar()"));
     assert!(trecho("fn vigiar(", "\n}").contains("avisar(Pedido::SegundaAbertura)"));
     assert!(trecho("fn organizar(", "\n  }").contains("n.mostrar_jogos()"));
-    assert_eq!(app.matches(".definir_visivel(").count(), 2, "as contas, na organização, e a sessão das lives");
+    assert_eq!(app.matches(".definir_visivel(").count(), 1, "as contas, na organização");
     assert_eq!(app.matches("webview.show()").count(), 1);
     assert!(trecho("Efeito::CopiarTexto {", "\n        }").contains("trava.vale(geracao)"));
     let (antes, _) = avisos.split_once("programa.Show(").expect("Show");
     assert!(antes.trim_end().ends_with('}') && antes.contains("if !vale()"), "a última pergunta é logo antes de entregar");
+}
+
+/// Achados da revisão de 27/12 na parte do Windows. O comportamento é conferido no .exe (autoteste.rs); aqui, a ordem no texto.
+#[test]
+fn a_live_so_navega_com_tudo_confirmado() {
+    let app = include_str!("../../../app/src/app.rs");
+    let navegador = include_str!("../../../app/src/navegador.rs");
+    let trecho = |t: &'static str, de: &str, ate: &str| t.split_once(de).unwrap_or_else(|| panic!("{de}")).1.split_once(ate).unwrap_or_else(|| panic!("{ate}")).0;
+    let em_ordem = |t: &str, partes: &[&str]| {
+        let mut onde = 0;
+        for p in partes {
+            onde += t[onde..].find(p).unwrap_or_else(|| panic!("fora de ordem ou ausente: {p}")) + p.len();
+        }
+    };
+    // Página vazia com a política vazia, travas, página vazia de novo, silêncio lido de volta. Só depois a política da live.
+    em_ordem(trecho(app, "fn janela_de_live(", "\n  }\n"), &["vazia(), PERFIL_LIVES, Politica::Vazia", "navegador::proteger(", "navegador::proteger_live(", "vista.navegar(VAZIA)", "vazia.recv_timeout(", "navegador::sem_som("]);
+    em_ordem(trecho(app, "fn abrir_live(", "\n  }\n"), &["self.janela_de_live(", "Politica::Live(", ".insert(ficha", "self.passos_da_live("]);
+    assert_eq!(app.matches("Politica::Live(").count(), 1);
+    assert_eq!(app.matches("WebviewUrl::External(").count(), 1, "nenhuma webview nasce com um site: só a página vazia");
+    // Quadros e pedidos passam pela política da live, em todas as origens; na dúvida, recusa.
+    let quadro = trecho(navegador, "core.add_FrameNavigationStarting(", "&mut token");
+    em_ordem(quadro, &["args.SetCancel(true)?", "args.Uri(", "navegacao::permite_quadro(", "args.SetCancel(false)?"]);
+    let live = trecho(navegador, "pub fn proteger_live(", "\n}\n");
+    assert!(live.contains("REQUEST_SOURCE_KINDS_ALL") && live.contains("navegacao::permite_pedido(") && live.contains("!permitido().unwrap_or(false)"));
+    // Sair: o sucesso só vem de `live::sair`, que espera as janelas.
+    assert!(trecho(app, "fn limpar_lives(", "\n  }\n").contains("live::sair(faltam, esperar, || ctx.apagar_dados_das_lives())"));
+    assert_eq!(app.matches("LivesLimpas(r)").count(), 2, "um envio e uma resposta");
 }

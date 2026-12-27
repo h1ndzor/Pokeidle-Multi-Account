@@ -115,7 +115,7 @@ pub enum Efeito {
     /// Criar a janela de uma live oficial (ou de entrada) escondida e muda, com o destino já validado,
     /// e avisar por lives_fechou se não abrir. A janela da live tem o número da ficha.
     AbrirLive { ficha: Ficha, alvo: Value, url: String, entrada: bool, quality160: bool, opcoes: Option<Value> },
-    /// Destruir a janela da live; se o Windows engasgar, o quadro dela é escondido ao travar.
+    /// Destruir a janela da live. A que o Windows não destrói some da tela, e o app insiste.
     FecharLive(Janela),
     /// Opções novas para uma janela de live já aberta (poupar dados, esconder o chat).
     OpcoesLive { janela: Janela, config: Value },
@@ -126,7 +126,8 @@ pub enum Efeito {
     /// Perguntar na janela do Windows se sai da Twitch e da Kick; a resposta volta em confirmou_saida_lives.
     /// A tela que pediu só recebe a resposta depois disso.
     PerguntarSaidaLives { espera: u64 },
-    /// Apagar os dados de login das Lives (perfil separado do das contas) e chamar lives_limpo.
+    /// Apagar os dados de login das Lives (perfil separado do das contas) e chamar lives_limpo: com sucesso, só depois de o
+    /// Windows confirmar que nenhuma janela delas existe e que os dados saíram.
     LimparLives,
 }
 
@@ -849,16 +850,8 @@ impl Nucleo {
         if let Ok((p, janelas, livre)) = &r {
             self.lives_metricas = p.todos.iter().map(|x| (x.pid, x.memoria.map(|b| b as f64 / 1_048_576.0))).collect();
             self.lives_livre = *livre;
-            for (janela, pid) in janelas {
-                match pid {
-                    Some(pid) => {
-                        self.lives_pids.insert(*janela, *pid);
-                    }
-                    None => {
-                        self.lives_pids.remove(janela);
-                    }
-                }
-            }
+            // A lista inteira troca: uma janela fechada não deixa o processo dela para trás.
+            self.lives_pids = janelas.iter().filter_map(|(janela, pid)| Some((*janela, (*pid)?))).collect();
         }
         let r = r.map(|(p, _, _)| p);
         if !self.medindo() {

@@ -313,3 +313,29 @@ pub fn allowed_resource(platform: &str, url: &Value) -> bool {
     }
     false
 }
+
+/// Todos os servidores que alguma janela de live pode procurar, no formato `*.dominio`. É a união exata do que
+/// `allowed_resource` aceita na Twitch e na Kick: serve de segunda barreira, na rede do navegador das lives.
+pub fn servidores() -> Vec<String> {
+    let kick = ["kick.com", "web.kick.com", "files.kick.com", "assets.kick.com", "playback.live-video.net", "*.playback.live-video.net"];
+    crate::twitch_farm_rules::servidores().into_iter().chain(kick.map(String::from)).collect()
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn servidores_sao_exatamente_os_da_lista_fechada() {
+        let aceita = |u: &str| ["twitch", "kick"].iter().any(|p| allowed_resource(p, &json!(format!("https://{u}/x"))));
+        let lista = servidores();
+        assert_eq!(lista.len(), 15);
+        for s in &lista {
+            assert!(aceita(&s.replace('*', "a-1")), "{s}");
+        }
+        // O domínio puro das CDNs não está na política, e "*." também não o alcança.
+        for fora in ["ttvnw.net", "jtvnw.net", "twitchcdn.net", "irc-ws.chat.twitch.tv", "m.twitch.tv", "chat.kick.com", "live-video.net", "google.com"] {
+            assert!(!aceita(fora) && !lista.iter().any(|s| s == fora || s.strip_prefix('*').is_some_and(|d| fora.ends_with(d))), "{fora}");
+        }
+    }
+}

@@ -87,6 +87,12 @@ pub fn is_allowed_url(value: &Value, purpose: &str) -> bool {
     rotulos_ok && CDNS.iter().any(|d| host.ends_with(&format!(".{d}")))
 }
 
+/// Os servidores que `is_allowed_url` aceita com "watch", no formato `*.dominio`. Saem das mesmas listas.
+pub fn servidores() -> Vec<String> {
+    let exatos = LOGIN.iter().chain(&["player.twitch.tv", "gql.twitch.tv"]).map(|s| s.to_string());
+    exatos.chain(CDNS.iter().map(|d| format!("*.{d}"))).collect()
+}
+
 /// watchUrl: "https://www.twitch.tv/" + canal válido; canal inválido é erro.
 pub fn watch_url(channel: &Value) -> Result<String, String> {
     let name = valid_channel(channel);

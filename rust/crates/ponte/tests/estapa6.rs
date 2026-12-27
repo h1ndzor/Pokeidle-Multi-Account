@@ -324,3 +324,40 @@ fn o_vigia_de_memoria_recarrega_e_avisa_sem_ninguem_olhando() {
     // O relógio começou na hora padrão dos testes; nada disso dependeu de Windows.
     assert_eq!(INICIO, 1_766_600_000_000);
 }
+
+/// A janela pedida antes de travar, e ainda não criada, não nasce com o app travado.
+#[test]
+fn travar_descarta_a_janela_que_ainda_nao_abriu() {
+    let mut a = App::novo(json!({}));
+    ui(&mut a, "password-save", json!({ "current": "", "password": "segredo", "confirmation": "segredo", "minutes": 30 })).unwrap();
+    ui(&mut a, "lives-app-config", config(true)).unwrap();
+    a.colher();
+    a.feitos.clear();
+    a.n.comando(Tela::Principal, "lives-app-login", Some(&json!("twitch"))).unwrap();
+    a.n.comando(Tela::Principal, "password-now", None).unwrap();
+    a.colher();
+    assert!(abrir_lives(&a.feitos).is_empty());
+    assert_eq!(fechar_lives(&a.feitos), [1]);
+}
+
+/// O processo de uma live que fechou não vale para ninguém: o Windows reaproveita os números.
+#[test]
+fn processo_de_live_fechada_e_esquecido() {
+    let mut a = App::novo(json!({}));
+    a.n.ram_total(Some(16.0 * 1024.0 * 1024.0 * 1024.0));
+    let mut c = config(true);
+    c["memoryGuard"] = json!(true);
+    ui(&mut a, "lives-app-config", c).unwrap();
+    a.conectar(0, json!({ "nick": "x" }));
+    oficial(&mut a, "canal", 3, true);
+    sem_valor(&mut a, "lives-app-open").unwrap();
+    a.n.lives_pronta(1);
+    let medir = |a: &mut App, janelas: Vec<(u64, Option<u32>)>| {
+        let processo = ponte::uso::Processo { pid: 700, tempo: None, memoria: Some(600 << 20) };
+        a.n.medida(Ok((ponte::uso::Processos { todos: vec![processo], contas: [None; 4] }, janelas, Some(8.0 * 1024.0 * 1024.0 * 1024.0))), 4);
+    };
+    medir(&mut a, vec![(1, Some(700))]);
+    medir(&mut a, vec![]); // A medida nova não conhece mais a janela 1.
+    a.passar(31_000);
+    assert!(a.tirar(|e| if let Efeito::RecarregarLive(j) = e { Some(*j) } else { None }).is_empty());
+}

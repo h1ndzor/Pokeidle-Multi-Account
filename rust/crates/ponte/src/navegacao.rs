@@ -56,6 +56,47 @@ pub fn permite_recurso(politica: &Politica, endereco: &str) -> bool {
     }
 }
 
+/// Um quadro dentro da página pode abrir este endereço? Vale também para redirecionamento. Na janela de live valem as
+/// mesmas listas fechadas dos outros pedidos (o `will-frame-navigate` do app atual); `about:`, `data:` e `blob:` não abrem.
+pub fn permite_quadro(politica: &Politica, endereco: &str) -> bool {
+    match politica {
+        Politica::Live(_) => permite_recurso(politica, endereco),
+        _ => quadro_permitido(endereco),
+    }
+}
+
+/// O que a janela de live está buscando, segundo o navegador.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pedido {
+    /// A página principal ou um quadro: o navegador não diz qual dos dois.
+    Documento,
+    Imagem,
+    Outro,
+}
+
+/// Um pedido de rede da janela de live sai? `da_pagina`: veio da página ou de um quadro dela, e não de um trabalhador que
+/// vive fora da página (service worker, shared worker). Esses o app atual sempre cancela: não têm janela dona.
+pub fn permite_pedido(politica: &Politica, tipo: Pedido, da_pagina: bool, poupar_dados: bool, endereco: &str) -> bool {
+    if !da_pagina {
+        return false;
+    }
+    if tipo == Pedido::Documento {
+        return permite(politica.clone(), endereco) || permite_recurso(politica, endereco);
+    }
+    // Já estão na memória da página: não alcançam servidor nenhum, e o app atual nem os vê passar. O vídeo depende deles.
+    if endereco.starts_with("blob:") || endereco.starts_with("data:") {
+        return matches!(politica, Politica::Live(_));
+    }
+    !(poupar_dados && tipo == Pedido::Imagem) && permite_recurso(politica, endereco)
+}
+
+/// Segunda barreira das lives, no navegador só delas: fora destes servidores nenhum nome é encontrado, venha o pedido de
+/// onde vier. Cobre o que o filtro de pedidos não vê (WebSocket, conexão antecipada, redirecionamento de imagem ou vídeo).
+pub fn regra_de_servidores() -> String {
+    let livres: String = lives_policy::servidores().iter().map(|s| format!(", EXCLUDE {s}")).collect();
+    format!("--host-resolver-rules=\"MAP * ~NOTFOUND{livres}\"")
+}
+
 /// A navegação da página principal que começou e ainda não terminou, pelo número que o navegador dá a ela. Enquanto existe,
 /// o endereço da página ainda pode ser o antigo, com o documento novo já no lugar: nada deve rodar na página.
 /// Anotada e lida na thread da janela, na ordem em que o navegador avisa.
@@ -69,11 +110,14 @@ impl EmCurso {
     }
 
     /// Terminou: abriu, falhou ou foi cancelada. O fim de uma navegação já substituída, ou barrada, não libera a atual.
-    pub fn terminou(&self, numero: u64) {
+    /// Devolve true se era a atual.
+    pub fn terminou(&self, numero: u64) -> bool {
         let mut atual = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if *atual == Some(numero) {
+        let era = *atual == Some(numero);
+        if era {
             *atual = None;
         }
+        era
     }
 
     pub fn pendente(&self) -> bool {
@@ -231,6 +275,61 @@ mod testes {
         // As outras políticas não pedem recurso de live por este caminho.
         assert!(!permite_recurso(&Politica::Conta, "https://www.twitch.tv/canal"));
         assert!(!permite_recurso(&Politica::Vazia, "about:blank"));
+    }
+
+    fn live(plataforma: &str) -> Politica {
+        Politica::Live(JanelaDeLive::nova(json!({ "platform": plataforma, "channel": "canal" })))
+    }
+
+    /// Um quadro da live segue a lista fechada, e não a regra larga dos quadros do jogo.
+    #[test]
+    fn quadro_da_live_segue_a_lista_fechada() {
+        for u in ["https://player.twitch.tv/x", "https://static-cdn.jtvnw.net/x.html"] {
+            assert!(permite_quadro(&live("twitch"), u), "{u}");
+        }
+        for u in ["https://exemplo.com/", "https://challenges.cloudflare.com/x", "https://kick.com/x", "http://player.twitch.tv/x", "http://tauri.localhost/",
+            "about:blank", "about:srcdoc", "data:text/html,x", "blob:https://www.twitch.tv/x", ""] {
+            assert!(!permite_quadro(&live("twitch"), u), "{u}");
+        }
+        assert!(permite_quadro(&live("kick"), "https://kick.com/x") && !permite_quadro(&live("kick"), "https://player.twitch.tv/x"));
+        // As contas continuam como estavam.
+        assert!(permite_quadro(&Politica::Conta, "https://challenges.cloudflare.com/x") && !permite_quadro(&Politica::Conta, "http://tauri.localhost/"));
+    }
+
+    #[test]
+    fn pedidos_da_live_so_saem_para_a_lista_e_so_da_pagina() {
+        use Pedido::*;
+        let p = live("twitch");
+        let (dentro, fora) = ("https://a.ttvnw.net/x", "https://exemplo.com/x");
+        for tipo in [Documento, Imagem, Outro] {
+            assert!(permite_pedido(&p, tipo, true, false, dentro) && !permite_pedido(&p, tipo, true, false, fora), "{tipo:?}");
+            assert!(!permite_pedido(&p, tipo, false, false, dentro), "trabalhador fora da página: {tipo:?}");
+            assert!(!permite_pedido(&Politica::Vazia, tipo, true, false, dentro) && !permite_pedido(&Politica::Vazia, tipo, true, false, "data:,x"), "antes das travas: {tipo:?}");
+        }
+        assert!(!permite_pedido(&p, Imagem, true, true, dentro) && permite_pedido(&p, Outro, true, true, dentro), "poupar dados só corta imagem");
+        for u in ["blob:https://www.twitch.tv/1", "data:image/gif;base64,R0"] {
+            assert!(permite_pedido(&p, Outro, true, true, u) && !permite_pedido(&p, Documento, true, false, u), "{u}");
+        }
+        assert!(!permite_pedido(&p, Outro, true, false, "wss://irc-ws.chat.twitch.tv/"));
+        // A página de entrada passa como documento.
+        let entrada = Politica::Live(JanelaDeLive::nova(json!({ "platform": "kick" })));
+        assert!(permite_pedido(&entrada, Documento, true, false, "https://kick.com/"));
+    }
+
+    #[test]
+    fn a_rede_das_lives_so_conhece_os_servidores_da_lista() {
+        let r = regra_de_servidores();
+        assert!(r.starts_with("--host-resolver-rules=\"MAP * ~NOTFOUND, EXCLUDE www.twitch.tv, ") && r.ends_with(", EXCLUDE *.playback.live-video.net\""), "{r}");
+        assert_eq!(r.matches("EXCLUDE").count(), lives_policy::servidores().len());
+    }
+
+    #[test]
+    fn so_o_fim_da_navegacao_atual_conta() {
+        let c = EmCurso::default();
+        c.comecou(1);
+        c.comecou(2); // A página redirecionou por conta própria antes de a primeira terminar.
+        assert!(!c.terminou(1) && c.pendente());
+        assert!(c.terminou(2) && !c.pendente() && !c.terminou(2));
     }
 
     #[test]
