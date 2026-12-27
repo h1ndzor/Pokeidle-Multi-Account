@@ -218,6 +218,8 @@ struct Vigia {
   vistos: Arc<Mutex<Vec<String>>>,
   /// Cada página pedida pelas janelas das lives, e se a janela já estava sem som.
   pedidos: Arc<Mutex<Vec<(String, bool)>>>,
+  /// O endereço da primeira janela e se a Twitch já tinha sido procurada, depois de um atraso de propósito ANTES das travas.
+  antes_das_travas: Arc<Mutex<Option<(String, bool)>>>,
 }
 
 impl Vigia {
@@ -241,7 +243,7 @@ impl Vigia {
         });
       }
     });
-    Ok(Vigia { porta, vistos, pedidos: Arc::default() })
+    Ok(Vigia { porta, vistos, pedidos: Arc::default(), antes_das_travas: Arc::default() })
   }
 
   /// Quais destes nomes foram procurados na rede?
@@ -333,9 +335,16 @@ impl Auto {
   }
 
   pub fn ensaio_das_lives(&self) -> Ensaio {
-    let pedidos = self.vigia.pedidos.clone();
+    let (pedidos, vistos, antes) = (self.vigia.pedidos.clone(), self.vigia.vistos.clone(), self.vigia.antes_das_travas.clone());
     Arc::new(move |wv| {
       let pedidos = pedidos.clone();
+      // Uma janela que já nascesse abrindo o site teria tempo de sobra para ir à rede sem trava nenhuma.
+      let mut antes = antes.lock().unwrap_or_else(|e| e.into_inner());
+      if antes.is_none() {
+        std::thread::sleep(Duration::from_secs(3));
+        let procurada = vistos.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|v| v.contains("www.twitch.tv"));
+        *antes = Some((wv.url().map(|u| u.to_string()).unwrap_or_default(), procurada));
+      }
       navegador::responder_a_live(wv, Arc::new(move |endereco, mudo| {
         pedidos.lock().unwrap_or_else(|e| e.into_inner()).push((endereco.into(), mudo));
         pagina_da_live(endereco)
@@ -879,9 +888,10 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       let pedidos = auto.vigia.pedidos();
       let paginas = pedidos.iter().filter(|p| p.0 == CANAL).count();
       let (mudos, primeiro) = (pedidos.iter().all(|p| p.1), pedidos.first().map(|p| p.0.clone()).unwrap_or_default());
-      let certo = mudos && primeiro == CANAL && paginas == 2 && navegador::sem_som(&wv)?;
+      let antes = auto.vigia.antes_das_travas.lock().ok().and_then(|a| a.clone());
+      let certo = antes == Some(("about:blank".into(), false)) && mudos && primeiro == CANAL && paginas == 2 && navegador::sem_som(&wv)?;
       let visivel = sistema::live_visivel(quadro);
-      exigir(certo && !visivel, format!("todos sem som={mudos} primeiro={primeiro} páginas={paginas} visível={visivel}"))
+      exigir(certo && !visivel, format!("antes das travas={antes:?} todos sem som={mudos} primeiro={primeiro} páginas={paginas} visível={visivel}"))
     });
     passo("a live só vai à rede com as travas prontas, sem som e escondida, e recarrega uma vez pela qualidade".into(), r);
     let r = live.clone().and_then(|(_, wv, ..)| {
