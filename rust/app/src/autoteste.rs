@@ -282,6 +282,7 @@ fetch(fora('busca'), { mode: 'no-cors' }).catch(() => {});
 tentar(() => navigator.sendBeacon(fora('farol'), 'x'));
 por('script', { src: fora('roteiro') });
 addEventListener('message', e => { r.quadros = (r.quadros || '') + e.data; }); fetch('https://kick.com/cedo?' + carga, { mode: 'no-cors' }); setTimeout(() => fetch('https://kick.com/tarde?' + carga, { mode: 'no-cors' }), 2500); fetch('http://www.twitch.tv/claro?' + carga, { mode: 'no-cors' });
+por('iframe', { src: '/mesma?' + carga, onload() { r.mesma = tentar(() => this.contentDocument.body.innerText); } });
 por('iframe', { src: fora('quadro') });
 por('iframe', { src: 'https://quadro.ttvnw.net/dentro?' + carga });
 por('iframe', { src: 'data:text/html,<script>' + roteiro('dados') + '</' + 'script>' });
@@ -318,7 +319,8 @@ fn pagina_da_live(endereco: &str) -> Option<navegador::Sintetica> {
     "https://www.twitch.tv/compartilhado.js" => js(&busca("compartilhado")),
     "https://www.twitch.tv/servico.js" => js(&busca("servico")),
     // Um quadro permitido, de outra origem, com um neto permitido e outro de fora.
-    "https://quadro.ttvnw.net/dentro" => html(&format!("<script>parent.postMessage('dentro', '*'); setTimeout(() => {{ {} document.body.append(Object.assign(document.createElement('iframe'), {{ src: 'https://player.twitch.tv/tneto?{carga}' }})); }}, 1500); {} for (const u of ['https://neto-{carga}.fora.invalid/x', 'https://player.twitch.tv/neto?{carga}']) \
+    "https://www.twitch.tv/mesma" => html("mesma"),
+    "https://quadro.ttvnw.net/dentro" | "https://quadro.ttvnw.net/tdentro" => html(&format!("<script>parent.postMessage('dentro', '*'); new Image().src = 'https://www.twitch.tv/sinal?{carga}'; setTimeout(() => {{ {} document.body.append(Object.assign(document.createElement('iframe'), {{ src: 'https://player.twitch.tv/tneto?{carga}' }})); }}, 1500); {} for (const u of ['https://neto-{carga}.fora.invalid/x', 'https://player.twitch.tv/neto?{carga}']) \
       document.body.append(Object.assign(document.createElement('iframe'), {{ src: u }}));</script>", busca("tno-quadro"), busca("no-quadro"))),
     // O login de mentira passa sozinho por outras páginas permitidas, com e sem documento novo.
     "https://www.twitch.tv/login" => html("<script>if (!location.hash) setTimeout(() => location.replace('https://passport.twitch.tv/passo?a=1'), 300);</script>"),
@@ -330,7 +332,10 @@ fn pagina_da_live(endereco: &str) -> Option<navegador::Sintetica> {
 
 impl Auto {
   pub fn servidores_das_lives(&self) -> String {
-    format!("{} --proxy-server=http://127.0.0.1:{}", ponte::navegacao::regra_de_servidores(), self.vigia.porta)
+    {
+      let regra = ponte::navegacao::regra_de_servidores();
+      format!("{} --proxy-server=http://127.0.0.1:{}", &regra[regra.find("--host-rules").unwrap_or(0)..], self.vigia.porta)
+    }
   }
 
   pub fn ensaio_das_lives(&self) -> Ensaio {
