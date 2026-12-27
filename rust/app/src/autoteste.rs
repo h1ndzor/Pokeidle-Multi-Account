@@ -491,14 +491,19 @@ fn abrir_oficial(ctx: &Contexto, principal: &Vista, canal: &str) -> Result<Value
   pedir_lives(principal, "lives-app-open", Value::Null)
 }
 
+/// As últimas linhas do Registro de erros sobre as lives.
+fn registro_das_lives(principal: &Vista) -> Vec<String> {
+  let texto = avaliar(principal, "poke.command('log-read')").ok().and_then(|t| t.as_str().map(String::from)).unwrap_or_default();
+  let linhas: Vec<String> = texto.lines().filter(|l| l.contains("live")).map(String::from).collect();
+  linhas[linhas.len().saturating_sub(4)..].to_vec()
+}
+
 /// Abre a entrada pela tela e espera a página dela.
 fn abrir_entrada(ctx: &Contexto, principal: &Vista, plataforma: &str) -> Result<(u64, Webview, Quadro), String> {
   ligar_lives(principal, false)?;
   let r = pedir_lives(principal, "lives-app-login", plataforma.into())?;
   let (ficha, wv, quadro, _) = janela_da_live(ctx).ok_or_else(|| {
-    let registro = avaliar(principal, "poke.command('log-read')").ok().and_then(|t| t.as_str().map(String::from)).unwrap_or_default();
-    let linhas: Vec<&str> = registro.lines().filter(|l| l.contains("lives")).collect();
-    format!("a entrada não abriu: {} {:?}", r["error"], &linhas[linhas.len().saturating_sub(4)..])
+    format!("a entrada não abriu: {} {:?}", r["error"], registro_das_lives(principal))
   })?;
   let abriu = esperar(|| avaliar_em(&wv, "document.body?.dataset.sintetica === 'sim'") == Ok(true.into()));
   exigir(abriu && ctx.janela.app_handle().get_window(&format!("live-janela-{ficha}")).is_some_and(|j| j.is_visible().unwrap_or(false)), "a entrada não apareceu com a página")?;
@@ -929,7 +934,10 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       exigir(!sistema::live_existe(quadro), r)
     });
     passo("a live que troca de endereço sem abrir outra página fecha e avisa".into(), r);
-    let r = abrir_oficial(ctx, principal, "canalcomerro").and_then(|_| erro_das_lives("Não foi possível abrir a live."));
+    let r = abrir_oficial(ctx, principal, "canalcomerro").and_then(|_| erro_das_lives("Não foi possível abrir a live.")).and_then(|_| {
+      let registro = registro_das_lives(principal).join(" / "); // O motivo certo, e não uma janela que nem nasceu.
+      exigir(registro.contains("o site respondeu com erro HTTP 404"), registro)
+    });
     passo("live com erro do site não conta como aberta".into(), r);
 
     let r = abrir_entrada(ctx, principal, "twitch").and_then(|(ficha, wv, quadro)| {

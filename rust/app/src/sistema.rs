@@ -432,13 +432,20 @@ impl Espera {
   pub fn de(pid: u32) -> Option<Espera> {
     unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }.ok().map(Espera)
   }
-  pub fn sair(self, ms: u32) {
-    unsafe {
-      WaitForSingleObject(self.0, ms);
-      let _ = CloseHandle(self.0);
-    }
+  /// Espera o processo acabar. false: passou do prazo.
+  pub fn sair(self, ms: u32) -> bool {
+    // SAFETY: o identificador é desta estrutura e só é fechado ao soltá-la.
+    unsafe { WaitForSingleObject(self.0, ms) == WAIT_OBJECT_0 }
   }
 }
+impl Drop for Espera {
+  fn drop(&mut self) {
+    // SAFETY: como em sair().
+    let _ = unsafe { CloseHandle(self.0) };
+  }
+}
+// SAFETY: um identificador de processo vale em qualquer thread.
+unsafe impl Send for Espera {}
 
 /// CPU e memória de um processo. `None`: ele já saiu. Sem permissão ou sem o contador, a medida que faltou fica sem dado.
 pub fn medir(pid: u32) -> Option<Processo> {

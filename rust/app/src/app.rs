@@ -57,6 +57,8 @@ const PRAZO_DE_ESCONDER: Duration = Duration::from_secs(3);
 const PRAZO_DE_DESTRUIR: Duration = Duration::from_secs(2);
 /// Ao sair da Twitch e da Kick, quanto insistir para as janelas fecharem antes de dizer que não deu.
 const PRAZO_DE_SAIR: Duration = Duration::from_secs(10);
+/// Quanto esperar o navegador das lives terminar de sair antes de abrir outro.
+const PRAZO_DO_NAVEGADOR_DAS_LIVES: u32 = 5_000;
 /// Ao fechar com senha, quanto esperar os avisos saírem da central do Windows.
 const PRAZO_DE_RECOLHER: Duration = Duration::from_secs(2);
 
@@ -223,6 +225,8 @@ pub struct Contexto {
   pub saindo: Saindo,
   /// O navegador das lives tem a pasta e os argumentos dele.
   argumentos_lives: String,
+  /// O processo principal do navegador das lives, da última janela criada.
+  processo_lives: Mutex<Option<sistema::Espera>>,
   limpezas: AtomicU64,
   /// A última medida do navegador das lives, e quando chegou.
   medida_lives: Mutex<Option<(Instant, MedidaLives)>>,
@@ -518,6 +522,12 @@ impl Contexto {
     if self.fechando.load(Ordering::SeqCst) {
       return Err("o app está fechando".into());
     }
+    // Sem nenhuma janela, o navegador das lives está saindo. Uma nova que nascesse no meio disso falharia (medido na CI).
+    if self.lives().is_empty() {
+      if let Some(saindo) = self.processo_lives.lock().ok().and_then(|mut p| p.take()) {
+        saindo.sair(PRAZO_DO_NAVEGADOR_DAS_LIVES);
+      }
+    }
     let tamanho = LogicalSize::new(800.0, 600.0);
     let rotulo = if ficha < FICHA_DE_LIMPEZA { format!("live-janela-{ficha}") } else { format!("lives-limpeza-{ficha}") };
     let janela = WindowBuilder::new(&self.app, rotulo).title(titulo).inner_size(tamanho.width, tamanho.height).visible(false).skip_taskbar(!barra).build().map_err(e)?;
@@ -526,6 +536,9 @@ impl Contexto {
     let montar = || -> Result<Vista, String> {
       let molde = Molde { janela: &janela, base: &self.base, pasta: PASTA_LIVES, argumentos: &self.argumentos_lives, tamanho };
       let vista = molde.vista(&format!("live-{ficha}"), vazia(), PERFIL_LIVES, Politica::Vazia, |b| b).map_err(e)?;
+      if let Ok(mut p) = self.processo_lives.lock() {
+        *p = navegador::processo_do_navegador(&vista.webview).ok().and_then(sistema::Espera::de);
+      }
       if let Some(ensaio) = &self.ensaio {
         ensaio(&vista.webview)?;
       }
@@ -1423,6 +1436,7 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'sta
     lives: Mutex::default(),
     saindo: Saindo::default(),
     argumentos_lives: argumentos_das_lives(&navegacao::regra_de_servidores(None)),
+    processo_lives: Mutex::default(),
     limpezas: AtomicU64::default(),
     medida_lives: Mutex::default(),
     ensaio: None,
@@ -1573,7 +1587,7 @@ pub fn fechar(ctx: &Contexto, codigo: i32) {
   sistema::liberar_quadros();
   let espera = navegador::processo_do_navegador(&ctx.contas[0].webview).ok().and_then(sistema::Espera::de);
   let lives: Vec<Live> = ctx.lives().drain().map(|(_, l)| l).collect();
-  let espera_lives = lives.first().and_then(|l| navegador::processo_do_navegador(&l.vista.webview).ok()).and_then(sistema::Espera::de);
+  let espera_lives = ctx.processo_lives.lock().ok().and_then(|mut p| p.take());
   // Aberto, ele seguraria o navegador. Um que ainda está sendo criado não entra mais: abrir_relatorio() o destrói.
   if let Some(r) = ctx.relatorio.encerrar() {
     let _ = r.janela.destroy();
@@ -1584,7 +1598,7 @@ pub fn fechar(ctx: &Contexto, codigo: i32) {
     let _ = l.janela.destroy();
   }
   match espera {
-    Some(e) => e.sair(10_000),
+    Some(e) => drop(e.sair(10_000)),
     None => std::thread::sleep(Duration::from_secs(5)),
   }
   if let Some(e) = espera_lives {
