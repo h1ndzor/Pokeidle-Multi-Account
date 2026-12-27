@@ -578,21 +578,9 @@ impl Contexto {
     let escutar = Arc::new(AtomicBool::new(false));
     let fila = self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let ouvinte: Ouvinte = Arc::new(move |fato| drop(fila.send(Pedido::Live(ficha, fato))));
-    let e = |e: tauri::Error| e.to_string();
-    let tamanho = LogicalSize::new(800.0, 600.0);
-    let janela = WindowBuilder::new(&self.app, format!("live-janela-{ficha}")).title(&titulo).inner_size(800.0, 600.0).visible(false).skip_taskbar(!entrada).build().map_err(e)?;
-    let quadro = Quadro { janela: janela.hwnd().map_err(e)?.0 as isize, ficha };
-    sistema::marcar_live(quadro)?;
-    let molde = Molde { janela: &janela, base: &self.base, pasta: PASTA_LIVES, argumentos: &self.argumentos_lives, tamanho };
-    let endereco = WebviewUrl::External(tauri::Url::parse(url).map_err(|e| e.to_string())?);
-    let vista = molde.vista(&format!("live-{ficha}"), endereco, PERFIL_LIVES, Politica::Live(JanelaDeLive::nova(alvo.clone())), |b| b).map_err(e)?;
-    if let Some(ensaio) = &self.ensaio {
-      ensaio(&vista.webview)?;
-    }
-    navegador::proteger(&vista.webview, vista.politica.clone(), vista.em_curso.clone(), ouvinte.clone())?;
-    navegador::proteger_live(&vista.webview, vista.politica.clone(), poupar_dados.clone(), ouvinte)?;
+    let (janela, vista, quadro) = self.janela_de_live(ficha, &titulo, entrada, poupar_dados.clone(), escutar.clone(), ouvinte)?;
+    vista.regra(Politica::Live(JanelaDeLive::nova(alvo.clone())));
     escutar.store(true, Ordering::SeqCst);
-    let passos = passos.into_iter().filter(|p| !matches!(p, Passo::Navegar(_))).collect();
     // Já na lista antes de aparecer ou abrir: travar, sair e fechar o app a encontram.
     self.lives().insert(ficha, Live { janela, vista, quadro, aberta, poupar_dados });
     self.passos_da_live(ficha, passos);
