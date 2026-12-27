@@ -293,6 +293,11 @@ impl Leitura {
         self.jogo.lives()
     }
 
+    /// O que as janelas das lives escolhem: as oficiais ao vivo segundo o jogo (appLives do app atual).
+    pub fn lives_do_app(&self, agora: f64) -> Value {
+        self.jogo.app_lives(agora)
+    }
+
     pub fn sinais_de_live(&self, agora: f64) -> Option<Value> {
         self.jogo.live_signals(agora)
     }

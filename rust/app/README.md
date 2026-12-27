@@ -1,4 +1,4 @@
-# PokeIdle Multi em Rust (etapas 1 a 3 e boa parte da 4)
+# PokeIdle Multi em Rust (etapas 1 a 3, boa parte da 4 e a primeira parte das lives)
 
 Janela com as telas atuais, 4 contas do jogo separadas, preferências, leitura do jogo, avisos, senha do app, perfis e as primeiras opções do Windows (manter
 acordado, bandeja, início com o Windows, modo econômico e ocultar jogos). **Não tem automação.** O que falta aparece como
@@ -35,6 +35,10 @@ o Windows não mostra as notificações. Com "Iniciar com o Windows" ligado no a
 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (caminho do `.exe` e `--iniciado-pelo-windows`), tirado ao desligar a opção.
 
 **Modo econômico:** os argumentos do WebView2 são fixados na abertura; a opção é gravada na hora e passa a valer ao reabrir o programa.
+
+**Lives no app (experimental):** as lives oficiais da Twitch e da Kick abrem em janelas escondidas e mudas (`Efeito::AbrirLive`), num perfil do WebView2 só delas, separado das contas do jogo. O destino é fechado: a janela só carrega a página de assistir (ou de entrada), e os pedidos da página saem só para as listas de `regras::lives_policy`; "poupar dados" recusa imagens. Nada clica na página nesta versão: baú, saldo e Daily ficam desligados, e a tela diz isso. O bloqueio fecha todas (como o `enterLock` do app atual), e "sair da Twitch e da Kick" pergunta antes e apaga cookies, armazenamento e cache do perfil das Lives por cima da webview da sessão. O vigia de memória usa a medição do navegador; a janela que não responde na abertura é fechada pelo núcleo (o prazo de 30 s do app atual). A conferência automática não abre lives: a parte do Windows depende do teste do Yuri.
+
+**Lives no app (experimental):** as lives oficiais da Twitch e da Kick abrem em janelas escondidas e mudas (`Efeito::AbrirLive`), num perfil do WebView2 só delas, separado das contas do jogo. O destino é fechado: a janela só carrega a página de assistir (ou de entrada), e os pedidos da página saem só para as listas de `regras::lives_policy`; "poupar dados" recusa imagens. Nada clica na página nesta versão: baú, saldo e Daily ficam desligados, e a tela diz isso. O bloqueio fecha todas (como o `enterLock` do app atual), e "sair da Twitch e da Kick" pergunta antes e apaga cookies, armazenamento e cache do perfil das Lives por cima da webview da sessão. O vigia de memória usa a medição do navegador; a janela que não responde na abertura é fechada pelo núcleo (o prazo de 30 s do app atual). A conferência automática não abre lives: a parte do Windows depende do teste do Yuri.
 
 Site bloqueado e conta sem proteção aparecem no título da janela e numa mensagem (`ponte/src/avisos.rs`). O `.status` da
 barra só tem 1 pixel: serve ao leitor de tela, não prova que alguém viu.

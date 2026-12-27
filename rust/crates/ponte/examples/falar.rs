@@ -97,7 +97,7 @@ fn main() {
                 let lista = p["medida"]["todos"].as_array().into_iter().flatten();
                 let todos = lista.map(|x| Processo { pid: x[0].as_u64().unwrap_or(0) as u32, tempo: x[1].as_f64().map(|cpu_ms| Tempo { criado: 1, cpu_ms }), memoria: x[2].as_u64().map(|mb| mb << 20) });
                 let contas = [0, 1, 2, 3].map(|i| p["medida"]["contas"][i].as_u64().map(|pid| pid as u32));
-                n.medida(Ok(Processos { todos: todos.collect(), contas }), 4);
+                n.medida(Ok((Processos { todos: todos.collect(), contas }, Vec::new(), None)), 4);
                 Ok(Value::Null)
             }
             Some(t) => n.comando(t, p["nome"].as_str().unwrap_or_default(), p.get("valor")),

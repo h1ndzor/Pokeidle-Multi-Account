@@ -9,7 +9,6 @@ use crate::nucleo::{Conta, Nucleo, CONTAS};
 use crate::relatorio;
 use crate::telas::Tela;
 use lives::kick_watch::{Ajustes, Contexto, KickWatch};
-use lives::lives_runner::LivesRunner;
 use lives::twitch_farm::TwitchFarm;
 use regras::{objectives, pulse};
 use serde_json::{json, Value};
@@ -135,7 +134,8 @@ impl Nucleo {
             "focusColumn": c["focusColumn"], "accountMenu": self.menu, "activeAccount": self.selecionada.unwrap_or(self.ultima), "appearance": c["appearance"],
             "rail": c["rail"], "sectionRequest": self.pedido_secao.as_ref().map(|p| json!({ "section": p.secao, "serial": p.serie })),
             "about": { "appVersion": versao, "electron": "não usado", "chrome": versao_limpa(&self.motor), "node": "não usado" }, "appVersion": versao,
-            "releaseNotes": novidades_na_tela(versao, &self.novidades), "twitch": TwitchFarm::novo().state().valor(), "livesApp": LivesRunner::novo().state(), "kick": self.kick(),
+            // As lives no app têm estado próprio nesta versão: o que aparece é o que está rodando.
+            "releaseNotes": novidades_na_tela(versao, &self.novidades), "twitch": TwitchFarm::novo().state().valor(), "livesApp": self.lives.state(), "kick": self.kick(),
             "reportOpen": self.relatorio.is_some(), "miniReport": c["miniReport"], "order": self.ordem(), "viewMode": c["viewMode"], "accountCount": self.quantas(), "alerts": c["alerts"],
             "autoRecover": c["autoRecover"], "economy": c["economy"], "trayMode": c["trayMode"], "startWithWindows": c["startWithWindows"], "startWithWindowsSupported": self.mundo.inicio_windows_suportado(),
             "lightMode": c["lightMode"], "lightPinned": c["lightPinned"], "keepAwake": self.acordado(), "sniper": self.extensao("sniper"), "hunt": self.extensao("hunt"),

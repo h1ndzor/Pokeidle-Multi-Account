@@ -10,6 +10,10 @@ use crate::disco::Disco;
 use crate::guardados::Guardados;
 use crate::js::{conta, numero, sim};
 use crate::leitura::{self, Leitura, Lida};
+use lives::lives_memory::{AmbienteMemoria, Lancou, Metrica};
+use lives::lives_recompensas::Acao;
+use lives::lives_runner::{Abertura, Ambiente, Ficha, Janela, LivesRunner, INTERVALO_MS};
+pub use lives::lives_runner::Fechamento;
 use crate::navegacao;
 use crate::preferencias_app::Preferencias;
 use crate::problema;
@@ -25,7 +29,7 @@ use registro::js::{comprimento, trim, Js};
 use regras::account_health::Saude;
 use regras::{command_guard, objectives, url_policy};
 use serde_json::{json, Value};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use updates::release_notes::{self, Linha};
@@ -108,6 +112,22 @@ pub enum Efeito {
     FecharDialogos,
     /// O app travou: tirar as notificações dele da tela e da central do Windows.
     RecolherNotificacoes,
+    /// Criar a janela de uma live oficial (ou de entrada) escondida e muda, com o destino já validado,
+    /// e avisar por lives_fechou se não abrir. A janela da live tem o número da ficha.
+    AbrirLive { ficha: Ficha, alvo: Value, url: String, entrada: bool, quality160: bool, opcoes: Option<Value> },
+    /// Destruir a janela da live; se o Windows engasgar, o quadro dela é escondido ao travar.
+    FecharLive(Janela),
+    /// Opções novas para uma janela de live já aberta (poupar dados, esconder o chat).
+    OpcoesLive { janela: Janela, config: Value },
+    /// Ler o estado do player na página da live e chamar lives_leu com a resposta (None: não respondeu).
+    LerLive { janela: Janela, pedido: u64 },
+    /// Recarregar a página da live, a pedido do vigia de memória. A janela segue aberta.
+    RecarregarLive(Janela),
+    /// Perguntar na janela do Windows se sai da Twitch e da Kick; a resposta volta em confirmou_saida_lives.
+    /// A tela que pediu só recebe a resposta depois disso.
+    PerguntarSaidaLives { espera: u64 },
+    /// Apagar os dados de login das Lives (perfil separado do das contas) e chamar lives_limpo.
+    LimparLives,
 }
 
 /// Relógio e sorteio, para os testes poderem fixá-los.
@@ -251,6 +271,22 @@ pub struct Nucleo {
     pub(crate) mostrar_depois: bool,
     /// O Windows recusou soltar o impedimento de suspensão: quando pedir de novo.
     energia_presa: Option<f64>,
+    /// As janelas escondidas das lives oficiais (etapa 6). Nesta versão nada aqui clica na página.
+    pub(crate) lives: LivesRunner,
+    /// Janelas de live que o app confirmou prontas (página aberta e qualidade aplicada).
+    lives_prontas: Vec<Janela>,
+    /// Processo de renderização de cada janela de live, da última medida.
+    lives_pids: HashMap<Janela, u32>,
+    /// Memória privada de cada processo do navegador, em MB, da última medida.
+    lives_metricas: Vec<(u32, Option<f64>)>,
+    /// RAM livre que o Windows informou na última medida.
+    lives_livre: Option<f64>,
+    /// O relógio das lives está ligado; a batida do app é quem dispara o tick.
+    lives_relogio: bool,
+    lives_ultimo_tick: Option<f64>,
+    lives_pedi_medida: Option<f64>,
+    /// A tela que pediu sair das plataformas espera a resposta da janela do Windows.
+    lives_saida_espera: Option<u64>,
 }
 
 /// Retrato do que um perfil muda neste app: só o que age de verdade (modo leve, economia, impedir suspensão e o
@@ -347,6 +383,15 @@ impl Nucleo {
             recusa_do_windows: None,
             mostrar_depois: false,
             energia_presa: None,
+            lives: LivesRunner::novo(),
+            lives_prontas: Vec::new(),
+            lives_pids: HashMap::new(),
+            lives_metricas: Vec::new(),
+            lives_livre: None,
+            lives_relogio: false,
+            lives_ultimo_tick: None,
+            lives_pedi_medida: None,
+            lives_saida_espera: None,
         };
         if n.bloqueado() {
             // Um aviso da vez anterior pode estar na central do Windows.
@@ -553,6 +598,7 @@ impl Nucleo {
     }
 
     pub fn encerrar(&mut self) {
+        self.parar_lives();
         self.guardar_relatorio();
         self.gravar_guardados();
         self.anotar("info", "app", "Fim");
@@ -767,6 +813,20 @@ impl Nucleo {
             self.pedi_medida = Some(agora);
             self.pedir(Efeito::Medir);
         }
+        // As lives vigiam a memória delas mesmo sem ninguém olhando o rodapé: medida por conta delas.
+        if self.lives_relogio && !self.bloqueado() {
+            if self.lives_ultimo_tick.is_none_or(|t| agora - t >= f64::from(INTERVALO_MS)) {
+                self.lives_ultimo_tick = Some(agora);
+                self.lives_tick();
+            }
+            if self.lives_pedi_medida.is_none_or(|t| agora - t >= MEDIR_MS) {
+                self.lives_pedi_medida = Some(agora);
+                self.pedir(Efeito::Medir);
+            }
+        } else {
+            self.lives_ultimo_tick = None;
+            self.lives_pedi_medida = None;
+        }
     }
 
     /// `updateMetrics`: só mede com alguém podendo ver o rodapé ou o relatório.
@@ -783,7 +843,24 @@ impl Nucleo {
     }
 
     /// Resposta de [`Efeito::Medir`]. `nucleos`: processadores da máquina.
-    pub fn medida(&mut self, r: Result<Processos, String>, nucleos: usize) {
+    /// As janelas das lives (janela → processo) e a RAM livre alimentam o vigia de memória delas,
+    /// mesmo quando ninguém está olhando o rodapé.
+    pub fn medida(&mut self, r: Result<(Processos, Vec<(Janela, Option<u32>)>, Option<f64>), String>, nucleos: usize) {
+        if let Ok((p, janelas, livre)) = &r {
+            self.lives_metricas = p.todos.iter().map(|x| (x.pid, x.memoria.map(|b| b as f64 / 1_048_576.0))).collect();
+            self.lives_livre = *livre;
+            for (janela, pid) in janelas {
+                match pid {
+                    Some(pid) => {
+                        self.lives_pids.insert(*janela, *pid);
+                    }
+                    None => {
+                        self.lives_pids.remove(janela);
+                    }
+                }
+            }
+        }
+        let r = r.map(|(p, _, _)| p);
         if !self.medindo() {
             return; // Chegou depois de a janela sair da tela.
         }
@@ -1610,6 +1687,31 @@ impl Nucleo {
                 self.pedir(Efeito::CopiarTexto { espera, texto, geracao });
                 return Ok(Value::Null);
             }
+            nome if nome.starts_with("lives-app-") => {
+                // O formato já foi conferido por `command_guard` com a política das lives (`validCommand`).
+                if !command_guard::allowed("ui", &nome.into(), valor, false) {
+                    return invalido(INVALIDO);
+                }
+                if nome == "lives-app-logout" {
+                    // A resposta sai depois da janela do Windows (o `dialog.showMessageBoxSync` do app atual).
+                    let espera = self.adiar();
+                    self.pedir(Efeito::PerguntarSaidaLives { espera });
+                    return Ok(Value::Null);
+                }
+                // Nesta fatia nada clica na página: baú, saldo e Daily continuam desligados, e a tela diz isso.
+                let valor = valor.map(|v| {
+                    let mut v = v.clone();
+                    if v.is_object() {
+                        for k in ["autoBau", "mostrarPontos", "dailyKick"] {
+                            v[k] = Value::Bool(false);
+                        }
+                    }
+                    v
+                });
+                self.com_runner(|runner, amb| {
+                    let _ = runner.command(&nome, valor.as_ref(), amb);
+                });
+            }
             _ => return invalido(INVALIDO),
         }
         self.pedir(Efeito::Publicar);
@@ -1838,5 +1940,233 @@ impl Nucleo {
             "log": self.registro.read(None),
         });
         problema::texto_de(&dados, agora, self.mundo.fuso())
+    }
+}
+
+// ---- Lives no app (etapa 6, primeira fatia) ----
+
+/// O núcleo fazendo o papel da janela do app atual para o [`LivesRunner`]: as janelas saem como
+/// [`Efeito`], as respostas voltam pelos métodos `lives_*` do núcleo, e a memória vem da medição
+/// que o app já faz do navegador. Nesta fatia nada roda na página além da leitura do player.
+struct HospedeiroLives<'a> {
+    mundo: &'a mut dyn Mundo,
+    registro: &'a mut Registro<Disco>,
+    efeitos: &'a mut Vec<Efeito>,
+    contas: &'a [Conta; CONTAS],
+    quantas: usize,
+    prontas: &'a mut Vec<Janela>,
+    pids: &'a HashMap<Janela, u32>,
+    metricas: &'a [(u32, Option<f64>)],
+    livre: Option<f64>,
+    total: Option<f64>,
+    relogio: &'a mut bool,
+    travado: bool,
+}
+
+impl AmbienteMemoria for HospedeiroLives<'_> {
+    fn memoria_do_sistema(&mut self) -> Result<(f64, f64), Lancou> {
+        match (self.total, self.livre) {
+            (Some(total), Some(livre)) => Ok((total, livre)),
+            _ => Err(Lancou),
+        }
+    }
+
+    fn metricas(&mut self) -> Result<Vec<Metrica>, Lancou> {
+        Ok(self.metricas.iter().map(|(pid, mb)| Metrica { pid: f64::from(*pid), mb: *mb }).collect())
+    }
+
+    fn pid(&mut self, janela: Janela) -> Result<Option<f64>, Lancou> {
+        Ok(self.pids.get(&janela).map(|pid| f64::from(*pid)))
+    }
+
+    fn recarregar(&mut self, janela: Janela) -> Result<bool, Lancou> {
+        if !self.prontas.contains(&janela) {
+            return Ok(false); // A página não está pronta: o app atual também recusa e não conta carência.
+        }
+        self.efeitos.push(Efeito::RecarregarLive(janela));
+        Ok(true)
+    }
+
+    fn avisar(&mut self, mensagem: &str) -> Result<(), Lancou> {
+        let carimbo = local_stamp(self.mundo.agora(), self.mundo.fuso());
+        self.registro.warn(Some(&carimbo), "lives", &Js::Str(mensagem.into()));
+        Ok(())
+    }
+}
+
+impl Ambiente for HospedeiroLives<'_> {
+    fn agora(&mut self) -> f64 {
+        self.mundo.agora()
+    }
+
+    /// As oficiais ao vivo, segundo o jogo de cada conta em uso (`official()` do app atual).
+    fn oficiais(&mut self) -> Vec<Value> {
+        let agora = self.mundo.agora();
+        let mut linhas = Vec::new();
+        for c in self.contas.iter().take(self.quantas).filter(|c| c.aberta) {
+            if let Value::Array(mut parte) = c.leitura.lives_do_app(agora) {
+                linhas.append(&mut parte);
+            }
+        }
+        linhas
+    }
+
+    fn abrir(&mut self, ficha: Ficha, alvo: &Value, quality160: bool, opcoes: Option<&Value>) -> Abertura {
+        let falha = || Abertura { fechamentos: Vec::new(), janela: Err(Lancou) };
+        let entrada = !alvo.get("channel").is_some_and(|c| c.as_str().is_some_and(|s| !s.is_empty()));
+        let url = if entrada {
+            match alvo.get("platform").and_then(Value::as_str) {
+                Some("kick") => "https://kick.com/".to_string(),
+                _ => "https://www.twitch.tv/login".to_string(),
+            }
+        } else {
+            match regras::lives_policy::watch_url(alvo) {
+                Ok(u) => u,
+                Err(_) => return falha(),
+            }
+        };
+        // O `throw` do app atual quando o destino não vale: o runner transforma em erro na tela.
+        if !regras::lives_policy::allowed_page(alvo, &Value::String(url.clone())).unwrap_or(false) {
+            return falha();
+        }
+        self.efeitos.push(Efeito::AbrirLive { ficha, alvo: alvo.clone(), url, entrada, quality160, opcoes: opcoes.cloned() });
+        Abertura { fechamentos: Vec::new(), janela: Ok(ficha) }
+    }
+
+    fn destruir(&mut self, janela: Janela) {
+        self.prontas.retain(|j| *j != janela);
+        self.efeitos.push(Efeito::FecharLive(janela));
+    }
+
+    fn opcoes(&mut self, janela: Janela, config: &Value) {
+        self.efeitos.push(Efeito::OpcoesLive { janela, config: config.clone() });
+    }
+
+    fn pronta(&mut self, janela: Janela) -> bool {
+        self.prontas.contains(&janela)
+    }
+
+    fn ler(&mut self, janela: Janela, pedido: u64) -> Result<(), Lancou> {
+        self.efeitos.push(Efeito::LerLive { janela, pedido });
+        Ok(())
+    }
+
+    /// Nesta fatia nada clica na página: os três avisos de recompensa ficam desligados na tela,
+    /// e o núcleo também não deixa o flag passar. Se um dia chegar aqui, é um erro, não um clique.
+    fn recompensa(&mut self, _janela: Janela, _acao: Acao, _follow: bool, _pedido: u64) -> Result<(), Lancou> {
+        Err(Lancou)
+    }
+
+    fn ligar_relogio(&mut self) {
+        *self.relogio = true;
+    }
+
+    fn desligar_relogio(&mut self) {
+        *self.relogio = false;
+    }
+
+    fn registrar(&mut self, mensagem: &str) {
+        let carimbo = local_stamp(self.mundo.agora(), self.mundo.fuso());
+        self.registro.error(Some(&carimbo), "lives", &Js::Str(mensagem.into()));
+    }
+
+    /// Travado, nada publica: as janelas já fecharam no bloqueio.
+    fn mudou(&mut self, _runner: &LivesRunner) {
+        if !self.travado {
+            self.efeitos.push(Efeito::Publicar);
+        }
+    }
+
+    /// A confirmação da pessoa já chegou por [`Nucleo::confirmou_saida_lives`].
+    fn confirmar_saida(&mut self) -> bool {
+        true
+    }
+
+    fn limpar(&mut self) -> Result<(), Lancou> {
+        self.efeitos.push(Efeito::LimparLives);
+        Ok(())
+    }
+}
+
+impl Nucleo {
+    /// O papel da janela, com os campos do núcleo separados por parte (o runner fica fora, em `take`).
+    fn hospedeiro_lives(&mut self) -> HospedeiroLives<'_> {
+        let (quantas, travado, total, livre) = (self.quantas(), self.bloqueado(), self.ram_total, self.lives_livre);
+        HospedeiroLives {
+            mundo: &mut *self.mundo,
+            registro: &mut self.registro,
+            efeitos: &mut self.efeitos,
+            contas: &self.contas,
+            quantas,
+            prontas: &mut self.lives_prontas,
+            pids: &self.lives_pids,
+            metricas: &self.lives_metricas,
+            livre,
+            total,
+            relogio: &mut self.lives_relogio,
+            travado,
+        }
+    }
+
+    fn com_runner(&mut self, f: impl FnOnce(&mut LivesRunner, &mut HospedeiroLives<'_>)) {
+        let mut runner = std::mem::take(&mut self.lives);
+        let mut amb = self.hospedeiro_lives();
+        f(&mut runner, &mut amb);
+        self.lives = runner;
+    }
+
+    /// Fechar tudo: as lives, a janela de entrada e o relógio. É o `enterLock` e o `before-quit` do app atual.
+    pub(crate) fn parar_lives(&mut self) {
+        self.com_runner(|runner, amb| runner.stop(amb));
+        self.lives_relogio = false;
+        self.lives_ultimo_tick = None;
+        self.lives_prontas.clear();
+    }
+
+    /// Um tick do relógio das lives: a cada 5 s, na batida do app.
+    fn lives_tick(&mut self) {
+        self.com_runner(|runner, amb| runner.tick(amb));
+    }
+
+    /// A janela confirmou: a live está pronta (página certa e qualidade aplicada).
+    pub fn lives_pronta(&mut self, janela: Janela) {
+        if !self.lives_prontas.contains(&janela) {
+            self.lives_prontas.push(janela);
+        }
+    }
+
+    /// Resposta da leitura do player; None é a página que não respondeu.
+    pub fn lives_leu(&mut self, pedido: u64, resposta: Option<String>) {
+        let v = resposta.map(Value::String);
+        self.com_runner(|runner, amb| runner.leitura_chegou(pedido, v.as_ref(), amb));
+    }
+
+    /// A janela de uma live fechou sozinha (ou não abriu): o runner decide o aviso e a reabertura.
+    pub fn lives_fechou(&mut self, ficha: Ficha, f: Fechamento) {
+        self.lives_prontas.retain(|j| *j != ficha);
+        self.com_runner(|runner, amb| runner.janela_fechou(ficha, f, amb));
+    }
+
+    /// Fim da limpeza dos dados de login das Lives.
+    pub fn lives_limpo(&mut self, limpou: bool) {
+        self.com_runner(|runner, amb| runner.saida_concluida(limpou, amb));
+        if let Some(espera) = self.lives_saida_espera.take() {
+            self.responder(espera, Ok(()));
+        }
+    }
+
+    /// A pessoa respondeu à janela de sair da Twitch e da Kick.
+    pub fn confirmou_saida_lives(&mut self, espera: u64, sair: bool) {
+        if sair && !self.bloqueado() {
+            self.com_runner(|runner, amb| runner.logout(amb));
+            // Saiu de vez? Então a tela espera o fim da limpeza. Recusado ou já saindo: responde agora.
+            if self.efeitos.iter().any(|e| matches!(e, Efeito::LimparLives)) {
+                self.lives_saida_espera = Some(espera);
+            } else {
+                self.responder(espera, Ok(()));
+            }
+            return;
+        }
+        self.responder(espera, Ok(()));
     }
 }

@@ -304,11 +304,15 @@ fn a_camada_do_windows_passa_pela_trava() {
     let trecho = |de: &str, ate: &str| app.split_once(de).unwrap_or_else(|| panic!("{de}")).1.split_once(ate).unwrap_or_else(|| panic!("{ate}")).0;
     assert_eq!(app.matches("self.mostrar()").count(), 1, "só o Efeito::MostrarJanela mostra a janela");
     assert_eq!(app.matches("ctx.mostrar()").count(), 0);
-    assert_eq!(app.matches("janela.show()").count(), 3, "mostrar(), o relatório e a abertura do programa");
+    assert_eq!(app.matches("janela.show()").count(), 4, "mostrar(), o relatório, a abertura do programa e a janela de entrada das lives");
+    // A janela da live nunca aparece; a única visível é a de entrada, e o bloqueio fecha as duas.
+    let (live, com_entrada) = trecho("fn abrir_live(", "\n  }").split_once("if entrada {").expect("entrada");
+    assert!(!live.contains("janela.show()"), "a janela da live é sempre escondida");
+    assert!(com_entrada.contains("janela.show()"), "a entrada aparece (e o bloqueio fecha)");
     assert!(trecho("fn mostrar(&self)", "\n  }").trim_start_matches(" -> bool {").contains("if !self.nucleo().pode_mostrar()"));
     assert!(trecho("fn vigiar(", "\n}").contains("avisar(Pedido::SegundaAbertura)"));
     assert!(trecho("fn organizar(", "\n  }").contains("n.mostrar_jogos()"));
-    assert_eq!(app.matches(".definir_visivel(").count(), 1);
+    assert_eq!(app.matches(".definir_visivel(").count(), 2, "as contas, na organização, e a sessão das lives");
     assert_eq!(app.matches("webview.show()").count(), 1);
     assert!(trecho("Efeito::CopiarTexto {", "\n        }").contains("trava.vale(geracao)"));
     let (antes, _) = avisos.split_once("programa.Show(").expect("Show");

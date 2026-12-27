@@ -185,6 +185,7 @@ impl Nucleo {
             }
         }
         self.recusar_esperas();
+        self.parar_lives(); // Como o enterLock do app atual: nenhuma live ou janela de entrada sobrevive ao bloqueio.
         self.escondido = false;
         self.nao_escondeu = false;
         self.pedir(Efeito::Esconder(true));

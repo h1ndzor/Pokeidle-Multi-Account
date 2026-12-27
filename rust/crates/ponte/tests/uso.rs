@@ -57,7 +57,7 @@ impl App {
         e
     }
     fn medir(&mut self, todos: &[Processo], contas: [Option<u32>; 4]) -> Value {
-        self.n.medida(Ok(Processos { todos: todos.to_vec(), contas }), 4);
+        self.n.medida(Ok((Processos { todos: todos.to_vec(), contas }, Vec::new(), None)), 4);
         self.n.estado()["usage"].clone()
     }
     fn rodape(&self) -> Value {

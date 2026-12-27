@@ -70,7 +70,7 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 | --- | --- | --- | --- |
 | 4. App no Windows | `memory-options`, `backup-export`, `backup-preview`, `backup-apply`, `backup-restart`, `browsers`, `estrito-sites`, `open-live`, `close-popups` | `preferencias` (backup), `suporte`* (relatório) | abrir navegador por conta, janelas de votação, atalhos dentro do jogo e global, diálogos de arquivo, backup na tela |
 | 5. Extensões | `sniper-import`, `sniper-folder`, `sniper-auto-update`, `sniper-remove`, `sniper-enabled`, `sniper-cockpit`, `sniper-copy`, `hunt-import`, `hunt-folder`, `hunt-auto-update`, `hunt-remove`, `hunt-enabled` | `suporte`* (conferência); instalação já provada no app de teste | Juntar os dois e a cópia de regras |
-| 6. Lives | `lives-app-config`, `lives-app-login`, `lives-app-logout`, `lives-app-open`, `lives-app-close`, `lives-app-reload`, `twitch-config`, `twitch-login`, `twitch-logout`, `twitch-watch`, `kick-options`, `kick-install`, `kick-violentmonkey`, `kick-copy` | `lives`, `kick`, `regras` (`lives_policy`) | Janelas das lives; servidor local da Kick; `kick-userscript.js` |
+| 6. Lives | `lives-app-config`, `lives-app-login`, `lives-app-logout`, `lives-app-open`, `lives-app-close`, `lives-app-reload`, `twitch-config`, `twitch-login`, `twitch-logout`, `twitch-watch`, `kick-options`, `kick-install`, `kick-violentmonkey`, `kick-copy` | `lives`, `kick`, `regras` (`lives_policy`); as janelas escondidas e mudas, primeira fatia (`lives-app-*`) | Servidor local da Kick; `kick-userscript.js`; os pedidos `twitch-*` e `kick-*`; os cliques de recompensa |
 | 7. Automações | `ultra`, `passe`, `daily`, `passe-auto`, `auto-hunt`, `auto-hunt-v2-config`, `torre-swap`, `torre-escolha`, `torre-auto` | `jogo`, `hunt`, `torre` (`torre2`* refeita) | Executar na página, uma automação por vez; `torre-swap.js` |
 | 8. Celular | `mobile-status`, `mobile-serve-check`, `mobile-start`, `mobile-stop`, `mobile-set-origin`, `mobile-actions-opt-in`, `mobile-pair-open`, `mobile-pair-approve`, `mobile-revoke`, `mobile-revoke-all` | `remoto` (autenticação e cripto), `suporte`* | Servidor; tratar falha do sorteio do sistema sem derrubar o app |
 | 9. Trocar de app | `update`, `update-channel` | `updates` | Instalador, atualizador e trazer as preferências do app atual |
@@ -98,6 +98,18 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 | 9 | Os logins serão refeitos na troca de app? | O WebView2 não lê os cookies do Electron. O provável é entrar de novo em cada conta |
 
 Já decidido: a biblioteca `scrypt` da RustCrypto pode entrar (26/12). Porquê e lista em `crates/preferencias/README.md`.
+
+## Diferenças da etapa 6, primeira fatia, para o app atual
+
+- **Recompensas continuam fechadas.** O núcleo desliga os três avisos de recompensa em qualquer configuração que chegue (baú, saldo e Daily), e o painel na tela diz que ainda não estão disponíveis: nada roda na página além da leitura do player. Quem liga um deles na tela vê a caixa voltar desligada.
+- **Vigia de memória** mede pelos processos que o app já conta (a cada ~3 s, sem depender do rodapé estar à vista) e a RAM livre que o Windows informa. A recarga só na página certa; depois dela, 10 min de carência por live. O aviso vai só para o Registro de erros: o painel de memória do relatório flutuante do app atual não ganhou linha de lives.
+- **Página presa:** o WebView2 não avisa quando a página trava (o `unresponsive` do Electron). O prazo de 30 s fecha quem nunca abriu (com "Sem resposta. Tente abrir de novo." e uma tentativa só); uma live que trava depois de pronta fica em "verificando" até a oficial sair da lista.
+- **Leitura do player** roda por dentro do WebView2 com prazo próprio (20 s), e a conferência é dupla como no app atual: fora da página (o endereço tem de ser o destino exato) e dentro dela (`location.href`).
+- **Janela de entrada** não tem pai no Windows (o Electron prende na principal) e o título fica no hostname de origem, sem acompanhar cada navegação.
+- **Ocultar o chat** injeta um estilo no documento; o insertCSS do Electron não passa pela página, e um site pode recusar estilo injetado. Se não funcionar num site, o resto da live segue.
+- **Sair da Twitch e da Kick** apaga cookies, armazenamento e cache do perfil das Lives (`ClearBrowsingDataAsync`) por uma webview da sessão que fica viva escondida; o cache de autenticação HTTP não existe como tipo separado neste WebView2, e os logins das duas plataformas são cookies.
+- **Relógio:** o tick de 5 s das lives roda na batida de 1 s do app, com a cadência própria guardada; a medição para o vigia segue a de ~3 s.
+- **O que tem prova:** testes por pedido no núcleo (config, login, open, close, reload, logout, travado, vigia) e a política de domínios com testes próprios (`navegacao.rs`). As janelas de verdade (WebView2) não são exercidas pela conferência automática desta etapa: a parte do Windows depende do teste do Yuri.
 
 ## Diferenças da etapa 4 para o app atual
 

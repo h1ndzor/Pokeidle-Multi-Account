@@ -4,7 +4,7 @@
 pub const NAO_DISPONIVEL: &str = "Ainda não disponível nesta versão em Rust.";
 
 /// Já atendidos. Nenhum clica, gasta, troca de caça ou mexe na Torre.
-pub const FUNCIONAM: [&str; 75] = [
+pub const FUNCIONAM: [&str; 81] = [
     "state", "open-section", "close-panels", "address", "account-menu", "command-overlay", "rail-indicators", "toggle-header", "back-grid",
     "grid", "view-mode", "focus", "focus-switch", "report-focus", "rail-collapse", "focus-collapse", "light-mode", "light-pin", "light-focus",
     "set-palette", "set-density", "set-text", "set-motion", "identity", "order", "account-count", "enabled", "url", "refresh", "refresh-active",
@@ -17,6 +17,9 @@ pub const FUNCIONAM: [&str; 75] = [
     // Etapa 4: opções do Windows, perfis de desempenho, agenda, novidades da versão e relatório de problema.
     "profile-apply", "profile-undo", "schedule-save", "release-notes-dismiss", "problem-report-copy",
     "password-save", "password-remove", "password-now", "password-unlock",
+    // Etapa 6, primeira fatia: as janelas escondidas e mudas das lives oficiais. Nada clica na página:
+    // baú, saldo e Daily continuam indisponíveis, e a tela diz isso.
+    "lives-app-config", "lives-app-login", "lives-app-logout", "lives-app-open", "lives-app-close", "lives-app-reload",
 ];
 
 /// (etapa do plano, pedidos)
@@ -26,7 +29,7 @@ pub const FALTAM: [(u8, &[&str]); 6] = [
         "close-popups"]),
     (5, &["sniper-import", "sniper-folder", "sniper-auto-update", "sniper-remove", "sniper-enabled", "sniper-cockpit", "sniper-copy",
         "hunt-import", "hunt-folder", "hunt-auto-update", "hunt-remove", "hunt-enabled"]),
-    (6, &["lives-app-config", "lives-app-login", "lives-app-logout", "lives-app-open", "lives-app-close", "lives-app-reload", "twitch-config",
+    (6, &["twitch-config",
         "twitch-login", "twitch-logout", "twitch-watch", "kick-options", "kick-install", "kick-violentmonkey", "kick-copy"]),
     (7, &["ultra", "passe", "daily", "passe-auto", "auto-hunt", "auto-hunt-v2-config", "torre-swap", "torre-escolha", "torre-auto"]),
     (8, &["mobile-status", "mobile-serve-check", "mobile-start", "mobile-stop", "mobile-set-origin", "mobile-actions-opt-in", "mobile-pair-open",

@@ -90,7 +90,7 @@ impl App {
     }
     fn medir(&mut self, mb: u64) {
         let p = Processo { pid: 700, tempo: Some(Tempo { criado: 1, cpu_ms: 0.0 }), memoria: Some(mb << 20) };
-        self.n.medida(Ok(Processos { todos: vec![p], contas: [Some(700), None, None, None] }), 4);
+        self.n.medida(Ok((Processos { todos: vec![p], contas: [Some(700), None, None, None] }, Vec::new(), None)), 4);
     }
     /// Os efeitos pendentes; uma recarga entre eles é sempre um erro.
     fn efeitos(&mut self) -> Vec<Efeito> {

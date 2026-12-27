@@ -7,7 +7,7 @@
 use ponte::leitura::{como_consultar, Consulta, AVISOS_DE_REDE};
 use ponte::navegacao::{self, EmCurso, Politica};
 use ponte::nucleo::CONTAS;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -15,7 +15,7 @@ use tauri::webview::PlatformWebview;
 use tauri::Webview;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
-  take_pwstr, CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler, ExecuteScriptCompletedHandler, FocusChangedEventHandler, GetProcessExtendedInfosCompletedHandler, LaunchingExternalUriSchemeEventHandler,
+  take_pwstr, CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler, ExecuteScriptCompletedHandler, FocusChangedEventHandler, GetProcessExtendedInfosCompletedHandler, ClearBrowsingDataCompletedHandler, LaunchingExternalUriSchemeEventHandler,
   NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
   ScreenCaptureStartingEventHandler, ServerCertificateErrorDetectedEventHandler, WebResourceRequestedEventHandler,
 };
@@ -52,6 +52,8 @@ pub enum Fato {
 
 /// Números dos processos do navegador embutido e o que mostra a página de cada conta.
 pub type Pids = (Vec<u32>, [Option<u32>; CONTAS]);
+/// Pids de cada grupo de quadros (contas, lives), na ordem em que foram pedidos.
+type GruposPids = (Vec<u32>, Vec<Vec<Option<u32>>>);
 
 /// Quem ouve os fatos. Chamado na thread da janela: só pode guardar e voltar.
 pub type Ouvinte = Arc<dyn Fn(Fato) + Send + Sync>;
@@ -105,7 +107,7 @@ pub fn proteger(wv: &Webview, politica: Arc<Mutex<Politica>>, em_curso: Arc<EmCu
     let core = nucleo(pw)?;
     let mut token = 0i64;
     // Se a trava da política estiver indisponível, vale a mais fechada.
-    let atual = move || politica.lock().map(|p| *p).unwrap_or(Politica::Vazia);
+    let atual = move || politica.lock().map(|p| p.clone()).unwrap_or(Politica::Vazia);
     let tela = matches!(atual(), Politica::Tela(_));
     // SAFETY: chamadas COM na thread dona do WebView2; os ouvintes pertencem ao próprio WebView2.
     unsafe {
@@ -381,7 +383,13 @@ pub fn versao_do_motor(wv: &Webview) -> Result<String, String> {
 
 /// Pergunta ao WebView2 quais são os processos dele, sem esperar: a resposta chega em `pronto`, na thread da janela.
 /// Todas as páginas usam o mesmo navegador, então uma tela basta para perguntar por todas.
-pub fn processos(contas: &[&Webview], tela: &Webview, pronto: impl Fn(Result<Pids, String>) + Send + Sync + 'static) {
+/// As janelas das lives entram na mesma lista, para o vigia de memória saber o processo de cada uma.
+pub fn processos(
+  contas: &[&Webview],
+  lives: &[(u64, &Webview)],
+  tela: &Webview,
+  pronto: impl Fn(Result<(Pids, Vec<(u64, Option<u32>)>), String>) + Send + Sync + 'static,
+) {
   let pronto = Arc::new(pronto);
   // Quadro principal de cada conta (0 = nenhum). Os pedidos rodam na ordem, antes do último.
   let quadros: Arc<[AtomicU32; CONTAS]> = Arc::default();
@@ -394,11 +402,37 @@ pub fn processos(contas: &[&Webview], tela: &Webview, pronto: impl Fn(Result<Pid
       }
     });
   }
+  let fichas: Vec<u64> = lives.iter().map(|(ficha, _)| *ficha).collect();
+  let quadros_lives: Arc<Vec<AtomicU32>> = Arc::new((0..lives.len()).map(|_| AtomicU32::new(0)).collect());
+  for (n, (_, wv)) in lives.iter().enumerate() {
+    let quadros_lives = quadros_lives.clone();
+    let _ = wv.with_webview(move |pw| {
+      let mut id = 0u32;
+      if nucleo(&pw).and_then(|c| unsafe { c.cast::<ICoreWebView2_20>()?.FrameId(&mut id) }).is_ok() {
+        if let Some(q) = quadros_lives.get(n) {
+          q.store(id, Ordering::SeqCst);
+        }
+      }
+    });
+  }
   let falhou = pronto.clone();
   let r = tela.with_webview(move |pw| {
     let p = pronto.clone();
     let fim = GetProcessExtendedInfosCompletedHandler::create(Box::new(move |r, lista| {
-      let pids = r.and_then(|_| ler_processos(lista.ok_or(Error::from_hresult(HRESULT(0x80004005u32 as i32)))?, &quadros));
+      let lista = lista.ok_or(Error::from_hresult(HRESULT(0x80004005u32 as i32)));
+      let pids = r.and_then(|_| {
+        let lista = lista?;
+        let quadros_lives: Vec<AtomicU32> = quadros_lives.iter().map(|q| AtomicU32::new(q.load(Ordering::SeqCst))).collect();
+        let (pids, grupos) = ler_processos(lista, &[&quadros[..], &quadros_lives[..]])?;
+        let mut contas = [None; CONTAS];
+        for (i, pid) in grupos[0].iter().enumerate().take(CONTAS) {
+          contas[i] = *pid;
+        }
+        Ok((
+          (pids, contas),
+          fichas.iter().copied().zip(grupos[1].iter().copied()).collect::<Vec<(u64, Option<u32>)>>(),
+        ))
+      });
       p(pids.map_err(erro));
       Ok(())
     }));
@@ -411,8 +445,17 @@ pub fn processos(contas: &[&Webview], tela: &Webview, pronto: impl Fn(Result<Pid
   }
 }
 
-fn ler_processos(lista: ICoreWebView2ProcessExtendedInfoCollection, quadros: &[AtomicU32; CONTAS]) -> Com<Pids> {
-  let (mut pids, mut contas) = (Vec::new(), [None; CONTAS]);
+fn ler_processos(lista: ICoreWebView2ProcessExtendedInfoCollection, grupos: &[&[AtomicU32]]) -> Com<GruposPids> {
+  let mut alvo: std::collections::HashMap<u32, (usize, usize)> = std::collections::HashMap::new();
+  for (g, grupo) in grupos.iter().enumerate() {
+    for (i, q) in grupo.iter().enumerate() {
+      let id = q.load(Ordering::SeqCst);
+      if id != 0 {
+        alvo.insert(id, (g, i));
+      }
+    }
+  }
+  let (mut pids, mut saida) = (Vec::new(), grupos.iter().map(|g| vec![None; g.len()]).collect::<Vec<_>>());
   // SAFETY: como em proteger().
   unsafe {
     let mut quantos = 0u32;
@@ -432,14 +475,16 @@ fn ler_processos(lista: ICoreWebView2ProcessExtendedInfoCollection, quadros: &[A
       while tem.as_bool() {
         let mut id = 0u32;
         quadro.GetCurrent()?.cast::<ICoreWebView2FrameInfo2>()?.FrameId(&mut id)?;
-        if let Some(i) = quadros.iter().position(|q| id != 0 && q.load(Ordering::SeqCst) == id) {
-          contas[i] = Some(pid);
+        if let Some((g, i)) = alvo.get(&id) {
+          if saida[*g][*i].is_none() {
+            saida[*g][*i] = Some(pid);
+          }
         }
         quadro.MoveNext(&mut tem)?;
       }
     }
   }
-  Ok((pids, contas))
+  Ok((pids, saida))
 }
 
 pub fn processo_do_navegador(wv: &Webview) -> Result<u32, String> {
@@ -507,4 +552,98 @@ pub fn responder_com_pagina_sintetica(wv: &Webview, html: String) -> Result<Arc<
     Ok(())
   })?;
   Ok(respostas)
+}
+
+// ---- janelas das lives (etapa 6) ----
+
+/// Mudo desde a criação e, nos pedidos da página, só as listas fechadas da política. Com
+/// `poupar_dados` ligado, imagens não saem da rede (o vídeo segue). O documento principal é
+/// guardado pela trava de navegação, como nas contas.
+pub fn proteger_live(wv: &Webview, politica: Arc<Mutex<Politica>>, poupar_dados: Arc<AtomicBool>) -> Result<(), String> {
+  pedir(wv, move |pw, tx| {
+    let core = nucleo(pw)?;
+    let ambiente = pw.environment();
+    let atual = move || politica.lock().map(|p| p.clone()).unwrap_or(Politica::Vazia);
+    let mut token = 0i64;
+    // SAFETY: chamadas COM na thread dona do WebView2; os ouvintes pertencem ao próprio WebView2.
+    unsafe {
+      core.cast::<ICoreWebView2_8>()?.SetIsMuted(true)?;
+      core.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
+      core.add_WebResourceRequested(&WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else { return Ok(()) };
+        let uri = texto(|t| args.Request()?.Uri(t))?;
+        let mut contexto = COREWEBVIEW2_WEB_RESOURCE_CONTEXT_OTHER;
+        if let Ok(a2) = args.cast::<ICoreWebView2WebResourceRequestedEventArgs2>() {
+          let _ = a2.ResourceContext(&mut contexto);
+        }
+        let fora = contexto != COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT
+          && ((contexto == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE && poupar_dados.load(Ordering::SeqCst))
+            || !navegacao::permite_recurso(&atual(), &uri));
+        if fora {
+          let resposta = ambiente.CreateWebResourceResponse(None::<&windows::Win32::System::Com::IStream>, 403, w!("Bloqueado"), w!(""))?;
+          args.SetResponse(&resposta)?;
+        }
+        Ok(())
+      })), &mut token)?;
+    }
+    let _ = tx.send(Ok(()));
+    Ok(())
+  })
+}
+
+/// Resposta de um script rodado na página da live (o JSON bruto do ExecuteScript). None: não respondeu,
+/// ou a página já não é o destino esperado.
+pub type RespostaDeScript = Arc<dyn Fn(Option<String>) + Send + Sync>;
+
+/// Roda uma expressão na página da live, só quando ela está exatamente no endereço esperado (a mesma
+/// conferência dupla do app atual: fora e dentro da página). Nunca segura o app: a resposta chega por
+/// `pronto`, como na consulta às contas.
+pub fn script_da_live(wv: &Webview, endereco: String, expressao: String, pronto: RespostaDeScript) {
+  let falhou = pronto.clone();
+  let dentro = pronto.clone();
+  let aviso = dentro.clone();
+  let r = wv.with_webview(move |pw| {
+    let p = dentro.clone();
+    let falhou = aviso.clone();
+    let rodar = || -> Com<()> {
+      let core = nucleo(&pw)?;
+      let atual = texto(|t| unsafe { core.Source(t) })?;
+      if atual != endereco {
+        p(None);
+        return Ok(());
+      }
+      let p2 = p.clone();
+      let fim = ExecuteScriptCompletedHandler::create(Box::new(move |r, json| {
+        p2(r.ok().map(|_| json));
+        Ok(())
+      }));
+      unsafe { core.ExecuteScript(&HSTRING::from(&expressao), &fim) }
+    };
+    if rodar().is_err() {
+      falhou(None);
+    }
+  });
+  if r.is_err() {
+    falhou(None);
+  }
+}
+
+/// Apaga cookies, armazenamento e cache do perfil das Lives (o clearStorageData + clearCache +
+/// clearAuthCache do app atual). Os logins da Twitch e da Kick são cookies: é isso que sai.
+pub fn limpar_dados_lives(wv: &Webview) -> Result<(), String> {
+  pedir(wv, |pw, tx| {
+    let core = nucleo(pw)?;
+    unsafe {
+      let perfil = core.cast::<ICoreWebView2_13>()?.Profile()?;
+      let perfil2 = perfil.cast::<ICoreWebView2Profile2>()?;
+      let tipos = COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE
+        | COREWEBVIEW2_BROWSING_DATA_KINDS_COOKIES
+        | COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE;
+      let fim = ClearBrowsingDataCompletedHandler::create(Box::new(move |r| {
+        let _ = tx.send(r.map(|_| ()).map_err(erro));
+        Ok(())
+      }));
+      perfil2.ClearBrowsingData(tipos, &fim)
+    }
+  })
 }

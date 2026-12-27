@@ -90,7 +90,10 @@
     'log-panel': ['Funcionam a leitura do registro, limpar, abrir a pasta e copiar o relatório de problema.', []],
     'password-panel': ['A senha funciona. O modo estrito de sites está sempre ligado nesta versão: só abrem o jogo e os logins.', ['#estrito-sites < label']],
     'activity-panel': ['A lista, o histórico, o CSV e os raros funcionam. Avisos do Rotom Sniper e da Kick ainda não estão disponíveis em Rust.', []],
-    'dailies-panel': [NAO], 'twitch-panel': [NAO], 'lives-app-panel': [NAO], 'kick-panel': [NAO], 'lives-panel': [NAO], 'sniper-panel': [NAO],
+    'dailies-panel': [NAO], 'twitch-panel': [NAO],
+    'lives-app-panel': ['As lives oficiais da Twitch e da Kick abrem em janelas escondidas e mudas deste programa (dá para fechar o navegador). Entrar, abrir, fechar, recarregar e sair funcionam. Recompensas ainda não estão disponíveis em Rust: nada clica na página, nem baú, nem saldo, nem Daily.',
+      ['#livesAppAutoBau < .card']],
+    'kick-panel': [NAO], 'lives-panel': [NAO], 'sniper-panel': [NAO],
     'hunt-panel': [NAO], 'torre-panel': [NAO], 'passe-panel': [NAO], 'links-panel': [NAO], 'app-updates': [NAO], 'backup-panel': [NAO], 'mobile-panel': [NAO]
   };
   function parar(el) { el.inert = true; el.style.opacity = '.45'; }

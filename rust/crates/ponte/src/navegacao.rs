@@ -1,12 +1,12 @@
 //! O que cada webview pode abrir. Mesmas travas do app de teste já revisado (experimentos/rust-real, 9b39f8c), com
 //! as regras do crate `regras`: modo ESTRITO (só jogo e login), sem votação. Na dúvida, bloqueia.
 use crate::telas::Tela;
-use regras::{jsurl, site_policy, url_policy};
+use regras::{jsurl, lives_policy, site_policy, url_policy};
 use serde_json::{json, Value};
 use std::sync::Mutex;
 
 /// Regra de uma webview.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub enum Politica {
     /// Conta desligada, ou antes de as travas estarem prontas: só a página vazia.
     #[default]
@@ -15,6 +15,25 @@ pub enum Politica {
     Conta,
     /// Tela do app: só o arquivo dela.
     Tela(Tela),
+    /// Janela de uma live oficial, ou de entrada numa plataforma. O destino é fechado: a página principal só é
+    /// a de assistir (ou de entrada), e os outros pedidos só saem para as listas fechadas da política.
+    Live(JanelaDeLive),
+}
+
+/// O alvo de uma janela de live, no formato que `regras::lives_policy` confere. Sem canal: janela de entrada.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct JanelaDeLive {
+    pub alvo: Value,
+}
+
+impl JanelaDeLive {
+    pub fn nova(alvo: Value) -> JanelaDeLive {
+        JanelaDeLive { alvo }
+    }
+
+    fn plataforma(&self) -> &str {
+        self.alvo["platform"].as_str().unwrap_or("")
+    }
 }
 
 /// Pode abrir este endereço na página principal? Vale também para redirecionamento.
@@ -25,6 +44,15 @@ pub fn permite(politica: Politica, endereco: &str) -> bool {
             site_policy::check(Some(endereco), endereco, redireciona, Some(true), false, true, false, &|_| false) == site_policy::Navegacao::Segue
         }),
         Politica::Tela(t) => t.endereco_confere(endereco),
+        Politica::Live(j) => lives_policy::allowed_page(&j.alvo, &Value::String(endereco.into())).unwrap_or(false),
+    }
+}
+
+/// Um sub-recurso (imagem, vídeo, roteiro…) pode ser buscado pela janela de live? Só HTTPS e só as listas fechadas.
+pub fn permite_recurso(politica: &Politica, endereco: &str) -> bool {
+    match politica {
+        Politica::Live(j) => lives_policy::allowed_resource(j.plataforma(), &Value::String(endereco.into())),
+        _ => false,
     }
 }
 
@@ -123,7 +151,7 @@ mod testes {
     fn conta_desligada_e_tela_sao_fechadas() {
         assert!(permite(Politica::Vazia, "about:blank") && !permite(Politica::Vazia, "https://pokeidle.io/"));
         let t = Politica::Tela(Tela::Principal);
-        assert!(permite(t, "http://tauri.localhost/") && !permite(t, "https://pokeidle.io/") && !permite(t, "about:blank"));
+        assert!(permite(t.clone(), "http://tauri.localhost/") && !permite(t.clone(), "https://pokeidle.io/") && !permite(t.clone(), "about:blank"));
         assert!(!permite(t, "http://tauri.localhost/rail.html"));
     }
 
@@ -146,6 +174,63 @@ mod testes {
         }
         assert!(!janela_vira_navegacao(Politica::Vazia, "https://pokeidle.io/"));
         assert!(!janela_vira_navegacao(Politica::Tela(Tela::Principal), "https://pokeidle.io/"));
+    }
+
+    /// A janela de uma live oficial abre exatamente a página de assistir; a de entrada, só as páginas de login.
+    #[test]
+    fn janela_de_live_abre_so_o_destino_dela() {
+        let ao_vivo = |plataforma: &str, canal: &str| Politica::Live(JanelaDeLive::nova(json!({ "platform": plataforma, "channel": canal })));
+        let twitch = ao_vivo("twitch", "canal");
+        assert!(permite(twitch.clone(), "https://www.twitch.tv/canal"));
+        for u in ["https://www.twitch.tv/outro", "https://www.twitch.tv/canal/", "https://kick.com/canal", "https://www.twitch.tv/login",
+            "http://www.twitch.tv/canal", "https://www.twitch.tv.evil.com/canal", "https://static-cdn.jtvnw.net/a.js", ""] {
+            assert!(!permite(twitch.clone(), u), "{u}");
+        }
+        let kick = ao_vivo("kick", "canal");
+        assert!(permite(kick.clone(), "https://kick.com/canal"));
+        for u in ["https://kick.com/outro", "https://kick.com/", "https://web.kick.com/x", "https://www.twitch.tv/canal"] {
+            assert!(!permite(kick.clone(), u), "{u}");
+        }
+        let entrada_twitch = Politica::Live(JanelaDeLive::nova(json!({ "platform": "twitch" })));
+        for u in ["https://www.twitch.tv/login", "https://passport.twitch.tv/x?a=1", "https://id.twitch.tv/oauth2/x"] {
+            assert!(permite(entrada_twitch.clone(), u), "{u}");
+        }
+        // Como no app atual: a janela de entrada aceita qualquer página nos hosts de login da Twitch.
+        assert!(permite(entrada_twitch.clone(), "https://www.twitch.tv/canal"));
+        assert!(!permite(entrada_twitch.clone(), "https://kick.com/"));
+        let entrada_kick = Politica::Live(JanelaDeLive::nova(json!({ "platform": "kick" })));
+        assert!(permite(entrada_kick.clone(), "https://kick.com/"));
+        // Como no app atual: a janela de entrada da Kick aceita qualquer página em kick.com.
+        assert!(permite(entrada_kick.clone(), "https://kick.com/canal"));
+        assert!(!permite(entrada_kick.clone(), "https://web.kick.com/x"));
+        // Fora das duas plataformas, nada abre.
+        let outra = Politica::Live(JanelaDeLive::nova(json!({ "platform": "youtube" })));
+        assert!(!permite(outra.clone(), "https://youtube.com/x"));
+    }
+
+    /// Os sub-recursos das janelas de lives vêm das listas fechadas da política; qualquer outro servidor, nunca.
+    #[test]
+    fn recursos_da_live_sao_da_lista_fechada() {
+        let twitch = Politica::Live(JanelaDeLive::nova(json!({ "platform": "twitch", "channel": "canal" })));
+        for u in ["https://static-cdn.jtvnw.net/emote.png", "https://video-weaver.ttvnw.net/x", "https://www.twitch.tv/canal"] {
+            assert!(permite_recurso(&twitch, u), "{u}");
+        }
+        for u in ["http://static-cdn.jtvnw.net/a.png", "https://google.com/x", "https://kick.com/x", ""] {
+            assert!(!permite_recurso(&twitch, u), "{u}");
+        }
+        let kick = Politica::Live(JanelaDeLive::nova(json!({ "platform": "kick", "channel": "canal" })));
+        for u in ["https://kick.com/x", "https://web.kick.com/api/x", "https://files.kick.com/f.png", "https://assets.kick.com/a.js",
+            "https://a-b.playback.live-video.net/seg.m4s", "https://playback.live-video.net/seg.m4s"] {
+            assert!(permite_recurso(&kick, u), "{u}");
+        }
+        // Como na política do app atual: rótulos simples de playback.live-video.net passam;
+        // o que não é da lista fechada, nunca.
+        for u in ["http://kick.com/x", "https://kick.com.evil.com/x", "https://www.twitch.tv/x", "https://sub.evil.com/x"] {
+            assert!(!permite_recurso(&kick, u), "{u}");
+        }
+        // As outras políticas não pedem recurso de live por este caminho.
+        assert!(!permite_recurso(&Politica::Conta, "https://www.twitch.tv/canal"));
+        assert!(!permite_recurso(&Politica::Vazia, "about:blank"));
     }
 
     #[test]

@@ -1,4 +1,4 @@
-# PokeIdle Multi em Rust, etapas 1 a 3 e boa parte da 4 (para o Yuri testar)
+# PokeIdle Multi em Rust, etapas 1 a 3, boa parte da 4 e a primeira parte das lives (para o Yuri testar)
 
 Este é o começo do novo PokeIdle Multi. Ele **ainda não substitui** o programa que você usa. O teste responde oito perguntas:
 
@@ -118,6 +118,20 @@ Se o rodapé mostrar **CPU —**, o Windows não deixou medir algum processo naq
 
 Os números servem para comparar por alto. Diferença pequena não quer dizer nada.
 
+### 7b. Lives no app (experimental, nova)
+
+Fica em **Ajustes > Farming > Lives no app (experimental)**. A ideia: assistir às lives oficiais do PokeIdle **sem abrir o navegador**, em janelas escondidas e sem som. Use uma conta da Twitch/Kick de teste primeiro. Nada aqui clica na página: baú, saldo e Daily ficam desligados, e o painel diz isso.
+
+1. Marque **Entendo o risco** e ligue **Lives no app**. Escolha quantas lives por plataforma (Twitch 0–2, Kick 0–4) e o **160p**, se quiser.
+2. **Entrar na Twitch** (ou na Kick) abre uma janela de entrada. O login fica num perfil separado das contas do jogo. Feche a janela de entrada quando quiser.
+3. Com uma live oficial do jogo no ar numa conta, clique em **Abrir lives oficiais agora**. **Nenhuma janela pode aparecer na sua tela** — a live toca escondida e sem som. Na lista "Lives abertas", o estado muda entre "verificando", "tocando" e "pausado".
+4. **Fechar** e **Recarregar** na linha da live funcionam? Recarregar uma live que acabou diz "A live não está mais ativa.".
+5. Trave o programa com a senha (passo 6): as janelas das lives fecham juntas e nenhuma aparece. Destrave e veja o estado.
+6. **Sair da Twitch e da Kick** pede confirmação e apaga os logins das Lives (as contas do jogo não são tocadas).
+7. Em **Ajustes > Registro de erros**, confira se nenhum cookie, token ou login apareceu no registro.
+
+O **Monitorar a memória** recarrega sozinho uma live pesada (mais de 500 MB no processo dela) e avisa se o uso de RAM do PC passar de 85%. O **Ocultar o chat** e o **Poupar dados** são tentativas: se um dos dois não fizer efeito num site, me diga em qual.
+
 ### 8. Opções do Windows (novas)
 
 Estas cinco opções ficam em **Ajustes > Desempenho**. As regras e a tela foram conferidas; num Windows de verdade, com você usando, é a primeira vez.
@@ -137,7 +151,8 @@ Isto **não é defeito**. O lugar aparece apagado ou com o aviso "Ainda não dis
 - **Toda automação**: ULTRA, Passe, caça e Torre. O programa não clica, não compra, não vota e não troca de caça.
 - Avisos do Rotom Sniper, da Kick, do Passe e da Torre automática. Eles aparecem apagados em Alertas, ou só chegam junto com essas partes.
 - Extensões, como o Rotom Sniper e a /hunt.
-- Lives dentro do programa, acesso pelo celular, backup e atualização automática. Com o programa fechado, nenhum aviso sai.
+- Acesso pelo celular, backup e atualização automática. Com o programa fechado, nenhum aviso sai.
+- Nas lives no app (experimental), as recompensas: baú, saldo e Daily continuam indisponíveis, e a tela diz isso. A parte do Twitch farming e a ponte da Kick do app atual também não existem aqui.
 - As partes que faltam da etapa 4: a opção **Liberar memória recarregando a conta** (os perfis e as prévias não a mencionam), o backup de preferências, abrir o jogo no navegador por conta e o modo estrito de sites configurável. O que esta versão já tem está no roteiro acima.
 - **Copiar o relatório de problema** (Ajustes > Registro de erros): se o Windows recusar a cópia no último passo, a mensagem de erro aparece e a área de transferência pode ficar vazia; o texto que estava lá antes não é guardado nem devolvido.
 - **Agenda** (Ajustes > Contas): os horários podem ser salvos, mas só ficam guardados. Nenhuma conta liga ou desliga por eles ainda.

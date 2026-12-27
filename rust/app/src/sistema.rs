@@ -190,6 +190,24 @@ pub fn ram_total() -> Option<f64> {
   Some(m.ullTotalPhys as f64)
 }
 
+/// RAM livre que o Windows vê agora, em bytes. O vigia das lives usa para o aviso de 85%.
+pub fn ram_livre() -> Option<f64> {
+  use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+  let mut m = MEMORYSTATUSEX {
+    dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+    dwMemoryLoad: 0,
+    ullTotalPhys: 0,
+    ullAvailPhys: 0,
+    ullTotalPageFile: 0,
+    ullAvailPageFile: 0,
+    ullTotalVirtual: 0,
+    ullAvailVirtual: 0,
+    ullAvailExtendedVirtual: 0,
+  };
+  unsafe { GlobalMemoryStatusEx(&mut m).ok()? };
+  Some(m.ullAvailPhys as f64)
+}
+
 /// Com o Cancelar já marcado: um Enter apressado não aceita.
 pub fn confirmar_com_cuidado(dona: Dona, texto: &str) -> bool {
   let tipo = MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND;

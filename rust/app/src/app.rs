@@ -12,8 +12,9 @@ use ponte::celular::RespostaLeitura;
 use ponte::desenho::{Area, JanelaSalva};
 use ponte::js::sim;
 use ponte::monitores::{self, Monitores};
-use ponte::navegacao::{self, EmCurso, Politica};
+use ponte::navegacao::{self, EmCurso, JanelaDeLive, Politica};
 use ponte::nucleo::{Dialogo, Efeito, Escolha, Nucleo, CONTAS, NOVIDADES};
+pub use ponte::nucleo::Fechamento as FechamentoDeLive;
 use ponte::prazo;
 use ponte::processo::Queda;
 use ponte::relatorio::{self, Lugar};
@@ -41,6 +42,8 @@ const ID_DO_PROGRAMA: &str = "PokeIdleMultiRust";
 pub const MARCA: &str = "mostrar";
 /// Nome da janela do relatório flutuante. A principal se chama "principal".
 const RELATORIO: &str = "relatorio";
+/// Nome da janela principal.
+const PRINCIPAL: &str = "principal";
 /// Fundo das telas enquanto carregam (o mesmo do app atual).
 const FUNDO: Color = Color(0x10, 0x17, 0x22, 0xff);
 // O fechamento normal leva até uns 15 s (navegador.rs e fechar()); a segunda abertura espera um pouco mais.
@@ -53,19 +56,48 @@ const PRAZO_DE_ESCONDER: Duration = Duration::from_secs(3);
 const PRAZO_DE_RECOLHER: Duration = Duration::from_secs(2);
 
 type Resposta = Sender<Result<Value, String>>;
+/// O que a medida do navegador traz: os processos, o processo de cada janela de live e a RAM livre.
+type MedidaLives = (Pids, Vec<(u64, Option<u32>)>, Option<f64>);
 
 /// Pedidos que dependem da pessoa ou de outro programa: a resposta sai de outra thread, quando eles terminam. Na fila,
 /// vencem como os outros.
 const DEMORADOS: [&str; 2] = ["history-export", "recovery-browser"];
 /// Pedidos que esperam o Windows ou a internet: o núcleo diz quando responder (`Efeito::Responder`).
-const ESPERAM: [&str; 5] = ["notify-test", "remote-test", "remote-discover", "period-test", "problem-report-copy"];
+const ESPERAM: [&str; 6] = ["notify-test", "remote-test", "remote-discover", "period-test", "problem-report-copy", "lives-app-logout"];
+/// Perfil do WebView2 só das Lives: cookies e armazenamento separados das contas do jogo.
+const PERFIL_LIVES: u8 = 5;
+/// O que o app atual chama de `playerStatus` na página da live.
+const PLAYER_STATUS: &str = "function playerStatus() { const video = document.querySelector('video'); \
+  if (!video || video.error || video.ended) return 'desconhecido'; if (video.paused) return 'pausado'; \
+  if (video.readyState < 2) return 'desconhecido'; \
+  return video.muted || video.volume === 0 ? 'mudo-no-player' : 'tocando'; }";
+/// A preferência de qualidade do player (o `qualityPreference` do app atual). true = o valor mudou.
+const QUALIDADE: &str = "function qualityPreference(enabled) { const twitch = location.hostname === 'www.twitch.tv'; \
+  const key = twitch ? 'video-quality' : 'stream_quality'; const value = twitch ? '{\"default\":\"160p30\"}' : '160'; \
+  let changed = false; const storages = twitch ? [localStorage] : [localStorage, sessionStorage]; \
+  for (const storage of storages) { if (enabled && storage.getItem(key) !== value) { storage.setItem(key, value); changed = true; } \
+  else if (!enabled && storage.getItem(key) === value) { storage.removeItem(key); changed = true; } } return changed; }";
+/// Esconde (ou devolve) o chat da live na página, por um estilo no documento.
+fn script_do_chat(plataforma: &str, esconder: bool) -> String {
+  let seletor = match plataforma {
+    "twitch" => ".right-column, .stream-chat, [data-a-target=\"right-column-chat-bar\"]",
+    _ => "#channel-chatroom, #chatroom, #chatroom-messages",
+  };
+  format!(
+    "(() => {{ const i = 'poke-lives-chat'; let e = document.getElementById(i); \
+    if ({esconder}) {{ if (!e) {{ e = document.createElement('style'); e.id = i; (document.head || document.documentElement).appendChild(e); }} \
+    e.textContent = '{seletor} {{ display: none !important; }}'; }} else if (e) {{ e.remove(); }} }})()",
+    esconder = if esconder { "true" } else { "false" },
+  )
+}
 
 pub enum Pedido {
   Comando { tela: Tela, nome: String, valor: Option<Value>, feito_em: Instant, resposta: Resposta },
   TelaCarregou(Tela),
   Pagina(usize, Fato),
   /// Processos do navegador embutido, para medir CPU e memória.
-  Processos(Result<Pids, String>),
+  /// Com as janelas das lives (janela → processo) e a RAM livre, para o vigia delas.
+  Processos(Result<MedidaLives, String>),
   /// A janela mudou de tamanho, lugar ou visibilidade.
   Janela,
   /// A pessoa respondeu à janela de salvar desta operação.
@@ -89,6 +121,39 @@ pub enum Pedido {
   JanelaNaoEscondeu(String),
   /// O pedido de esconder a janela foi aceito, o que ainda não prova que ela saiu de vista.
   ConferirEscondida,
+  /// Fato de uma janela de live (navegação, processo). O número é a ficha do núcleo.
+  Live(u64, Fato),
+  /// A janela de uma live fechou (a pessoa, o Windows, ou o app que não conseguiu destruir).
+  LiveFechou(u64),
+  /// A live não respondeu na abertura: o núcleo decide se tenta de novo.
+  LivePrazo(u64),
+  /// Resposta do script de qualidade na página (o JSON bruto do ExecuteScript).
+  LiveQualidade(u64, Option<String>),
+  /// Resposta da leitura do player.
+  LiveLeu(u64, Option<String>),
+  /// A limpeza dos dados de login das Lives terminou.
+  LivesLimpas(Result<(), String>),
+  /// A pessoa respondeu à janela de sair da Twitch e da Kick.
+  SaidaLives(u64, bool),
+}
+
+/// Uma janela de live (ou de entrada) com o que o app precisa para vigiar e fechar.
+struct Live {
+  janela: tauri::Window,
+  vista: Vista,
+  quadro: isize,
+  /// Janela de entrada numa plataforma: visível, e sem leitura nem vigia.
+  entrada: bool,
+  url: String,
+  plataforma: String,
+  poupar_dados: Arc<AtomicBool>,
+  esconder_chat: bool,
+  /// A página certa já esteve aberta com a qualidade aplicada.
+  pronta: bool,
+  /// A qualidade pediu uma recarga; a próxima leitura de qualidade não recarrega de novo.
+  recarregada: bool,
+  /// A preferência de qualidade desta janela, fixada na abertura (mudar fecha e reabre).
+  quality160: bool,
 }
 
 /// Uma conta ou uma tela, com a regra do que pode abrir e o que já foi mandado para ela.
@@ -148,6 +213,13 @@ pub struct Contexto {
   titulo: Mutex<String>,
   /// Relatórios que o app mandou fechar e não obedeceram. Ao travar, precisam sumir como o resto.
   relatorios_presos: Mutex<Vec<(Window, isize)>>,
+  /// As janelas das lives, pela ficha do núcleo.
+  lives: Mutex<HashMap<u64, Live>>,
+  /// Janelas de live que o Windows não deixou destruir: escondidas ao travar, como o relatório.
+  lives_presos: Mutex<Vec<(Window, isize)>>,
+  /// A webview do perfil das Lives, viva enquanto o app vive: é por ela que os logins das Lives
+  /// são apagados sem depender de uma janela aberta.
+  sessao_lives: Vista,
 }
 
 struct Fila(Mutex<Sender<Pedido>>);
@@ -399,8 +471,165 @@ impl Contexto {
           self.nucleo().manter_acordado_resultado(ligado, r);
         }
         Efeito::Bandeja(ligada) => self.sincronizar_bandeja(ligada),
+        Efeito::AbrirLive { ficha, alvo, url, entrada, quality160, opcoes } => {
+          if let Err(e) = self.abrir_live(ficha, alvo, &url, entrada, quality160, opcoes.as_ref()) {
+            self.nucleo().lives_fechou(ficha, FechamentoDeLive { failed: true, ..Default::default() });
+            self.anotar_falha("abrir a janela da live", Err(e));
+          }
+        }
+        Efeito::FecharLive(janela) => self.fechar_live(janela),
+        Efeito::OpcoesLive { janela, config } => self.opcoes_live(janela, &config),
+        Efeito::LerLive { janela, pedido } => self.ler_live(janela, pedido),
+        Efeito::RecarregarLive(janela) => self.recarregar_live(janela),
+        Efeito::PerguntarSaidaLives { espera } => self.perguntar_saida_lives(espera),
+        Efeito::LimparLives => self.limpar_lives(),
       }
     }
+  }
+
+  /// Cria a janela da live escondida (ou de entrada, visível), com o perfil e as travas das Lives.
+  fn abrir_live(&self, ficha: u64, alvo: Value, url: &str, entrada: bool, quality160: bool, opcoes: Option<&Value>) -> Result<(), String> {
+    let e = |e: tauri::Error| e.to_string();
+    if self.fechando.load(Ordering::SeqCst) {
+      return Err("o app está fechando".into());
+    }
+    let endereco = tauri::Url::parse(url).map_err(|erro| erro.to_string())?;
+    let titulo = endereco.host_str().unwrap_or("Lives").to_string();
+    let janela = WindowBuilder::new(&self.app, format!("live-janela-{ficha}"))
+      .title(format!("{titulo} · Lives"))
+      .inner_size(800.0, 600.0)
+      .visible(false)
+      .skip_taskbar(!entrada)
+      .build()
+      .map_err(e)?;
+    let destruir = |janela: &tauri::Window| {
+      let _ = janela.destroy();
+    };
+    let poupar_dados = Arc::new(AtomicBool::new(opcoes.is_some_and(|o| o["saveData"] == true)));
+    let esconder_chat = opcoes.is_some_and(|o| o["hideChat"] == true);
+    let plataforma = alvo["platform"].as_str().unwrap_or_default().to_string();
+    let molde = Molde { janela: &janela, base: &self.base, argumentos: &self.argumentos, tamanho: LogicalSize::new(800.0, 600.0) };
+    let vista = molde
+      .vista(
+        &format!("live-{ficha}"),
+        WebviewUrl::External(endereco),
+        PERFIL_LIVES,
+        Politica::Live(JanelaDeLive::nova(alvo.clone())),
+        |b| b,
+      )
+      .inspect_err(|_| destruir(&janela))
+      .map_err(e)?;
+    let ouvinte: navegador::Ouvinte = {
+      let fila = self.pedidos.lock().unwrap_or_else(|erro| erro.into_inner()).clone();
+      Arc::new(move |fato: Fato| {
+        let _ = fila.send(Pedido::Live(ficha, fato));
+      })
+    };
+    navegador::proteger(&vista.webview, vista.politica.clone(), vista.em_curso.clone(), ouvinte)
+      .inspect_err(|_| destruir(&janela))?;
+    navegador::proteger_live(&vista.webview, vista.politica.clone(), poupar_dados.clone())
+      .inspect_err(|_| destruir(&janela))?;
+    vista.protegida.store(true, Ordering::SeqCst);
+    let quadro = vista.quadro().inspect_err(|_| destruir(&janela))?;
+    if entrada {
+      janela.show().map_err(e)?;
+    } else {
+      // A live que nunca abre é fechada pelo núcleo com o aviso de tentar de novo (o prazo de 30 s do app atual).
+      let fila = self.pedidos.lock().unwrap_or_else(|erro| erro.into_inner()).clone();
+      std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(30));
+        let _ = fila.send(Pedido::LivePrazo(ficha));
+      });
+    }
+    self.lives.lock().unwrap_or_else(|erro| erro.into_inner()).insert(
+      ficha,
+      Live { janela, vista, quadro, entrada, url: url.to_string(), plataforma, poupar_dados, esconder_chat, pronta: false, recarregada: false, quality160 },
+    );
+    Ok(())
+  }
+
+  /// Destrói a janela da live; se o Windows engasgar, o quadro dela é escondido ao travar.
+  fn fechar_live(&self, ficha: u64) {
+    if let Some(l) = self.lives.lock().unwrap_or_else(|erro| erro.into_inner()).remove(&ficha) {
+      if l.janela.destroy().is_err() {
+        if let Ok(mut presos) = self.lives_presos.lock() {
+          presos.push((l.janela, l.quadro));
+        }
+      }
+    }
+  }
+
+  /// Opções novas numa live aberta: poupar dados vale na hora; esconder o chat mexe no documento.
+  fn opcoes_live(&self, ficha: u64, config: &Value) {
+    let Ok(lives) = self.lives.lock() else { return };
+    let Some(l) = lives.get(&ficha) else { return };
+    if l.entrada {
+      return;
+    }
+    l.poupar_dados.store(config["saveData"] == true, Ordering::SeqCst);
+    let esconder = config["hideChat"] == true;
+    if esconder != l.esconder_chat {
+      let (url, expressao) = (l.url.clone(), script_do_chat(&l.plataforma, esconder));
+      navegador::script_da_live(&l.vista.webview, url, expressao, Arc::new(|_| {}));
+    }
+  }
+
+  /// Lê o estado do player; a resposta volta por [`Pedido::LiveLeu`].
+  fn ler_live(&self, ficha: u64, pedido: u64) {
+    let Ok(lives) = self.lives.lock() else { return };
+    let Some(l) = lives.get(&ficha) else { return };
+    let url = l.url.clone();
+    let destino = serde_json::to_string(&url).unwrap_or_default();
+    let expressao = format!("if (location.href !== {destino}) throw 0; ({PLAYER_STATUS})();");
+    let fila = self.pedidos.lock().unwrap_or_else(|erro| erro.into_inner()).clone();
+    navegador::script_da_live(
+      &l.vista.webview,
+      url,
+      expressao,
+      Arc::new(move |resposta| {
+        let texto = resposta
+          .and_then(|json| serde_json::from_str::<Value>(&json).ok())
+          .and_then(|v| v.as_str().map(String::from));
+        let _ = fila.send(Pedido::LiveLeu(pedido, texto));
+      }),
+    );
+  }
+
+  /// Recarga pedida pelo vigia de memória: só na página certa, como no app atual.
+  fn recarregar_live(&self, ficha: u64) {
+    let Ok(lives) = self.lives.lock() else { return };
+    let Some(l) = lives.get(&ficha) else { return };
+    if l.vista.webview.url().is_ok_and(|u| u.as_str() == l.url) {
+      let _ = l.vista.webview.reload();
+    }
+  }
+
+  /// A pergunta de sair das plataformas, fora da fila: o app segue até a pessoa responder.
+  fn perguntar_saida_lives(&self, espera: u64) {
+    let (dona, fila, trava) = (self.dona(), self.pedidos.lock().unwrap_or_else(|erro| erro.into_inner()).clone(), self.trava.clone());
+    std::thread::spawn(move || {
+      let saiu = trava
+        .prometer()
+        .and_then(|promessa| {
+          sistema::cumprir(&promessa, || {
+            sistema::confirmar_com_cuidado(
+              dona,
+              "Sair da Twitch e da Kick nas Lives do app?\n\nAs lives serão fechadas e os dados locais de login das duas plataformas serão apagados. As contas do jogo não serão alteradas.",
+            )
+          })
+        })
+        .unwrap_or(false);
+      let _ = fila.send(Pedido::SaidaLives(espera, saiu));
+    });
+  }
+
+  /// Apaga os dados de login do perfil das Lives; o fim volta por [`Pedido::LivesLimpas`].
+  fn limpar_lives(&self) {
+    let wv = self.sessao_lives.webview.clone();
+    let fila = self.pedidos.lock().unwrap_or_else(|erro| erro.into_inner()).clone();
+    std::thread::spawn(move || {
+      let _ = fila.send(Pedido::LivesLimpas(navegador::limpar_dados_lives(&wv)));
+    });
   }
 
   /// Esconde do Windows, e não só da área visível, todas as páginas fora a da senha e o relatório, que fecha em seguida.
@@ -419,6 +648,20 @@ impl Contexto {
     if let (true, Ok(mut presos)) = (esconder, self.relatorios_presos.lock()) {
       quadros.extend(presos.iter().map(|(_, q)| *q));
       presos.retain(|(janela, _)| janela.destroy().is_err());
+    }
+    // As janelas das lives (e as que o Windows não deixou destruir) também somem da tela ao travar.
+    if esconder {
+      if let Ok(lives) = self.lives.lock() {
+        for l in lives.values() {
+          match l.vista.quadro() {
+            Ok(q) => quadros.push(q),
+            Err(e) => falhou = Some(e),
+          }
+        }
+      }
+      if let Ok(presos) = self.lives_presos.lock() {
+        quadros.extend(presos.iter().map(|(_, q)| *q));
+      }
     }
     let (tx, rx) = mpsc::channel();
     // Se a janela só atender depois do prazo, ainda atende na ordem: esconder nunca passa na frente de um mostrar mais novo.
@@ -599,9 +842,14 @@ impl Contexto {
   fn medir(&self) {
     let fila = Mutex::new(self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone());
     let contas: Vec<&Webview> = self.contas.iter().map(|v| &v.webview).collect();
-    navegador::processos(&contas, &self.tela(Tela::Principal).webview, move |r| {
-      let _ = fila.lock().map(|f| f.send(Pedido::Processos(r)));
+    // O guard fica vivo ate a chamada: as referencias das webviews das lives precisam dele.
+    let lives = self.lives.lock().unwrap_or_else(|e| e.into_inner());
+    let vidas: Vec<(u64, &Webview)> = lives.iter().map(|(ficha, l)| (*ficha, &l.vista.webview)).collect();
+    let livro = sistema::ram_livre();
+    navegador::processos(&contas, &vidas, &self.tela(Tela::Principal).webview, move |r| {
+      let _ = fila.lock().map(|f| f.send(Pedido::Processos(r.map(|(pids, vidas)| (pids, vidas, livro)))));
     });
+    drop(lives);
   }
 
   fn monitores(&self) -> Monitores {
@@ -819,7 +1067,11 @@ impl Contexto {
       }
       Pedido::Processos(r) => {
         // O próprio programa não está na lista do navegador.
-        let r = r.map(|(pids, contas)| Processos { todos: pids.into_iter().chain([std::process::id()]).filter_map(sistema::medir).collect(), contas });
+        let r = r.map(|(todos, vidas, livro)| {
+          let (pids, contas) = todos;
+          let processos = Processos { todos: pids.into_iter().chain([std::process::id()]).filter_map(sistema::medir).collect(), contas };
+          (processos, vidas, livro)
+        });
         let nucleos = std::thread::available_parallelism().map_or(1, |n| n.get());
         self.nucleo().medida(r, nucleos);
         self.aplicar();
@@ -864,8 +1116,127 @@ impl Contexto {
         self.nucleo().janela_nao_escondeu(&motivo);
         self.aplicar();
       }
+      Pedido::Live(ficha, fato) => {
+        self.live_fato(ficha, fato);
+        self.aplicar();
+      }
+      Pedido::LiveFechou(ficha) => {
+        // Fechamento que o app não pediu: a janela fechou sozinha (a pessoa, no caso da entrada).
+        let f = self
+          .lives
+          .lock()
+          .ok()
+          .and_then(|lives| lives.get(&ficha).map(|l| FechamentoDeLive { ready: l.pronta, ..Default::default() }))
+          .unwrap_or_default();
+        self.nucleo().lives_fechou(ficha, f);
+        self.aplicar();
+      }
+      Pedido::LivePrazo(ficha) => {
+        let sem_resposta = self.lives.lock().is_ok_and(|lives| lives.get(&ficha).is_some_and(|l| !l.pronta && !l.entrada));
+        if sem_resposta {
+          self.nucleo().lives_fechou(ficha, FechamentoDeLive { failed: true, stalled: true, ..Default::default() });
+          self.aplicar();
+        }
+      }
+      Pedido::LiveQualidade(ficha, resposta) => {
+        self.live_qualidade(ficha, resposta);
+        self.aplicar();
+      }
+      Pedido::LiveLeu(pedido, resposta) => {
+        self.nucleo().lives_leu(pedido, resposta);
+        self.aplicar();
+      }
+      Pedido::LivesLimpas(r) => {
+        if let Err(e) = &r {
+          self.nucleo().anotar("aviso", "lives", &format!("A limpeza dos dados das Lives não terminou ({e})"));
+        }
+        self.nucleo().lives_limpo(r.is_ok());
+        self.aplicar();
+      }
+      Pedido::SaidaLives(espera, saiu) => {
+        self.nucleo().confirmou_saida_lives(espera, saiu);
+        self.aplicar();
+      }
     }
   }
+  /// Fatos da janela de live: o destino é conferido a cada navegação concluída, e a qualidade é
+  /// aplicada antes da live contar como pronta (o `start()` do app atual, sem o prazo de 10 s do
+  /// Electron: aqui quem manda o fim é a própria página ou o prazo da abertura).
+  fn live_fato(&self, ficha: u64, fato: Fato) {
+    let Some((url, entrada, pronta, recarregada, quality160, esconder_chat, plataforma)) = self
+      .lives
+      .lock()
+      .ok()
+      .and_then(|lives| {
+        lives.get(&ficha).map(|l| (l.url.clone(), l.entrada, l.pronta, l.recarregada, l.quality160, l.esconder_chat, l.plataforma.clone()))
+      })
+    else {
+      return;
+    };
+    match fato {
+      Fato::Abriu { .. } => {
+        let fora = {
+          let Ok(mut lives) = self.lives.lock() else { return };
+          let Some(l) = lives.get_mut(&ficha) else { return };
+          let fora = !l.vista.webview.url().is_ok_and(|u| u.as_str() == url);
+          if !fora && !entrada && !pronta {
+            let expressao = format!("({QUALIDADE})({});", if quality160 { "true" } else { "false" });
+            let fila = self.pedidos.lock().unwrap_or_else(|erro| erro.into_inner()).clone();
+            navegador::script_da_live(&l.vista.webview, url.clone(), expressao, Arc::new(move |r| {
+              let _ = fila.send(Pedido::LiveQualidade(ficha, r));
+            }));
+          }
+          if !fora && pronta && esconder_chat {
+            let (url2, expressao) = (url.clone(), script_do_chat(&plataforma, true));
+            navegador::script_da_live(&l.vista.webview, url2, expressao, Arc::new(|_| {}));
+          }
+          fora
+        };
+        // A falha pergunta de novo ao núcleo fora do escopo do guard.
+        if fora {
+          self.live_falhou(ficha);
+        }
+      }
+            Fato::Falhou { .. } if !pronta && !recarregada => self.live_falhou(ficha),
+      Fato::Processo { tipo, .. } if ponte::processo::queda(tipo) == Queda::Pagina => self.live_falhou(ficha),
+      // Bloqueado pela trava de navegação é o esperado; os outros fatos não são registrados nas lives.
+      _ => {}
+    }
+  }
+
+  /// Resposta do script de qualidade: se o player não tinha a preferência, recarrega uma vez;
+  /// na volta (ou sem mudança), a live fica pronta para o vigia e a leitura.
+  fn live_qualidade(&self, ficha: u64, resposta: Option<String>) {
+    let mudou = resposta
+      .and_then(|json| serde_json::from_str::<Value>(&json).ok())
+      .is_some_and(|v| v == Value::Bool(true));
+    let Ok(mut lives) = self.lives.lock() else { return };
+    let Some(l) = lives.get_mut(&ficha) else { return };
+    if l.pronta {
+      return;
+    }
+    if mudou && !l.recarregada {
+      l.recarregada = true;
+      let _ = l.vista.webview.reload();
+      return;
+    }
+    l.pronta = true;
+    let recado = (l.esconder_chat, l.url.clone(), l.plataforma.clone(), l.vista.webview.clone());
+    drop(lives);
+    self.nucleo().lives_pronta(ficha);
+    let (esconder, url, plataforma, wv) = recado;
+    if esconder {
+      navegador::script_da_live(&wv, url, script_do_chat(&plataforma, true), Arc::new(|_| {}));
+    }
+  }
+
+  /// A página caiu, saiu do destino, ou a janela morreu: destruir e contar ao núcleo como falha.
+  fn live_falhou(&self, ficha: u64) {
+    let abriu = self.lives.lock().is_ok_and(|lives| lives.get(&ficha).is_some_and(|l| l.pronta));
+    self.fechar_live(ficha);
+    self.nucleo().lives_fechou(ficha, FechamentoDeLive { failed: true, ready: abriu, ..Default::default() });
+  }
+
 }
 
 // Os argumentos confirmados na prova sintética, menos um: o wry também desliga por padrão o SmartScreen, e aqui ele fica
@@ -904,7 +1275,7 @@ impl Molde<'_> {
       .disable_drag_drop_handler()
       // Mesma regra das travas de navegador.rs. O Tauri sempre registra um ouvinte de navegação que grava
       // "pode" ou "não pode"; com a mesma regra nos dois, a ordem entre eles não muda o resultado.
-      .on_navigation(move |u| na_navegacao.lock().is_ok_and(|p| navegacao::permite(*p, u.as_str())));
+      .on_navigation(move |u| na_navegacao.lock().is_ok_and(|p| navegacao::permite(p.clone(), u.as_str())));
     let webview = self.janela.add_child(extra(b), LogicalPosition::new(0.0, 0.0), self.tamanho)?;
     Ok(Vista::nova(webview, regra))
   }
@@ -961,7 +1332,7 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'sta
   let monitores = monitores(app.available_monitors()?, app.primary_monitor()?);
   let JanelaSalva { posicao, tamanho, maximizada } = nucleo.janela_salva(&monitores.areas());
   let (largura, altura) = tamanho.unwrap_or((1360.0, 900.0));
-  let janela = WindowBuilder::new(app, "principal").title(TITULO).inner_size(largura, altura).min_inner_size(620.0, 480.0).background_color(FUNDO).visible(false).build()?;
+  let janela = WindowBuilder::new(app, PRINCIPAL).title(TITULO).inner_size(largura, altura).min_inner_size(620.0, 480.0).background_color(FUNDO).visible(false).build()?;
   if let Some(canto) = posicao.and_then(|(x, y)| monitores.na_tela(&Lugar { x, y, largura, altura })) {
     // De novo depois do tamanho: trocar de escala pode ter mexido no canto.
     por_no_canto(&janela, Some(canto))?;
@@ -986,6 +1357,9 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'sta
   for t in Tela::DA_JANELA {
     telas.push((t, molde.tela(t, fila)?));
   }
+  // A webview do perfil das Lives: vive escondida, para os logins das Lives poderem ser apagados sem
+  // janela nenhuma aberta (o papel do session.fromPartition do app atual). Nada carrega nela.
+  let sessao_lives = molde.vista("lives-sessao", vazia(), PERFIL_LIVES, Politica::Vazia, |b| b)?;
   let para_a_fila = fila.clone();
   let (trava, internet) = (nucleo.trava().clone(), Arc::new(internet));
   let revogar = internet.clone();
@@ -1016,6 +1390,9 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'sta
     marca_na_fila: AtomicBool::new(false),
     titulo: Mutex::new(TITULO.into()),
     relatorios_presos: Mutex::default(),
+    lives: Mutex::default(),
+    lives_presos: Mutex::default(),
+    sessao_lives,
   })
 }
 
@@ -1077,6 +1454,13 @@ fn trabalhar(ctx: Arc<Contexto>, fila: Receiver<Pedido>, pedidos: Sender<Pedido>
     v.protegida.store(true, Ordering::SeqCst);
     let _ = v.quadro(); // Já fica guardado para a hora de travar. Se não deu, esconder() pergunta de novo.
   }
+  // A sessão das Lives fica pronta desde o começo: é por ela que os logins delas são apagados.
+  if let Err(e) = navegador::proteger(&ctx.sessao_lives.webview, ctx.sessao_lives.politica.clone(), ctx.sessao_lives.em_curso.clone(), Arc::new(|_| {})) {
+    ctx.nucleo().anotar("aviso", "janela", &format!("As proteções da sessão das Lives não ligaram ({e})"));
+  } else {
+    ctx.sessao_lives.protegida.store(true, Ordering::SeqCst);
+  }
+  let _ = ctx.sessao_lives.definir_visivel(false);
   if let Ok(v) = navegador::versao_do_motor(&ctx.telas[0].1.webview) {
     ctx.nucleo().motor_conhecido(&v);
   }
@@ -1165,6 +1549,12 @@ pub fn fechar(ctx: &Contexto, codigo: i32) {
     let _ = r.janela.destroy();
   }
   let _ = ctx.janela.destroy();
+  // As janelas das lives fecham com o app.
+  if let Ok(mut lives) = ctx.lives.lock() {
+    for (_, l) in lives.drain() {
+      let _ = l.janela.destroy();
+    }
+  }
   match espera {
     Some(e) => e.sair(10_000),
     None => std::thread::sleep(Duration::from_secs(5)),
@@ -1226,6 +1616,15 @@ pub fn rodar() {
             let _ = da_janela.send(Pedido::FecharRelatorio);
           }
           _ => {}
+        }
+        return;
+      }
+      if janela.label() != PRINCIPAL {
+        // Janelas das lives: só o fechamento delas chega à fila; o resto o núcleo decide.
+        if matches!(evento, WindowEvent::Destroyed) {
+          if let Some(ficha) = janela.label().strip_prefix("live-janela-").and_then(|r| r.parse().ok()) {
+            let _ = da_janela.send(Pedido::LiveFechou(ficha));
+          }
         }
         return;
       }
