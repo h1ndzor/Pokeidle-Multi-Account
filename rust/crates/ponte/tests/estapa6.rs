@@ -2,8 +2,8 @@
 //! Testes por pedido (config, login, open, close, reload, logout), o bloqueio, o vigia de memória e as três recompensas.
 mod apoio;
 use apoio::{App, INICIO};
-use lives::lives_recompensas::Acao;
 use lives::lives_runner::Fechamento;
+use ponte::catalogo::NAO_DISPONIVEL;
 use ponte::nucleo::Efeito;
 use ponte::telas::Tela;
 use serde_json::{json, Value};
@@ -94,17 +94,22 @@ fn config_guarda_as_opcoes_e_so_liga_recompensa_com_o_aceite() {
     let l = &e["livesApp"];
     assert_eq!((&l["enabled"], &l["maxTwitch"], &l["quality160"]), (&json!(true), &json!(2), &json!(true)));
     assert_eq!(tres(&e), [false; 3]);
-    for (i, k) in ["autoBau", "mostrarPontos", "dailyKick"].into_iter().enumerate() {
-        let mut so_esta = c.clone();
-        so_esta[k] = json!(true);
-        assert_eq!(tres(&ui(&mut a, "lives-app-config", so_esta.clone()).unwrap()), [0, 1, 2].map(|n| n == i), "{k}");
-        // Tirar o aceite ou desligar as lives desliga a recompensa; valor que não é sim ou não é recusado.
-        let mut sem = so_esta.clone();
-        (sem["acceptedRisk"], sem["enabled"]) = (json!(false), json!(false));
-        assert_eq!(tres(&ui(&mut a, "lives-app-config", sem).unwrap()), [false; 3]);
-        so_esta[k] = json!(1);
-        assert!(ui(&mut a, "lives-app-config", so_esta).is_err());
+    let mut saldo = c.clone();
+    saldo["mostrarPontos"] = json!(true);
+    assert_eq!(tres(&ui(&mut a, "lives-app-config", saldo.clone()).unwrap()), [false, true, false]);
+    // O baú e o Daily clicariam: ligar é recusado, e o pedido inteiro não muda nada.
+    for k in ["autoBau", "dailyKick"] {
+        let mut clica = c.clone();
+        clica[k] = json!(true);
+        assert_eq!(ui(&mut a, "lives-app-config", clica), Err(NAO_DISPONIVEL.into()), "{k}");
+        assert_eq!(tres(&a.n.estado()), [false, true, false], "{k}");
     }
+    // Tirar o aceite ou desligar as lives desliga o saldo; valor que não é sim ou não é recusado.
+    let mut sem = saldo.clone();
+    (sem["acceptedRisk"], sem["enabled"]) = (json!(false), json!(false));
+    assert_eq!(tres(&ui(&mut a, "lives-app-config", sem).unwrap()), [false; 3]);
+    saldo["mostrarPontos"] = json!(1);
+    assert!(ui(&mut a, "lives-app-config", saldo).is_err());
     // Fora dos limites (Twitch 0-2, Kick 0-4): recusado.
     let mut alto = config(true);
     alto["maxTwitch"] = json!(3);
@@ -373,9 +378,10 @@ fn processo_de_live_fechada_e_esquecido() {
     assert!(a.tirar(|e| if let Efeito::RecarregarLive(j) = e { Some(*j) } else { None }).is_empty());
 }
 
-// ---- recompensas ----
+// ---- saldo (o baú e o Daily estão indisponíveis) ----
 
 const TRES: [&str; 3] = ["autoBau", "mostrarPontos", "dailyKick"];
+const SALDO: &[&str] = &["mostrarPontos"];
 
 fn com(recompensas: &[&str]) -> Value {
     let mut c = config(true);
@@ -411,9 +417,9 @@ fn assistindo(recompensas: &[&str], lista: &[(&str, &str)]) -> App {
     a
 }
 
-/// Recompensas pedidas à página: janela, ação, segunda olhada do Daily, pedido.
-fn premios(a: &mut App) -> Vec<(u64, Acao, bool, u64)> {
-    a.tirar(|e| if let Efeito::PremiarLive { janela, acao, follow, pedido, .. } = e { Some((*janela, *acao, *follow, *pedido)) } else { None })
+/// Leituras do saldo pedidas à página: janela e pedido.
+fn saldos(a: &mut App) -> Vec<(u64, u64)> {
+    a.tirar(|e| if let Efeito::SaldoLive { janela, pedido, .. } = e { Some((*janela, *pedido)) } else { None })
 }
 
 /// O tempo passa com o jogo ainda mandando notícias, sem nenhuma conta parecer caída.
@@ -429,53 +435,62 @@ fn da_live(a: &App, i: usize) -> Value {
 }
 
 #[test]
-fn sem_ligar_nenhuma_recompensa_nada_e_pedido_a_pagina() {
+fn sem_ligar_o_saldo_nada_e_pedido_a_pagina() {
     let no_ar = [("twitch", "canal"), ("kick", "canal")];
     let mut a = assistindo(&[], &no_ar);
     assistir(&mut a, 120_000, &no_ar);
-    assert!(premios(&mut a).is_empty());
+    assert!(saldos(&mut a).is_empty());
     assert!(a.feitos.iter().any(|e| matches!(e, Efeito::LerLive { .. })), "o relógio andou");
 }
 
+/// Revisão de 27/12: sem a página real não dá para garantir que o botão é o grátis. Com lives das duas plataformas prontas, o
+/// app recusa ligar o baú e o Daily, em qualquer combinação, e o saldo que já estava ligado segue lendo.
 #[test]
-fn cada_opcao_so_faz_a_propria_recompensa_e_so_em_live_pronta() {
-    for (i, k) in TRES.into_iter().enumerate() {
-        let no_ar = [("twitch", "canal"), ("kick", "canal")];
-        let mut a = assistindo(&[k], &no_ar);
-        a.passar(5_000);
-        let feitas: Vec<_> = premios(&mut a).into_iter().map(|p| (p.0, p.1)).collect();
-        let quer = [vec![(1, Acao::AutoBau), (2, Acao::AutoBau)], vec![(1, Acao::MostrarPontos), (2, Acao::MostrarPontos)], vec![(2, Acao::DailyKick)]];
-        assert_eq!(feitas, quer[i], "{k}");
+fn bau_e_daily_nao_ligam_nem_com_a_live_pronta() {
+    let no_ar = [("twitch", "canal"), ("kick", "canal")];
+    let mut a = assistindo(SALDO, &no_ar);
+    for quais in [&["autoBau"][..], &["dailyKick"], &["autoBau", "dailyKick"], &TRES] {
+        assert_eq!(ui(&mut a, "lives-app-config", com(quais)), Err(NAO_DISPONIVEL.into()), "{quais:?}");
     }
-    // A janela de entrada não é uma live, e a live que ainda abre também não recebe nada.
+    let l = a.n.estado()["livesApp"].clone();
+    assert_eq!((TRES.map(|k| l[k] == true), l["lives"].as_array().unwrap().len()), ([false, true, false], 2));
+    a.passar(5_000);
+    assert_eq!(saldos(&mut a).iter().map(|p| p.0).collect::<Vec<_>>(), [1, 2]);
+    assistir(&mut a, 1_200_000, &no_ar);
+    let l = da_live(&a, 1);
+    assert_eq!((&l["bauPronto"], &l["ultimoResgate"]), (&json!(false), &Value::Null));
+}
+
+#[test]
+fn a_entrada_e_a_live_que_ainda_abre_nao_recebem_nada() {
     let mut a = App::novo(json!({}));
-    ui(&mut a, "lives-app-config", com(&TRES)).unwrap();
+    ui(&mut a, "lives-app-config", com(SALDO)).unwrap();
     a.conectar(0, json!({ "nick": "x" }));
     no_ar(&mut a, &[("twitch", "canal")]);
     ui(&mut a, "lives-app-login", json!("kick")).unwrap();
     sem_valor(&mut a, "lives-app-open").unwrap();
     a.passar(20_000);
-    assert!(premios(&mut a).is_empty());
+    assert!(saldos(&mut a).is_empty());
 }
 
 #[test]
 fn saldo_aparece_sem_dado_e_diferente_de_zero_e_some_ao_desligar() {
     let no_ar = [("twitch", "canal")];
-    let mut a = assistindo(&["mostrarPontos"], &no_ar);
+    let mut a = assistindo(SALDO, &no_ar);
     assert_eq!(da_live(&a, 0)["pontos"], Value::Null);
     a.passar(5_000);
-    let pedido = premios(&mut a)[0].3;
+    let pedido = saldos(&mut a)[0].1;
     a.n.lives_premiou(pedido, Some(json!(0)));
     assert_eq!(da_live(&a, 0)["pontos"], json!(0));
     assistir(&mut a, 60_000, &no_ar);
-    let pedido = premios(&mut a)[0].3;
+    let pedido = saldos(&mut a)[0].1;
     a.n.lives_premiou(pedido, Some(json!(12_345)));
     assert_eq!((&da_live(&a, 0)["pontos"], &da_live(&a, 0)["ultimoResgate"]), (&json!(12_345), &Value::Null));
     // Um texto no lugar do número, ou um número impossível, vira "sem dado", nunca saldo.
     for ruim in [json!("clicked"), json!(-1), json!(1.5), json!(2e12)] {
         for resposta in [ruim, json!(50)] {
             assistir(&mut a, 90_000, &no_ar); // Depois de uma falha a espera é de 60 s.
-            let pedido = premios(&mut a)[0].3;
+            let pedido = saldos(&mut a)[0].1;
             a.n.lives_premiou(pedido, Some(resposta.clone()));
             assert_eq!(da_live(&a, 0)["pontos"], if resposta == 50 { resposta } else { Value::Null });
         }
@@ -485,127 +500,86 @@ fn saldo_aparece_sem_dado_e_diferente_de_zero_e_some_ao_desligar() {
 }
 
 #[test]
-fn bau_respeita_o_intervalo_e_so_anuncia_o_resgate_confirmado() {
+fn o_saldo_respeita_o_intervalo_e_ignora_resposta_repetida() {
     let no_ar = [("twitch", "canal")];
-    let mut a = assistindo(&["autoBau"], &no_ar);
+    let mut a = assistindo(SALDO, &no_ar);
     a.passar(5_000);
-    let p = premios(&mut a);
+    let p = saldos(&mut a);
     assert_eq!(p.len(), 1);
-    // Sem resposta ainda (a página confere o clique): nem outro pedido, nem resgate na tela.
     assistir(&mut a, 60_000, &no_ar);
-    assert!(premios(&mut a).is_empty());
-    assert_eq!(da_live(&a, 0)["ultimoResgate"], Value::Null);
-    a.n.lives_premiou(p[0].3, Some(json!("clicked")));
-    assert!(da_live(&a, 0)["ultimoResgate"].is_string());
+    assert!(saldos(&mut a).is_empty(), "sem resposta ainda");
+    a.n.lives_premiou(p[0].1, Some(json!(10)));
     a.passar(24_000);
-    assert!(premios(&mut a).is_empty(), "ainda não deu 30 s");
+    assert!(saldos(&mut a).is_empty(), "ainda não deu 30 s");
     a.passar(11_000);
-    let p = premios(&mut a);
+    let p = saldos(&mut a);
     assert_eq!(p.len(), 1);
-    // Resposta repetida ou de um pedido que não existe não vale.
-    a.n.lives_premiou(p[0].3, Some(json!("missing")));
-    a.n.lives_premiou(p[0].3, Some(json!("clicked")));
-    a.n.lives_premiou(999, Some(json!("clicked")));
-    assert_eq!(da_live(&a, 0)["bauPronto"], json!(false));
+    a.n.lives_premiou(p[0].1, Some(json!(20)));
+    a.n.lives_premiou(p[0].1, Some(json!(30)));
+    a.n.lives_premiou(999, Some(json!(40)));
+    assert_eq!(da_live(&a, 0)["pontos"], json!(20));
 }
 
-/// Três falhas seguidas param a recompensa, com aviso na tela e no registro. Fechar e abrir a live não zera a conta.
+/// Três falhas seguidas param a leitura, com aviso na tela e no registro. Fechar e abrir a live não zera a conta.
 #[test]
-fn tres_falhas_pausam_so_aquela_recompensa() {
-    for (k, nome) in [("autoBau", "Baú"), ("mostrarPontos", "Saldo"), ("dailyKick", "Daily Kick")] {
-        let no_ar = [("kick", "canal")];
-        let mut a = assistindo(&[k], &no_ar);
-        for falha in 1..=3 {
-            let mut p = premios(&mut a);
-            for _ in 0..25 {
-                if !p.is_empty() {
-                    break;
-                }
-                assistir(&mut a, 30_000, &no_ar);
-                p = premios(&mut a);
-            }
-            assert_eq!(p.len(), 1, "{k} {falha}");
-            a.n.lives_premiou(p[0].3, if falha == 2 { Some(json!({ "x": 1 })) } else { None });
-            let texto = if falha < 3 { format!("{nome}: falha temporária.") } else { format!("{nome}: ação pausada após 3 falhas.") };
-            assert_eq!(da_live(&a, 0)["erro"], json!(texto));
-            assert_eq!(da_live(&a, 0)["ultimoResgate"], Value::Null);
-        }
-        assert!(a.registro().contains(&format!("{nome}: ação pausada após 3 falhas.")));
-        assistir(&mut a, 1_800_000, &no_ar);
-        assert!(premios(&mut a).is_empty(), "{k}");
-        ui(&mut a, "lives-app-reload", json!({ "platform": "kick", "channel": "canal" })).unwrap();
-        a.n.lives_pronta(2);
-        assistir(&mut a, 1_200_000, &no_ar);
-        assert!(premios(&mut a).is_empty(), "{k}: recarregar não religa");
-        // Desligar e ligar a opção é a pessoa pedindo outra chance.
-        ui(&mut a, "lives-app-config", com(&[])).unwrap();
-        ui(&mut a, "lives-app-config", com(&[k])).unwrap();
-        a.passar(5_000);
-        assert_eq!(premios(&mut a).len(), 1, "{k}");
+fn tres_falhas_pausam_o_saldo() {
+    let no_ar = [("kick", "canal")];
+    let mut a = assistindo(SALDO, &no_ar);
+    for falha in 1..=3 {
+        assistir(&mut a, 90_000, &no_ar);
+        let p = saldos(&mut a);
+        assert_eq!(p.len(), 1, "{falha}");
+        a.n.lives_premiou(p[0].1, if falha == 2 { Some(json!({ "x": 1 })) } else { None });
+        assert_eq!(da_live(&a, 0)["erro"], json!(if falha < 3 { "Saldo: falha temporária." } else { "Saldo: ação pausada após 3 falhas." }));
     }
-}
-
-/// O Daily é um por sessão da Kick: só a primeira live da Kick procura, uma segunda olhada depois de abrir o painel, e 20 h
-/// de descanso depois de pegar, mesmo desligando a opção, recarregando ou travando no meio.
-#[test]
-fn daily_so_numa_live_da_kick_e_uma_vez_a_cada_20_horas() {
-    let no_ar = [("twitch", "canal"), ("kick", "um"), ("kick", "dois")];
-    let mut a = assistindo(&["dailyKick"], &no_ar);
-    a.passar(5_000);
-    let p = premios(&mut a);
-    assert_eq!(p.iter().map(|p| (p.0, p.1, p.2)).collect::<Vec<_>>(), [(2, Acao::DailyKick, false)]);
-    a.n.lives_premiou(p[0].3, Some(json!("tracker")));
-    assert_eq!(da_live(&a, 1)["ultimoResgate"], Value::Null, "abrir o painel não é pegar");
-    a.passar(10_000);
-    let p = premios(&mut a);
-    assert_eq!(p.iter().map(|p| (p.0, p.1, p.2)).collect::<Vec<_>>(), [(2, Acao::DailyKick, true)]);
-    a.n.lives_premiou(p[0].3, Some(json!("clicked")));
-    assert!(da_live(&a, 1)["ultimoResgate"].is_string());
+    assert!(a.registro().contains("Saldo: ação pausada após 3 falhas."));
+    assistir(&mut a, 1_800_000, &no_ar);
+    assert!(saldos(&mut a).is_empty());
+    ui(&mut a, "lives-app-reload", json!({ "platform": "kick", "channel": "canal" })).unwrap();
+    a.n.lives_pronta(2);
+    assistir(&mut a, 1_200_000, &no_ar);
+    assert!(saldos(&mut a).is_empty(), "recarregar não religa");
+    // Desligar e ligar a opção é a pessoa pedindo outra chance.
     ui(&mut a, "lives-app-config", com(&[])).unwrap();
-    ui(&mut a, "lives-app-config", com(&["dailyKick"])).unwrap();
-    ui(&mut a, "lives-app-reload", json!({ "platform": "kick", "channel": "um" })).unwrap();
-    a.n.lives_pronta(4);
-    assistir(&mut a, 3_600_000, &no_ar);
-    assert!(premios(&mut a).is_empty());
-    a.mundo.relogio.fetch_add(19 * 3_600_000, std::sync::atomic::Ordering::SeqCst);
-    assistir(&mut a, 30_000, &no_ar);
-    assert_eq!(premios(&mut a).len(), 1);
+    ui(&mut a, "lives-app-config", com(SALDO)).unwrap();
+    a.passar(5_000);
+    assert_eq!(saldos(&mut a).len(), 1);
 }
 
 /// Live que saiu das oficiais fecha antes de qualquer recompensa, e uma resposta atrasada dela não anuncia nada.
 #[test]
 fn fora_das_oficiais_nada_e_pedido() {
-    let mut a = assistindo(&TRES, &[("kick", "canal")]);
+    let mut a = assistindo(SALDO, &[("kick", "canal")]);
     a.passar(5_000);
-    let p = premios(&mut a);
-    assert_eq!(p.len(), 3);
+    let p = saldos(&mut a);
+    assert_eq!(p.len(), 1);
     no_ar(&mut a, &[]);
     a.passar(60_000);
     assert_eq!(fechar_lives(&a.feitos), [1]);
     for p in p {
-        a.n.lives_premiou(p.3, Some(json!("clicked")));
+        a.n.lives_premiou(p.1, Some(json!(5)));
     }
-    assert!(premios(&mut a).is_empty());
+    assert!(saldos(&mut a).is_empty());
     assert_eq!(a.n.estado()["livesApp"]["lives"], json!([]));
 }
 
 /// Travado pela senha: o pedido que ainda não saiu do núcleo é jogado fora, a resposta que chega depois não vale, nada é
 /// pedido enquanto estiver travado, e destravar não religa nada sozinho.
 #[test]
-fn travado_nada_le_nem_clica() {
+fn travado_nada_le() {
     let no_ar = [("twitch", "canal"), ("kick", "canal")];
-    let mut a = assistindo(&TRES, &no_ar);
+    let mut a = assistindo(SALDO, &no_ar);
     a.feitos.clear();
     // A batida pede tudo, e o app trava antes de alguém executar.
     a.mundo.relogio.fetch_add(5_000, std::sync::atomic::Ordering::SeqCst);
     a.n.bater();
     a.n.comando(Tela::Principal, "password-now", None).unwrap();
     a.colher();
-    let mexe = |e: &Efeito| matches!(e, Efeito::PremiarLive { .. } | Efeito::LerLive { .. } | Efeito::RecarregarLive(_) | Efeito::AbrirLive { .. });
+    let mexe = |e: &Efeito| matches!(e, Efeito::SaldoLive { .. } | Efeito::LerLive { .. } | Efeito::RecarregarLive(_) | Efeito::AbrirLive { .. });
     assert!(!a.feitos.iter().any(mexe), "{:?}", a.feitos);
     assert_eq!(fechar_lives(&a.feitos).len(), 2);
     for pedido in 1..=10 {
-        a.n.lives_premiou(pedido, Some(json!("clicked")));
+        a.n.lives_premiou(pedido, Some(json!(5)));
     }
     a.n.lives_pronta(1); // Um aviso atrasado da janela.
     assistir(&mut a, 120_000, &no_ar);

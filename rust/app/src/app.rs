@@ -11,7 +11,7 @@ use ponte::catalogo::NAO_DISPONIVEL;
 use ponte::celular::RespostaLeitura;
 use ponte::desenho::{Area, JanelaSalva};
 use ponte::js::sim;
-use ponte::live::{self, Aberta, Carga, Passo, Quadro, Quadros, Saindo};
+use ponte::live::{self, Aberta, Carga, Licenca, Passo, Quadro, Quadros, Saindo};
 use ponte::monitores::{self, Monitores};
 use ponte::navegacao::{self, EmCurso, JanelaDeLive, Politica};
 use ponte::nucleo::{Dialogo, Efeito, Escolha, Nucleo, CONTAS, NOVIDADES};
@@ -495,7 +495,7 @@ impl Contexto {
           l.aberta.opcoes(&config, agora)
         }),
         Efeito::LerLive { janela, pedido } => self.na_live(janela, |l, agora| l.aberta.ler(pedido, agora)),
-        Efeito::PremiarLive { janela, acao, follow, pedido, ate } => self.na_live(janela, |l, agora| l.aberta.premiar(pedido, acao, follow, ate, agora)),
+        Efeito::SaldoLive { janela, pedido, ate } => self.na_live(janela, |l, agora| l.aberta.saldo(pedido, ate, agora)),
         Efeito::RecarregarLive(janela) => self.na_live(janela, |l, agora| l.aberta.recarregar(agora)),
         Efeito::PerguntarSaidaLives { espera } => self.perguntar_saida_lives(espera),
         Efeito::LimparLives => self.limpar_lives(),
@@ -636,10 +636,10 @@ impl Contexto {
             }
             Passo::Navegar(url) => l.vista.navegar(&url),
             Passo::Recarregar => l.vista.webview.reload().map_err(|e| e.to_string()),
-            Passo::Executar { op, script } => {
+            Passo::Executar { op, script, licenca } => {
               let fila = self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone();
               let trava = self.trava.clone();
-              navegador::script_da_live(&l.vista.webview, script, move || trava.vale(geracao), Box::new(move |r| drop(fila.send(Pedido::LiveRespondeu(ficha, op, r)))));
+              navegador::script_da_live(&l.vista.webview, script, move || trava.vale(geracao) && licenca.as_ref().is_none_or(Licenca::vale), Box::new(move |r| drop(fila.send(Pedido::LiveRespondeu(ficha, op, r)))));
               Ok(())
             }
             _ => Ok(()),

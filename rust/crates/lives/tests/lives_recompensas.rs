@@ -49,9 +49,41 @@ fn quando_e_com_que_resultado() {
         if let Some(u) = r.ultimo_resgate {
             patch.insert("ultimoResgate".into(), json!(u));
         }
+        let (mut antes, mut saida) = (trava(&c["trava"]), c["saida"].clone());
+        if acao(&c["acao"]) == Acao::DailyKick && t.failures != trava(&saida).failures {
+            // A diferença de propósito: o app atual esquece as falhas anteriores, ou não conta a do painel sem botão.
+            let texto = c.get("resultado").and_then(Value::as_str);
+            assert!(matches!(texto, Some("tracker" | "idle")) || (texto == Some("missing") && antes.follow), "{c}");
+            antes.failures += u32::from(texto == Some("missing"));
+            assert_eq!(t.failures, antes.failures, "{c}");
+            saida["failures"] = json!(t.failures);
+            saida["next"] = json!(t.next); // Conferido à parte: com falha a espera do Daily é a mesma.
+            assert!(t.next >= num(&c["saida"]["next"]), "{c}");
+        }
         let obtido = json!({ "next": t.next, "failures": t.failures, "misses": t.misses, "follow": t.follow, "patch": patch });
-        igual(&obtido, &c["saida"], &c.to_string());
+        igual(&obtido, &saida, &c.to_string());
     }
+}
+
+/// Revisão de 27/12: abrir o painel e falhar, sem parar, pausa o Daily na terceira falha. Só pegar o prêmio zera a conta.
+#[test]
+fn o_daily_que_so_falha_para() {
+    let ligado = json!({ "acceptedRisk": true, "enabled": true, "dailyKick": true });
+    for ciclo in [&["tracker", ""][..], &["tracker", "missing"], &["idle", "tracker", ""], &["tracker", "missing", "tracker", "idle"], &["missing", ""]] {
+        let (mut t, mut agora, mut tentativas) = (Trava::default(), 0.0, 0);
+        for r in ciclo.iter().cycle() {
+            if !due(Acao::DailyKick, &ligado, &t, agora) {
+                break;
+            }
+            tentativas += 1;
+            assert!(tentativas <= 12, "{ciclo:?} não para");
+            t = finish(Acao::DailyKick, &t, Some(&json!(r)), agora).0;
+            agora = t.next;
+        }
+        assert_eq!(t.failures, 3, "{ciclo:?}");
+    }
+    let quase = Trava { failures: 2, follow: true, ..Default::default() };
+    assert_eq!(finish(Acao::DailyKick, &quase, Some(&json!("clicked")), 0.0).0.failures, 0);
 }
 
 #[test]

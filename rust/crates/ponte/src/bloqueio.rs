@@ -181,8 +181,8 @@ impl Nucleo {
                 // Com as contas ainda à vista, mostrar a janela seria mostrá-las.
                 Efeito::MostrarJanela => self.mostrar_depois = true,
                 Efeito::CopiarTexto { .. } | Efeito::AbrirRelatorio | Efeito::AbrirPasta(_) | Efeito::FocarConta(_) | Efeito::FocarTela(_) => {}
-                // Nada das lives lê nem clica depois daqui; as janelas delas fecham logo abaixo.
-                Efeito::AbrirLive { .. } | Efeito::LerLive { .. } | Efeito::PremiarLive { .. } | Efeito::RecarregarLive(_) => {}
+                // Nada das lives lê depois daqui; as janelas delas fecham logo abaixo.
+                Efeito::AbrirLive { .. } | Efeito::LerLive { .. } | Efeito::SaldoLive { .. } | Efeito::RecarregarLive(_) => {}
                 outro => self.efeitos.push(outro),
             }
         }

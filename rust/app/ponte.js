@@ -91,7 +91,8 @@
     'password-panel': ['A senha funciona. O modo estrito de sites está sempre ligado nesta versão: só abrem o jogo e os logins.', ['#estrito-sites < label']],
     'activity-panel': ['A lista, o histórico, o CSV e os raros funcionam. Avisos do Rotom Sniper e da Kick ainda não estão disponíveis em Rust.', []],
     'dailies-panel': [NAO], 'twitch-panel': [NAO],
-    'lives-app-panel': ['As lives oficiais da Twitch e da Kick abrem em janelas escondidas e mudas deste programa (dá para fechar o navegador). Entrar, abrir, fechar, recarregar e sair funcionam. Saldo, baú e Daily da Kick vêm desligados, e só agem nessas janelas. "Último resgate" quer dizer que o botão sumiu depois do clique: não prova que os pontos entraram. Trocar pontos por bônus do jogo não existe em Rust.', []],
+    'lives-app-panel': ['As lives oficiais da Twitch e da Kick abrem em janelas escondidas e mudas deste programa (dá para fechar o navegador). Entrar, abrir, fechar, recarregar, sair e mostrar o saldo funcionam. Pegar o baú e o Daily da Kick está indisponível em Rust: ainda não dá para garantir que o botão clicado seja o grátis, e um engano gastaria seus pontos. Nada clica na página das lives.',
+      ['#livesAppAutoBau < label', '#livesAppDailyKick < label']],
     'kick-panel': [NAO], 'lives-panel': [NAO], 'sniper-panel': [NAO],
     'hunt-panel': [NAO], 'torre-panel': [NAO], 'passe-panel': [NAO], 'links-panel': [NAO], 'app-updates': [NAO], 'backup-panel': [NAO], 'mobile-panel': [NAO]
   };

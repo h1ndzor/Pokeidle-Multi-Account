@@ -379,6 +379,9 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   await cartao.click('#retry'); await quieto(cartao);
   assert.deepEqual(recargas, ['Recarregar { conta: 0, sem_cache: false }']);
 
+  // O baú e o Daily clicariam na página da live: as opções ficam paradas. O saldo, que só lê, não.
+  assert.deepEqual(await principal.evaluate(() => ['livesAppAutoBau', 'livesAppDailyKick', 'livesAppMostrarPontos'].map(i => Boolean(document.getElementById(i).closest('[inert]')))), [true, true, false]);
+
   // Senha: guardar, travar, errar, abrir e remover, pelas telas reais.
   const porta = paginas['tela-bloqueio'], arquivoDaSenha = path.join(dados, 'password-lock.json');
   await pedir('tela-trilho', 'open-section', 'settings'); await principal.click('[data-panel="password-panel"]'); await quieto(principal);

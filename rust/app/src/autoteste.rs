@@ -6,7 +6,7 @@ use crate::{internet, navegador, notificacoes, sistema::{self, Dona}};
 use ponte::catalogo::NAO_DISPONIVEL;
 use ponte::celular::{Despacho, Pedido, RespostaLeitura};
 use ponte::envio::Linha;
-use ponte::live::Quadro;
+use ponte::live::{Licenca, Quadro};
 use ponte::nucleo::{Dialogo, CONTAS};
 use ponte::telas::Tela;
 use serde_json::{json, Value};
@@ -310,21 +310,20 @@ setTimeout(() => { location.href = 'https://pagina.fora.invalid/x?t=SEGREDO'; },
 setTimeout(() => { tudo('playback.live-video.net'); por('iframe', { src: 'https://kick.com/proibido' }); }, 2000);
 setTimeout(() => { r.fim = true; }, 6000);
 </script></body></html>"#;
-/// O começo das páginas com recompensa: cada clique num botão vira um pedido com o nome dele, que o vigia anota. Os três de
-/// fora estão sempre à vista e nunca podem ser clicados.
+/// O começo das páginas com recompensa: cada clique num botão vira um pedido com o nome dele, que o vigia anota. Nenhum botão
+/// pode ser clicado pelo app, grátis ou pago, dentro ou fora do lugar certo.
 const CONTA_CLIQUES: &str = "<style>button { min-width: 20px; min-height: 20px }</style><video></video><script>\
   addEventListener('click', e => { const b = e.target.closest('button'); if (b) fetch('/clicou?' + b.id, { cache: 'no-store' }); }, true);</script>\
   <button id=\"solto\" aria-label=\"Claim Bonus\"></button><button id=\"assinar\">Subscribe</button><button id=\"generico\">Claim Reward</button>";
-/// O saldo da Twitch, botões errados no lugar do baú e o baú certo. `ao_pegar` roda nele quando é clicado.
-fn pagina_com_bau(ao_pegar: &str) -> String {
-  format!("{CONTA_CLIQUES}<div data-test-selector=\"community-points-summary\"><button id=\"saldo\" aria-label=\"Saldo de pontos\">1.234</button>\
-    <button id=\"gasta\" aria-label=\"Resgatar recompensa\"></button><button id=\"alemao\" aria-label=\"Bonus abholen\"></button>\
-    <button id=\"bau\" aria-label=\"Resgatar bônus\"></button></div><script>document.getElementById('bau').onclick = e => {{ const b = e.currentTarget; {ao_pegar} }};</script>")
-}
-const PAGINA_COM_DAILY: &str = "<button id=\"abre\">Daily Reward</button><div id=\"aqui\"></div><script>\
-  document.getElementById('abre').onclick = () => { document.getElementById('aqui').innerHTML = '<div role=\"dialog\"><h2>Daily Reward</h2><button id=\"fecha\">X</button>\
-    <button id=\"compra\">Buy Kicks</button><div>Only $4.99 <button id=\"pago\">Claim Reward</button></div><div><button id=\"premio\">Claim Reward</button></div></div>';\
-    document.getElementById('premio').onclick = () => { document.getElementById('aqui').textContent = ''; }; };</script>";
+/// O saldo da Twitch e o baú grátis.
+const PAGINA_COM_BAU: &str = "<div data-test-selector=\"community-points-summary\"><button id=\"saldo\" aria-label=\"Saldo de pontos\">1.234</button>\
+  <button id=\"bau\" aria-label=\"Resgatar bônus\"></button></div>";
+/// Os casos da revisão de 27/12: o botão pago tem o mesmo nome do grátis e vem antes dele.
+const PAGINA_COM_BAU_PAGO: &str = "<div data-test-selector=\"community-points-summary\"><button id=\"saldo\">1.234</button>Costs 500 Bits\
+  <button id=\"pago\" aria-label=\"Claim Bonus\"></button>Free<button id=\"bau\" aria-label=\"Claim Bonus\"></button></div>";
+const PAGINA_COM_DAILY: &str = "<div data-testid=\"channel-points\">Pague 500 pontos<button id=\"bau\" aria-label=\"Resgatar bônus\"></button></div>\
+  <button id=\"abre\">Daily Reward</button><div role=\"dialog\"><h2>Daily Reward</h2><button id=\"fecha\">X</button>\
+  Buy for $4.99<button id=\"pago\">Claim Reward</button>Free<button id=\"premio\">Claim Reward</button></div>";
 
 /// Quem tenta sair, na segunda vez, para o servidor que só a Kick pode usar.
 const SO_O_FILTRO: [&str; 7] = ["imagem", "busca", "farol", "roteiro", "dedicado", "compartilhado", "no-quadro"];
@@ -340,9 +339,8 @@ fn pagina_da_live(endereco: &str) -> Option<navegador::Sintetica> {
   match pagina {
     CANAL => Some((200, "Content-Type: text/html; charset=utf-8".into(), PAGINA_DA_LIVE.into())),
     "https://www.twitch.tv/canalcomerro" => Some((404, "Content-Type: text/html; charset=utf-8".into(), "<!doctype html>não existe".into())),
-    "https://www.twitch.tv/canalcombau" => html(&pagina_com_bau("setTimeout(() => b.remove(), 500);")),
-    "https://www.twitch.tv/canalteimoso" => html(&pagina_com_bau("")),
-    "https://www.twitch.tv/canalquetrava" => html(&pagina_com_bau("for (;;);")),
+    "https://www.twitch.tv/canalcombau" => html(&format!("{CONTA_CLIQUES}{PAGINA_COM_BAU}")),
+    "https://www.twitch.tv/canalpago" => html(&format!("{CONTA_CLIQUES}{PAGINA_COM_BAU_PAGO}")),
     "https://kick.com/canalcomdaily" => html(&format!("{CONTA_CLIQUES}{PAGINA_COM_DAILY}")),
     "https://www.twitch.tv/clicou" | "https://kick.com/clicou" => js(""),
     "https://www.twitch.tv/compartilhado.js" => js(&busca("compartilhado")),
@@ -1026,7 +1024,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     });
     passo("live com erro do site não conta como aberta".into(), r);
 
-    // As recompensas, com botões errados à vista em todas as páginas. O relógio das lives anda de 5 em 5 s.
+    // O saldo, com botões à vista em todas as páginas. O relógio das lives anda de 5 em 5 s.
     let a_live = || pedir_estado_das_lives(principal)["lives"][0].clone();
     let combau = abrir_com_premio(ctx, auto, principal, NA_TWITCH, "canalcombau");
     let r = combau.clone().and_then(|_| {
@@ -1041,41 +1039,42 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       exigir(ok && auto.vigia.cliques().is_empty(), format!("{} {:?}", a_live(), auto.vigia.cliques()))
     });
     passo("o saldo ligado mostra o número da página e não clica em nada".into(), r);
-    let r = combau.and_then(|_| {
-      ligar_recompensas(principal, false, &["autoBau"])?;
-      let clicou = esperar(|| !auto.vigia.cliques().is_empty());
-      let cedo = a_live()["ultimoResgate"].clone();
-      let ok = esperar(|| a_live()["ultimoResgate"].is_string());
-      let (l, cliques) = (a_live(), auto.vigia.cliques());
-      exigir(clicou && cedo.is_null() && ok && l["erro"] == "" && cliques == ["bau"], format!("logo depois do clique={cedo} {l} {cliques:?}"))
+    let r = combau.and_then(|wv| {
+      // A thread das janelas fica ocupada: quando a opção desliga, o script já saiu do app e ainda não chegou à página.
+      let ((dono, licenca), (soltar, ocupada), (tx, rx)) = (Licenca::nova(), mpsc::channel::<()>(), mpsc::channel());
+      ctx.app.run_on_main_thread(move || ocupada.recv_timeout(Duration::from_secs(5)).unwrap_or_default()).map_err(|e| e.to_string())?;
+      navegador::script_da_live(&wv, "document.getElementById('saldo').click(); 1".into(), move || licenca.vale(), Box::new(move |r| tx.send(r.is_some()).unwrap_or_default()));
+      drop(dono);
+      drop(soltar);
+      let rodou = rx.recv_timeout(Duration::from_secs(10)).map_err(|e| e.to_string())?;
+      std::thread::sleep(Duration::from_secs(1));
+      exigir(!rodou && auto.vigia.cliques().is_empty(), format!("rodou={rodou} {:?}", auto.vigia.cliques()))
     });
-    passo("só o baú certo é clicado, uma vez, e o resgate aparece depois de o botão sair".into(), r);
-    let r = abrir_com_premio(ctx, auto, principal, NA_TWITCH, "canalteimoso").and_then(|_| {
-      ligar_recompensas(principal, false, &["autoBau"])?;
-      let avisou = esperar_ate(40, || a_live()["erro"] == "Baú: falha temporária.");
-      let (l, cliques) = (a_live(), auto.vigia.cliques());
-      exigir(avisou && l["ultimoResgate"].is_null() && l["bauPronto"] == false && cliques == ["bau"], format!("{l} {cliques:?}"))
+    passo("desligar a opção cancela o script que ainda não chegou à página".into(), r);
+    let r = [(NA_TWITCH, "canalpago"), (("kick", "slug"), "canalcomdaily")].into_iter().try_fold(String::new(), |antes, (onde, canal)| {
+      abrir_com_premio(ctx, auto, principal, onde, canal)?;
+      ligar_recompensas(principal, false, &["mostrarPontos"])?;
+      for quais in [&["autoBau"][..], &["dailyKick"], &["autoBau", "mostrarPontos", "dailyKick"]] {
+        let r = ligar_recompensas(principal, false, quais)?;
+        exigir(r["erro"] == NAO_DISPONIVEL, format!("{canal} {quais:?} {r}"))?;
+      }
+      std::thread::sleep(Duration::from_secs(12)); // Mais de duas voltas do relógio das lives.
+      let (e, cliques) = (pedir_estado_das_lives(principal), auto.vigia.cliques());
+      let l = &e["lives"][0];
+      let desligados = e["autoBau"] == false && e["dailyKick"] == false && e["mostrarPontos"] == true;
+      exigir(desligados && l["status"] == "pausado" && l["ultimoResgate"].is_null() && l["bauPronto"] == false && cliques.is_empty(), format!("{antes}{canal} {e} {cliques:?}; "))
     });
-    passo("baú que continua lá depois do clique conta como falha, e não como resgate".into(), r);
-    let r = abrir_com_premio(ctx, auto, principal, ("kick", "slug"), "canalcomdaily").and_then(|_| {
-      ligar_recompensas(principal, false, &["dailyKick"])?;
-      let ok = esperar_ate(40, || a_live()["ultimoResgate"].is_string());
-      let (l, cliques) = (a_live(), auto.vigia.cliques());
-      exigir(ok && l["erro"] == "" && cliques == ["abre", "premio"], format!("{l} {cliques:?}"))
-    });
-    passo("o Daily da Kick abre o painel e pega só o prêmio grátis".into(), r);
-    let r = abrir_com_premio(ctx, auto, principal, NA_TWITCH, "canalquetrava").and_then(|_| {
-      ligar_recompensas(principal, false, &["autoBau"])?;
-      let (mut resgate, mut estado) = (false, Value::Null);
-      let fechou = esperar_ate(90, || {
-        estado = pedir_estado_das_lives(principal);
-        resgate |= estado["lives"][0]["ultimoResgate"].is_string();
-        estado["error"].as_str().is_some_and(|e| e.contains("Sem resposta. Tente abrir de novo.")) && ctx.lives().is_empty()
-      });
+    passo("o baú e o Daily não ligam, e nenhum botão é clicado, nem o grátis nem o pago".into(), r);
+    let r = abrir_com_premio(ctx, auto, principal, NA_TWITCH, "canalcombau").and_then(|wv| {
+      let antes = janela_da_live(ctx).map(|l| l.0);
+      avaliar_em(&wv, "setTimeout(() => { for (;;); }, 300); 1")?; // Depois de responder.
+      let voltou = esperar_ate(90, || janela_da_live(ctx).is_some_and(|l| Some(l.0) > antes && l.3));
       let registro = registro_das_lives(principal).join(" / ");
-      exigir(fechou && !resgate && registro.contains("Tentando de novo"), format!("fechou={fechou} resgate={resgate} {estado} {registro}"))
+      pedir_lives(principal, "lives-app-close", json!({ "platform": "twitch", "channel": "canalcombau" }))?;
+      let fechou = esperar(|| ctx.lives().is_empty());
+      exigir(voltou && fechou && registro.contains("Tentando de novo"), format!("voltou={voltou} fechou={fechou} {registro}"))
     });
-    passo("a página que trava no clique fecha a live, tenta uma vez mais e não vira resgate".into(), r);
+    passo("a página que trava fecha a live, que abre de novo uma vez".into(), r);
 
     let r = abrir_entrada(ctx, principal, "twitch").and_then(|(ficha, wv, quadro)| {
       let mut endereco = Value::Null;
@@ -1296,7 +1295,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       };
       let (sem, nenhum) = (rodar(false)?, auto.vigia.cliques());
       let (com, um) = (rodar(true)?, esperar(|| auto.vigia.cliques() == ["saldo"]));
-      ligar_recompensas(principal, false, &["autoBau", "mostrarPontos"])?;
+      ligar_recompensas(principal, false, &["mostrarPontos"])?;
       ctx.nucleo().comando(Tela::Principal, "password-now", None)?;
       completo()?;
       let antes = auto.vigia.cliques();
@@ -1304,10 +1303,10 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       let (depois, aberta) = (auto.vigia.cliques(), !ctx.lives().is_empty());
       destravar()?;
       let e = pedir_estado_das_lives(principal);
-      let certo = !sem && nenhum.is_empty() && com && um && antes == depois && !aberta && e["enabled"] == false && e["autoBau"] == false && e["mostrarPontos"] == false;
+      let certo = !sem && nenhum.is_empty() && com && um && antes == depois && !aberta && e["enabled"] == false && e["mostrarPontos"] == false;
       exigir(certo, format!("sem licença={sem} {nenhum:?} com={com} {um} antes={antes:?} depois={depois:?} aberta={aberta} {e}"))
     });
-    passo("travado, nenhuma recompensa lê nem clica, e destravar não religa nenhuma".into(), r);
+    passo("travado, nada lê o saldo nem clica, e destravar não religa nada".into(), r);
     let gravado = std::fs::read_to_string(&arquivo_da_senha).unwrap_or_default();
     let r = avaliar(principal, "poke.command('password-remove', { current: 'SEGREDO-da-porta' }).then(() => poke.command('log-read'))").and_then(|registro| {
       let registro = registro.as_str().unwrap_or_default().to_string();

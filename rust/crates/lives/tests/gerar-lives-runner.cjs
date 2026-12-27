@@ -1,6 +1,16 @@
 // Gera fixtures/lives_runner.json: roteiros de src/lives-runner.js (com política, memória e recompensas
 // originais) num ambiente simulado. Cada passo faz uma coisa, espera as promessas e guarda os efeitos.
 'use strict';
+// A única diferença de propósito: no Daily do app em Rust só pegar o prêmio zera as falhas, e um painel aberto sem o botão
+// conta como uma (ver `finish` em lives_recompensas.rs). O src/ não muda; a troca vale só nesta geração.
+const recompensas = require('../../../../src/lives-recompensas');
+const original = recompensas.finish;
+recompensas.finish = (acao, trava, resultado, agora) => {
+  const fim = original(acao, trava, resultado, agora);
+  if (acao !== 'dailyKick' || resultado === 'clicked') return fim;
+  if (resultado === 'missing' && trava.follow) return { ...fim, failures: trava.failures + 1 };
+  return { ...fim, failures: Math.max(fim.failures, trava.failures) };
+};
 const { createLivesRunner } = require('../../../../src/lives-runner');
 const { sorteio, assentar, copia, gravar } = require('./gerar-comum.cjs');
 

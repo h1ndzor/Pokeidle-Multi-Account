@@ -120,7 +120,7 @@ Os números servem para comparar por alto. Diferença pequena não quer dizer na
 
 ### 7b. Lives no app (experimental, nova)
 
-Fica em **Ajustes > Farming > Lives no app (experimental)**. A ideia: assistir às lives oficiais do PokeIdle **sem abrir o navegador**, em janelas escondidas e sem som. Use uma conta da Twitch/Kick de teste primeiro. As três recompensas (saldo, baú e Daily da Kick) vêm **desligadas**; com elas desligadas, nada lê o saldo nem clica na página.
+Fica em **Ajustes > Farming > Lives no app (experimental)**. A ideia: assistir às lives oficiais do PokeIdle **sem abrir o navegador**, em janelas escondidas e sem som. Use uma conta da Twitch/Kick de teste primeiro. O saldo vem **desligado**. O baú e o Daily da Kick estão **indisponíveis**: nada clica na página.
 
 1. Marque **Entendo o risco** e ligue **Lives no app**. Escolha quantas lives por plataforma (Twitch 0–2, Kick 0–4) e o **160p**, se quiser.
 2. **Entrar na Twitch** (ou na Kick) abre uma janela de entrada. O login fica num perfil separado das contas do jogo. Se o site passar por outras páginas de login dele, a janela continua aberta. Se ela fechar sozinha no meio do login, me diga em que ponto. Feche-a quando quiser; abra e feche umas duas vezes.
@@ -130,16 +130,12 @@ Fica em **Ajustes > Farming > Lives no app (experimental)**. A ideia: assistir �
 6. **Sair da Twitch e da Kick** pede confirmação, fecha as janelas e apaga os logins das Lives (as contas do jogo não são tocadas). Se aparecer que não foi possível limpar, os logins podem continuar lá: tente de novo.
 7. Em **Ajustes > Registro de erros**, confira se nenhum cookie, token ou login apareceu no registro.
 
-**Recompensas (novas, só com a conta de teste).** Automatizar cliques pode violar os termos da Twitch e da Kick. O teste foi feito só com páginas falsas: nos sites de verdade pode não achar o botão, e **não há garantia de que os pontos contem**. Com a live em "tocando", ligue uma por vez em **Recompensas**:
+**Recompensas (só com a conta de teste).** Só o saldo funciona, e ele apenas lê:
 
-1. **Mostrar o Saldo de pontos** só lê. Em até meio minuto aparece um número na linha da live, ou **—** se não achou. Compare com o site.
-2. **Resgatar o Baú** procura o botão de bônus a cada 30 segundos e clica nele, como você faria. Deixe **Ocultar o chat** desligado: ele esconde o botão.
-3. **Resgatar o Daily Kick** olha a cada 10 minutos, só na primeira live da Kick. Ele abre o painel do prêmio diário e clica em pegar; depois de pegar, espera 20 horas (essa espera é esquecida ao fechar o programa).
-4. **"Último resgate"** só aparece quando o botão some depois do clique. Isso não prova o crédito: confira o saldo no site e me conte os dois.
-5. "Recompensa não encontrada" costuma ser normal: não há prêmio naquela hora. Depois de 3 falhas, aquela recompensa para sozinha. Para tentar de novo, desligue e ligue a opção.
-6. Trave com a senha: as lives fecham. Ao destravar, tudo volta **desligado**, e você liga de novo se quiser.
-
-O programa foi feito para recusar botão que fale em comprar, assinar, presentear ou preço. **Se ele clicar em qualquer coisa que não seja o baú ou o Daily, desligue a opção e me avise na hora.** Ele não troca pontos por nada.
+1. Com a live em "tocando", ligue **Mostrar o Saldo de pontos**. Em até meio minuto aparece um número na linha da live, ou **—** se não achou. Compare com o site e me conte. O teste foi feito só com páginas falsas.
+2. Depois de 3 falhas seguidas, o saldo para sozinho. Para tentar de novo, desligue e ligue a opção.
+3. Trave com a senha: as lives fecham. Ao destravar, tudo volta **desligado**, e você liga de novo se quiser.
+4. **Resgatar o Baú** e **Resgatar o Daily Kick** aparecem apagados. Um botão que gasta pontos pode ter o mesmo nome do grátis, e o clique nunca foi testado nos sites de verdade. Até dar para garantir a escolha, o programa não clica em nada. Pegue o baú e o Daily à mão, no site.
 
 O **Monitorar a memória** recarrega sozinho uma live pesada (mais de 500 MB no processo dela) e avisa se o uso de RAM do PC passar de 85%. O **Ocultar o chat** e o **Poupar dados** são tentativas: se um dos dois não fizer efeito num site, me diga em qual.
 
@@ -163,7 +159,7 @@ Isto **não é defeito**. O lugar aparece apagado ou com o aviso "Ainda não dis
 - Avisos do Rotom Sniper, da Kick, do Passe e da Torre automática. Eles aparecem apagados em Alertas, ou só chegam junto com essas partes.
 - Extensões, como o Rotom Sniper e a /hunt.
 - Acesso pelo celular, backup e atualização automática. Com o programa fechado, nenhum aviso sai.
-- Nas lives no app (experimental), trocar os pontos do canal por bônus do jogo. A parte do Twitch farming e a ponte da Kick do app atual também não existem aqui.
+- Nas lives no app (experimental), pegar o baú e o Daily da Kick, e trocar os pontos do canal por bônus do jogo. A parte do Twitch farming e a ponte da Kick do app atual também não existem aqui.
 - As partes que faltam da etapa 4: a opção **Liberar memória recarregando a conta** (os perfis e as prévias não a mencionam), o backup de preferências, abrir o jogo no navegador por conta e o modo estrito de sites configurável. O que esta versão já tem está no roteiro acima.
 - **Copiar o relatório de problema** (Ajustes > Registro de erros): se o Windows recusar a cópia no último passo, a mensagem de erro aparece e a área de transferência pode ficar vazia; o texto que estava lá antes não é guardado nem devolvido.
 - **Agenda** (Ajustes > Contas): os horários podem ser salvos, mas só ficam guardados. Nenhuma conta liga ou desliga por eles ainda.

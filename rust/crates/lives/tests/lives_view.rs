@@ -12,7 +12,6 @@ fn script(s: Script) -> Value {
         Script::Recompensa(ScriptRecompensa::Saldo { .. }) => json!(["recompensa", "mostrarPontos", null]),
         Script::Recompensa(ScriptRecompensa::Bau { .. }) => json!(["recompensa", "autoBau", null]),
         Script::Recompensa(ScriptRecompensa::Daily { follow }) => json!(["recompensa", "dailyKick", follow]),
-        Script::Conferencia(_) => unreachable!("o app atual não confere o clique"),
     }
 }
 

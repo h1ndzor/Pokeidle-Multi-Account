@@ -133,10 +133,12 @@ pub fn finish(acao: Acao, trava: &Trava, resultado: Option<&Value>, agora: f64) 
     } else {
         clicou || follow || texto == Some("idle")
     };
-    let failures = if faltou {
-        trava.failures
-    } else if valido {
+    // Só do app em Rust: no Daily, abrir o painel ou achar o botão ainda cinza não apaga as falhas, e um painel aberto sem o
+    // botão conta como uma. No app atual, abrir o painel zera a conta, e abrir e falhar se repetem sem fim.
+    let failures = if clicou || (valido && !diaria) {
         0
+    } else if valido || (faltou && !(diaria && trava.follow)) {
+        trava.failures
     } else {
         trava.failures + 1
     };

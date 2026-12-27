@@ -19,8 +19,11 @@ Reaproveitado, sem copiar: `regras` (`lives_policy`, `twitch_farm_rules`, `jsval
 
 ## Scripts da página: continuam em JavaScript
 
-O Rust só diz **qual** script rodar, e nenhum teste daqui os executa. Quem integra guarda o texto: os de `lives_view` e das recompensas estão em
-`ponte/src/live.rs` e `ponte/src/recompensas.js`, com teste de que são iguais aos do app atual.
+O Rust só diz **qual** script rodar, e nenhum teste daqui os executa. Quem integra guarda o texto: os de `lives_view` e do saldo estão em
+`ponte/src/live.rs` e `ponte/src/recompensas.js`, com teste de que são iguais aos do app atual. Os que clicam (`Bau` e `Daily`) não existem no app em Rust.
+
+Diferença de propósito em `lives_recompensas::finish`: no Daily, só pegar o prêmio zera as falhas, e um painel aberto sem o botão conta como uma.
+`gerar-lives-runner.cjs` aplica a mesma regra ao gerar os roteiros.
 
 | Rust | Script no JS original |
 |---|---|
@@ -30,7 +33,6 @@ O Rust só diz **qual** script rodar, e nenhum teste daqui os executa. Quem inte
 | `ScriptRecompensa::Saldo { kick }` | `parsePoints` da Twitch, ou `screenPoints` + `parsePoints` de `kick-userscript.js` |
 | `ScriptRecompensa::Bau { kick }` | `chest`, com `safeButton` e `clickable` |
 | `ScriptRecompensa::Daily { follow }` | `daily`, com `safeButton`, `clickable` e `dailyPick` de `kick-userscript.js` |
-| `lives_view::Script::Conferencia` | não existe: só no Rust, olha sem clicar se o botão saiu depois do clique |
 | `kick_bridge::Decisao::Script` | o userscript inteiro (`kick-userscript.js`) |
 
 Os de `lives_view` rodam no mundo isolado e **começam por** `if (location.href !== <Janela::url()>) throw Error();`.

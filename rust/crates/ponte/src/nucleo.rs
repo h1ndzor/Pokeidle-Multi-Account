@@ -121,9 +121,8 @@ pub enum Efeito {
     OpcoesLive { janela: Janela, config: Value },
     /// Ler o estado do player na página da live e chamar lives_leu com a resposta (None: não respondeu).
     LerLive { janela: Janela, pedido: u64 },
-    /// Ler o saldo, ou procurar o baú ou o Daily e clicar, e chamar lives_premiou com a resposta. Passado `ate` (ms desde
-    /// 1970), a página não lê nem clica mais.
-    PremiarLive { janela: Janela, acao: Acao, follow: bool, pedido: u64, ate: f64 },
+    /// Ler o saldo, sem clicar, e chamar lives_premiou com a resposta. Passado `ate` (ms desde 1970), a página não lê mais.
+    SaldoLive { janela: Janela, pedido: u64, ate: f64 },
     /// Recarregar a página da live, a pedido do vigia de memória. A janela segue aberta.
     RecarregarLive(Janela),
     /// Perguntar na janela do Windows se sai da Twitch e da Kick; a resposta volta em confirmou_saida_lives.
@@ -275,7 +274,7 @@ pub struct Nucleo {
     pub(crate) mostrar_depois: bool,
     /// O Windows recusou soltar o impedimento de suspensão: quando pedir de novo.
     energia_presa: Option<f64>,
-    /// As janelas escondidas das lives oficiais (etapa 6) e as recompensas delas, desligadas de fábrica.
+    /// As janelas escondidas das lives oficiais (etapa 6). O saldo delas vem desligado; nada aqui clica na página.
     pub(crate) lives: LivesRunner,
     /// Janelas de live que o app confirmou prontas (página aberta e qualidade aplicada).
     lives_prontas: Vec<Janela>,
@@ -1694,6 +1693,10 @@ impl Nucleo {
                     self.pedir(Efeito::PerguntarSaidaLives { espera });
                     return Ok(Value::Null);
                 }
+                // Sem a página real não há como garantir que o botão achado é o grátis, e um engano gasta pontos.
+                if valor.is_some_and(|v| [Acao::AutoBau, Acao::DailyKick].iter().any(|a| v[a.nome()] == true)) {
+                    return invalido(NAO_DISPONIVEL);
+                }
                 self.com_runner(|runner, amb| {
                     let _ = runner.command(&nome, valor, amb);
                 });
@@ -1932,11 +1935,11 @@ impl Nucleo {
 // ---- Lives no app (etapa 6) ----
 
 /// O mesmo prazo do script na janela: depois dele a página já foi dada como travada.
-const PRAZO_DA_RECOMPENSA_MS: f64 = lives::lives_view::PRAZO_SCRIPT_MS as f64;
+const PRAZO_DO_SALDO_MS: f64 = lives::lives_view::PRAZO_SCRIPT_MS as f64;
 
 /// O núcleo fazendo o papel da janela do app atual para o [`LivesRunner`]: as janelas saem como
 /// [`Efeito`], as respostas voltam pelos métodos `lives_*` do núcleo, e a memória vem da medição
-/// que o app já faz do navegador. Quando tentar cada recompensa, e quando parar, é decisão do runner.
+/// que o app já faz do navegador. Quando ler o saldo, e quando parar, é decisão do runner.
 struct HospedeiroLives<'a> {
     mundo: &'a mut dyn Mundo,
     registro: &'a mut Registro<Disco>,
@@ -2040,13 +2043,14 @@ impl Ambiente for HospedeiroLives<'_> {
         Ok(())
     }
 
-    /// Travado, nada lê nem clica: aqui já não há live aberta, e esta é a segunda barreira.
-    fn recompensa(&mut self, janela: Janela, acao: Acao, follow: bool, pedido: u64) -> Result<(), Lancou> {
-        if self.travado {
+    /// Só o saldo: o baú e o Daily são recusados já no pedido da tela, e esta é a segunda barreira. A outra é a senha: travado,
+    /// aqui já não há live aberta.
+    fn recompensa(&mut self, janela: Janela, acao: Acao, _follow: bool, pedido: u64) -> Result<(), Lancou> {
+        if self.travado || acao != Acao::MostrarPontos {
             return Err(Lancou);
         }
-        let ate = self.mundo.agora() + PRAZO_DA_RECOMPENSA_MS;
-        self.efeitos.push(Efeito::PremiarLive { janela, acao, follow, pedido, ate });
+        let ate = self.mundo.agora() + PRAZO_DO_SALDO_MS;
+        self.efeitos.push(Efeito::SaldoLive { janela, pedido, ate });
         Ok(())
     }
 
@@ -2134,7 +2138,7 @@ impl Nucleo {
         self.com_runner(|runner, amb| runner.leitura_chegou(pedido, v.as_ref(), amb));
     }
 
-    /// Resposta de uma recompensa; None é a página que não respondeu, ou o clique que não deu para confirmar.
+    /// Resposta da leitura do saldo; None é a página que não respondeu.
     pub fn lives_premiou(&mut self, pedido: u64, resposta: Option<Value>) {
         self.com_runner(|runner, amb| runner.recompensa_chegou(pedido, resposta.as_ref(), amb));
     }
