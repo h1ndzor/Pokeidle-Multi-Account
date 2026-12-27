@@ -495,6 +495,7 @@ impl Contexto {
           l.aberta.opcoes(&config, agora)
         }),
         Efeito::LerLive { janela, pedido } => self.na_live(janela, |l, agora| l.aberta.ler(pedido, agora)),
+        Efeito::PremiarLive { janela, acao, follow, pedido, ate } => self.na_live(janela, |l, agora| l.aberta.premiar(pedido, acao, follow, ate, agora)),
         Efeito::RecarregarLive(janela) => self.na_live(janela, |l, agora| l.aberta.recarregar(agora)),
         Efeito::PerguntarSaidaLives { espera } => self.perguntar_saida_lives(espera),
         Efeito::LimparLives => self.limpar_lives(),
@@ -608,6 +609,10 @@ impl Contexto {
           self.nucleo().lives_leu(pedido, resposta);
           Ok(())
         }
+        Passo::Premiou { pedido, resposta } => {
+          self.nucleo().lives_premiou(pedido, resposta);
+          Ok(())
+        }
         Passo::Pronta => {
           self.nucleo().lives_pronta(ficha);
           Ok(())
@@ -617,10 +622,12 @@ impl Contexto {
           Ok(())
         }
         outro => {
+          let geracao = self.trava.geracao();
           let travado = self.nucleo().bloqueado();
           let lives = self.lives();
           let Some(l) = lives.get(&ficha) else { return };
           match outro {
+            Passo::Executar { .. } if travado => Ok(()), // A janela já vai fechar.
             Passo::Mostrar if travado => Err("o app foi bloqueado antes".into()),
             Passo::Mostrar => l.janela.show().map_err(|e| e.to_string()),
             Passo::Titulo(t) => {
@@ -631,7 +638,8 @@ impl Contexto {
             Passo::Recarregar => l.vista.webview.reload().map_err(|e| e.to_string()),
             Passo::Executar { op, script } => {
               let fila = self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone();
-              navegador::script_da_live(&l.vista.webview, script, Box::new(move |r| drop(fila.send(Pedido::LiveRespondeu(ficha, op, r)))));
+              let trava = self.trava.clone();
+              navegador::script_da_live(&l.vista.webview, script, move || trava.vale(geracao), Box::new(move |r| drop(fila.send(Pedido::LiveRespondeu(ficha, op, r)))));
               Ok(())
             }
             _ => Ok(()),

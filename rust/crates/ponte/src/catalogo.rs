@@ -3,7 +3,7 @@
 
 pub const NAO_DISPONIVEL: &str = "Ainda não disponível nesta versão em Rust.";
 
-/// Já atendidos. Nenhum clica, gasta, troca de caça ou mexe na Torre.
+/// Já atendidos. Nenhum gasta, troca de caça ou mexe na Torre. Só as recompensas das lives clicam, e fora do jogo.
 pub const FUNCIONAM: [&str; 81] = [
     "state", "open-section", "close-panels", "address", "account-menu", "command-overlay", "rail-indicators", "toggle-header", "back-grid",
     "grid", "view-mode", "focus", "focus-switch", "report-focus", "rail-collapse", "focus-collapse", "light-mode", "light-pin", "light-focus",
@@ -17,8 +17,8 @@ pub const FUNCIONAM: [&str; 81] = [
     // Etapa 4: opções do Windows, perfis de desempenho, agenda, novidades da versão e relatório de problema.
     "profile-apply", "profile-undo", "schedule-save", "release-notes-dismiss", "problem-report-copy",
     "password-save", "password-remove", "password-now", "password-unlock",
-    // Etapa 6, primeira fatia: as janelas escondidas e mudas das lives oficiais. Nada clica na página:
-    // baú, saldo e Daily continuam indisponíveis, e a tela diz isso.
+    // Etapa 6: as janelas escondidas e mudas das lives oficiais. Saldo, baú e Daily da Kick vêm desligados, dependem do
+    // aceite do risco e só agem nessas janelas. Trocar pontos por bônus do jogo não existe.
     "lives-app-config", "lives-app-login", "lives-app-logout", "lives-app-open", "lives-app-close", "lives-app-reload",
 ];
 

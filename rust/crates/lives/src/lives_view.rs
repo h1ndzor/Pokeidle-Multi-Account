@@ -23,6 +23,8 @@ pub enum Script {
     /// `playerStatus()`.
     Estado,
     Recompensa(ScriptRecompensa),
+    /// Só do app em Rust: olhar, sem clicar, se o clique desta recompensa valeu.
+    Conferencia(ScriptRecompensa),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -376,12 +378,21 @@ impl Janela {
 
     /// `reward(action, follow)`: devolve a `op` cuja [`Comando::Resposta`] traz o resultado.
     pub fn recompensa(&mut self, acao: &str, follow: bool, carregando: bool) -> Result<(u64, Vec<Comando>), &'static str> {
+        self.pedir_recompensa(acao, follow, carregando, Script::Recompensa)
+    }
+
+    /// Só do app em Rust: depois de um clique, a página diz se o botão saiu. As mesmas exigências de [`Janela::recompensa`].
+    pub fn conferir_recompensa(&mut self, acao: &str, carregando: bool) -> Result<(u64, Vec<Comando>), &'static str> {
+        self.pedir_recompensa(acao, false, carregando, Script::Conferencia)
+    }
+
+    fn pedir_recompensa(&mut self, acao: &str, follow: bool, carregando: bool, qual: fn(ScriptRecompensa) -> Script) -> Result<(u64, Vec<Comando>), &'static str> {
         if self.login || !self.is_ready() || carregando {
             return Err(INDISPONIVEL);
         }
         let script = reward_script(self.alvo["platform"].as_str().unwrap_or(""), acao, follow)?;
         let mut saida = Vec::new();
-        let op = self.executar(Tipo::Pedido, Script::Recompensa(script), &mut saida)?;
+        let op = self.executar(Tipo::Pedido, qual(script), &mut saida)?;
         Ok((op, saida))
     }
 

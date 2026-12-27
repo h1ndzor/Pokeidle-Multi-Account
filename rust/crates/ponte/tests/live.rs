@@ -1,5 +1,6 @@
 //! A janela de uma live, com o navegador e o Windows falsos: login que redireciona, HTTP de erro, script sem resposta,
 //! chat, prazos, fechamento confirmado e "Sair". Os achados da revisão de 27/12 têm um teste cada.
+use lives::lives_recompensas::Acao;
 use lives::lives_runner::Fechamento;
 use ponte::live::{sair, Aberta, Carga, Passo, Quadro, Quadros, Saindo};
 use serde_json::{json, Value};
@@ -192,6 +193,152 @@ fn scripts_iguais_aos_do_app_atual() {
         let funcao = texto.split_once("throw Error(); (").unwrap().1.strip_suffix(fim).unwrap();
         assert!(js.contains(&format!("\n{funcao}\n")), "{funcao}");
     }
+}
+
+// ---- recompensas ----
+
+fn texto(v: &str) -> String {
+    json!({ "result": { "type": "string", "value": v } }).to_string()
+}
+fn pronta_na_kick() -> Aberta {
+    let (mut a, _) = Aberta::nova(&json!({ "platform": "kick", "channel": "canal" }), false, Some(&json!({})), 0.0).unwrap();
+    let (op, _) = script(&a.terminou(OK, "https://kick.com/canal", 0.0), "qualityPreference");
+    assert_eq!(a.respondeu(op, Some(NAO), 0.0), [Passo::Pronta]);
+    a
+}
+fn premiou(pedido: u64, resposta: Value) -> Passo {
+    Passo::Premiou { pedido, resposta: (!resposta.is_null()).then_some(resposta) }
+}
+/// Manda pegar o baú e responde que clicou.
+fn clicou(a: &mut Aberta, pedido: u64, agora: f64) {
+    let (op, _) = script(&a.premiar(pedido, Acao::AutoBau, false, 0.0, agora), "('bau', ");
+    assert_eq!(a.respondeu(op, Some(&texto("clicked")), agora), [], "um clique ainda não é um resgate");
+}
+
+/// Cada recompensa roda um script só, com a guarda do endereço e da hora na frente.
+#[test]
+fn o_script_de_cada_recompensa() {
+    let casos = [(true, Acao::MostrarPontos, false, "('saldo', true, false, 7)"), (false, Acao::MostrarPontos, false, "('saldo', false, false, 7)"),
+        (true, Acao::AutoBau, false, "('bau', true, false, 7)"), (false, Acao::AutoBau, false, "('bau', false, false, 7)"),
+        (true, Acao::DailyKick, false, "('daily', true, false, 7)"), (true, Acao::DailyKick, true, "('daily', true, true, 7)")];
+    for (kick, acao, follow, fim) in casos {
+        let mut a = if kick { pronta_na_kick() } else { pronta(json!({})) };
+        let (_, s) = script(&a.premiar(7, acao, follow, 1_766_600_010_000.0, 0.0), "safeButton");
+        let url = if kick { "https://kick.com/canal" } else { CANAL };
+        assert!(s.starts_with(&format!("if (location.href !== \"{url}\") throw Error(); if (Date.now() > 1766600010000) throw Error(); (")), "{}", &s[..200]);
+        assert!(s.ends_with(fim), "{fim}");
+    }
+    // Daily só existe na Kick; abrindo, fechada ou na entrada, ninguém recebe script.
+    assert_eq!(pronta(json!({})).premiar(1, Acao::DailyKick, false, 0.0, 0.0), [premiou(1, Value::Null)]);
+    assert_eq!(live(json!({})).premiar(1, Acao::AutoBau, false, 0.0, 0.0), [premiou(1, Value::Null)]);
+    assert_eq!(entrada("kick").premiar(1, Acao::AutoBau, false, 0.0, 0.0), [premiou(1, Value::Null)]);
+    let mut a = pronta(json!({}));
+    a.comecou(); // Recarregando.
+    assert_eq!(a.premiar(1, Acao::AutoBau, false, 0.0, 0.0), [premiou(1, Value::Null)]);
+    a.fechou(0.0);
+    assert_eq!(a.premiar(1, Acao::AutoBau, false, 0.0, 0.0), [premiou(1, Value::Null)]);
+}
+
+#[test]
+fn respostas_que_nao_sao_clique_seguem_direto() {
+    let mut a = pronta_na_kick();
+    for (acao, r, quer) in [(Acao::MostrarPontos, r#"{"result":{"type":"number","value":42}}"#.to_string(), json!(42)), (Acao::AutoBau, texto("missing"), json!("missing")),
+        (Acao::AutoBau, texto("idle"), json!("idle")), (Acao::DailyKick, texto("tracker"), json!("tracker"))] {
+        let (op, _) = script(&a.premiar(3, acao, false, 0.0, 0.0), "safeButton");
+        assert_eq!(a.respondeu(op, Some(&r), 0.0), [premiou(3, quer)]);
+        assert_eq!(a.respondeu(op, Some(&texto("clicked")), 0.0), [], "repetida");
+    }
+    // "Sem saldo" (nulo) é diferente de "o script não respondeu", que é falha. A live continua aberta nos dois.
+    let (op, _) = script(&a.premiar(4, Acao::MostrarPontos, false, 0.0, 0.0), "saldo");
+    assert_eq!(a.respondeu(op, Some(r#"{"result":{"type":"object","subtype":"null","value":null}}"#), 0.0), [Passo::Premiou { pedido: 4, resposta: Some(Value::Null) }]);
+    for r in [None, Some(ERRO), Some(""), Some(r#"{"result":{"type":"undefined"}}"#)] {
+        let (op, _) = script(&a.premiar(5, Acao::AutoBau, false, 0.0, 0.0), "safeButton");
+        assert_eq!(a.respondeu(op, r, 0.0), [premiou(5, Value::Null)]);
+    }
+    assert!(a.pronta());
+    assert_eq!(a.venceu(1e9), []);
+}
+
+/// O clique só vira resgate quando a página confirma que o botão saiu: olha em 3 s e, se preciso, mais uma vez.
+#[test]
+fn clique_so_vale_depois_de_conferido() {
+    let mut a = pronta(json!({}));
+    clicou(&mut a, 9, 1_000.0);
+    assert_eq!(a.venceu(3_999.0), []);
+    let (op, s) = script(&a.venceu(4_000.0), "safeButton");
+    assert!(s.ends_with("('conferir bau', false, false, 9)") && !s.contains("Date.now() >"));
+    assert_eq!(a.venceu(4_001.0), [], "uma olhada por vez");
+    assert_eq!(a.respondeu(op, Some(&texto("ficou")), 4_100.0), []);
+    assert_eq!(a.venceu(11_099.0), []);
+    let (op, _) = script(&a.venceu(11_100.0), "'conferir bau'");
+    assert_eq!(a.respondeu(op, Some(&texto("confirmado")), 11_200.0), [premiou(9, json!("clicked"))]);
+
+    // Não confirmou nas duas: não há resgate, e conta como falha. Uma resposta estranha também não confirma.
+    for r in [Some(texto("ficou")), Some(texto("sem prova")), Some(texto("clicked")), Some(SIM.into()), Some(ERRO.into()), None] {
+        let mut a = pronta(json!({}));
+        clicou(&mut a, 9, 0.0);
+        let (op, _) = script(&a.venceu(3_000.0), "'conferir bau'");
+        assert_eq!(a.respondeu(op, r.as_deref(), 3_000.0), []);
+        let (op, _) = script(&a.venceu(10_000.0), "'conferir bau'");
+        assert_eq!(a.respondeu(op, r.as_deref(), 10_000.0), [premiou(9, Value::Null)], "{r:?}");
+        assert_eq!(a.venceu(1e9), []);
+        assert!(a.pronta());
+    }
+}
+
+/// A página trava com o script dela em andamento: a janela fecha em 10 s, e ninguém fala em resgate.
+#[test]
+fn pagina_travada_no_clique_ou_na_conferencia_fecha_sem_resgate() {
+    let mut a = pronta(json!({}));
+    let (op, _) = script(&a.premiar(9, Acao::AutoBau, false, 0.0, 0.0), "safeButton");
+    assert_eq!(a.venceu(9_999.0), []);
+    assert_eq!(a.venceu(10_000.0), [Passo::Destruir, fechou(true, true, true), premiou(9, Value::Null)]);
+    assert_eq!(a.respondeu(op, Some(&texto("clicked")), 10_001.0), [], "destravou tarde");
+    let mut a = pronta(json!({}));
+    clicou(&mut a, 9, 0.0);
+    script(&a.venceu(3_000.0), "'conferir bau'");
+    assert_eq!(a.venceu(13_000.0), [Passo::Destruir, fechou(true, true, true), premiou(9, Value::Null)]);
+}
+
+/// Entre o clique e a conferência a página recarregou, fechou ou a pessoa desligou a opção: sem resgate.
+#[test]
+fn o_que_muda_no_meio_nao_confirma_o_clique() {
+    let mut a = pronta(json!({}));
+    clicou(&mut a, 9, 0.0);
+    a.comecou();
+    assert_eq!(a.venceu(3_000.0), [premiou(9, Value::Null)]);
+    let mut a = pronta(json!({}));
+    clicou(&mut a, 9, 0.0);
+    assert_eq!(a.fechou(0.0), [fechou(false, true, false)]);
+    assert_eq!(a.venceu(3_000.0), [premiou(9, Value::Null)]);
+    let mut a = pronta(json!({}));
+    clicou(&mut a, 9, 0.0);
+    a.opcoes(&json!({ "hideChat": false, "autoBau": false }), 0.0);
+    assert_eq!(a.venceu(1e9), []);
+    // Desligada com o script no meio, a resposta não derruba a live nem anuncia nada.
+    let (op, _) = script(&a.premiar(10, Acao::AutoBau, false, 0.0, 0.0), "safeButton");
+    a.opcoes(&json!({ "hideChat": false, "autoBau": false }), 0.0);
+    assert_eq!(a.respondeu(op, Some(&texto("clicked")), 0.0), []);
+    assert!(a.pronta());
+}
+
+/// As funções que leem e clicam são as do app atual, letra por letra, e o que é só daqui não alcança rede nem segredo.
+#[test]
+fn recompensas_iguais_as_do_app_atual() {
+    let ler = |t: &str| t.replace('\r', "");
+    let daqui = ler(include_str!("../src/recompensas.js"));
+    let (rec, tw, kick) = (ler(include_str!("../../../../src/lives-recompensas.js")), ler(include_str!("../../../../src/twitch-farm.js")), ler(include_str!("../../../../src/kick-userscript.js")));
+    for (origem, nomes) in [(&rec, &["safeButton", "chest", "daily"][..]), (&tw, &["clickable", "parsePoints"]), (&kick, &["dailyPick", "parsePoints", "screenPoints"])] {
+        for nome in nomes {
+            let inicio = origem.find(&format!("\nfunction {nome}(")).unwrap();
+            let funcao = &origem[inicio..inicio + origem[inicio..].find("\n}\n").unwrap() + 3];
+            assert!(daqui.contains(funcao), "{nome}");
+        }
+    }
+    for fora in ["fetch", "WebSocket", "XMLHttpRequest", "cookie", "Storage", "dispatchEvent", "innerHTML", "eval", "postMessage", "window.open", "import"] {
+        assert!(!daqui.contains(fora), "{fora}");
+    }
+    assert_eq!(daqui.matches(".click()").count(), 3, "baú, prêmio diário e o botão que abre o painel dele");
 }
 
 /// Um Windows que pode recusar destruir, ou reaproveitar o número de uma janela.

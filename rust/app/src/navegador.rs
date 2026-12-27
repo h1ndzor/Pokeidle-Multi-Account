@@ -655,8 +655,9 @@ fn chamar(core: &ICoreWebView2, metodo: &str, dados: serde_json::Value, depois: 
 
 /// Roda na página da live, num mundo separado do dela, como o `executeJavaScriptInIsolatedWorld` do app atual: a página não
 /// troca as funções que o script usa. O próprio texto confere o endereço (ver `ponte::live`). Não espera: a resposta chega por
-/// `pronto`; se a página sumir no meio, ela pode nunca chegar, e quem cuida disso é o prazo de `ponte::live`.
-pub fn script_da_live(wv: &Webview, script: String, pronto: RespostaDeScript) {
+/// `pronto`; se a página sumir no meio, ela pode nunca chegar, e quem cuida disso é o prazo de `ponte::live`. `vale` é
+/// perguntado no último instante: se o app travou enquanto o mundo era criado, o script não roda.
+pub fn script_da_live(wv: &Webview, script: String, vale: impl Fn() -> bool + Send + 'static, pronto: RespostaDeScript) {
   let _ = wv.with_webview(move |pw| {
     let Ok(core) = nucleo(&pw) else { return pronto(None) };
     let ler = |r: Option<String>| r.and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).unwrap_or_default();
@@ -667,7 +668,7 @@ pub fn script_da_live(wv: &Webview, script: String, pronto: RespostaDeScript) {
       chamar(&c, "Page.createIsolatedWorld", serde_json::json!({ "frameId": quadro, "worldName": "pokeidle-lives" }), move |r| {
         let mundo = ler(r)["executionContextId"].take();
         // Sem o número do mundo, o script rodaria no da página.
-        if !mundo.is_number() {
+        if !mundo.is_number() || !vale() {
           return pronto(None);
         }
         chamar(&c2, "Runtime.evaluate", serde_json::json!({ "expression": script, "contextId": mundo, "returnByValue": true, "silent": true }), pronto);

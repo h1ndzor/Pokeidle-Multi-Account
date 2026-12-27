@@ -19,7 +19,8 @@ Reaproveitado, sem copiar: `regras` (`lives_policy`, `twitch_farm_rules`, `jsval
 
 ## Scripts da página: continuam em JavaScript
 
-O Rust só diz **qual** script rodar. O texto deles não foi portado nem copiado, e nenhum teste daqui os executa.
+O Rust só diz **qual** script rodar, e nenhum teste daqui os executa. Quem integra guarda o texto: os de `lives_view` e das recompensas estão em
+`ponte/src/live.rs` e `ponte/src/recompensas.js`, com teste de que são iguais aos do app atual.
 
 | Rust | Script no JS original |
 |---|---|
@@ -29,6 +30,7 @@ O Rust só diz **qual** script rodar. O texto deles não foi portado nem copiado
 | `ScriptRecompensa::Saldo { kick }` | `parsePoints` da Twitch, ou `screenPoints` + `parsePoints` de `kick-userscript.js` |
 | `ScriptRecompensa::Bau { kick }` | `chest`, com `safeButton` e `clickable` |
 | `ScriptRecompensa::Daily { follow }` | `daily`, com `safeButton`, `clickable` e `dailyPick` de `kick-userscript.js` |
+| `lives_view::Script::Conferencia` | não existe: só no Rust, olha sem clicar se o botão saiu depois do clique |
 | `kick_bridge::Decisao::Script` | o userscript inteiro (`kick-userscript.js`) |
 
 Os de `lives_view` rodam no mundo isolado e **começam por** `if (location.href !== <Janela::url()>) throw Error();`.

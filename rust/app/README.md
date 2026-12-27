@@ -36,7 +36,7 @@ o Windows não mostra as notificações. Com "Iniciar com o Windows" ligado no a
 
 **Modo econômico:** os argumentos do WebView2 são fixados na abertura; a opção é gravada na hora e passa a valer ao reabrir o programa.
 
-**Lives no app (experimental):** as lives oficiais da Twitch e da Kick abrem em janelas escondidas e sem som, num navegador só delas (pasta `navegador-lives`). Quem decide é `ponte/src/live.rs`, em cima do modelo de `crates/lives`; `src/app.rs` só executa. A janela nasce vazia e o endereço só abre depois de o WebView2 confirmar as travas e o silêncio; página, quadros e pedidos seguem as listas de `regras::lives_policy`. Nada clica na página nesta versão. O bloqueio fecha todas, e sair da Twitch e da Kick só confirma com as janelas fechadas e o perfil apagado. As diferenças e o que não tem prova estão em `../montagem-plano.md`.
+**Lives no app (experimental):** as lives oficiais da Twitch e da Kick abrem em janelas escondidas e sem som, num navegador só delas (pasta `navegador-lives`). Quem decide é `ponte/src/live.rs`, em cima do modelo de `crates/lives`; `src/app.rs` só executa. A janela nasce vazia e o endereço só abre depois de o WebView2 confirmar as travas e o silêncio; página, quadros e pedidos seguem as listas de `regras::lives_policy`. Saldo, baú e Daily da Kick vêm desligados; o script deles é `ponte/src/recompensas.js`, com as funções do app atual e a conferência do clique. O bloqueio fecha todas, e sair da Twitch e da Kick só confirma com as janelas fechadas e o perfil apagado. As diferenças e o que não tem prova estão em `../montagem-plano.md`.
 
 Site bloqueado e conta sem proteção aparecem no título da janela e numa mensagem (`ponte/src/avisos.rs`). O `.status` da
 barra só tem 1 pixel: serve ao leitor de tela, não prova que alguém viu.
@@ -48,4 +48,5 @@ cd rust && cargo test -p ponte
 cargo clippy --target x86_64-pc-windows-msvc -- -D warnings            # em rust/app; precisa de um llvm-rc no PATH
 PWSH=<pwsh> node --test app/ci/conferir.test.cjs
 TELAS_FERRAMENTAS=<pasta com navegador.js> node --test app/ci/telas.test.cjs   # telas reais num Chromium
+TELAS_FERRAMENTAS=<pasta com navegador.js> node --test app/ci/recompensas.test.cjs   # saldo, baú e Daily em páginas falsas
 ```

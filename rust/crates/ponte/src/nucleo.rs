@@ -121,6 +121,9 @@ pub enum Efeito {
     OpcoesLive { janela: Janela, config: Value },
     /// Ler o estado do player na página da live e chamar lives_leu com a resposta (None: não respondeu).
     LerLive { janela: Janela, pedido: u64 },
+    /// Ler o saldo, ou procurar o baú ou o Daily e clicar, e chamar lives_premiou com a resposta. Passado `ate` (ms desde
+    /// 1970), a página não lê nem clica mais.
+    PremiarLive { janela: Janela, acao: Acao, follow: bool, pedido: u64, ate: f64 },
     /// Recarregar a página da live, a pedido do vigia de memória. A janela segue aberta.
     RecarregarLive(Janela),
     /// Perguntar na janela do Windows se sai da Twitch e da Kick; a resposta volta em confirmou_saida_lives.
@@ -272,7 +275,7 @@ pub struct Nucleo {
     pub(crate) mostrar_depois: bool,
     /// O Windows recusou soltar o impedimento de suspensão: quando pedir de novo.
     energia_presa: Option<f64>,
-    /// As janelas escondidas das lives oficiais (etapa 6). Nesta versão nada aqui clica na página.
+    /// As janelas escondidas das lives oficiais (etapa 6) e as recompensas delas, desligadas de fábrica.
     pub(crate) lives: LivesRunner,
     /// Janelas de live que o app confirmou prontas (página aberta e qualidade aplicada).
     lives_prontas: Vec<Janela>,
@@ -1691,18 +1694,8 @@ impl Nucleo {
                     self.pedir(Efeito::PerguntarSaidaLives { espera });
                     return Ok(Value::Null);
                 }
-                // Nesta fatia nada clica na página: baú, saldo e Daily continuam desligados, e a tela diz isso.
-                let valor = valor.map(|v| {
-                    let mut v = v.clone();
-                    if v.is_object() {
-                        for k in ["autoBau", "mostrarPontos", "dailyKick"] {
-                            v[k] = Value::Bool(false);
-                        }
-                    }
-                    v
-                });
                 self.com_runner(|runner, amb| {
-                    let _ = runner.command(&nome, valor.as_ref(), amb);
+                    let _ = runner.command(&nome, valor, amb);
                 });
             }
             _ => return invalido(INVALIDO),
@@ -1936,11 +1929,14 @@ impl Nucleo {
     }
 }
 
-// ---- Lives no app (etapa 6, primeira fatia) ----
+// ---- Lives no app (etapa 6) ----
+
+/// O mesmo prazo do script na janela: depois dele a página já foi dada como travada.
+const PRAZO_DA_RECOMPENSA_MS: f64 = lives::lives_view::PRAZO_SCRIPT_MS as f64;
 
 /// O núcleo fazendo o papel da janela do app atual para o [`LivesRunner`]: as janelas saem como
 /// [`Efeito`], as respostas voltam pelos métodos `lives_*` do núcleo, e a memória vem da medição
-/// que o app já faz do navegador. Nesta fatia nada roda na página além da leitura do player.
+/// que o app já faz do navegador. Quando tentar cada recompensa, e quando parar, é decisão do runner.
 struct HospedeiroLives<'a> {
     mundo: &'a mut dyn Mundo,
     registro: &'a mut Registro<Disco>,
@@ -2044,10 +2040,14 @@ impl Ambiente for HospedeiroLives<'_> {
         Ok(())
     }
 
-    /// Nesta fatia nada clica na página: os três avisos de recompensa ficam desligados na tela,
-    /// e o núcleo também não deixa o flag passar. Se um dia chegar aqui, é um erro, não um clique.
-    fn recompensa(&mut self, _janela: Janela, _acao: Acao, _follow: bool, _pedido: u64) -> Result<(), Lancou> {
-        Err(Lancou)
+    /// Travado, nada lê nem clica: aqui já não há live aberta, e esta é a segunda barreira.
+    fn recompensa(&mut self, janela: Janela, acao: Acao, follow: bool, pedido: u64) -> Result<(), Lancou> {
+        if self.travado {
+            return Err(Lancou);
+        }
+        let ate = self.mundo.agora() + PRAZO_DA_RECOMPENSA_MS;
+        self.efeitos.push(Efeito::PremiarLive { janela, acao, follow, pedido, ate });
+        Ok(())
     }
 
     fn ligar_relogio(&mut self) {
@@ -2132,6 +2132,11 @@ impl Nucleo {
     pub fn lives_leu(&mut self, pedido: u64, resposta: Option<String>) {
         let v = resposta.map(Value::String);
         self.com_runner(|runner, amb| runner.leitura_chegou(pedido, v.as_ref(), amb));
+    }
+
+    /// Resposta de uma recompensa; None é a página que não respondeu, ou o clique que não deu para confirmar.
+    pub fn lives_premiou(&mut self, pedido: u64, resposta: Option<Value>) {
+        self.com_runner(|runner, amb| runner.recompensa_chegou(pedido, resposta.as_ref(), amb));
     }
 
     /// A janela de uma live fechou sozinha (ou não abriu): o runner decide o aviso e a reabertura.

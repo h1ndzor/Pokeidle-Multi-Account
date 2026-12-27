@@ -1,6 +1,7 @@
 //! Uma janela de live aberta, do lado de quem a executa. Quem decide é o modelo de `src/lives-view.js` já portado
 //! ([`lives::lives_view::Janela`]); aqui ele recebe os fatos do navegador e devolve [`Passo`]s para o Windows.
 //! Sem janela, sem rede e sem relógio próprio: `rust/app` conta o que aconteceu e que horas são.
+use lives::lives_recompensas::{Acao, ScriptRecompensa};
 use lives::lives_runner::Fechamento;
 use lives::lives_view::{Comando, Janela, Leitura, Script};
 use serde_json::Value;
@@ -31,6 +32,11 @@ const QUALIDADE: &str = r#"function qualityPreference(enabled) {
   return changed;
 }"#;
 
+/// Saldo, baú e Daily. As funções que leem e clicam são as do app atual (há um teste que compara).
+const RECOMPENSAS: &str = include_str!("recompensas.js");
+/// Depois do clique, quanto esperar para olhar se o botão saiu: a primeira vez e, se ele ainda está lá, a segunda.
+const CONFERIR_MS: [f64; 2] = [3_000.0, 7_000.0];
+
 /// Como acabou a navegação atual da página principal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Carga {
@@ -54,9 +60,37 @@ pub enum Passo {
     Pronta,
     /// Fim de uma leitura do player; None: a página não respondeu.
     Leu { pedido: u64, resposta: Option<String> },
+    /// Fim de uma recompensa, com a resposta que o núcleo espera. Um clique só vira "clicked" depois de conferido; None: a
+    /// página não respondeu, ou não dá para saber se o clique valeu.
+    Premiou { pedido: u64, resposta: Option<Value> },
     Destruir,
     /// Depois disto nada mais acontece com esta janela.
     Fechou(Fechamento),
+}
+
+/// Uma recompensa em andamento, pelo número do pedido do núcleo.
+struct Premio {
+    pedido: u64,
+    acao: Acao,
+    etapa: Etapa,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Etapa {
+    /// `ate`: a hora (ms desde 1970) em que o script, se só então começar a rodar, desiste sem ler nem clicar.
+    Pedida { op: u64, ate: f64 },
+    /// Clicou. Olhar em `quando` se o botão saiu; `vez` conta as olhadas já feitas.
+    Esperando { quando: f64, vez: usize },
+    Conferindo { op: u64, vez: usize },
+}
+
+impl Premio {
+    fn op(&self) -> Option<u64> {
+        match self.etapa {
+            Etapa::Pedida { op, .. } | Etapa::Conferindo { op, .. } => Some(op),
+            Etapa::Esperando { .. } => None,
+        }
+    }
 }
 
 pub struct Aberta {
@@ -71,6 +105,7 @@ pub struct Aberta {
     estilos: Vec<u64>,
     /// Leituras do player: a operação e o número do pedido do núcleo.
     leituras: Vec<(u64, u64)>,
+    premios: Vec<Premio>,
     avisou_pronta: bool,
 }
 
@@ -78,7 +113,7 @@ impl Aberta {
     /// O destino é conferido aqui: canal ou plataforma que não valem não viram janela.
     pub fn nova(alvo: &Value, quality160: bool, opcoes: Option<&Value>, agora: f64) -> Result<(Aberta, Vec<Passo>), String> {
         let (janela, comandos) = Janela::abrir(alvo, quality160, opcoes)?;
-        let mut a = Aberta { janela, carga: None, carregando: false, prazos: Vec::new(), estilos: Vec::new(), leituras: Vec::new(), avisou_pronta: false };
+        let mut a = Aberta { janela, carga: None, carregando: false, prazos: Vec::new(), estilos: Vec::new(), leituras: Vec::new(), premios: Vec::new(), avisou_pronta: false };
         let passos = a.traduzir(comandos, agora);
         Ok((a, passos))
     }
@@ -108,8 +143,11 @@ impl Aberta {
                     let script = match script {
                         Script::Qualidade { ligada } => format!("({QUALIDADE})({ligada})"),
                         Script::Estado => format!("({ESTADO_DO_PLAYER})()"),
-                        // Nesta versão nada clica na página: sem script, a operação vence e a janela fecha.
-                        Script::Recompensa(_) => continue,
+                        Script::Recompensa(s) | Script::Conferencia(s) => {
+                            // Sem pedido conhecido não há o que rodar: a operação vence e a janela fecha.
+                            let Some(p) = self.premios.iter().find(|p| p.op() == Some(op)) else { continue };
+                            script_da_recompensa(s, p)
+                        }
                     };
                     Passo::Executar { op, script: self.guardado(&script) }
                 }
@@ -133,6 +171,11 @@ impl Aberta {
                 Comando::Destruir => Passo::Destruir,
                 Comando::Fechou(f) => Passo::Fechou(f),
                 Comando::Resposta { op, valor } => {
+                    if let Some(i) = self.premios.iter().position(|p| p.op() == Some(op)) {
+                        let Some(premiou) = self.premio_respondeu(i, valor.ok().flatten(), agora) else { continue };
+                        passos.push(premiou);
+                        continue;
+                    }
                     let Some(i) = self.leituras.iter().position(|l| l.0 == op) else { continue };
                     let resposta = valor.ok().flatten().and_then(|v| v.as_str().map(String::from));
                     Passo::Leu { pedido: self.leituras.remove(i).1, resposta }
@@ -140,6 +183,36 @@ impl Aberta {
             });
         }
         passos
+    }
+
+    /// A resposta da página a uma recompensa. None: falta conferir o clique.
+    fn premio_respondeu(&mut self, i: usize, valor: Option<Value>, agora: f64) -> Option<Passo> {
+        let aberta = self.janela.is_ready();
+        let p = &mut self.premios[i];
+        let texto = valor.as_ref().and_then(Value::as_str);
+        let (vez, resposta) = match p.etapa {
+            _ if !aberta => (CONFERIR_MS.len(), None), // Fechou com o pedido no meio.
+            Etapa::Pedida { .. } if p.acao != Acao::MostrarPontos && texto == Some("clicked") => (0, None),
+            Etapa::Conferindo { vez, .. } if texto != Some("confirmado") => (vez, None),
+            Etapa::Conferindo { .. } => (CONFERIR_MS.len(), Some(Value::from("clicked"))),
+            _ => (CONFERIR_MS.len(), valor),
+        };
+        if let Some(ms) = CONFERIR_MS.get(vez) {
+            p.etapa = Etapa::Esperando { quando: agora + ms, vez: vez + 1 };
+            return None;
+        }
+        Some(Passo::Premiou { pedido: self.premios.remove(i).pedido, resposta })
+    }
+
+    /// Ler o saldo, ou procurar o botão da recompensa e clicar nele. `ate`: ver [`Etapa::Pedida`].
+    pub fn premiar(&mut self, pedido: u64, acao: Acao, follow: bool, ate: f64, agora: f64) -> Vec<Passo> {
+        match self.janela.recompensa(acao.nome(), follow, self.carregando) {
+            Ok((op, c)) => {
+                self.premios.push(Premio { pedido, acao, etapa: Etapa::Pedida { op, ate } });
+                self.traduzir(c, agora)
+            }
+            Err(_) => vec![Passo::Premiou { pedido, resposta: None }],
+        }
     }
 
     /// Uma navegação da página principal começou, com a licença das travas.
@@ -192,10 +265,15 @@ impl Aberta {
                 self.janela.estilo_respondeu(op, if valor == Ok(Some(Value::Bool(true))) { Ok(op) } else { Err(()) })
             }
             // Qualidade sem um sim ou não claro não é resposta.
-            None if !self.leituras.iter().any(|l| l.0 == op) && !matches!(valor, Ok(Some(Value::Bool(_)))) => self.janela.respondeu(op, Err(())),
+            None if !self.e_pedido(op) && !matches!(valor, Ok(Some(Value::Bool(_)))) => self.janela.respondeu(op, Err(())),
             None => self.janela.respondeu(op, valor),
         };
         self.prosseguir(c, agora)
+    }
+
+    /// Leitura ou recompensa: a resposta não é a da qualidade.
+    fn e_pedido(&self, op: u64) -> bool {
+        self.leituras.iter().any(|l| l.0 == op) || self.premios.iter().any(|p| p.op() == Some(op))
     }
 
     /// Traduz e avisa se a live ficou pronta agora.
@@ -207,15 +285,35 @@ impl Aberta {
         passos
     }
 
-    /// Prazos vencidos: a página não respondeu, e a janela fecha.
+    /// Prazos vencidos: a página não respondeu, e a janela fecha. É também a hora de conferir os cliques.
     pub fn venceu(&mut self, agora: f64) -> Vec<Passo> {
         let vencidas: Vec<u64> = self.prazos.iter().filter(|(_, t)| agora >= *t).map(|(op, _)| *op).collect();
         self.prazos.retain(|(op, _)| !vencidas.contains(op));
         let c = vencidas.into_iter().flat_map(|op| self.janela.venceu(op)).collect();
-        self.traduzir(c, agora)
+        let mut passos = self.traduzir(c, agora);
+        for i in (0..self.premios.len()).rev() {
+            let Premio { pedido, acao, etapa: Etapa::Esperando { quando, vez } } = self.premios[i] else { continue };
+            if agora < quando {
+                continue;
+            }
+            match self.janela.conferir_recompensa(acao.nome(), self.carregando) {
+                Ok((op, c)) => {
+                    self.premios[i].etapa = Etapa::Conferindo { op, vez };
+                    passos.extend(self.traduzir(c, agora));
+                }
+                // A página está abrindo de novo ou já fechou: não dá mais para saber.
+                Err(_) => {
+                    self.premios.remove(i);
+                    passos.push(Passo::Premiou { pedido, resposta: None });
+                }
+            }
+        }
+        passos
     }
 
     pub fn opcoes(&mut self, config: &Value, agora: f64) -> Vec<Passo> {
+        // Desligada no meio: nem conferir o clique ela confere mais. O núcleo já cancelou o pedido.
+        self.premios.retain(|p| config[p.acao.nome()] == true);
         let c = self.janela.set_options(config);
         self.traduzir(c, agora)
     }
@@ -253,6 +351,19 @@ impl Aberta {
         let c = self.janela.fechou();
         self.traduzir(c, agora)
     }
+}
+
+fn script_da_recompensa(s: ScriptRecompensa, p: &Premio) -> String {
+    let (nome, kick, follow) = match s {
+        ScriptRecompensa::Saldo { kick } => ("saldo", kick, false),
+        ScriptRecompensa::Bau { kick } => ("bau", kick, false),
+        ScriptRecompensa::Daily { follow } => ("daily", true, follow),
+    };
+    let (antes, modo) = match p.etapa {
+        Etapa::Pedida { ate, .. } => (format!("if (Date.now() > {ate}) throw Error(); "), nome.to_string()),
+        _ => (String::new(), format!("conferir {nome}")),
+    };
+    format!("{antes}({})('{modo}', {kick}, {follow}, {})", RECOMPENSAS.trim_end(), p.pedido)
 }
 
 /// O valor do `Runtime.evaluate`. Script que deu erro, ou resposta que não se lê, é falha, e nunca "não mudou nada".

@@ -34,11 +34,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetLastInputInfo
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{FileSaveDialog, IFileSaveDialog, ShellExecuteW, FOS_FORCEFILESYSTEM, SIGDN_FILESYSPATH};
 use windows::Win32::UI::WindowsAndMessaging::{
-  CallNextHookEx, DestroyWindow, FindWindowExW, FindWindowW, GetAncestor, GetPropW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, MessageBoxW, PostMessageW, SetPropW, SetWindowsHookExW, ShowWindow, WindowFromPoint,
+  CallNextHookEx, DestroyWindow, FindWindowExW, GetAncestor, GetPropW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, MessageBoxW, PostMessageW, SetPropW, SetWindowsHookExW, ShowWindow, WindowFromPoint,
   GA_PARENT, HCBT_DESTROYWND, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, SW_HIDE, SW_SHOWNA, SW_SHOWNORMAL, WH_CBT, WM_CLOSE, WM_COMMAND,
 };
 
-const TITULO: &str = "PokeIdle Multi em Rust";
+pub const TITULO: &str = "PokeIdle Multi em Rust";
 
 /// Janela dona do aviso, em forma que pode mudar de thread.
 #[derive(Clone, Copy)]
@@ -539,13 +539,26 @@ pub fn abrir_no_explorador(pasta: &Path) {
   let _ = std::process::Command::new("explorer.exe").arg(pasta).spawn();
 }
 
+/// Uma mensagem ou janela de salvar visível com este título, aberta por ESTE processo (ou pelo que for dito). Outro programa,
+/// inclusive outra cópia deste, pode ter uma igual, e ela não é nossa.
+fn caixa_de(processo: u32, titulo: &str) -> Option<HWND> {
+  let (titulo, mut anterior) = (HSTRING::from(titulo), None);
+  // "#32770" é a classe das caixas de mensagem e das janelas de salvar. SAFETY: só consulta; a que sumiu no meio encerra a busca.
+  while let Ok(caixa) = unsafe { FindWindowExW(None, anterior, w!("#32770"), &titulo) } {
+    let mut dono = 0;
+    unsafe { GetWindowThreadProcessId(caixa, Some(&mut dono)) };
+    if dono == processo && unsafe { IsWindowVisible(caixa) }.as_bool() {
+      return Some(caixa);
+    }
+    anterior = Some(caixa);
+  }
+  None
+}
+
 /// Só para a conferência automática: se há uma mensagem do programa VISÍVEL na tela, lê o texto dela e a fecha.
 pub fn ler_e_fechar_mensagem() -> Option<String> {
-  // "#32770" é a classe das caixas de mensagem do Windows; o texto fica num controle "Static" dentro dela.
-  let caixa = unsafe { FindWindowW(w!("#32770"), &HSTRING::from(TITULO)) }.ok()?;
-  if !unsafe { IsWindowVisible(caixa) }.as_bool() {
-    return None;
-  }
+  let caixa = caixa_de(std::process::id(), TITULO)?;
+  // O texto fica num controle "Static" dentro da caixa.
   let (mut texto, mut anterior) = (String::new(), None);
   while let Ok(parte) = unsafe { FindWindowExW(Some(caixa), anterior, w!("Static"), None) } {
     let mut letras = [0u16; 4096];
@@ -644,15 +657,20 @@ pub fn escondido(quadro: isize) -> bool {
   unsafe { !IsWindowVisible(h).as_bool() && !IsWindowEnabled(h).as_bool() }
 }
 
-/// Só para a conferência automática: há uma janela de mensagem ou de salvar visível com este título?
+/// Só para a conferência automática: há uma janela de mensagem ou de salvar deste programa visível com este título?
 pub fn dialogo_visivel(titulo: &str) -> bool {
-  unsafe { FindWindowW(w!("#32770"), &HSTRING::from(titulo)).is_ok_and(|h| IsWindowVisible(h).as_bool()) }
+  caixa_de(std::process::id(), titulo).is_some()
 }
 
-/// Só para a conferência automática: se há uma janela do Windows com este título na tela, fecha-a como quem desiste.
+/// Só para a conferência automática: outro programa está mostrando uma mensagem com o título das deste?
+pub fn mensagem_de_outro(processo: u32) -> bool {
+  caixa_de(processo, TITULO).is_some()
+}
+
+/// Só para a conferência automática: se há uma janela do Windows deste programa com este título, fecha-a como quem desiste.
 pub fn fechar_dialogo(titulo: &str) -> bool {
-  let Ok(caixa) = (unsafe { FindWindowW(w!("#32770"), &HSTRING::from(titulo)) }) else { return false };
-  unsafe { IsWindowVisible(caixa).as_bool() && PostMessageW(Some(caixa), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok() }
+  // SAFETY: só põe um aviso na fila da janela; se ela sumiu no meio, a chamada falha.
+  caixa_de(std::process::id(), titulo).is_some_and(|caixa| unsafe { PostMessageW(Some(caixa), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok())
 }
 
 /// Qual destes quadros está por cima neste ponto da tela? É quem receberia o clique.
