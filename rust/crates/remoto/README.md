@@ -10,7 +10,7 @@ Porta das partes puras de:
 | `validOp` de `src/mobile-actions.js` | `mobile_actions.rs` | a fila de ações |
 | `src/mobile-snapshot.js` | `mobile_snapshot.rs` | `silences` de `quiet-hours.js` (entra pelo trait `Silencio`) |
 
-Apoio: `js.rs` (comportamentos do JS), `jsjson.rs` (leitor igual ao `JSON.parse`), `jsurl.rs` (o pedaço do `new URL` usado aqui).
+Apoio: `js.rs` (comportamentos do JS), `jsjson` (leitor igual ao `JSON.parse`; vive no `registro` desde 25/12 e é reexportado aqui), `jsurl.rs` (o pedaço do `new URL` usado aqui).
 
 ## Regra de segurança
 

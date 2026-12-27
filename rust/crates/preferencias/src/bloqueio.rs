@@ -108,6 +108,9 @@ impl<C: Cofre> Bloqueio<C> {
                 lido.ok()
                     .and_then(|b| String::from_utf8(b).ok())
                     .and_then(|t| Js::parse(&t).ok())
+                    // Muito fundo não entra no ciclo do cofre, pelos mesmos
+                    // motivos do LIMITE_NIVEIS no lib.rs.
+                    .filter(|registro| registro.profundidade() <= crate::LIMITE_NIVEIS)
                     .filter(registro_valido)
                     .unwrap_or_else(|| Js::Obj(Vec::new())),
             ),

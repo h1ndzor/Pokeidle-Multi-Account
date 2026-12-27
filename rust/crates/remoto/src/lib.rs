@@ -4,7 +4,9 @@
 //! A cripto de produção é [`cripto::CriptoReal`] (RustCrypto); o único acesso ao sistema é o sorteio.
 pub mod cripto;
 pub mod js;
-pub mod jsjson;
+// O leitor igual ao `JSON.parse` vive no registro (o `Js::parse` usa o mesmo);
+// reexportado aqui para o caminho `remoto::jsjson` seguir válido.
+pub use registro::jsjson;
 pub mod jsurl;
 pub mod mobile_actions;
 pub mod mobile_auth;

@@ -302,9 +302,6 @@ pub fn allowed_resource(platform: &str, url: &Value) -> bool {
         return true;
     }
     if let Some(base) = host.strip_suffix(".playback.live-video.net") {
-        if base.is_empty() {
-            return true;
-        }
         return base
             .split('.')
             .all(|rotulo| !rotulo.is_empty() && rotulo.bytes().all(|b| {

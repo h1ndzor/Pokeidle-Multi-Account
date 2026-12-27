@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+serde = { workspace = true }
 # `float_roundtrip` lê decimais como o `JSON.parse` do Node (3.00000000000000023
 # vira 3.0000000000000004, não 3.0); sem dependência nova.
 serde_json = { workspace = true, features = ["float_roundtrip"] }

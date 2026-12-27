@@ -232,3 +232,45 @@ fn utf8_invalido_recusado() {
     assert_eq!(mundo.0.borrow().arquivos["/dados/preferences.json"], lixo);
     assert!(!mundo.0.borrow().arquivos.contains_key("/x/saida.json"));
 }
+
+/// Preferências locais muito fundas (arquivo real anômalo, não é o backup que é
+/// fundo): aplicar um backup válido recusa com erro controlado, não derruba o
+/// processo, não grava nada e não altera nenhum arquivo — com e sem
+/// `mobileAccess` no arquivo local (caminhos que clonam as preferências atuais).
+/// Pré-revisão/revisão do diferencial: antes, clone e gravação indentada
+/// recursivos abortavam o processo aqui.
+#[test]
+fn local_muito_fundo_recusa_sem_derrubar() {
+    const ARQ: &str = "/dados/preferences.json";
+    let fundo = format!("{{\"x\":{}0{}}}", "[".repeat(20_000), "]".repeat(20_000));
+    for (nome, local) in [
+        ("sem mobileAccess", fundo.clone()),
+        ("com mobileAccess", format!("{{\"mobileAccess\":true,\"x\":{}0{}}}", "[".repeat(20_000), "]".repeat(20_000))),
+    ] {
+        let mundo = Falso(Rc::new(RefCell::new(Mundo { tempo: 1_796_000_000_000.0, ..Mundo::default() })));
+        mundo.0.borrow_mut().arquivos.insert(ARQ.into(), local.clone().into_bytes());
+        // Backup válido: preferências vazias passam da validação estrita.
+        mundo.0.borrow_mut().arquivos.insert(
+            "/tmp/backup.json".into(),
+            br#"{"app":"pokeidle-multi","formato":1,"preferencias":{}}"#.to_vec(),
+        );
+        let mut sessao = Sessao::new(ARQ, mundo.clone(), mundo.clone(), "1.4.0", 1000.0);
+        let antes = retrato(&mundo.0.borrow().arquivos);
+
+        let previa = sessao.preview_from("/tmp/backup.json");
+        assert!(previa.ok, "{nome}: {:?}", previa.erro);
+
+        let falha = sessao.apply(None).expect_err("{nome}: aplicar devia recusar com erro controlado");
+        assert!(falha.contains("não puderam ser lidas") && falha.contains("Nada foi alterado"), "{nome}: {falha}");
+
+        let falha_export = sessao.export_to("/tmp/exportado.json").expect_err("{nome}: exportar devia recusar");
+        assert!(falha_export.contains("não puderam ser lidas"), "{nome}: {falha_export}");
+
+        // Nenhum arquivo mudou: o original continua lá, byte a byte, e nada novo apareceu.
+        let depois = retrato(&mundo.0.borrow().arquivos);
+        assert_eq!(depois, antes, "{nome}: arquivos alterados na recusa");
+        let de_volta = String::from_utf8(mundo.0.borrow().arquivos.get(ARQ).cloned().unwrap_or_default()).unwrap();
+        assert_eq!(de_volta, local, "{nome}: preferências locais foram alteradas");
+        assert!(sessao.applied().is_none(), "{nome}: aplicado não devia ficar setado");
+    }
+}

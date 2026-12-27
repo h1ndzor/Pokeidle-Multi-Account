@@ -67,7 +67,11 @@ function fakeKick({ path = '/canal1', live = true, login = 'Yuri', paused = fals
   vm.runInNewContext(buildUserscript({ port: 38617, token: TOKEN }), context);
   return { sent, navigated, get reloads() { return reloads; }, advance: () => { time += 30; }, tick: () => intervals[0](), video, window, storage, document };
 }
-const settle = () => new Promise(r => setTimeout(r, 20));
+// Deixa terminar as promessas e os callbacks já agendados (setImmediate da ponte), sem prazo de
+// relógio: com espera fixa, uma máquina carregada vencia a espera antes da resposta chegar.
+async function settle(voltas = 30) {
+  for (let i = 0; i < voltas; i++) await new Promise(resolve => setImmediate(resolve));
+}
 
 test('script: manda canal, live, player, login e saldo para o app com a chave', async () => {
   const page = fakeKick();

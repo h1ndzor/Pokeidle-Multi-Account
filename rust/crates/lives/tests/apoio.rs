@@ -49,3 +49,14 @@ fn recusas_de_proposito() {
         assert_eq!(endereco::ler(s), None, "{s}");
     }
 }
+
+/// B1: `new URL("foo://:@/...", base)` lança `Invalid URL` (host vazio com `@` na autoridade).
+#[test]
+fn autoridade_com_arroba_e_host_vazio_recusada() {
+    for s in ["foo://:@/kick/status", "foo://@/x", "foo://user@/x", "foo://:pass@/x", "foo://:@", "foo://@?x", "foo://@#x", "FOO://:@/x"] {
+        assert_eq!(endereco::ler(s), None, "{s}");
+    }
+    for s in ["foo:///x", "foo://x", "foo:opa", "foo:/@/x", "foo://x/@y", "foo://u:p@h/x"] {
+        assert!(endereco::ler(s).is_some(), "{s}");
+    }
+}

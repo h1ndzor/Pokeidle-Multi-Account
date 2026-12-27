@@ -187,3 +187,14 @@ fn sem_sorteio_ou_sem_a_conta_nada_muda() {
     trava.cofre.falhas.clear();
     trava.unlock(Some(&senha)).unwrap();
 }
+
+/// Cofre muito fundo: mesma decisão de um arquivo ilegível — trava (seguro por
+/// padrão), sem derrubar o processo na leitura. Rev. 25/12 do diferencial.
+#[test]
+fn cofre_muito_fundo_trava_sem_derrubar() {
+    let mut falso = Falso::default();
+    let fundo = format!("{{\"x\":{}0{}}}", "[".repeat(20_000), "]".repeat(20_000));
+    falso.arquivos.insert(ARQ.into(), fundo);
+    let bloqueio = Bloqueio::abrir(ARQ, falso);
+    assert!(bloqueio.locked(), "cofre ilegível trava");
+}

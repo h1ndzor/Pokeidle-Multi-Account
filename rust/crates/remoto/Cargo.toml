@@ -5,6 +5,9 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Leitor igual ao `JSON.parse` (`jsjson`) movido para o registro na revisão do
+# diferencial de 25/12; daqui vem só reexportado, sem cópia.
+registro = { path = "../registro" }
 # `float_roundtrip` faz o serde_json ler decimais como o `JSON.parse` (sem dependência nova).
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 # Cripto real (`src/cripto.rs`), exceção à regra "só serde" aprovada pelo Yuri: RustCrypto, versão exata.

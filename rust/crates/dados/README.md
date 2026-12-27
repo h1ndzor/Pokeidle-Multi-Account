@@ -29,7 +29,9 @@ Entrada e JSON
 Estoque e monitor
 - Número impresso em notação exponencial pelo Rust pode arredondar o último dígito de outro jeito
   num empate: `1099511627776.03125` sai `.0312` no JS e `.0313` aqui (`js::numero`). Relido, é o
-  mesmo `double`; só o texto serializado deixa de ser byte a byte igual.
+  mesmo `double`; só o texto serializado deixa de ser byte a byte igual. O CSV do histórico
+  herda o mesmo empate nas taxas enormes (ex.: `135782159664257.62` no JS e `.63` aqui); com
+  valores plausíveis (tempo ligado ≥ 1 minuto) a fixture não cai no empate.
 - `localeCompare` virou `comparar_ids`, válido só para o alfabeto dos IDs (`A-Za-z0-9_.-`).
 - `sessao` é `Symbol()` no JS; aqui é um valor comparado por igualdade: **quem monta a entrada
   precisa dar um número único por conexão**.

@@ -91,22 +91,10 @@ pub fn normalize(list: &Value) -> Vec<Value> {
 }
 
 /// O instante local (dia 0=domingo, hora, minuto) está dentro de alguma faixa?
+/// Mesma avaliação do `decision` (inclusive `days` em texto); onde o JS lançaria
+/// TypeError em pref inválida, a porta devolve `false` — divergência documentada.
 pub fn inside(pref: &Value, wd: u32, h: u32, m: u32) -> bool {
-    let at = format!("{:02}:{:02}", h, m);
-    let day = wd as i32;
-    let Some(ranges) = pref.get("ranges").and_then(Value::as_array) else { return false };
-    ranges.iter().any(|r| {
-        let days = r.get("days").and_then(Value::as_array);
-        let start = r.get("start").and_then(Value::as_str);
-        let end = r.get("end").and_then(Value::as_str);
-        let (Some(days), (Some(start), Some(end))) = (days, (start, end)) else { return false };
-        let tem = |d: i32| days.iter().any(|x| x.as_i64() == Some(d as i64));
-        if start < end {
-            tem(day) && start <= at.as_str() && at.as_str() < end
-        } else {
-            (tem(day) && start <= at.as_str()) || (tem((day + 6) % 7) && at.as_str() < end)
-        }
-    })
+    dentro_lanca(pref, wd, h, m).0
 }
 
 /// Lê o marcador de número da fixture ("NaN"/"Infinity"/"-Infinity") ou o número JSON.
@@ -123,7 +111,9 @@ fn num_de(v: &Value) -> f64 {
     }
 }
 
-/// A decisão da agenda. Err replica o TypeError que o JS lança (data nula passa da guarda e quebra no inside).
+/// A decisão da agenda. Err replica o TypeError que o JS lança, na ordem do original:
+/// `pref.enabled` em pref nula (`null.enabled`), `date.getDay()` no inside (date nula com
+/// `enabled` verdadeiro) e `ranges`/`days` inválidos até o `some` parar (avaliação preguiçosa).
 pub fn decision(
     pref: &Value,
     date: &Value,
@@ -137,22 +127,39 @@ pub fn decision(
     if locked || !manual {
         return Ok(None);
     }
-    // +date: Date vira timestamp; null vira 0 (passa da guarda e lança dentro de inside);
-    // qualquer outro não-objeto vira NaN (guarda segura).
+    // A guarda do JS usa `+date`: Date vira timestamp; null vira 0 (FINITO: passa);
+    // objeto sem campos e outros tipos viram NaN (guarda segura). Só depois vêm mono/until.
     match date {
         Value::Object(mapa) if mapa.contains_key("wd") => {} // data de verdade
         Value::Object(_) => return Ok(None), // objeto qualquer: +objeto = NaN no JS
-        Value::Null => return Err("TypeError".into()), // +null = 0 passa da guarda e lança no inside
+        Value::Null => {} // +null = 0: finito, passa da guarda como o JS
         _ => return Ok(None),
     }
     let mono_n = num_de(mono);
     if !mono_n.is_finite() || mono_n < num_de(until) {
         return Ok(None);
     }
-    let wanted = !js_truthy(&pref.get("enabled").cloned().unwrap_or(Value::Null))
-        || inside(pref, date.get("wd").and_then(Value::as_u64).unwrap_or(0) as u32,
+    if pref.is_null() {
+        return Err("TypeError".into()); // null.enabled lança antes de qualquer coisa
+    }
+    let habilitado = js_truthy(&pref.get("enabled").cloned().unwrap_or(Value::Null));
+    let wanted = if !habilitado {
+        true // `!pref.enabled` curto-circuita: inside nem é chamado (date nula não lança aqui)
+    } else {
+        if date.is_null() {
+            return Err("TypeError".into()); // date.getDay() lança no inside
+        }
+        let (dentro, lanca) = dentro_lanca(
+            pref,
+            date.get("wd").and_then(Value::as_u64).unwrap_or(0) as u32,
             date.get("h").and_then(Value::as_u64).unwrap_or(0) as u32,
-            date.get("m").and_then(Value::as_u64).unwrap_or(0) as u32);
+            date.get("m").and_then(Value::as_u64).unwrap_or(0) as u32,
+        );
+        if lanca {
+            return Err("TypeError".into()); // pref.ranges/dias inválidos onde o some passa
+        }
+        dentro
+    };
     if awake == wanted {
         return Ok(None);
     }
@@ -163,6 +170,54 @@ pub fn decision(
         "action": if wanted { "wake" } else { "sleep" },
         "until": num_json(mono_n + 5.0 * MINUTE)
     })))
+}
+
+/// O inside do JS lança TypeError em `ranges`/`days` inválidos, mas o `some` para no
+/// primeiro `true`: faixas depois de uma que decide nunca são avaliadas. Devolve
+/// `(dentro, lança)`. `days` pode ser LISTA (includes por igualdade) ou TEXTO — o JS
+/// chama `String.includes` com o dia convertido para texto (substring); só ausente,
+/// número, nulo e objeto lançam.
+fn dentro_lanca(pref: &Value, dia: u32, h: u32, m: u32) -> (bool, bool) {
+    let at = format!("{:02}:{:02}", h, m);
+    let Some(ranges) = pref.get("ranges").and_then(Value::as_array) else {
+        return (false, true); // undefined.some lança
+    };
+    let day = dia as i64;
+    for r in ranges {
+        let resultado = match r.get("days") {
+            Some(Value::Array(itens)) => {
+                let tem = |d: i64| itens.iter().any(|x| x.as_i64() == Some(d));
+                avalia_faixa(r, &tem, day, &at)
+            }
+            Some(Value::String(texto)) => {
+                // "0123456".includes(3): String.includes com o dia convertido para texto
+                let tem = |d: i64| texto.contains(&d.to_string());
+                avalia_faixa(r, &tem, day, &at)
+            }
+            _ => return (false, true), // days.includes lança antes das comparações de hora
+        };
+        if resultado {
+            return (true, false); // some parou: faixas seguintes nem são lidas
+        }
+    }
+    (false, false)
+}
+
+/// O predicado do some, na ordem do JS: `start < end ? A&&B&&C : A&&B || D&&E`.
+fn avalia_faixa(r: &Value, tem: &impl Fn(i64) -> bool, day: i64, at: &str) -> bool {
+    let menor = match (r.get("start"), r.get("end")) {
+        (Some(Value::String(a)), Some(Value::String(b))) => a < b,
+        _ => false,
+    };
+    let horas = |v: Option<&Value>, limite: fn((&str, &str)) -> bool| {
+        v.and_then(Value::as_str).is_some_and(|s| limite((s, at)))
+    };
+    if menor {
+        tem(day) && horas(r.get("start"), |(s, t)| s <= t) && horas(r.get("end"), |(e, t)| t < e)
+    } else {
+        (tem(day) && horas(r.get("start"), |(s, t)| s <= t))
+            || (tem((day + 6) % 7) && horas(r.get("end"), |(e, t)| t < e))
+    }
 }
 
 fn num_json(x: f64) -> Value {

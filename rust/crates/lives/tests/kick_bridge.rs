@@ -93,3 +93,25 @@ fn json_que_so_o_js_le_e_recusado() {
         assert_eq!((r.status, r.corpo), (400, json!({ "error": "json" })));
     }
 }
+
+/// B1: em esquema que não é da web, autoridade com `@` e host vazio (``foo://:@/...``) é
+/// `Invalid URL` no Node. A ponte precisa responder 400, sem ler o corpo nem entregar o script.
+#[test]
+fn autoridade_com_arroba_e_host_vazio_e_recusada() {
+    fn pedido<'a>(metodo: &'a str, url: &'a str, chave: &'a str) -> Pedido<'a> {
+        Pedido { metodo, url, host: Some("127.0.0.1:38617"), chave: Some(chave), content_type: Some("application/json") }
+    }
+    let chave = "ab".repeat(16);
+    let url_recusada = Decisao::Responder(Resposta { status: 400, corpo: json!({ "error": "url" }) });
+    for url in ["foo://:@/kick/status", "foo://@/kick/status", "foo://user@/kick/status", "foo://:senha@/kick/status"] {
+        assert_eq!(avaliar(&pedido("POST", url, &chave), 38617, Some(&chave), &iguais), url_recusada, "{url}");
+    }
+    for url in [format!("foo://:@/s/{chave}/{SCRIPT_NAME}"), format!("foo://@/s/{chave}/{SCRIPT_NAME}")] {
+        assert_eq!(avaliar(&pedido("GET", &url, &chave), 38617, Some(&chave), &iguais), url_recusada, "{url}");
+    }
+    // Sem host vazio, o esquema fora da web continua aceito como no Node.
+    let valido = format!("foo:///s/{chave}/{SCRIPT_NAME}");
+    assert_eq!(avaliar(&pedido("GET", &valido, &chave), 38617, Some(&chave), &iguais), Decisao::Script, "{valido}");
+    let com_host = format!("foo://x/s/{chave}/{SCRIPT_NAME}");
+    assert_eq!(avaliar(&pedido("GET", &com_host, &chave), 38617, Some(&chave), &iguais), Decisao::Script, "{com_host}");
+}
