@@ -51,8 +51,12 @@ impl Cripto for CriptoReal {
     }
 
     fn bytes_aleatorios(&mut self, n: usize) -> Vec<u8> {
-        let mut out = vec![0u8; n];
-        SysRng.try_fill_bytes(&mut out).expect("crypto.randomBytes: o sistema não forneceu bytes aleatórios");
-        out
+        sortear(n).expect("crypto.randomBytes: o sistema não forneceu bytes aleatórios")
     }
+}
+
+/// `n` bytes do sorteio do sistema, bons para segredo. None: o sistema não os deu; não há reserva mais fraca.
+pub fn sortear(n: usize) -> Option<Vec<u8>> {
+    let mut out = vec![0u8; n];
+    SysRng.try_fill_bytes(&mut out).ok().map(|_| out)
 }

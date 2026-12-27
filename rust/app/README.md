@@ -1,9 +1,8 @@
-# PokeIdle Multi em Rust (etapas 1 a 3 e o começo da 4)
+# PokeIdle Multi em Rust (etapas 1 a 3 e boa parte da 4)
 
-Janela com as telas atuais, 4 contas do jogo separadas, preferências, leitura do jogo, avisos e as primeiras opções do Windows (manter acordado,
-bandeja, início com o Windows, modo econômico e ocultar jogos). **Não tem automação.** O que falta aparece como
-"Ainda não disponível nesta versão em Rust"; a ordem das próximas etapas está em `../montagem-plano.md`. As cinco opções novas foram provadas no
-núcleo (Linux); ainda não rodaram no Windows.
+Janela com as telas atuais, 4 contas do jogo separadas, preferências, leitura do jogo, avisos, senha do app, perfis e as primeiras opções do Windows (manter
+acordado, bandeja, início com o Windows, modo econômico e ocultar jogos). **Não tem automação.** O que falta aparece como
+"Ainda não disponível nesta versão em Rust"; a ordem das próximas etapas está em `../montagem-plano.md`.
 
 | Arquivo | O que faz |
 | --- | --- |
@@ -24,6 +23,12 @@ Dados em `%LOCALAPPDATA%\PokeIdleMultiRust`. A pasta do app atual (`%APPDATA%\Po
 **Link ou token dos avisos:** só existe aberto na memória e no pedido que sai. No arquivo fica cifrado para este usuário do
 Windows (`enc:`). O `Debug` do pedido esconde endereço e corpo; `tests/celular.rs` procura o valor em tela, registro, arquivo e
 mensagem de erro. Na conferência automática todo envio vai para um servidor falso no próprio computador.
+
+**Senha do app:** no arquivo só vão o sal e o hash (`password-lock.json`, o formato do app atual). Travado, `ponte` só atende a
+`tela-bloqueio`; as contas e as outras telas são escondidas e desligadas no Windows (`app.rs`, `esconder`), e o que
+nasceu antes de travar perde a validade (`ponte/src/trava.rs`). Bandeja, segunda abertura e clique em aviso pedem a janela por
+`Nucleo::pedir_janela`, que só a mostra com as contas já escondidas; `Nucleo::mostrar_jogos` impede a economia de trazê-las de volta. O bloqueio não protege os arquivos de quem
+entra no Windows com o app fechado: apagar o `password-lock.json` tira a senha, como no app atual.
 
 **Fora da pasta de dados:** a chave `HKCU\Software\Classes\AppUserModelId\PokeIdleMultiRust`, só com o nome do programa. Sem ela
 o Windows não mostra as notificações. Com "Iniciar com o Windows" ligado no app instalado, também fica o valor `PokeIdleMultiRust` em

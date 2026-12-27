@@ -1,6 +1,7 @@
 //! Avisos da etapa 3: o que vai para a Atividade, o que vira notificação do Windows e o que fica em silêncio. É a parte
 //! de avisar de `createMonitor` (`src/monitor.js`) e de `src/main.js`; as regras vêm de `regras` e `util`.
 //! Aqui nada clica, gasta ou troca de caça. A única ação é recarregar a página que FALHOU, e só com a opção da pessoa.
+use crate::bloqueio::BLOQUEADO;
 use crate::guardados::Prefs;
 use crate::js::{conta, sim};
 use crate::leitura::{self, de_dados, para_dados, Acontecimento, Leitura, Lida, RESUMO_DO_ESTOQUE};
@@ -29,6 +30,8 @@ const FALHA_REPETIDA_MS: f64 = 3_600_000.0;
 /// Avisos guardados na lista de Atividade.
 const RECENTES: usize = 150;
 const APP: &str = "PokeIdle Multi";
+/// O que uma notificação diz com o app travado pela senha.
+const SEM_DETALHES: &str = "Há uma atualização de atividade no aplicativo.";
 pub(crate) const SEM_REDE: &str = "Rede indisponível no Windows";
 const OPCOES_INVALIDAS: &str = "Opções inválidas";
 /// Os tipos que a tela pode ligar e desligar (`NOTIFY_KEYS` de `src/main.js`).
@@ -44,6 +47,9 @@ pub struct Notificacao {
     pub conta: Option<usize>,
     /// Pedido da tela que espera saber se ela saiu (só o teste).
     pub espera: Option<u64>,
+    /// O bloqueio em que ela nasceu (`crate::trava`): depois do seguinte, não é mais entregue. None: não diz nada das
+    /// contas, e sai também com o app travado.
+    pub geracao: Option<u64>,
 }
 
 impl Notificacao {
@@ -107,6 +113,8 @@ pub(crate) struct Avisador {
     serie: u64,
     /// O pedido que está sendo atendido só terá resposta depois.
     adiada: Option<u64>,
+    /// Pedidos de telas ainda sem resposta.
+    esperando: BTreeSet<u64>,
     /// Motivos de falha já anotados, e quando.
     falhas_de_notificacao: BTreeMap<String, f64>,
     /// Resumos por dia e por semana no celular: um envio de cada vez. Com número, foi a pessoa que pediu o teste.
@@ -149,6 +157,7 @@ impl Avisador {
             temporizadores: Vec::new(),
             serie: 0,
             adiada: None,
+            esperando: BTreeSet::new(),
             falhas_de_notificacao: BTreeMap::new(),
             resumos: Despachante::default(),
             rodada: None,
@@ -270,9 +279,12 @@ impl Nucleo {
         if conta.is_some_and(|i| !self.conta_avisa_no_windows(i)) {
             return;
         }
+        if self.bloqueado() {
+            return self.pedir(Efeito::Notificar(Notificacao { titulo: APP.into(), texto: SEM_DETALHES.into(), conta: None, espera: None, geracao: None }));
+        }
         let saida = quiet_hours::outing(&self.config["privateAlerts"], &titulo.into(), &texto.into());
         let campo = |k: &str| saida[k].as_str().unwrap_or_default().to_string();
-        self.pedir(Efeito::Notificar(Notificacao { titulo: campo("title"), texto: campo("text"), conta, espera: None }));
+        self.pedir(Efeito::Notificar(Notificacao { titulo: campo("title"), texto: campo("text"), conta, espera: None, geracao: Some(self.trava.geracao()) }));
     }
 
     /// `push`: Atividade e notificação, até 4 linhas por conta a cada 4 s.
@@ -410,12 +422,20 @@ impl Nucleo {
 
     /// Regras de aviso da pessoa (`evaluateRules`).
     pub(crate) fn avaliar_regras(&mut self, i: usize, dados: &Value) {
+        if self.bloqueado() {
+            return;
+        }
         let mono = self.mundo.mono();
         for a in self.avisador.regras.sample(&self.config["alertRules"], &i.into(), dados, mono) {
             if !self.lembrar(Some(i), a.tipo, &a.texto, true) && self.notifica(a.tipo) {
                 self.notificar(&format!("Conta {}", i + 1), &a.texto, Some(i));
             }
         }
+    }
+
+    /// Travou: as contagens das regras recomeçam depois.
+    pub(crate) fn interromper_regras(&mut self) {
+        self.avisador.regras.interrupt(None, None);
     }
 
     /// `checkVote`. A leitura já separa um voto de verdade de uma saída para o login.
@@ -619,6 +639,7 @@ impl Nucleo {
     pub(crate) fn adiar(&mut self) -> u64 {
         let id = self.avisador.proximo();
         self.avisador.adiada = Some(id);
+        self.avisador.esperando.insert(id);
         id
     }
 
@@ -627,8 +648,19 @@ impl Nucleo {
         self.avisador.adiada.take()
     }
 
+    /// Travou: toda tela que esperava recebe a recusa agora. O resultado que chegar depois, mesmo com o app já destravado, não
+    /// encontra ninguém esperando (o `lockEpoch` do app atual).
+    pub(crate) fn recusar_esperas(&mut self) {
+        for espera in std::mem::take(&mut self.avisador.esperando) {
+            self.pedir(Efeito::Responder { espera, resposta: Err(BLOQUEADO.into()) });
+        }
+    }
+
     pub(crate) fn responder(&mut self, espera: u64, r: Result<(), String>) {
-        let resposta = r.map(|_| self.estado());
+        if !self.avisador.esperando.remove(&espera) {
+            return;
+        }
+        let resposta = if self.bloqueado() { Err(BLOQUEADO.into()) } else { r.map(|_| self.estado()) };
         self.pedir(Efeito::Responder { espera, resposta });
     }
 
@@ -648,11 +680,16 @@ impl Nucleo {
         }
     }
 
+    /// Os avisos de antes do bloqueio continuam na central do Windows. A thread das notificações segue tentando.
+    pub fn notificacoes_ficaram(&mut self, motivo: &str) {
+        self.anotar("erro", "bloqueio", &format!("Não foi possível tirar as notificações da central do Windows ({motivo}). Novas tentativas seguem enquanto o app estiver bloqueado."));
+    }
+
     /// A pessoa clicou numa notificação (`focusAccount`).
     pub fn notificacao_clicada(&mut self, conta: Option<usize>) {
         match conta.filter(|&i| i < self.quantas() && self.contas[i].aberta) {
-            Some(i) => self.mostrar_conta(i),
-            None => self.pedir(Efeito::MostrarJanela),
+            Some(i) if !self.bloqueado() => self.mostrar_conta(i),
+            _ => self.pedir_janela(),
         }
     }
 
@@ -725,7 +762,7 @@ impl Nucleo {
             "notify-test" if valor.is_none() => {
                 let espera = Some(self.adiar());
                 // Teste pedido pela pessoa: funciona mesmo com os avisos desligados.
-                self.pedir(Efeito::Notificar(Notificacao { titulo: APP.into(), texto: "Teste: as notificações do Windows estão funcionando.".into(), conta: None, espera }));
+                self.pedir(Efeito::Notificar(Notificacao { titulo: APP.into(), texto: "Teste: as notificações do Windows estão funcionando.".into(), conta: None, espera, geracao: Some(self.trava.geracao()) }));
             }
             _ => return Err("Comando inválido".into()),
         }

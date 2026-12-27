@@ -1,11 +1,11 @@
 //! Porta da política de `src/password-lock.js` (registro, atraso por tentativa, regras da senha).
 //!
-//! A derivação `scrypt` (N=32768, r=8, p=1, 32 bytes, maxmem 64 MiB) **não está aqui**: entra
-//! por `Cofre::derivar`, porque exige uma dependência que este lote não pode acrescentar.
+//! A derivação `scrypt` (N=32768, r=8, p=1, 32 bytes) entra por `Cofre::derivar`; a de verdade é [`crate::senha::derivar`].
 use crate::gravacao::ErroDisco;
 use registro::js::{comprimento, Js};
 
 pub const PARAMS: [(&str, f64); 3] = [("N", 32768.0), ("r", 8.0), ("p", 1.0)];
+const NAO_CALCULOU: &str = "Não foi possível conferir ou proteger a senha neste computador. Nada mudou.";
 const INTERVALOS: [f64; 5] = [0.0, 5.0, 15.0, 30.0, 60.0];
 
 /// Disco, relógio, sorteio, derivação e registro do bloqueio.
@@ -18,10 +18,10 @@ pub trait Cofre {
     fn agora(&mut self) -> f64;
     /// UUID novo, para o nome do temporário.
     fn uuid(&mut self) -> String;
-    /// 16 bytes aleatórios em hexadecimal.
-    fn sal(&mut self) -> String;
-    /// `scrypt` da senha com o sal (hexadecimal).
-    fn derivar(&mut self, senha: &str, sal: &str) -> [u8; 32];
+    /// 16 bytes aleatórios em hexadecimal. None: o sistema não sorteou, e a senha não é gravada.
+    fn sal(&mut self) -> Option<String>;
+    /// `scrypt` da senha com o sal (hexadecimal). None: a conta não pôde ser feita, e nenhuma senha vale.
+    fn derivar(&mut self, senha: &str, sal: &str) -> Option<[u8; 32]>;
     fn registrar(&mut self, mensagem: &str);
 }
 
@@ -167,7 +167,10 @@ impl<C: Cofre> Bloqueio<C> {
             return recusa("Aguarde antes de tentar novamente.");
         }
         let certa = match valor.and_then(Js::as_str) {
-            Some(senha) if comprimento(senha) <= 256 => iguais(&self.cofre.derivar(senha, sal), hash),
+            Some(senha) if comprimento(senha) <= 256 => match self.cofre.derivar(senha, sal) {
+                Some(derivado) => iguais(&derivado, hash),
+                None => return recusa(NAO_CALCULOU),
+            },
             _ => false,
         };
         if !certa {
@@ -227,8 +230,8 @@ impl<C: Cofre> Bloqueio<C> {
             .filter(|s| acao == Some("save") && s.chars().count() >= 6 && comprimento(s) <= 256)
             .filter(|s| pedido.confirmation.and_then(Js::as_str) == Some(*s));
         let Some(senha) = senha else { return recusa("Informe e confirme uma senha com pelo menos 6 caracteres.") };
-        let sal = self.cofre.sal();
-        let hash: String = self.cofre.derivar(senha, &sal).iter().map(|b| format!("{b:02x}")).collect();
+        let Some((sal, derivado)) = self.cofre.sal().and_then(|s| self.cofre.derivar(senha, &s).map(|d| (s, d))) else { return recusa(NAO_CALCULOU) };
+        let hash: String = derivado.iter().map(|b| format!("{b:02x}")).collect();
         let params = Js::Obj(PARAMS.iter().map(|(k, v)| (k.to_string(), Js::Num(*v))).collect());
         self.salvar(Js::obj([
             ("salt", sal.into()),

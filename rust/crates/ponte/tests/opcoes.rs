@@ -176,12 +176,30 @@ fn falha_ao_impedir_suspensao_desfaz_a_opcao_e_recupera() {
     a.n.tomar_efeitos();
     a.n.manter_acordado_resultado(true, Ok(()));
     assert_eq!(a.n.estado()["keepAwake"], json!(true));
-    // Falha ao soltar: volta a ficar ligado, que é o estado real.
+    // Falha ao soltar: a tela mostra ligado, que é o estado real; a escolha continua gravada, e o app insiste até o Windows soltar.
     ui(&mut a.n, "keep-awake", json!(false)).unwrap();
     a.n.tomar_efeitos();
     a.n.manter_acordado_resultado(false, Err("recusou soltar".into()));
     assert_eq!(a.n.estado()["keepAwake"], json!(true));
-    assert_eq!(a.pasta.salvo()["keepAwake"], json!(true));
+    assert_eq!(a.pasta.salvo()["keepAwake"], json!(false));
+    let pediu = |a: &mut App| a.n.tomar_efeitos().contains(&Efeito::ManterAcordado(false));
+    a.n.bater();
+    assert!(!pediu(&mut a), "não a cada batida");
+    for _ in 0..2 {
+        a.mundo.mono.fetch_add(5_000, Ordering::SeqCst);
+        a.n.bater();
+        assert!(pediu(&mut a));
+        a.n.manter_acordado_resultado(false, Err("recusou soltar".into()));
+    }
+    // Ligar de novo no meio: o app para de pedir para soltar.
+    ui(&mut a.n, "keep-awake", json!(true)).unwrap();
+    a.n.tomar_efeitos();
+    a.n.manter_acordado_resultado(true, Ok(()));
+    a.mundo.mono.fetch_add(5_000, Ordering::SeqCst);
+    a.n.bater();
+    assert!(!pediu(&mut a));
+    assert_eq!(a.n.estado()["keepAwake"], json!(true));
+    assert_eq!(log(&mut a.n).matches("Não foi possível soltar").count(), 1, "o registro recebe só a primeira recusa");
 }
 
 #[test]
@@ -379,7 +397,7 @@ fn preferencias_ilegiveis_nao_mexem_no_inicio_com_windows() {
     }
     assert_eq!(std::fs::read_to_string(pasta.arquivo()).unwrap(), "{quebrado");
     // Aceitar começar com os padrões: agora sim a decisão é válida e o valor antigo sai.
-    n.recriar_preferencias().unwrap();
+    n.recriar_preferencias(n.trava().geracao()).unwrap();
     assert_eq!(mundo.chamadas_inicio.lock().unwrap().as_slice(), [false]);
     assert_eq!(n.estado()["startWithWindows"], json!(false));
     assert_eq!(n.estado()["memory"]["enabled"], json!(false), "a recarga por memória ainda não existe");
@@ -443,11 +461,35 @@ fn a_tela_recebe_o_motivo_quando_o_windows_recusa_a_opcao() {
         assert_eq!(como_o_app(&mut a, nome, json!(true), None).unwrap()[campo], json!(true), "{nome}: tentar de novo funciona");
         assert_eq!(como_o_app(&mut a, nome, json!(false), None).unwrap()[campo], json!(false), "{nome}");
     }
-    // Soltar o impedimento também pode falhar: a opção continua ligada, e a tela sabe disso.
+    // Soltar o impedimento também pode falhar: a tela sabe que ele continua ligado.
     let mut a = App::novo(false);
     como_o_app(&mut a, "keep-awake", json!(true), None).unwrap();
-    assert!(como_o_app(&mut a, "keep-awake", json!(false), Some("recusou")).unwrap_err().contains("voltou a ficar ligada"));
+    assert!(como_o_app(&mut a, "keep-awake", json!(false), Some("recusou")).unwrap_err().contains("O app continua tentando"));
     assert_eq!(a.n.estado()["keepAwake"], json!(true));
+}
+
+/// O perfil é desfeito, mas o Windows recusa soltar a suspensão: o app insiste sozinho, e no fim tudo volta ao que era.
+#[test]
+fn desfazer_perfil_com_recusa_de_energia_acaba_liberando_a_suspensao() {
+    let mut a = App::novo(false);
+    como_o_app(&mut a, "profile-apply", json!("Noite"), None).unwrap();
+    let r = a.n.comando(Tela::Principal, "profile-undo", None);
+    assert!(a.n.tomar_efeitos().contains(&Efeito::ManterAcordado(false)));
+    a.n.manter_acordado_resultado(false, Err("recusou".into()));
+    assert!(a.n.resposta_depois_dos_efeitos(r).unwrap_err().contains("O app continua tentando"));
+    let e = a.n.estado();
+    assert_eq!((&e["keepAwake"], &e["profile"], &e["lightMode"], &e["economy"]), (&json!(true), &Value::Null, &json!(false), &json!(false)), "a tela não diz que soltou");
+    assert_eq!(a.pasta.salvo()["keepAwake"], json!(false), "e ao reabrir a suspensão já está livre");
+    a.mundo.mono.fetch_add(5_000, Ordering::SeqCst);
+    a.n.bater();
+    assert!(a.n.tomar_efeitos().contains(&Efeito::ManterAcordado(false)));
+    a.n.manter_acordado_resultado(false, Ok(()));
+    assert!(a.n.tomar_efeitos().contains(&Efeito::Publicar));
+    let e = a.n.estado();
+    assert_eq!((&e["keepAwake"], &e["profile"]), (&json!(false), &json!("Equilibrado")));
+    a.mundo.mono.fetch_add(60_000, Ordering::SeqCst);
+    a.n.bater();
+    assert!(!a.n.tomar_efeitos().contains(&Efeito::ManterAcordado(false)), "solto, não pede mais");
 }
 
 #[test]

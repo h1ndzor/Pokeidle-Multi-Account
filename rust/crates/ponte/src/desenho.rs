@@ -56,6 +56,11 @@ impl Nucleo {
     pub fn desenho(&self) -> Desenho {
         let (largura, altura) = self.tamanho;
         let mut d = Desenho::default();
+        if self.bloqueado() {
+            let tudo = Some(Area { x: 0.0, y: 0.0, largura, altura });
+            d.telas = Tela::DA_JANELA.map(|t| (t, tudo.filter(|_| t == Tela::Bloqueio))).into();
+            return d;
+        }
         let mut cartoes = [None; CONTAS];
         let aberto = self.assistente || self.paleta || self.pagina != "contas" || self.menu.is_some();
         let q = ui_layout::frame(&json!({

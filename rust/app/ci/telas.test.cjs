@@ -15,7 +15,7 @@ const ferramentas = process.env.TELAS_FERRAMENTAS;
 const skip = !ferramentas && 'sem Chromium: defina TELAS_FERRAMENTAS';
 const TELAS = { 'tela-trilho': ['rail.html', 208, 900], 'tela-rodape': ['status.html', 1152, 26], 'tela-principal': ['index.html', 1152, 874], 'tela-controles': ['toggle.html', 30, 28],
   'tela-voltar': ['grid-shortcut.html', 36, 36], 'tela-cartao-0': ['cards.html', 576, 412], 'tela-cartao-1': ['cards.html', 230, 825],
-  'tela-relatorio': ['report.html', 300, 260] };
+  'tela-bloqueio': ['unlock.html', 1360, 900], 'tela-relatorio': ['report.html', 300, 260] };
 const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png' };
 
 let aoResponder; // Quem quiser ver o que o Rust mandou a janela fazer.
@@ -34,7 +34,8 @@ async function abrirTudo(usar) {
     const r = await ler();
     aoResponder?.(r);
     const recebe = t => r.efeitos.includes('Publicar') || (r.efeitos.includes('PublicarMedida') && ['tela-rodape', 'tela-relatorio'].includes(t));
-    for (const [t, p] of Object.entries(paginas)) if (recebe(t)) await p.evaluate(e => window.__pokeReceber('state', e), r.telas[t]);
+    for (const [t, p] of Object.entries(paginas)) if (recebe(t) && r.telas[t] !== null) await p.evaluate(e => window.__pokeReceber('state', e), r.telas[t]);
+    if (r.efeitos.includes('LimparSenhas')) for (const t of ['tela-principal', 'tela-bloqueio']) await paginas[t]?.evaluate(() => window.__pokeReceber('senhas'));
     return r;
   }));
   const { abrir } = require(path.join(ferramentas, 'navegador.js'));
@@ -80,7 +81,8 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   assert.deepEqual(await principal.locator('#setup-body label').evaluateAll(l => l.map(x => x.inert)), [false, true], 'avisos funcionam; desempenho parado');
   assert.equal(await principal.locator('#setup-body input[type=checkbox]').isChecked(), true);
   await principal.uncheck('#setup-body input[type=checkbox]');
-  assert.match(await texto(principal, '#setup-body small'), /Ainda não disponível/);
+  assert.match(await texto(principal, '#setup-body small'), /Ajustes > Desempenho/);
+  assert.doesNotMatch(await texto(principal, '#setup-body'), /mem[óo]ria|recarreg/i, 'o assistente não fala da recarga que não existe');
   await principal.click('#setup-next'); await principal.click('#setup-next');
   // Fecha quando o Rust responde, e não num prazo certo. Se não fechar, a espera vence e o teste falha.
   await principal.locator('#setup[open]').waitFor({ state: 'detached', timeout: 10000 });
@@ -126,6 +128,24 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   }
   assert.deepEqual(semAviso, ['summary-panel', 'about-panel']);
   assert.deepEqual(clicaveis, []);
+
+  // Agenda: o cartão grava, mostra o que está guardado e não promete ligar nem desligar contas.
+  await pedir('tela-trilho', 'open-section', 'settings'); await quieto(principal);
+  await principal.click('[data-panel="identity-panel"]');
+  const agenda = principal.locator('#schedule-list details').first();
+  await agenda.locator('summary').click();
+  await agenda.locator('input[type=checkbox]').first().check();
+  await agenda.locator('button', { hasText: 'Adicionar faixa' }).click();
+  await agenda.locator('button', { hasText: 'Salvar agenda' }).click();
+  await principal.waitForFunction(() => document.querySelector('#schedule-list details small').textContent === 'Agenda salva.');
+  await quieto(principal);
+  assert.deepEqual(salvo().schedules[0], { enabled: true, ranges: [{ days: [1, 2, 3, 4, 5], start: '08:00', end: '18:00' }] });
+  assert.equal(await agenda.locator('summary').textContent(), 'Ana Çã · Horários guardados');
+  assert.equal(await agenda.locator('fieldset').count(), 1);
+  const cartaoAgenda = await principal.evaluate(() => document.querySelector('#schedule-list').closest('.card').textContent);
+  assert.match(cartaoAgenda, /nenhuma conta liga ou desliga por eles/);
+  assert.doesNotMatch(cartaoAgenda, /hiberna|Agenda ativa/);
+  await foto(principal, '18-agenda');
 
   // Desempenho: as opções do Windows funcionam. Quando ele recusa uma, a caixa desmarca e a tela diz por quê.
   await pedir('tela-trilho', 'open-section', 'settings'); await quieto(principal);
@@ -174,7 +194,13 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   assert.match(await texto(principal, '#profile-current'), /Perfil ativo: Noite/);
   assert.equal(await principal.isChecked('#keep-awake'), true);
   assert.equal(await principal.isDisabled('#profile-undo'), false);
+  // O Windows recusa soltar a suspensão: a tela diz, e a caixa só desmarca quando ele solta, sem a pessoa fazer nada.
+  await mandar({ recusar: 'ocupado' });
   await principal.click('#profile-undo'); await quieto(principal);
+  assert.match(await texto(principal, '#message'), /soltar o impedimento de suspensão do Windows \(ocupado\)/);
+  assert.equal(await principal.isChecked('#keep-awake'), true);
+  await mandar({ recusar: null }); await mandar({ passar: 6000 }); await mandar({ bater: true }); await quieto(principal);
+  assert.equal(await principal.isChecked('#keep-awake'), false);
   assert.deepEqual([salvo().lightMode, salvo().economy, salvo().keepAwake, salvo().memory.enabled], [false, false, false, false]);
   assert.match(await texto(principal, '#profile-current'), /Perfil ativo: Equilibrado/);
   await foto(principal, '04-desempenho');
@@ -352,6 +378,49 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   assert.equal(await texto(cartao, '#issue-error'), '');
   await cartao.click('#retry'); await quieto(cartao);
   assert.deepEqual(recargas, ['Recarregar { conta: 0, sem_cache: false }']);
+
+  // Senha: guardar, travar, errar, abrir e remover, pelas telas reais.
+  const porta = paginas['tela-bloqueio'], arquivoDaSenha = path.join(dados, 'password-lock.json');
+  await pedir('tela-trilho', 'open-section', 'settings'); await principal.click('[data-panel="password-panel"]'); await quieto(principal);
+  assert.deepEqual(await principal.evaluate(() => ['#pw-new', '#estrito-sites'].map(s => Boolean(document.querySelector(s).closest('[inert]')))), [false, true]);
+  assert.equal(await principal.locator('#pw-lock').isVisible(), false, 'sem senha não há o que travar');
+  const nova = async (atual, senha, outra = senha) => {
+    if (atual) await principal.fill('#pw-current', atual);
+    await principal.fill('#pw-new', senha); await principal.fill('#pw-confirm', outra); await principal.click('#password-settings .action-primary');
+  };
+  await nova('', 'SECRETA-1', 'SECRETA-2'); await apareceu('#pw-result', '^Informe e confirme');
+  await nova('', 'SECRETA-1'); await apareceu('#pw-result', '^Proteção atualizada');
+  await principal.locator('#pw-lock').waitFor();
+  await foto(principal, '15-senha');
+  // O app atual abre com o arquivo gravado aqui: a volta também funciona.
+  const copia = path.join(dados, 'copia.json');
+  fs.copyFileSync(arquivoDaSenha, copia);
+  require(path.join(raiz, 'src/password-lock.js')).passwordLock(copia).unlock('SECRETA-1');
+  await principal.fill('#pw-current', 'rascunho SECRETA');
+  await principal.evaluate(() => { document.querySelector('#remote-secret').value = 'rascunho SECRETA'; });
+  await principal.click('#pw-lock'); await quieto(principal);
+  assert.deepEqual(await principal.evaluate(() => ['#pw-current', '#pw-new', '#remote-secret'].map(s => document.querySelector(s).value)), ['', '', ''], 'travar apaga os rascunhos');
+  assert.match(await principal.evaluate(() => window.poke.command('state').catch(e => e.message)), /^Aplicativo bloqueado\.$/);
+  // Os pedidos novos também não passam, e a janela pedida pela bandeja não leva nada das contas às telas.
+  for (const [nome, valor] of [['profile-apply', 'Noite'], ['profile-undo'], ['release-notes-dismiss'], ['problem-report-copy'], ['report-toggle'], ['schedule-save', { id: 0, pref: { enabled: false, ranges: [] } }]]) {
+    assert.equal(await principal.evaluate(([n, v]) => window.poke.command(n, v).catch(e => e.message), [nome, valor]), 'Aplicativo bloqueado.', nome);
+  }
+  const travado = await mandar({ mostrar: true });
+  assert.deepEqual(travado.efeitos, ['MostrarJanela', 'FocarTela(Bloqueio)']);
+  assert.deepEqual(Object.values(travado.telas).filter(Boolean), [{ locked: true }]);
+  await foto(porta, '16-travado');
+  const abrirCom = async senha => { await porta.fill('#unlock-input', senha); await porta.click('#unlock-form button'); };
+  await abrirCom('SECRETA-errada');
+  await porta.waitForFunction(() => document.querySelector('#unlock-error').textContent === 'Senha incorreta. Aguarde 1 s.');
+  assert.equal(await porta.inputValue('#unlock-input'), '');
+  await foto(porta, '17-senha-errada');
+  await mandar({ passar: 60000 });
+  await abrirCom('SECRETA-1');
+  await porta.waitForFunction(() => document.querySelector('#unlock-error').textContent === '');
+  await principal.waitForFunction(() => window.poke.command('state').then(s => s.passwordLock.enabled, () => false));
+  await principal.fill('#pw-current', 'SECRETA-1'); await principal.click('#pw-remove'); await apareceu('#pw-result', '^Proteção atualizada');
+  assert.equal(fs.existsSync(arquivoDaSenha), false);
+  for (const p of [principal, porta]) assert.ok(!(await p.evaluate(() => document.documentElement.outerHTML)).includes('SECRETA'));
 
   for (const [t, p] of Object.entries(paginas)) assert.deepEqual(await p.evaluate(() => window.__pokeErros), [], t);
 }));

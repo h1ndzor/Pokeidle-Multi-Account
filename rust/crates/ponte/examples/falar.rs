@@ -3,6 +3,7 @@
 //! `{medida: {todos: [[pid, cpuMs, MB]], contas: [pid]}}` faz o papel dos contadores do Windows (`null` = não informou).
 //! `{conta, rede: [metodo, dados]}` e `{conta, consulta}` fazem o papel da página do jogo; `{passar}` adianta o relógio.
 //! `{recusar: "motivo"}` faz o Windows recusar a bandeja e o "manter acordado" daí em diante (`null` = volta a aceitar).
+//! `{mostrar: true}` é o clique no ícone da bandeja, e `{bater: true}`, a volta que o app dá a cada segundo.
 //! A primeira linha traz o texto que o app roda na página (`consulta`), para sonda.test.cjs rodá-lo.
 use ponte::catalogo::NAO_DISPONIVEL;
 use ponte::celular::RespostaLeitura;
@@ -67,6 +68,14 @@ fn main() {
                 n.rede(i, p["rede"][0].as_str().unwrap_or_default(), &p["rede"][1].to_string());
                 Ok(Value::Null)
             }
+            _ if p["mostrar"] == true => {
+                n.pedir_janela();
+                Ok(Value::Null)
+            }
+            _ if p["bater"] == true => {
+                n.bater();
+                Ok(Value::Null)
+            }
             _ if p.get("recusar").is_some() => {
                 recusa = p["recusar"].as_str().map(String::from);
                 Ok(Value::Null)
@@ -96,9 +105,9 @@ fn main() {
         };
         let mut efeitos = n.tomar_efeitos();
         // Faz o papel da pessoa na janela de salvar: aceita o nome sugerido, na pasta de dados.
-        let nome = efeitos.iter().find_map(|e| if let Efeito::EscolherArquivo(d) = e { Some(d.caminho_padrao.clone()) } else { None });
+        let nome = efeitos.iter().find_map(|e| if let Efeito::EscolherArquivo { operacao, dialogo } = e { Some((*operacao, dialogo.caminho_padrao.clone())) } else { None });
         let r = match nome {
-            Some(nome) => n.exportar(Ok(Escolha { cancelado: false, caminho: Some(format!("{pasta}/{nome}")) })),
+            Some((operacao, nome)) => n.exportar(operacao, Ok(Escolha { cancelado: false, caminho: Some(format!("{pasta}/{nome}")) })),
             None => r,
         };
         // E o do Windows e dos serviços de aviso: toda notificação aparece, todo envio é aceito, e a tela que esperava recebe.
@@ -110,6 +119,7 @@ fn main() {
                     Efeito::ManterAcordado(ligado) => n.manter_acordado_resultado(ligado, recusa.clone().map_or(Ok(()), Err)),
                     Efeito::Bandeja(ligada) => n.bandeja_resultado(ligada, recusa.clone().map_or(Ok(()), Err)),
                     Efeito::Notificar(x) => n.notificacao_mostrada(x.espera, Ok(())),
+                    Efeito::Esconder(esconder) => n.escondeu(esconder, Ok(())),
                     Efeito::Enviar(d) => {
                         let corpo = if d.pedido.json { "{}" } else { r#"{"result":[{"message":{"chat":{"id":777888}}}]}"# };
                         n.envio_respondido(d.ficha, RespostaLeitura::Http { status: 200, corpo: corpo.into() });

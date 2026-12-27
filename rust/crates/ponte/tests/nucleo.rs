@@ -167,11 +167,11 @@ fn automacao_ligada_no_arquivo_aparece_desligada_e_nao_se_perde() {
             assert_eq!(a.pointer(campo), Some(&json!(false)), "{campo}");
         }
     }
-    for campo in ["/notify/kick", "/notify/sniper", "/remote/hasSecret", "/remote/types/kick", "/remote/types/torre-dia", "/kick/enabled", "/twitch/enabled", "/livesApp/enabled", "/schedules/0/enabled", "/mobileAccess/available", "/memory/enabled"] {
+    for campo in ["/notify/kick", "/notify/sniper", "/remote/hasSecret", "/remote/types/kick", "/remote/types/torre-dia", "/kick/enabled", "/twitch/enabled", "/livesApp/enabled", "/mobileAccess/available", "/memory/enabled"] {
         assert_eq!(e.pointer(campo), Some(&json!(false)), "{campo}");
     }
-    // As opções do app já valem: o que está no arquivo aparece na tela.
-    for campo in ["/economy", "/keepAwake", "/trayMode", "/startWithWindows", "/hiddenEconomy"] {
+    // As opções do app já valem, e a agenda já se grava pela tela: o que está no arquivo aparece nela.
+    for campo in ["/schedules/0/enabled", "/economy", "/keepAwake", "/trayMode", "/startWithWindows", "/hiddenEconomy"] {
         assert_eq!(e.pointer(campo), Some(&json!(true)), "{campo}");
     }
     // Os avisos já existem: valem como estão no arquivo. O segredo de outro Windows não abre aqui, e a tela pede outro.
@@ -237,7 +237,7 @@ fn arquivo_quebrado_e_preservado_e_nada_e_gravado_ate_a_pessoa_decidir() {
         assert_eq!(n.estado()["appearance"], antes["appearance"], "a mudança recusada não fica na tela");
         assert_eq!(std::fs::read_to_string(p.arquivo()).unwrap(), quebrado);
 
-        n.recriar_preferencias().unwrap();
+        n.recriar_preferencias(n.trava().geracao()).unwrap();
         assert!(!n.preferencias_suspensas());
         assert_eq!(p.salvo()["names"][0], "Conta 1");
         assert!(p.nomes().iter().filter(|x| x.contains("quebrado")).count() == 2, "{:?}", p.nomes());
@@ -252,7 +252,7 @@ fn objeto_estranho_no_lugar_das_preferencias_nao_e_mexido() {
     let p = Pasta::nova();
     std::fs::create_dir(p.arquivo()).unwrap();
     let mut n = abrir(&p.0);
-    assert!(n.preferencias_suspensas() && n.recriar_preferencias().is_err() && n.preferencias_suspensas());
+    assert!(n.preferencias_suspensas() && n.recriar_preferencias(n.trava().geracao()).is_err() && n.preferencias_suspensas());
     assert!(p.arquivo().is_dir());
 }
 
@@ -264,7 +264,7 @@ fn atalho_no_lugar_das_preferencias_nao_e_trocado() {
     std::fs::write(p.0.join("alheio.json"), "quebrado").unwrap();
     std::os::unix::fs::symlink(p.0.join("alheio.json"), p.arquivo()).unwrap();
     let mut n = abrir(&p.0);
-    assert!(n.recriar_preferencias().is_err() && n.preferencias_suspensas());
+    assert!(n.recriar_preferencias(n.trava().geracao()).is_err() && n.preferencias_suspensas());
     assert!(p.arquivo().is_symlink());
     assert_eq!(std::fs::read_to_string(p.0.join("alheio.json")).unwrap(), "quebrado");
 }

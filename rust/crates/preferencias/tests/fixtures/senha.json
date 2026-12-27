@@ -1,0 +1,23 @@
+{
+"vetores":[
+{"senha":"abcdef","sal":"00000000000000000000000000000000","hash":"94c7b3d4b86e3da432805db556a697e29f716ac8350031971c90d7eace83ee8a"},
+{"senha":"ficticia-1","sal":"ffffffffffffffffffffffffffffffff","hash":"4f9e901af560e0c2bc9caf42ddc5a8e77582d50da8f564f66fcdd2c818e65145"},
+{"senha":" espaço nas pontas ","sal":"000102030405060708090a0b0c0d0e0f","hash":"363cd820b36ac1e1bed8cbd6b5e34a72b842d65e7c1c72c70ed86d7c8195d7d0"},
+{"senha":"Ação à noite","sal":"00000000000000000000000000000000","hash":"6ac958ee397b86556ba4938720f999c1ea578808127e5d518467249a8c5409d9"},
+{"senha":"ñañaña","sal":"ffffffffffffffffffffffffffffffff","hash":"3d736274c550ba2ffa18bcc38670492f01b8d855f155a9e9da9b842d3d5fba76"},
+{"senha":"👑👑👑👑👑👑","sal":"000102030405060708090a0b0c0d0e0f","hash":"5a19d1bd052ab3d5c508e8e1f45d6377ba7d0b2e0e28812c245b9c44b0860d1c"},
+{"senha":"áéíó","sal":"00000000000000000000000000000000","hash":"288e2dc72214f5c8a9f2e222ac4a9b88c550a6233269f030c2f04d05ba371664"},
+{"senha":"com\u0000zero","sal":"ffffffffffffffffffffffffffffffff","hash":"7bb8bf6e3216aaa3514b61ff219c02252d77bca7e33fa586cb50701e4d44d043"},
+{"senha":"\"aspas\"\\\n","sal":"000102030405060708090a0b0c0d0e0f","hash":"2931c255a384fd219d9ebd7f3ad6d63874732e856275f4f39812ca2852ee3918"},
+{"senha":"","sal":"00000000000000000000000000000000","hash":"2b89a64cf5271142e00236ebd886413e02d879612eaa837ac18d677204157fa1"},
+{"senha":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","sal":"ffffffffffffffffffffffffffffffff","hash":"c9fbdb81e72e80f9e79f4b5838748bc1e76ba767dadf91e0fb2b1df4b7567fc7"},
+{"senha":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","sal":"000102030405060708090a0b0c0d0e0f","hash":"3c3aea741d3ec1e620a6c76df423ffb8225ea92ebb80d733f256734159d6c0dd"},
+{"senha":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","sal":"00000000000000000000000000000000","hash":"4dee3f7de9ea7892a6eb25b83f1c2ca5eb5823bf36e9250ed09016d94a263951"},
+{"senha":"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé","sal":"ffffffffffffffffffffffffffffffff","hash":"ea47f1009f88a4a9821ba6b3badaa156192527bbc80c80f13535196adafb8391"}
+],
+"registros":[
+{"senha":"ficticia-1","minutos":0,"conteudo":"{\"salt\":\"27f6eb57541294a1b749858c136e6f17\",\"hash\":\"2f59fb90c455dd6b3f7786df9f2bb3ed0f8cf736557a8ae40a5065511b655171\",\"params\":{\"N\":32768,\"r\":8,\"p\":1},\"minutes\":0,\"failures\":0,\"lastFailure\":0}"},
+{"senha":"Ação à noite","minutos":15,"conteudo":"{\"salt\":\"4dfb67eddcd83a4540864f4059ef495f\",\"hash\":\"aad9ba6ee53969338960fbc48eb03111161f1c838107ff6e3a23276ba2c6fcf5\",\"params\":{\"N\":32768,\"r\":8,\"p\":1},\"minutes\":15,\"failures\":0,\"lastFailure\":0}"},
+{"senha":"👑👑👑👑👑👑","minutos":60,"conteudo":"{\"salt\":\"cce0687b9394b62171784baeeb09dd7e\",\"hash\":\"677b97993904ee83afb5f7d503a4c334f65083fecfc3e4c0d9b5640aa0372830\",\"params\":{\"N\":32768,\"r\":8,\"p\":1},\"minutes\":60,\"failures\":1,\"lastFailure\":1796000000000}"}
+]
+}

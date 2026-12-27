@@ -329,7 +329,7 @@ fn objetivos_pendentes_avisam_na_ultima_hora() {
 /// O nome vem da pessoa e do jogo: não pode virar marcação na notificação, nem quebrar o texto.
 #[test]
 fn texto_da_notificacao_nao_vira_marcacao() {
-    let n = Notificacao { titulo: "<b>&\u{0}Ana\u{7}".into(), texto: "\"x\"\n</text><action/>\u{ffff}Çã 🗳".into(), conta: None, espera: None };
+    let n = Notificacao { titulo: "<b>&\u{0}Ana\u{7}".into(), texto: "\"x\"\n</text><action/>\u{ffff}Çã 🗳".into(), conta: None, espera: None, geracao: None };
     assert_eq!(n.xml(), "<toast><visual><binding template=\"ToastGeneric\"><text>&lt;b&gt;&amp;Ana</text><text>\"x\"\n&lt;/text&gt;&lt;action/&gt;Çã 🗳</text></binding></visual></toast>");
     let longa = Notificacao { texto: "&".repeat(100_000), ..n };
     assert!(longa.xml().len() < 5_000, "o Windows recusa acima de 5 KB: {}", longa.xml().len());

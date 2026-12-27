@@ -8,3 +8,6 @@ publish.workspace = true
 kick = { path = "../kick" }
 registro = { path = "../registro" }
 serde_json.workspace = true
+# A conta da senha do app (`src/senha.rs`), exceção à regra "só serde" aprovada pelo Yuri em 26/12: RustCrypto, versão exata e
+# sem recursos extras. Usa o `sha2` e o `digest` que o crate `remoto` já trazia. Motivos no README.
+scrypt = { version = "=0.12.0", default-features = false }

@@ -1,6 +1,6 @@
 # PokeIdle Multi em Rust, etapas 1 a 3 e boa parte da 4 (para o Yuri testar)
 
-Este é o começo do novo PokeIdle Multi. Ele **ainda não substitui** o programa que você usa. O teste responde sete perguntas:
+Este é o começo do novo PokeIdle Multi. Ele **ainda não substitui** o programa que você usa. O teste responde oito perguntas:
 
 1. Dá para entrar no jogo nas 4 contas, cada uma separada?
 2. Os logins continuam depois de fechar e abrir?
@@ -9,6 +9,7 @@ Este é o começo do novo PokeIdle Multi. Ele **ainda não substitui** o program
 5. Os avisos chegam, no Windows e no celular?
 6. Quanta memória ele gasta?
 7. As opções do Windows (bandeja, iniciar com o Windows, manter acordado, modo econômico e ocultar jogos) fazem o que dizem?
+8. Com a senha ligada, alguma conta aparece com o programa travado?
 
 ## Antes de começar
 
@@ -90,7 +91,24 @@ O link ou token fica guardado cifrado: só o seu usuário, neste computador, con
 
 **Tentar recuperar automaticamente** vem desligado. Ligado, o programa recarrega sozinho a página que falhou, até 3 vezes. Ele não clica em nada dentro do jogo.
 
-### 6. Medir a memória
+### 6. Senha do programa (10 minutos)
+**Use uma senha DE TESTE**, inventada agora, com pelo menos 6 caracteres (por exemplo, `teste-123`). **Não use a senha do jogo, do Windows, do e-mail, nem outra que você já use.** Não me mande a senha.
+
+Fica em **Ajustes > Bloqueio**. As contas continuam jogando com o programa travado.
+1. **Travar:** salve a senha de teste e clique em **Bloquear agora**. As contas somem, o som para e só aparece a tela da senha?
+2. **Abrir:** digite uma senha errada. Ela é recusada e pede para esperar. Digite a certa: tudo volta como estava?
+3. **Janela:** trave, aumente a janela pela borda, minimize e volte. Alguma conta aparece, mesmo por um instante?
+4. **Bandeja:** destrave. Em **Ajustes > Desempenho**, ligue **Fechar = esconder na bandeja** e **Ocultar jogos ao minimizar ou esconder a janela**. Trave, feche no X e abra pelo ícone perto do relógio. Repita abrindo o programa de novo pelo arquivo. Nas duas vezes só aparece a senha?
+5. **Aviso:** destrave, clique em **Testar notificação** e trave em seguida. O aviso some da tela e da central do Windows (Win+N)?
+6. **Computador dormindo:** ponha **5 minutos** sem mexer, coloque o computador para dormir por uns 10 minutos e acorde-o. O programa está travado?
+7. **Reabrir:** feche de verdade (botão direito no ícone, **Sair**), espere uns 15 segundos e abra. Ele começa pedindo a senha?
+8. **Fim:** digite a senha atual e clique em **Remover senha**. Desligue as duas opções do passo 4, se não quiser usá-las.
+
+Se o alto da janela disser **BLOQUEIO INCOMPLETO** por mais de alguns segundos, me avise e diga o que estava aberto. Se esquecer a senha de teste, me chame antes de apagar qualquer coisa.
+
+Travado, o botão direito no ícone ainda deixa **Sair**: fecha o programa sem mostrar nada, e ele só abre de novo com a senha.
+
+### 7. Medir a memória
 1. Deixe as 4 contas no jogo por uns 10 minutos.
 2. Anote a **RAM** que aparece no rodapé do programa.
 3. Abra o Gerenciador de Tarefas (Ctrl+Shift+Esc) e anote a memória do grupo **PokeIdle Multi em Rust** ou **pokeidle-multi-rust**. Se houver itens **WebView2** separados com esse nome, some.
@@ -100,16 +118,16 @@ Se o rodapé mostrar **CPU —**, o Windows não deixou medir algum processo naq
 
 Os números servem para comparar por alto. Diferença pequena não quer dizer nada.
 
-### 7. Opções do Windows (novas, ainda não testadas no Windows)
+### 8. Opções do Windows (novas)
 
-Estas cinco opções ficam em **Ajustes > Desempenho**. As regras e a tela foram conferidas, mas elas ainda não rodaram no Windows.
+Estas cinco opções ficam em **Ajustes > Desempenho**. As regras e a tela foram conferidas; num Windows de verdade, com você usando, é a primeira vez.
 
 1. **Impedir que o PC suspenda com o app aberto:** ligue e deixe o computador sem tocar por alguns minutos. Ele deve continuar ligado (a tela pode apagar). Desligue depois e me conte o que viu.
 2. **Fechar = esconder na bandeja:** ligue, feche a janela no X e veja se o ícone do programa aparece perto do relógio e as contas continuam caçando. Clique no ícone para abrir. Com o botão direito, **Sair** fecha de verdade. Depois desligue a opção e confira se o X fecha o programa.
 3. **Iniciar com o Windows:** no `.exe` baixado, a caixa deve ficar disponível (se estiver apagada, este não é o `.exe` da execução). Ligue, feche o programa e reinicie o Windows: ele deve abrir sozinho. Se a bandeja também estiver ligada, deve abrir escondido. Depois desligue a opção.
 4. **Modo econômico:** ligue e **feche e abra o programa** (a mudança vale ao reabrir; no app atual vale na hora). Com o app minimizado, veja se o uso de CPU cai. A caça pode atrasar; se notar, desligue.
 5. **Ocultar jogos ao minimizar ou esconder a janela:** ligue, minimize a janela ou esconda na bandeja e depois volte. Os jogos devem sumir enquanto a janela está fora de vista e voltar ao mostrar.
-6. **Perfis de desempenho (Ajustes > Desempenho):** clique em **Noite**. Modo leve e modo econômico ligam, **Impedir que o PC suspenda** liga na hora e **Desfazer último perfil** devolve tudo. As prévias de cada perfil não falam em recarga por memória, porque ela ainda não existe neste programa. Depois de fechar e abrir, o nome do perfil pode aparecer diferente (por exemplo, "Personalizado"), com as opções como você deixou: o nome gravado depende da recarga por memória, que não existe aqui.
+6. **Perfis de desempenho (Ajustes > Desempenho):** clique em **Noite**. Modo leve e modo econômico ligam, **Impedir que o PC suspenda** liga na hora e **Desfazer último perfil** devolve tudo. Se o Windows demorar a soltar a suspensão, aparece um aviso, a caixa continua marcada e o programa tenta de novo sozinho até conseguir; fechar o programa também solta. As prévias de cada perfil não falam em recarga por memória, porque ela ainda não existe neste programa. Depois de fechar e abrir, o nome do perfil pode aparecer diferente (por exemplo, "Personalizado"), com as opções como você deixou: o nome gravado depende da recarga por memória, que não existe aqui.
 
 Se o Windows recusar uma destas opções (impedir a suspensão ou criar o ícone da bandeja) **na hora em que você liga a caixa**, ela volta a ficar desligada e o motivo aparece no alto da tela e em **Ajustes > Registro de erros**. Se uma opção que já estava salva falhar sozinha na abertura do programa, ela também volta a ficar desligada; nesses casos o motivo fica no registro de erros, e nem sempre uma mensagem sobe para o alto da tela.
 
@@ -119,9 +137,10 @@ Isto **não é defeito**. O lugar aparece apagado ou com o aviso "Ainda não dis
 - **Toda automação**: ULTRA, Passe, caça e Torre. O programa não clica, não compra, não vota e não troca de caça.
 - Avisos do Rotom Sniper, da Kick, do Passe e da Torre automática. Eles aparecem apagados em Alertas, ou só chegam junto com essas partes.
 - Extensões, como o Rotom Sniper e a /hunt.
-- Lives dentro do programa, acesso pelo celular, backup, senha e atualização automática. Com o programa fechado, nenhum aviso sai.
-- As partes que faltam da etapa 4: a opção **Liberar memória recarregando a conta** (os perfis e as prévias não a mencionam), o backup de preferências, abrir o jogo no navegador por conta e o modo estrito de sites configurável. A bandeja, o início com o Windows, impedir a suspensão, o modo econômico, ocultar jogos, os perfis, a agenda (só grava horários), as novidades da versão e copiar o relatório de problema já estão nesta versão, mas ainda não rodaram no Windows.
+- Lives dentro do programa, acesso pelo celular, backup e atualização automática. Com o programa fechado, nenhum aviso sai.
+- As partes que faltam da etapa 4: a opção **Liberar memória recarregando a conta** (os perfis e as prévias não a mencionam), o backup de preferências, abrir o jogo no navegador por conta e o modo estrito de sites configurável. O que esta versão já tem está no roteiro acima.
 - **Copiar o relatório de problema** (Ajustes > Registro de erros): se o Windows recusar a cópia no último passo, a mensagem de erro aparece e a área de transferência pode ficar vazia; o texto que estava lá antes não é guardado nem devolvido.
+- **Agenda** (Ajustes > Contas): os horários podem ser salvos, mas só ficam guardados. Nenhuma conta liga ou desliga por eles ainda.
 
 Outras diferenças:
 - **Liberar memória recarregando a conta** ainda não existe neste programa: a opção aparece apagada e nenhuma conta é recarregada por causa da memória. No app atual ela existe e vem ligada. Se uma conta ficar pesada, use o botão ↻ dela.
@@ -138,6 +157,7 @@ Outras diferenças:
 - Os avisos: qual não chegou, chegou repetido ou chegou na hora errada.
 - O que estranhou nas telas. Foto ajuda, mas confira antes se ela não mostra e-mail ou outro dado seu.
 - Os números de memória: o do rodapé e os dois do Gerenciador de Tarefas. O do rodapé fica perto do Gerenciador?
+- A senha: em qual passo apareceu uma conta, se apareceu, e se alguma vez a senha de teste certa não abriu.
 - As opções do Windows: alguma não fez o que dizia? O ícone da bandeja apareceu? O app abriu sozinho depois de reiniciar o Windows?
 
 **Nunca mande a pasta de dados, nem parte dela.** A pasta **PokeIdleMultiRust** guarda os seus logins: quem tiver uma cópia pode conseguir entrar nas suas contas.

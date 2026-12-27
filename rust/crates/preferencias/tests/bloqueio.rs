@@ -22,7 +22,7 @@ impl Falso {
     }
 }
 
-/// Mesma derivação de brinquedo do gerador (o `scrypt` real fica para quando houver dependência).
+/// Mesma derivação de brinquedo do gerador. A de verdade está em `senha.rs`.
 fn derivar(senha: &str, sal: &str) -> [u8; 32] {
     std::array::from_fn(|i| {
         let h = format!("{sal}|{senha}|{i}").bytes().fold(2_166_136_261u32, |h, b| (h ^ u32::from(b)).wrapping_mul(16_777_619));
@@ -58,12 +58,14 @@ impl Cofre for Falso {
         self.sorteados += 1;
         format!("uuid-{}", self.sorteados)
     }
-    fn sal(&mut self) -> String {
+    fn sal(&mut self) -> Option<String> {
+        self.exige("sal").ok()?;
         self.sorteados += 1;
-        format!("{:02x}", self.sorteados as u8).repeat(16)
+        Some(format!("{:02x}", self.sorteados as u8).repeat(16))
     }
-    fn derivar(&mut self, senha: &str, sal: &str) -> [u8; 32] {
-        derivar(senha, sal)
+    fn derivar(&mut self, senha: &str, sal: &str) -> Option<[u8; 32]> {
+        self.exige("derivar").ok()?;
+        Some(derivar(senha, sal))
     }
     fn registrar(&mut self, m: &str) {
         self.logs.push(m.into());
@@ -158,4 +160,30 @@ fn conferir(dados: &Js) {
         }
     }
     assert!(destravados >= 30, "{destravados}");
+}
+
+/// Sem sorteio ou sem a conta, nada é gravado, nada abre e a senha de antes continua valendo.
+#[test]
+fn sem_sorteio_ou_sem_a_conta_nada_muda() {
+    let (senha, outra, minutos) = (Js::Str("ficticia-1".into()), Js::Str("ficticia-2".into()), Js::Num(5.0));
+    let salvar = Js::Str("save".into());
+    let pedido = |nova| Pedido { action: Some(&salvar), current: Some(&senha), password: Some(nova), confirmation: Some(nova), minutes: Some(&minutos) };
+    let falhou = |r: Result<(), Erro>| assert!(matches!(&r, Err(Erro::Recusa(m)) if m.contains("Nada mudou") && !m.contains("ficticia")), "{r:?}");
+    let mut trava = Bloqueio::abrir(ARQ, Falso::default());
+    for metodo in ["sal", "derivar"] {
+        trava.cofre.falhas.insert(metodo.into(), "EIO".into());
+        falhou(trava.update(pedido(&senha)));
+        assert!(trava.cofre.arquivos.is_empty() && !trava.state().0);
+        trava.cofre.falhas.clear();
+    }
+    trava.update(pedido(&senha)).unwrap();
+    let guardado = trava.cofre.arquivos.clone();
+    trava.cofre.falhas.insert("sal".into(), "EIO".into());
+    falhou(trava.update(pedido(&outra)));
+    trava.cofre.falhas.insert("derivar".into(), "EIO".into());
+    trava.lock();
+    falhou(trava.unlock(Some(&senha)));
+    assert!(trava.locked() && trava.cofre.arquivos == guardado);
+    trava.cofre.falhas.clear();
+    trava.unlock(Some(&senha)).unwrap();
 }

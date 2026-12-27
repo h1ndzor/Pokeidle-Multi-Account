@@ -1,7 +1,7 @@
 //! Conferência automática da CI: `pokeidle-multi-rust.exe --autoteste <saida> gravar` e depois `… reler`.
 //! NUNCA abre o jogo nem um site de login. As contas usam o endereço e as travas de verdade, mas toda resposta é uma
 //! página sintética (navegador::responder_com_pagina_sintetica) e o navegador fica sem resolver nenhum nome de site.
-use crate::app::{fechar, Contexto, Relatorio, Vista};
+use crate::app::{fechar, Contexto, Relatorio, Vista, MARCA};
 use crate::{internet, navegador, notificacoes, sistema::{self, Dona}};
 use ponte::catalogo::NAO_DISPONIVEL;
 use ponte::celular::{Despacho, Pedido, RespostaLeitura};
@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{Manager, Webview};
@@ -49,6 +49,10 @@ pub fn pedido() -> Option<Auto> {
 pub struct ServicoFalso {
   pub porta: u16,
   recebidos: Arc<Mutex<Vec<[String; 3]>>>,
+  /// Receber e não responder: a conexão fica presa até o app a derrubar.
+  segurar: Arc<AtomicBool>,
+  /// Conexões presas, e quando caiu cada uma.
+  presas: Arc<Mutex<(usize, Vec<Instant>)>>,
 }
 
 impl ServicoFalso {
@@ -56,8 +60,21 @@ impl ServicoFalso {
     let ouvido = TcpListener::bind("127.0.0.1:0")?;
     let (porta, recebidos) = (ouvido.local_addr()?.port(), Arc::new(Mutex::new(Vec::new())));
     let caixa = recebidos.clone();
-    std::thread::spawn(move || ouvido.incoming().flatten().for_each(|c| drop(atender(c, &caixa))));
-    Ok(ServicoFalso { porta, recebidos })
+    let (segurar, presas) = (Arc::new(AtomicBool::new(false)), Arc::<Mutex<(usize, Vec<Instant>)>>::default());
+    let (prende, lista) = (segurar.clone(), presas.clone());
+    std::thread::spawn(move || {
+      for c in ouvido.incoming().flatten() {
+        if !prende.load(Ordering::SeqCst) {
+          let _ = atender(c, &caixa);
+          continue;
+        }
+        let _ = (&c).read(&mut [0; 1]); // O pedido começou a chegar.
+        lista.lock().unwrap_or_else(|e| e.into_inner()).0 += 1;
+        let _ = std::io::copy(&mut &c, &mut std::io::sink()); // Volta quando o outro lado fecha, com aviso ou de repente.
+        lista.lock().unwrap_or_else(|e| e.into_inner()).1.push(Instant::now());
+      }
+    });
+    Ok(ServicoFalso { porta, recebidos, segurar, presas })
   }
 
   fn recebeu(&self, inicio: &str, no_corpo: &str) -> Option<[String; 3]> {
@@ -352,9 +369,12 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       Tela::Controles => "document.querySelector('#toggle').getAttribute('aria-expanded') === 'true'",
       Tela::VoltarAoGrid => "document.querySelector('#back-grid') !== null",
       Tela::Cartao(_) => "typeof PokeCards === 'object'",
+      Tela::Bloqueio => "document.querySelector('#unlock-form').onsubmit !== null && window.poke !== undefined",
       Tela::Relatorio => "false", // Tem janela própria: ver o passo 11.
     };
-    let js = format!("document.readyState === 'complete' && document.documentElement.dataset.palette !== undefined && ({pronto})");
+    // A tela da senha não recebe estado, nem a cor escolhida pela pessoa.
+    let cor = if *t == Tela::Bloqueio { "true" } else { "document.documentElement.dataset.palette !== undefined" };
+    let js = format!("document.readyState === 'complete' && {cor} && ({pronto})");
     passo(format!("{} ({}): carrega e recebe o estado", t.rotulo(), t.arquivo()), ate(v, &js));
   }
 
@@ -615,8 +635,8 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     });
     passo("o relatório de problema chega à área de transferência, sem texto livre".into(), r);
     const ANTES: &str = "texto que já estava na área: ação İ 👩‍👧";
-    let r = sistema::copiar_para_area(dona, ANTES).and_then(|_| {
-      let (sem, falsa) = (sistema::copiar_para_area(Dona(0), "x"), sistema::copiar_para_area(Dona(1), "x"));
+    let r = sistema::copiar_para_area(dona, ANTES, || true).and_then(|_| {
+      let (sem, falsa) = (sistema::copiar_para_area(Dona(0), "x", || true), sistema::copiar_para_area(Dona(1), "x", || true));
       let ocupada = sistema::com_area_ocupada(pedir)??;
       let depois = sistema::texto_da_area(dona)?;
       let recusou = ocupada.as_str().is_some_and(|t| t.starts_with("Não foi possível copiar o relatório"));
@@ -631,7 +651,152 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       .and_then(|_| exigir(esperar(|| preferencias()["seenVersion"] == env!("CARGO_PKG_VERSION")), preferencias()["seenVersion"].to_string()));
     passo("as novidades desta versão aparecem, e só dispensar as marca como vistas".into(), r);
 
-    // 17. Preferências para a segunda abertura.
+    // 17. Senha do app: trava, recusa a errada, abre com a certa e sai. Termina sem senha, para a segunda abertura.
+    let porta = ctx.tela(Tela::Bloqueio);
+    let quadros = navegador::quadro(&ctx.contas[0].webview).and_then(|(conta, lugar)| Ok((conta, navegador::quadro(&porta.webview)?.0, (lugar.left + lugar.right) / 2, (lugar.top + lugar.bottom) / 2)));
+    let recebe_o_clique = |esperado: &str| -> Result<String, String> {
+      let (conta, senha, x, y) = quadros.clone()?;
+      let mut quem = None;
+      let ok = esperar(|| {
+        quem = sistema::quem_esta_por_cima(x, y, &[conta, senha]).map(|i| ["jogo", "senha"][i]);
+        quem == Some(esperado)
+      });
+      exigir(ok, format!("em {x},{y}: {quem:?}, esperava {esperado}"))
+    };
+    let arquivo_da_senha = ctx.base.join("password-lock.json");
+    let salvar = "poke.command('password-save', { current: '', password: 'SEGREDO-da-porta', confirmation: 'SEGREDO-da-porta', minutes: 0 }).then(() => poke.command('password-now')).then(() => true, e => e.message)";
+    let r = avaliar(principal, salvar).and_then(|r| exigir(r == true && ctx.nucleo().bloqueado(), r.to_string())).and_then(|_| recebe_o_clique("senha")).and_then(|_| {
+      let r = avaliar(principal, "poke.command('state').then(() => 'ACEITOU', e => e.message)")?;
+      exigir(r == "Aplicativo bloqueado.", r.to_string())
+    });
+    passo("a senha trava o app, e só a tela dela recebe o clique".into(), r);
+    let digitar = |senha: &str| avaliar(porta, &format!("document.querySelector('#unlock-input').value = {}; document.querySelector('#unlock-form').requestSubmit(); 1", Value::from(senha)));
+    let r = digitar("SEGREDO-errado").and_then(|_| ate(porta, "document.querySelector('#unlock-error').textContent === 'Senha incorreta. Aguarde 1 s.'")).and_then(|_| {
+      exigir(ctx.nucleo().bloqueado(), "abriu com a senha errada")?;
+      std::thread::sleep(Duration::from_millis(1_500));
+      digitar("SEGREDO-da-porta")?;
+      exigir(esperar(|| !ctx.nucleo().bloqueado()), "não abriu com a senha certa")?;
+      recebe_o_clique("jogo")
+    });
+    passo("travado, a senha errada não abre e a certa abre".into(), r);
+    let destravar = || digitar("SEGREDO-da-porta").and_then(|_| exigir(esperar(|| !ctx.nucleo().bloqueado()), "não destravou"));
+    let completo = || exigir(esperar(|| ctx.nucleo().bloqueio_completo()), "o bloqueio não ficou completo");
+
+    // A janela de salvar é pedida e o app trava em seguida: ela costuma nem ter aparecido ainda.
+    let r = avaliar(principal, "window.__exportou = null; poke.command('history-export').then(r => { window.__exportou = r; }, e => { window.__exportou = e.message; }); poke.command('password-now').catch(() => {}); 1").and_then(|_| {
+      completo()?;
+      let mut resposta = Value::Null;
+      esperar(|| {
+        resposta = avaliar(principal, "window.__exportou").unwrap_or_default();
+        !resposta.is_null()
+      });
+      std::thread::sleep(Duration::from_secs(2));
+      let ficou = sistema::dialogo_visivel("Exportar histórico");
+      exigir(resposta == "Aplicativo bloqueado." && !ficou && ctx.nucleo().bloqueio_completo(), format!("resposta={resposta} ficou={ficou}"))
+    });
+    passo("travar fecha a janela de salvar que ainda ia aparecer".into(), r);
+
+    // Outro programa segura a área de transferência, a cópia do relatório espera por ele, e o app trava nesse meio-tempo.
+    let r = destravar().and_then(|_| sistema::copiar_para_area(dona, ANTES, || true)).and_then(|_| {
+      sistema::com_area_ocupada(|| {
+        avaliar(principal, "window.__copiou = null; poke.command('problem-report-copy').then(() => { window.__copiou = 'COPIOU'; }, e => { window.__copiou = e.message; }); 1")?;
+        std::thread::sleep(Duration::from_millis(100));
+        ctx.nucleo().comando(Tela::Principal, "password-now", None).map(|_| ())
+      })??;
+      completo()?;
+      std::thread::sleep(Duration::from_secs(1));
+      let (resposta, ficou) = (avaliar(principal, "window.__copiou")?, sistema::texto_da_area(dona)?);
+      exigir(resposta == "Aplicativo bloqueado." && ficou == ANTES, format!("resposta={resposta} ficou o anterior={}", ficou == ANTES))
+    });
+    passo("uma cópia atrasada não muda a área de transferência depois de travar".into(), r);
+
+    // Um aviso preso no serviço e a janela do app ocupada por 2 s: a conexão cai antes de a janela conseguir esconder as contas.
+    let quadro = ctx.contas[0].quadro();
+    let r = destravar().and_then(|_| avaliar(principal, "poke.command('notify-test').then(() => true, e => e.message)")).and_then(|r| {
+      exigir(r == true, r.to_string())?;
+      exigir(esperar(|| notificacoes::na_central(ID).is_ok_and(|l| l.iter().any(|t| t.contains("Teste: ")))), "a notificação não chegou à central")?;
+      auto.servico.segurar.store(true, Ordering::SeqCst);
+      avaliar(principal, "poke.command('remote-test').catch(() => {}); 1")?;
+      let presas = || auto.servico.presas.lock().map(|p| (p.0, p.1.first().copied())).unwrap_or_default();
+      exigir(esperar(|| presas().0 == 1) && presas().1.is_none(), "o aviso não ficou preso")?;
+      let (avisar, ocupada) = mpsc::channel();
+      let livre = Arc::new(Mutex::new(None));
+      let quando = livre.clone();
+      ctx.app.run_on_main_thread(move || {
+        let _ = avisar.send(());
+        std::thread::sleep(Duration::from_secs(2));
+        *quando.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+      }).map_err(|e| e.to_string())?;
+      ocupada.recv_timeout(Duration::from_secs(10)).map_err(|e| e.to_string())?;
+      let travou = Instant::now();
+      ctx.nucleo().comando(Tela::Principal, "password-now", None)?; // Pela tela, o pedido esperaria a janela.
+      let caiu = esperar(|| presas().1.is_some());
+      auto.servico.segurar.store(false, Ordering::SeqCst);
+      completo()?;
+      let livre = livre.lock().map(|l| *l).unwrap_or_default();
+      let (corte, janela) = (presas().1.map(|t| t - travou), livre.map(|t| t.saturating_duration_since(travou)));
+      exigir(caiu && corte.zip(janela).is_some_and(|(c, j)| c < j), format!("a conexão caiu em {corte:?}, a janela ficou livre em {janela:?}"))
+    });
+    auto.servico.segurar.store(false, Ordering::SeqCst);
+    passo("travar derruba o aviso ao celular antes de mexer na janela".into(), r);
+    let mut central = Ok(Vec::new());
+    let limpa = esperar(|| {
+      central = notificacoes::na_central(ID);
+      // Os que nascem com o app travado saem sem detalhe, e podem estar lá.
+      central.as_ref().is_ok_and(|l| l.iter().all(|t| t == "PokeIdle MultiHá uma atualização de atividade no aplicativo."))
+    });
+    passo("travar tira da central do Windows os avisos com detalhe".into(), exigir(limpa && ctx.nucleo().bloqueado(), format!("{central:?}")));
+    // Escondida de verdade, nem com um pedido de foco nem com outro tamanho de janela a conta volta. E o jogo continua.
+    let r = quadro.and_then(|quadro| {
+      let _ = ctx.contas[0].webview.set_focus();
+      let tamanho = ctx.janela.inner_size().map_err(|e| e.to_string())?;
+      let _ = ctx.janela.set_size(tauri::PhysicalSize::new(tamanho.width + 40, tamanho.height + 40));
+      std::thread::sleep(Duration::from_millis(1_500));
+      let escondidas = sistema::escondido(quadro) && ctx.nucleo().bloqueio_completo();
+      let _ = ctx.janela.set_size(tamanho);
+      let r = avaliar(&ctx.contas[0], "(async () => { const t = performance.now(); for (let i = 0; i < 10; i++) await new Promise(ok => setTimeout(ok, 50)); \
+        const quadros = await Promise.race([new Promise(ok => requestAnimationFrame(() => ok(true))), new Promise(ok => setTimeout(() => ok(false), 1000))]); \
+        return { visivel: document.visibilityState, foco: document.hasFocus(), ms: Math.round(performance.now() - t), quadros }; })()")?;
+      exigir(escondidas && r["visivel"] == "visible" && r["foco"] == false && r["ms"].as_f64().is_some_and(|ms| ms < 5_000.0), format!("escondidas={escondidas} {r}"))
+    });
+    passo("travadas, as contas ficam escondidas, sem teclado, e continuam rodando".into(), r);
+    // Com "ocultar jogos" ligado, voltar para a tela mostraria de novo as contas. Travado, não pode: nem ao desfazer o
+    // minimizar, nem pela segunda abertura do programa com a janela na bandeja, que passa pelo mesmo caminho do ícone.
+    let economia = |liga: bool| avaliar(principal, &format!("poke.command('hidden-economy', {liga}).then(s => s.hiddenEconomy, e => e.message)")).and_then(|r| exigir(r == liga, r.to_string()));
+    let so_a_senha = |quando: &str| {
+      let quadros: Vec<isize> = ctx.contas.iter().chain(ctx.telas.iter().filter(|(t, _)| *t != Tela::Bloqueio).map(|(_, v)| v)).map(Vista::quadro).collect::<Result<_, _>>()?;
+      let a_vista = || ctx.janela.is_visible().unwrap_or(false) && !ctx.janela.is_minimized().unwrap_or(true);
+      let apareceu = esperar(a_vista);
+      std::thread::sleep(Duration::from_millis(1_500)); // A fila ainda refaz o desenho depois de a janela voltar.
+      let soltas = quadros.iter().filter(|q| !sistema::escondido(**q)).count();
+      exigir(apareceu && soltas == 0 && ctx.nucleo().bloqueio_completo(), format!("{quando}: apareceu={apareceu}, {soltas} quadros à vista"))
+    };
+    let r = destravar().and_then(|_| economia(true)).and_then(|_| {
+      ctx.nucleo().comando(Tela::Principal, "password-now", None)?;
+      completo()?;
+      ctx.janela.minimize().map_err(|e| e.to_string())?;
+      exigir(esperar(|| ctx.nucleo().jogos_escondidos()), "minimizar não chegou à economia")?;
+      ctx.janela.unminimize().map_err(|e| e.to_string())?;
+      so_a_senha("depois de minimizar")?;
+      ctx.janela.hide().map_err(|e| e.to_string())?;
+      let marca = ctx.base.join(MARCA);
+      std::fs::write(&marca, "").map_err(|e| e.to_string())?;
+      so_a_senha("depois da segunda abertura")?;
+      exigir(esperar(|| !marca.exists()), "a segunda abertura não foi atendida")?;
+      recebe_o_clique("senha")
+    });
+    passo("travada, a janela que volta da bandeja ou da segunda abertura mostra só a senha".into(), r);
+    let r = destravar().and_then(|_| recebe_o_clique("jogo")).and_then(|_| ate(&ctx.contas[0], "document.visibilityState === 'visible'")).and_then(|_| economia(false));
+    passo("destravar traz as contas de volta".into(), r);
+    let gravado = std::fs::read_to_string(&arquivo_da_senha).unwrap_or_default();
+    let r = avaliar(principal, "poke.command('password-remove', { current: 'SEGREDO-da-porta' }).then(() => poke.command('log-read'))").and_then(|registro| {
+      let registro = registro.as_str().unwrap_or_default().to_string();
+      let limpo = gravado.contains("\"hash\"") && !gravado.contains("SEGREDO") && registro.contains("desbloqueado") && !registro.contains("SEGREDO");
+      exigir(limpo && !arquivo_da_senha.exists(), format!("limpo={limpo} existe={}", arquivo_da_senha.exists()))
+    });
+    passo("remover a senha apaga o arquivo, e ela não aparece nele nem no registro".into(), r);
+
+    // 18. Preferências para a segunda abertura.
     for (i, nome) in NOMES.iter().enumerate() {
       let _ = avaliar(principal, &format!("poke.command('identity', {}).then(() => true)", json!({ "id": i, "name": nome, "color": "#abcdef" })));
     }

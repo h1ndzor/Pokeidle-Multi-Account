@@ -1,7 +1,7 @@
 //! O que as telas recebem: mesmo formato do `state()` de `src/main.js` e das publicações das telas auxiliares.
 //!
 //! Regra desta versão: o que ainda não existe aparece DESLIGADO, mesmo que o arquivo de preferências diga "ligado".
-//! O valor guardado no arquivo não muda.
+//! O valor guardado no arquivo não muda. A exceção é a agenda, que já se grava pela tela: ela aparece como está guardada.
 use crate::avisador::TIPOS_QUE_FALTAM;
 use crate::catalogo::NAO_DISPONIVEL;
 use crate::js::{numero, sim};
@@ -104,8 +104,13 @@ impl Nucleo {
     }
 
     pub fn estado(&self) -> Value {
+        if self.bloqueado() {
+            return json!({ "locked": true });
+        }
         let (c, agora) = (&self.config, self.mundo.agora());
         let versao = self.versao.as_str();
+        // Com o Windows ainda segurando a suspensão, os perfis também precisam contar com ela ligada.
+        let vigente = json!({ "lightMode": c["lightMode"], "economy": c["economy"], "keepAwake": self.acordado(), "memory": c["memory"], "performanceProfile": c["performanceProfile"] });
         let mut silencio = c["quietHours"].clone();
         silencio["active"] = self.em_silencio("").into();
         // Sniper, Kick e Torre automática são de outras etapas: nada avisa por eles ainda.
@@ -119,12 +124,13 @@ impl Nucleo {
             .collect();
         json!({
             "mobileAccess": { "available": false, "enabled": false }, "estritoSites": true, "setupOpen": self.assistente, "shortcuts": c["shortcuts"],
-            // A agenda ainda não acorda nem dorme contas (etapa da bandeja): a tela vê tudo desligado, e o arquivo guarda.
-            "shortcutWarning": "", "schedules": schedule::normalize(&Value::Null), "passwordLock": { "enabled": false, "minutes": 0 },
+            // A agenda só guarda os horários: nenhuma conta acorda ou dorme por eles. A tela mostra o que está guardado, e a
+            // ponte.js diz isso no cartão.
+            "shortcutWarning": "", "schedules": schedule::normalize(&c["schedules"]), "passwordLock": self.estado_do_bloqueio(),
             // Prévias e perfil ativo sem a recarga por memória: a opção não existe neste app, então nenhuma prévia
             // promete ligá-la e o perfil vale quando o que age de verdade bate com o preset.
-            "performanceProfiles": performance_profiles::describe_sem_memoria(c).unwrap_or_default(),
-            "profile": performance_profiles::active_sem_memoria(c).ok().flatten().map_or(Value::Null, Value::String),
+            "performanceProfiles": performance_profiles::describe_sem_memoria(&vigente).unwrap_or_default(),
+            "profile": performance_profiles::active_sem_memoria(&vigente).ok().flatten().map_or(Value::Null, Value::String),
             "canUndoProfile": self.perfil_desfazer.is_some(),
             "focusColumn": c["focusColumn"], "accountMenu": self.menu, "activeAccount": self.selecionada.unwrap_or(self.ultima), "appearance": c["appearance"],
             "rail": c["rail"], "sectionRequest": self.pedido_secao.as_ref().map(|p| json!({ "section": p.secao, "serial": p.serie })),
@@ -132,7 +138,7 @@ impl Nucleo {
             "releaseNotes": novidades_na_tela(versao, &self.novidades), "twitch": TwitchFarm::novo().state().valor(), "livesApp": LivesRunner::novo().state(), "kick": self.kick(),
             "reportOpen": self.relatorio.is_some(), "miniReport": c["miniReport"], "order": self.ordem(), "viewMode": c["viewMode"], "accountCount": self.quantas(), "alerts": c["alerts"],
             "autoRecover": c["autoRecover"], "economy": c["economy"], "trayMode": c["trayMode"], "startWithWindows": c["startWithWindows"], "startWithWindowsSupported": self.mundo.inicio_windows_suportado(),
-            "lightMode": c["lightMode"], "lightPinned": c["lightPinned"], "keepAwake": c["keepAwake"], "sniper": self.extensao("sniper"), "hunt": self.extensao("hunt"),
+            "lightMode": c["lightMode"], "lightPinned": c["lightPinned"], "keepAwake": self.acordado(), "sniper": self.extensao("sniper"), "hunt": self.extensao("hunt"),
             "ultra": { "total": 0, "on": 0, "saved": 0, "busy": false }, "passe": { "total": 0, "ready": 0, "busy": false },
             "notify": avisos(&c["notify"]), "quietHours": silencio, "privateAlerts": c["privateAlerts"], "hiddenEconomy": c["hiddenEconomy"],
             "objectives": objectives::view_of(&c["objectives"]["tasks"], &objectives::autos_of(&diarias.into()).into(), agora),
@@ -173,8 +179,12 @@ impl Nucleo {
         json!({ "appearance": aparencia, "cards": cartoes })
     }
 
-    /// O estado que cada tela recebe quando algo muda.
+    /// O estado que cada tela recebe quando algo muda. Nulo: esta tela não recebe nada agora. Travado o app, as que mostram
+    /// dados das contas ficam sem notícia, e a principal só sabe que está travado.
     pub fn publicacao(&self, tela: Tela) -> Value {
+        if self.bloqueado() && tela != Tela::Principal {
+            return Value::Null;
+        }
         let aparencia = &self.config["appearance"];
         match tela {
             Tela::Principal => self.estado(),
@@ -206,6 +216,7 @@ impl Nucleo {
                 "version": env!("CARGO_PKG_VERSION"), "reportOpen": self.relatorio.is_some() }),
             Tela::Controles => json!({ "appearance": aparencia, "headerHidden": self.barra_oculta }),
             Tela::VoltarAoGrid => json!({ "appearance": aparencia }),
+            Tela::Bloqueio => Value::Null,
             Tela::Cartao(i) => self.cartao(i),
             // `publishReport`: as contas ligadas, na ordem da grade.
             Tela::Relatorio => {

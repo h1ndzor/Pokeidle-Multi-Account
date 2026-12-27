@@ -79,7 +79,7 @@
   // Painel → aviso e o que fica parado. Sem lista, o painel inteiro fica parado.
   const PAINEIS = {
     'objectives-panel': ['Os seus objetivos funcionam. O voto é lido do jogo; Passe e Torre automáticos ainda não estão disponíveis em Rust.', []],
-    'identity-panel': ['Ainda não disponível em Rust: voltar à última hunt, agenda e atalhos de teclado dentro da página do jogo.', ['#auto-hunt-accounts < .card', '#schedule-list < .card']],
+    'identity-panel': ['A agenda só guarda os horários por enquanto. Ainda não disponível em Rust: voltar à última hunt e atalhos de teclado dentro da página do jogo.', ['#auto-hunt-accounts < .card']],
     'account-panel': ['Funcionam: nome, cor, lugar, ligar, som, modo leve, estoque e avisos. O resto ainda não está disponível em Rust.',
       ['#pa-torre-swap < .card', '#pa-passe-auto < .card', '#pa-sniper < .card', '#pa-hunt2']],
     'health-panel': ['Os avisos do Windows e do celular funcionam. Os do Rotom Sniper, da Kick, do Passe e da Torre automática ainda não estão disponíveis em Rust.',
@@ -88,7 +88,7 @@
     'performance': ['Funcionam o uso de CPU e memória, os modos, os perfis e as opções do Windows. O Modo econômico só vale depois de fechar e abrir o programa. "Liberar memória recarregando a conta" ainda não existe em Rust: nenhuma conta é recarregada por causa da memória, e os perfis não mexem nela. ULTRA e popups ainda não estão disponíveis.',
       ['#ultra-binding < .card', '#memory-enabled < .card', '#close-popups < .card']],
     'log-panel': ['Funcionam a leitura do registro, limpar, abrir a pasta e copiar o relatório de problema.', []],
-    'password-panel': [NAO + ' O modo estrito de sites está sempre ligado: só abrem o jogo e os logins.'],
+    'password-panel': ['A senha funciona. O modo estrito de sites está sempre ligado nesta versão: só abrem o jogo e os logins.', ['#estrito-sites < label']],
     'activity-panel': ['A lista, o histórico, o CSV e os raros funcionam. Avisos do Rotom Sniper e da Kick ainda não estão disponíveis em Rust.', []],
     'dailies-panel': [NAO], 'twitch-panel': [NAO], 'lives-app-panel': [NAO], 'kick-panel': [NAO], 'lives-panel': [NAO], 'sniper-panel': [NAO],
     'hunt-panel': [NAO], 'torre-panel': [NAO], 'passe-panel': [NAO], 'links-panel': [NAO], 'app-updates': [NAO], 'backup-panel': [NAO], 'mobile-panel': [NAO]
@@ -132,7 +132,22 @@
       }
     }
 
-    // O assistente desenha cada passo na hora: os perfis de desempenho ainda não existem.
+    // O cartão da agenda descreve contas que ligam e desligam por horário. Aqui os horários só são guardados.
+    const agenda = document.getElementById('schedule-list'), cartao = agenda?.closest('.card');
+    const [descricao, detalhe] = [cartao?.querySelector('p'), cartao?.querySelector('#schedule-list ~ small')];
+    if (descricao && detalhe) {
+      descricao.textContent = 'Escolha os horários de cada conta e salve. Nesta versão eles só ficam guardados: nenhuma conta liga ou desliga por eles.';
+      detalhe.textContent = 'Uma faixa pode terminar no dia seguinte.';
+      new MutationObserver(() => {
+        for (const titulo of agenda.querySelectorAll('summary')) {
+          const texto = titulo.firstChild;
+          if (texto?.data?.endsWith(' · Agenda ativa')) texto.data = texto.data.replace(/Agenda ativa$/, 'Horários guardados');
+        }
+      }).observe(agenda, { childList: true, subtree: true });
+    } else erros.push('agenda sem texto');
+
+    // O assistente desenha cada passo na hora. A escolha do perfil fica em Ajustes, que mostra o que cada um muda; o texto
+    // de ajuda daqui fala de uma recarga por memória que não existe neste app.
     const corpo = document.getElementById('setup-body');
     new MutationObserver(() => {
       const campos = [...corpo.querySelectorAll('select')].filter(c => [...c.options].some(o => o.value === 'Equilibrado'));
@@ -140,8 +155,9 @@
         const linha = c.closest('label');
         if (linha.inert) continue;
         parar(linha);
+        if (linha.nextElementSibling?.tagName === 'P') linha.nextElementSibling.remove();
         const nota = document.createElement('small');
-        nota.textContent = NAO;
+        nota.textContent = 'Escolha o perfil depois, em Ajustes > Desempenho.';
         linha.after(nota);
       }
     }).observe(corpo, { childList: true });

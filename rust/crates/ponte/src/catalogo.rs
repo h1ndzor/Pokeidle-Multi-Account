@@ -4,7 +4,7 @@
 pub const NAO_DISPONIVEL: &str = "Ainda não disponível nesta versão em Rust.";
 
 /// Já atendidos. Nenhum clica, gasta, troca de caça ou mexe na Torre.
-pub const FUNCIONAM: [&str; 71] = [
+pub const FUNCIONAM: [&str; 75] = [
     "state", "open-section", "close-panels", "address", "account-menu", "command-overlay", "rail-indicators", "toggle-header", "back-grid",
     "grid", "view-mode", "focus", "focus-switch", "report-focus", "rail-collapse", "focus-collapse", "light-mode", "light-pin", "light-focus",
     "set-palette", "set-density", "set-text", "set-motion", "identity", "order", "account-count", "enabled", "url", "refresh", "refresh-active",
@@ -16,13 +16,14 @@ pub const FUNCIONAM: [&str; 71] = [
     "keep-awake", "tray-mode", "start-with-windows", "economy", "hidden-economy",
     // Etapa 4: opções do Windows, perfis de desempenho, agenda, novidades da versão e relatório de problema.
     "profile-apply", "profile-undo", "schedule-save", "release-notes-dismiss", "problem-report-copy",
+    "password-save", "password-remove", "password-now", "password-unlock",
 ];
 
 /// (etapa do plano, pedidos)
 pub const FALTAM: [(u8, &[&str]); 6] = [
     (4, &["memory-options",
         "backup-export", "backup-preview", "backup-apply", "backup-restart", "browsers", "estrito-sites", "open-live",
-        "close-popups", "password-save", "password-remove", "password-now", "password-unlock"]),
+        "close-popups"]),
     (5, &["sniper-import", "sniper-folder", "sniper-auto-update", "sniper-remove", "sniper-enabled", "sniper-cockpit", "sniper-copy",
         "hunt-import", "hunt-folder", "hunt-auto-update", "hunt-remove", "hunt-enabled"]),
     (6, &["lives-app-config", "lives-app-login", "lives-app-logout", "lives-app-open", "lives-app-close", "lives-app-reload", "twitch-config",

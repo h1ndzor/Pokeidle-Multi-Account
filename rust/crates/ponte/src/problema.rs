@@ -187,7 +187,7 @@ const ORIGENS: [&str; 15] = ["app", "avisos", "bandeja", "conta", "desempenho", 
 
 /// (origem, começo do evento depois do número da conta, frase que sai). O começo só escolhe a frase: o resto da linha, onde
 /// ficam motivos, nomes e caminhos, nunca é copiado.
-const FRASES: [(&str, &str, &str); 41] = [
+const FRASES: [(&str, &str, &str); 42] = [
     ("app", "Início do PokeIdle Multi", "o app abriu"),
     ("app", "Fim", "o app fechou"),
     ("avisos", "O link ou token", "o link dos avisos no celular não pôde ser cifrado ou aberto"),
@@ -206,7 +206,8 @@ const FRASES: [(&str, &str, &str); 41] = [
     ("conta", "Rede indisponível", "o Windows ficou sem rede"),
     ("desempenho", "Modo econômico", "o modo econômico mudou; vale ao reabrir o programa"),
     ("energia", "Não foi possível impedir a suspensão do Windows", "o Windows recusou impedir a suspensão; a opção voltou a ficar desligada"),
-    ("energia", "Não foi possível soltar o impedimento de suspensão", "o Windows recusou soltar o impedimento de suspensão; a opção voltou a ficar ligada"),
+    ("energia", "Não foi possível soltar o impedimento de suspensão", "o Windows recusou soltar o impedimento de suspensão; o app continua tentando"),
+    ("energia", "O Windows soltou o impedimento de suspensão", "o Windows soltou o impedimento de suspensão"),
     ("historico", "O CSV não foi gravado", "o CSV não foi gravado"),
     ("janela", "O relatório flutuante não abriu", "o relatório flutuante não abriu"),
     ("janela", "O relatório de problema não foi copiado", "o relatório de problema não foi copiado"),
