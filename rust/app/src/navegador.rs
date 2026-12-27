@@ -155,7 +155,7 @@ pub fn proteger(wv: &Webview, politica: Arc<Mutex<Politica>>, em_curso: Arc<EmCu
           let Some(args) = args else { return Ok(()) };
           args.SetCancel(true)?; // Bloqueado até prova em contrário.
           let uri = texto(|t| args.Uri(t))?;
-          if navegacao::quadro_permitido(&uri) {
+          if navegacao::permite_quadro(&p(), &uri) {
             args.SetCancel(false)?;
           } else {
             o(Fato::Bloqueou(navegacao::nome_do_site(&uri)));
@@ -578,7 +578,11 @@ pub fn proteger_live(wv: &Webview, politica: Arc<Mutex<Politica>>, poupar_dados:
     // SAFETY: chamadas COM na thread dona do WebView2; os ouvintes pertencem ao próprio WebView2.
     unsafe {
       core.cast::<ICoreWebView2_8>()?.SetIsMuted(true)?;
-      core.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
+      core.cast::<ICoreWebView2_22>()?.AddWebResourceRequestedFilterWithRequestSourceKinds(
+        w!("*"),
+        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+        COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+      )?;
       core.add_WebResourceRequested(
         &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
           let Some(args) = args else { return Ok(()) };
@@ -594,7 +598,7 @@ pub fn proteger_live(wv: &Webview, politica: Arc<Mutex<Politica>>, poupar_dados:
             };
             let politica = politica.lock().map(|p| p.clone()).unwrap_or_default();
             let da_pagina = origem == COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT;
-            Ok(tipo == navegacao::Pedido::Documento || navegacao::permite_recurso(&politica, &uri))
+            Ok(navegacao::permite_pedido(&politica, tipo, da_pagina, poupar_dados.load(Ordering::SeqCst), &uri))
           };
           // O que não deu para ler também não sai.
           if !permitido().unwrap_or(false) {
@@ -666,7 +670,7 @@ pub fn script_da_live(wv: &Webview, script: String, pronto: RespostaDeScript) {
         if !mundo.is_number() {
           return pronto(None);
         }
-        chamar(&c2, "Runtime.evaluate", serde_json::json!({ "expression": script, "returnByValue": true, "silent": true }), pronto);
+        chamar(&c2, "Runtime.evaluate", serde_json::json!({ "expression": script, "contextId": mundo, "returnByValue": true, "silent": true }), pronto);
       });
     });
   });
