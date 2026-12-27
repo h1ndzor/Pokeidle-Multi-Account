@@ -152,15 +152,25 @@ Estas cinco opções ficam em **Ajustes > Desempenho**. As regras e a tela foram
 
 Se o Windows recusar uma destas opções (impedir a suspensão ou criar o ícone da bandeja) **na hora em que você liga a caixa**, ela volta a ficar desligada e o motivo aparece no alto da tela e em **Ajustes > Registro de erros**. Se uma opção que já estava salva falhar sozinha na abertura do programa, ela também volta a ficar desligada; nesses casos o motivo fica no registro de erros, e nem sempre uma mensagem sobe para o alto da tela.
 
+### 9. Backup das configurações (novo)
+
+O backup fica em **Ajustes > Backup** e usa o mesmo arquivo do app atual.
+
+1. **Exportar:** escolha onde salvar (o nome sugerido vai para Downloads) e confira depois se o arquivo foi criado. Senhas, tokens, links de aviso e logins não entram no arquivo.
+2. **Importar:** escolha um arquivo de backup, confira a contagem mostrada e clique em **Confirmar** em até 2 minutos. O app guarda as preferências atuais em `preferences.antes-do-backup.json` e grava o backup por cima; se algo falhar, nada muda.
+3. **Reiniciar agora:** aparece depois de aplicar. O app fecha as contas, espera os cookies irem para o disco e abre de novo com o backup.
+4. Ao restaurar, automações, extensões, lives e o início com o Windows não são ligados sozinhos: se o arquivo disser que estavam ligados, eles continuam desligados e você precisa ligar à mão. Um arquivo grande demais, quebrado, de versão mais nova ou com campo desconhecido é recusado sem mudar nada.
+5. Com a senha do app ligada, os quatro botões são recusados e nada é gravado.
+
 ## O que ainda não existe
 
 Isto **não é defeito**. O lugar aparece apagado ou com o aviso "Ainda não disponível nesta versão em Rust":
 - **Toda automação do jogo**: ULTRA, Passe, caça e Torre. No jogo, o programa não clica, não compra, não vota e não troca de caça.
 - Avisos do Rotom Sniper, da Kick, do Passe e da Torre automática. Eles aparecem apagados em Alertas, ou só chegam junto com essas partes.
 - Extensões, como o Rotom Sniper e a /hunt.
-- Acesso pelo celular, backup e atualização automática. Com o programa fechado, nenhum aviso sai.
+- Acesso pelo celular e atualização automática. Com o programa fechado, nenhum aviso sai.
 - Nas lives no app (experimental), pegar o baú e o Daily da Kick, e trocar os pontos do canal por bônus do jogo. A parte do Twitch farming e a ponte da Kick do app atual também não existem aqui.
-- As partes que faltam da etapa 4: a opção **Liberar memória recarregando a conta** (os perfis e as prévias não a mencionam), o backup de preferências, abrir o jogo no navegador por conta e o modo estrito de sites configurável. O que esta versão já tem está no roteiro acima.
+- As partes que faltam da etapa 4: a opção **Liberar memória recarregando a conta** (os perfis e as prévias não a mencionam), abrir o jogo no navegador por conta e o modo estrito de sites configurável. O que esta versão já tem está no roteiro acima.
 - **Copiar o relatório de problema** (Ajustes > Registro de erros): se o Windows recusar a cópia no último passo, a mensagem de erro aparece e a área de transferência pode ficar vazia; o texto que estava lá antes não é guardado nem devolvido.
 - **Agenda** (Ajustes > Contas): os horários podem ser salvos, mas só ficam guardados. Nenhuma conta liga ou desliga por eles ainda.
 

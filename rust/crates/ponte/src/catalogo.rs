@@ -4,7 +4,7 @@
 pub const NAO_DISPONIVEL: &str = "Ainda não disponível nesta versão em Rust.";
 
 /// Já atendidos. Nenhum clica, gasta, troca de caça ou mexe na Torre.
-pub const FUNCIONAM: [&str; 81] = [
+pub const FUNCIONAM: [&str; 85] = [
     "state", "open-section", "close-panels", "address", "account-menu", "command-overlay", "rail-indicators", "toggle-header", "back-grid",
     "grid", "view-mode", "focus", "focus-switch", "report-focus", "rail-collapse", "focus-collapse", "light-mode", "light-pin", "light-focus",
     "set-palette", "set-density", "set-text", "set-motion", "identity", "order", "account-count", "enabled", "url", "refresh", "refresh-active",
@@ -17,6 +17,8 @@ pub const FUNCIONAM: [&str; 81] = [
     // Etapa 4: opções do Windows, perfis de desempenho, agenda, novidades da versão e relatório de problema.
     "profile-apply", "profile-undo", "schedule-save", "release-notes-dismiss", "problem-report-copy",
     "password-save", "password-remove", "password-now", "password-unlock",
+    // Etapa 4: backup das configurações (exportar, conferir, aplicar e reiniciar), com a mesma regra do app atual.
+    "backup-export", "backup-preview", "backup-apply", "backup-restart",
     // Etapa 6: as janelas escondidas e mudas das lives oficiais. O saldo vem desligado e só lê. Ligar o baú ou
     // o Daily da Kick é recusado com o texto acima: nada clica na página.
     "lives-app-config", "lives-app-login", "lives-app-logout", "lives-app-open", "lives-app-close", "lives-app-reload",
@@ -25,7 +27,7 @@ pub const FUNCIONAM: [&str; 81] = [
 /// (etapa do plano, pedidos)
 pub const FALTAM: [(u8, &[&str]); 6] = [
     (4, &["memory-options",
-        "backup-export", "backup-preview", "backup-apply", "backup-restart", "browsers", "estrito-sites", "open-live",
+        "browsers", "estrito-sites", "open-live",
         "close-popups"]),
     (5, &["sniper-import", "sniper-folder", "sniper-auto-update", "sniper-remove", "sniper-enabled", "sniper-cockpit", "sniper-copy",
         "hunt-import", "hunt-folder", "hunt-auto-update", "hunt-remove", "hunt-enabled"]),

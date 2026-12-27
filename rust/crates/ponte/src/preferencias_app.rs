@@ -76,15 +76,20 @@ impl Preferencias {
     }
 
     pub fn salvar(&mut self, config: &Value, sorteio: &str) -> Result<(), String> {
-        self.pode_salvar()?;
-        self.gravar(config, sorteio).map_err(|e| format!("Não foi possível salvar as preferências ({e})."))
+        self.salvar_texto(&config::texto(config), sorteio)
     }
 
-    fn gravar(&mut self, config: &Value, sorteio: &str) -> Result<(), String> {
+    /// Grava o texto já montado (o `preferenceText` com o `pin` do backup): quem chama decide o conteúdo.
+    pub fn salvar_texto(&mut self, texto: &str, sorteio: &str) -> Result<(), String> {
+        self.pode_salvar()?;
+        self.gravar(texto, sorteio).map_err(|e| format!("Não foi possível salvar as preferências ({e})."))
+    }
+
+    fn gravar(&mut self, texto: &str, sorteio: &str) -> Result<(), String> {
         std::fs::create_dir_all(&self.pasta).map_err(|e| codigo(&e))?;
         let destino = texto_do(&self.caminho());
         let temporario = temporary_path(&destino, std::process::id(), sorteio);
-        write_restricted(&mut self.disco, &destino, &temporario, config::texto(config).as_bytes()).map_err(|e| e.codigo.unwrap_or_default())
+        write_restricted(&mut self.disco, &destino, &temporario, texto.as_bytes()).map_err(|e| e.codigo.unwrap_or_default())
     }
 
     /// Cópia nova e exclusiva dos bytes. Só apaga o que esta tentativa criou.
@@ -118,7 +123,7 @@ impl Preferencias {
         let mut novo = config::padrao(false);
         config::desligar_recarga_por_memoria(&mut novo);
         let r = match std::fs::read(&copia) {
-            Ok(c) if c == cru => self.gravar(&novo, sorteio),
+            Ok(c) if c == cru => self.gravar(&config::texto(&novo), sorteio),
             _ => Err("a cópia não confere com o original".into()),
         };
         if let Err(e) = r {

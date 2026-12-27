@@ -58,6 +58,7 @@ janela das telas, então a permissão cita as telas pelo nome e nunca a janela. 
 | `release-notes-dismiss` (etapa 4) | Dispensa as novidades da versão e a marca como vista | `updates` (`release_notes`) |
 | `problem-report-copy` (etapa 4) | Copia o relatório de problema, só com campos de uma lista de permissão | `ponte` (`problema`, `area`) |
 | `password-save`, `password-remove`, `password-now`, `password-unlock` (etapa 4) | Senha do app, bloqueio na hora, por inatividade e ao abrir. O `password-lock.json` é o mesmo do app atual | `preferencias` (`bloqueio`, `senha`), `ponte` (`bloqueio`) |
+| `backup-export`, `backup-preview`, `backup-apply`, `backup-restart` (etapa 4) | Backup das configurações no mesmo formato do app atual: exporta, confere, aplica tudo ou nada com cópia de volta e reinicia. Ao restaurar, automações e início com o Windows vêm desligados; extensões e lives não entram | `preferencias` (`backup`, `backup_session`), `ponte` |
 
 Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de uma vez vêm de `preferencias`
 (`guarda`, `gravacao`). A validação campo a campo de `main.js` está em `ponte/src/config.rs`, chamando o crate de cada campo.
@@ -68,7 +69,7 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 
 | Etapa | Pedidos | Pronto | Falta |
 | --- | --- | --- | --- |
-| 4. App no Windows | `memory-options`, `backup-export`, `backup-preview`, `backup-apply`, `backup-restart`, `browsers`, `estrito-sites`, `open-live`, `close-popups` | `preferencias` (backup), `suporte`* (relatório) | abrir navegador por conta, janelas de votação, atalhos dentro do jogo e global, diálogos de arquivo, backup na tela |
+| 4. App no Windows | `memory-options`, `browsers`, `estrito-sites`, `open-live`, `close-popups` | `suporte`* (relatório) | abrir navegador por conta, janelas de votação, atalhos dentro do jogo e global, a tela de `memory-options` |
 | 5. Extensões | `sniper-import`, `sniper-folder`, `sniper-auto-update`, `sniper-remove`, `sniper-enabled`, `sniper-cockpit`, `sniper-copy`, `hunt-import`, `hunt-folder`, `hunt-auto-update`, `hunt-remove`, `hunt-enabled` | `suporte`* (conferência); instalação já provada no app de teste | Juntar os dois e a cópia de regras |
 | 6. Lives | `lives-app-config`, `lives-app-login`, `lives-app-logout`, `lives-app-open`, `lives-app-close`, `lives-app-reload`, `twitch-config`, `twitch-login`, `twitch-logout`, `twitch-watch`, `kick-options`, `kick-install`, `kick-violentmonkey`, `kick-copy` | `lives`, `kick`, `regras` (`lives_policy`); as janelas escondidas e mudas, com o saldo (`lives-app-*`); baú e Daily indisponíveis | Servidor local da Kick; `kick-userscript.js`; os pedidos `twitch-*` e `kick-*`; os cliques de recompensa |
 | 7. Automações | `ultra`, `passe`, `daily`, `passe-auto`, `auto-hunt`, `auto-hunt-v2-config`, `torre-swap`, `torre-escolha`, `torre-auto` | `jogo`, `hunt`, `torre` (`torre2`* refeita) | Executar na página, uma automação por vez; `torre-swap.js` |
@@ -82,7 +83,7 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 1. **Janela, telas, 4 contas e preferências** (feita).
 2. **Ler o jogo, sem agir** (feita: leitura, relatório flutuante, CPU e memória, exportar e abrir no navegador). Tudo que vem depois depende dessa leitura. Dá para comparar os números com o app atual.
 3. **Avisos** (feita). Usam só leitura e já dão utilidade diária. Os do Sniper, da Kick, do Passe e da Torre chegam com as etapas deles.
-4. **App no Windows** (em parte: bandeja, opções do Windows, perfis e senha feitas; falta o backup e o que está na tabela acima). Fecha o que a pessoa espera de um programa.
+4. **App no Windows** (em parte: bandeja, opções do Windows, perfis, senha e backup feitos; falta o que está na tabela acima). Fecha o que a pessoa espera de um programa.
 5. **Extensões.** O caminho está provado no app de teste.
 6. **Lives.** Independente das contas do jogo.
 7. **Automações**, da mais segura para a mais arriscada: ULTRA, Passe, voltar à hunt, troca de hunt, Torre.
@@ -146,6 +147,10 @@ Já decidido: a biblioteca `scrypt` da RustCrypto pode entrar (26/12). Porquê e
 - **Preferências ilegíveis:** a pergunta "começar com os padrões?" aparece depois da senha. No app atual, com senha, ela não aparece.
 - **Temporário:** se a gravação da senha falhar, o arquivo temporário é apagado. No app atual ele fica, com o hash dentro.
 - **Toda parte nova precisa respeitar a trava.** Os pedidos das telas já são recusados em `Nucleo::comando`. O que quiser mostrar a janela chama `Nucleo::pedir_janela`. O que não passa por ali (atalho global, janela nova, aviso novo) precisa perguntar a `Nucleo::bloqueado()`; fora da fila do app, a `ponte::trava`. Janela do Windows nova: só com `Trava::prometer`. Notificação com detalhe: sempre com a `geracao`.
+
+## Diferenças da etapa 4 para o app atual
+
+- **Backup:** exportar e conferir usam as janelas do Windows de salvar e abrir (a sugestão de nome vai para Downloads); aplicar pode falhar no meio e deixa as preferências como estavam; reiniciar espera o navegador das contas gravar os cookies e abre o app de novo. Ao restaurar, `startWithWindows`, `autoHunt`, `passeAuto`, `torreAuto`, `torreSwap` e o atalho global ficam desligados mesmo que o arquivo diga o contrário; extensões, lives e as chaves fora da lista continuam fora do backup (o arquivo com chave desconhecida é recusado).
 
 ## Diferenças da etapa 3 para o app atual
 

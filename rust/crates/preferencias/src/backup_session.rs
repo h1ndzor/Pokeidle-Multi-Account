@@ -290,6 +290,14 @@ impl<D: DiscoBackup, A: Ambiente> Sessao<D, A> {
         Ok(())
     }
 
+    /// Deixa quem usa a sessão ajustar as preferências conferidas antes de aplicar (política do app, fora da regra
+    /// de backup). O prazo e a contagem da prévia não mudam; sem prévia pendente, não faz nada.
+    pub fn ajustar_previa(&mut self, f: impl FnOnce(&mut Js)) {
+        if let Some(pendente) = &mut self.pendente {
+            f(&mut pendente.preferencias);
+        }
+    }
+
     /// O que gravar depois de um backup aplicado. `memoria` que não é objeto volta como veio.
     pub fn pin(&self, memoria: &Js) -> Js {
         let Some(aplicado) = &self.aplicado else { return memoria.clone() };

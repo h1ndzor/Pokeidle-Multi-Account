@@ -68,7 +68,7 @@ type MedidaLives = (Vec<u32>, Vec<(u64, Option<u32>)>);
 
 /// Pedidos que dependem da pessoa ou de outro programa: a resposta sai de outra thread, quando eles terminam. Na fila,
 /// vencem como os outros.
-const DEMORADOS: [&str; 2] = ["history-export", "recovery-browser"];
+const DEMORADOS: [&str; 4] = ["history-export", "backup-export", "backup-preview", "recovery-browser"];
 /// Pedidos que esperam o Windows ou a internet: o núcleo diz quando responder (`Efeito::Responder`).
 const ESPERAM: [&str; 6] = ["notify-test", "remote-test", "remote-discover", "period-test", "problem-report-copy", "lives-app-logout"];
 /// Perfil do WebView2 só das Lives: cookies e armazenamento separados das contas do jogo.
@@ -88,6 +88,8 @@ pub enum Pedido {
   Janela,
   /// A pessoa respondeu à janela de salvar desta operação.
   Escolheu(u64, Result<Escolha, String>, Resposta),
+  /// A pessoa respondeu à janela de salvar ou de abrir do backup desta operação.
+  EscolheuBackup(u64, Result<Escolha, String>, Resposta),
   Notificacao(Retorno),
   /// O serviço de avisos respondeu, ou o prazo acabou.
   Enviado(u64, RespostaLeitura),
@@ -367,6 +369,41 @@ impl Contexto {
     });
   }
 
+  /// Abre a janela de salvar ou de abrir do backup fora da fila: o app continua funcionando com ela aberta.
+  fn escolher_arquivo_backup(&self, operacao: u64, abrir: bool, d: Dialogo) {
+    let (dona, fila) = (self.dona(), self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone());
+    let (Some(resposta), promessa) = (self.tomar_adiada(), self.trava.prometer()) else { return };
+    std::thread::spawn(move || {
+      let escolha = promessa.as_ref().and_then(|p| {
+        sistema::cumprir(p, || if abrir { sistema::abrir_arquivo(dona, &d) } else { sistema::escolher_arquivo(dona, &d) })
+      });
+      let _ = fila.send(Pedido::EscolheuBackup(operacao, escolha.unwrap_or_else(|| Err("o app foi bloqueado antes".into())), resposta));
+    });
+  }
+
+  /// "Reiniciar agora" depois de aplicar um backup: como fechar, espera o WebView2 gravar os cookies e sair, e abre de
+  /// novo. Sem gravar a posição da janela nem as preferências: o backup aplicado já está no disco.
+  fn reiniciar_para_backup(&self) {
+    if self.fechando.swap(true, Ordering::SeqCst) {
+      return;
+    }
+    if let Ok(mut b) = self.bandeja.lock() {
+      *b = None;
+    }
+    let _ = self.app.remove_tray_by_id("bandeja");
+    self.bandeja_ativa.store(false, Ordering::SeqCst);
+    {
+      let mut n = self.nucleo();
+      n.encerrar();
+      if n.protegido() {
+        self.trava.encerrar();
+        let _ = self.notificacoes.send(Ordem::Recolher);
+      }
+    }
+    soltar_janelas(self);
+    self.app.restart();
+  }
+
   fn abrir_navegador(&self, endereco: String) {
     let Some(resposta) = self.tomar_adiada() else { return };
     if self.nucleo().bloqueado() {
@@ -476,6 +513,8 @@ impl Contexto {
           }
         }
         Efeito::EscolherArquivo { operacao, dialogo } => self.escolher_arquivo(operacao, dialogo),
+        Efeito::EscolherArquivoBackup { operacao, abrir, dialogo } => self.escolher_arquivo_backup(operacao, abrir, dialogo),
+        Efeito::Reiniciar => self.reiniciar_para_backup(),
         Efeito::AbrirNavegador(endereco) => self.abrir_navegador(endereco),
         Efeito::PublicarMedida => self.publicar_em(|t| matches!(t, Tela::Rodape | Tela::Relatorio)),
         Efeito::ManterAcordado(ligado) => {
@@ -1101,6 +1140,11 @@ impl Contexto {
         let _ = resposta.send(r);
         self.aplicar();
       }
+      Pedido::EscolheuBackup(operacao, escolha, resposta) => {
+        let r = self.nucleo().backup_escolheu(operacao, escolha);
+        let _ = resposta.send(r);
+        self.aplicar();
+      }
       Pedido::Notificacao(retorno) => {
         match retorno {
           Retorno::Mostrada { espera, resultado } => self.nucleo().notificacao_mostrada(espera, resultado),
@@ -1594,6 +1638,13 @@ pub fn fechar(ctx: &Contexto, codigo: i32) {
       let _ = ctx.notificacoes.send(Ordem::Recolher);
     }
   }
+  soltar_janelas(ctx);
+  ctx.trava.esperar_recolher(PRAZO_DE_RECOLHER);
+  ctx.app.exit(codigo);
+}
+
+/// Libera as webviews e espera o navegador das contas e o das lives saírem, para os cookies chegarem ao disco.
+fn soltar_janelas(ctx: &Contexto) {
   sistema::liberar_quadros();
   let espera = navegador::processo_do_navegador(&ctx.contas[0].webview).ok().and_then(sistema::Espera::de);
   let lives: Vec<Live> = ctx.lives().drain().map(|(_, l)| l).collect();
@@ -1614,8 +1665,6 @@ pub fn fechar(ctx: &Contexto, codigo: i32) {
   if let Some(e) = espera_lives {
     e.sair(5_000);
   }
-  ctx.trava.esperar_recolher(PRAZO_DE_RECOLHER);
-  ctx.app.exit(codigo);
 }
 
 pub fn rodar() {

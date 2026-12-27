@@ -5,7 +5,7 @@ Junta os crates e atende às telas de `src/*.html`. Não abre janela, página ne
 | Módulo | O que faz | Origem |
 | --- | --- | --- |
 | `telas` | As 10 telas da janela e o relatório, o nome de cada webview e o único endereço que cada uma pode ter | conferência de origem do `main.js` |
-| `catalogo` | Os 131 pedidos: 75 funcionam, 56 respondem "ainda não disponível" | `main.js`, `command-guard.js` |
+| `catalogo` | Os 131 pedidos: 85 funcionam, 46 respondem "ainda não disponível" | `main.js`, `command-guard.js` |
 | `nucleo` | Atende os pedidos e guarda o estado | `ipcMain.handle('command')` |
 | `leitura` | Mensagens do jogo e consulta a cada 20 s, por conta. Só lê | a parte de leitura de `createMonitor` (`monitor.js`) |
 | `guardados` | Histórico por dia e contadores de raros no disco | `flushRare`, `history-command.js` |
@@ -43,3 +43,4 @@ Fixtures: `node tests/gerar-config.cjs` e depois `node tests/gerar-estado.cjs`. 
 - "Abrir no navegador" usa sempre o navegador padrão; a escolha por conta (`browsers`) é da etapa 4 e a tela mostra "padrão".
   Um endereço salvo com espaços, aspas ou acentos vira o oficial antes de sair do app.
 - O que ainda não existe aparece desligado, mesmo que o arquivo diga "ligado". O valor do arquivo é preservado.
+- Backup: ao restaurar, `startWithWindows`, `autoHunt`, `passeAuto`, `torreAuto`, `torreSwap` e o atalho global ficam desligados mesmo que o arquivo diga o contrário. A aplicação continua tudo ou nada, com a cópia em `preferences.antes-do-backup.json`.

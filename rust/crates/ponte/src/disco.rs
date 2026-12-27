@@ -1,4 +1,5 @@
 //! Disco de verdade para os crates `preferencias` e `registro`.
+use preferencias::backup_session::DiscoBackup;
 use preferencias::gravacao::{DiscoGravacao, ErroDisco};
 use registro::app_log::{DiscoRegistro, Falha};
 use std::fs::{self, File, OpenOptions};
@@ -66,6 +67,18 @@ impl DiscoGravacao for Disco {
     }
     fn remover(&mut self, caminho: &str) -> Result<(), ErroDisco> {
         existe_ou_nao(fs::remove_file(caminho)).map_err(erro)
+    }
+}
+
+impl DiscoBackup for Disco {
+    fn existe(&mut self, caminho: &str) -> bool {
+        Path::new(caminho).exists()
+    }
+    fn tamanho(&mut self, caminho: &str) -> Result<u64, ErroDisco> {
+        fs::metadata(caminho).map(|m| m.len()).map_err(erro)
+    }
+    fn ler(&mut self, caminho: &str) -> Result<Vec<u8>, ErroDisco> {
+        fs::read(caminho).map_err(erro)
     }
 }
 

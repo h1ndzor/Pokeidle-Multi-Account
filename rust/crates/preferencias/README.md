@@ -33,6 +33,7 @@ inventados. Conferência pesada (fora do repositório): os geradores de `backup`
 
 - `pin` com memória que não é objeto devolve a própria memória (no JS, uma lista viraria objeto).
 - A prévia não sorteia token: o original o guarda e nunca o confere.
+- `Sessao::ajustar_previa` deixa o app ajustar o que já foi conferido antes de aplicar (a `ponte` desliga o que o backup não pode ligar sozinho); a regra de backup não muda.
 - Objetos hostis (`Proxy`, getters, funções) não existem em JSON.
 
 ## O que este crate NÃO faz

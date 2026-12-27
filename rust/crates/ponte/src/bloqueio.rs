@@ -196,6 +196,7 @@ impl Nucleo {
         self.fechar_relatorio();
         self.pedir(Efeito::LimparSenhas);
         self.esquecer_exportacao();
+        self.esquecer_backup();
         self.pedir(Efeito::FecharDialogos);
         self.pedir(Efeito::RecolherNotificacoes);
         for i in (0..CONTAS).filter(|&i| self.conta_aberta(i)).collect::<Vec<_>>() {

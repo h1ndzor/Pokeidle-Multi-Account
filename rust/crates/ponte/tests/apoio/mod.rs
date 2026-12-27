@@ -7,7 +7,7 @@ use ponte::telas::Tela;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// 24/12/2025, 15:13 em Brasília.
 pub const INICIO: u64 = 1_766_600_000_000;
@@ -22,6 +22,11 @@ pub struct Falso {
     pub mente: Arc<AtomicBool>,
     /// Segundos sem ninguém mexer no computador. O maior número: o Windows não responde.
     pub ocioso: Arc<AtomicU64>,
+    /// Pasta de Downloads que o Windows informa.
+    pub downloads: Arc<Mutex<Option<String>>>,
+    /// O Windows aceita o início com o Windows, e o que foi pedido a ele.
+    pub inicio_windows: Arc<AtomicBool>,
+    pub inicio_pedidos: Arc<Mutex<Vec<bool>>>,
 }
 impl Mundo for Falso {
     fn agora(&self) -> f64 {
@@ -51,6 +56,16 @@ impl Mundo for Falso {
         }
         self.cofre.load(Ordering::SeqCst).then(|| String::from_utf8(cifrado.iter().rev().map(|b| b ^ 0xA5).collect()).ok()).flatten()
     }
+    fn inicio_windows_suportado(&self) -> bool {
+        self.inicio_windows.load(Ordering::SeqCst)
+    }
+    fn definir_inicio_com_windows(&self, ligado: bool) -> Result<(), String> {
+        self.inicio_pedidos.lock().unwrap_or_else(|e| e.into_inner()).push(ligado);
+        Ok(())
+    }
+    fn pasta_downloads(&self) -> Option<String> {
+        self.downloads.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
 }
 
 pub struct App {
@@ -67,7 +82,16 @@ impl App {
         let pasta = std::env::temp_dir().join(format!("ponte-avisos-{}-{}", std::process::id(), PASTAS.fetch_add(1, Ordering::SeqCst)));
         std::fs::create_dir_all(&pasta).unwrap();
         std::fs::write(pasta.join("preferences.json"), preferencias.to_string()).unwrap();
-        let mundo = Falso { relogio: Arc::new(AtomicU64::new(INICIO)), online: Arc::new(AtomicBool::new(true)), cofre: Arc::new(AtomicBool::new(true)), mente: Arc::default(), ocioso: Arc::default() };
+        let mundo = Falso {
+            relogio: Arc::new(AtomicU64::new(INICIO)),
+            online: Arc::new(AtomicBool::new(true)),
+            cofre: Arc::new(AtomicBool::new(true)),
+            mente: Arc::default(),
+            ocioso: Arc::default(),
+            downloads: Arc::default(),
+            inicio_windows: Arc::default(),
+            inicio_pedidos: Arc::default(),
+        };
         App { n: Self::abrir(&pasta, &mundo), mundo, pasta, feitos: Vec::new() }
     }
 
