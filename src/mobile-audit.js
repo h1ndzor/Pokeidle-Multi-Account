@@ -13,20 +13,14 @@ const events = new Map([
   ['count', 'Acessos no período'],
   ['refused', 'Recusas no período'],
   ['expired', 'Autorização expirada'],
-  ['revoked', 'Autorização revogada'],
-  ['action-asked', 'Ação pedida'],
-  ['action-done', 'Ação aplicada'],
-  ['action-denied', 'Ação negada'],
-  ['action-expired', 'Ação expirada'],
-  ['action-cancelled', 'Ação cancelada'],
-  ['action-off', 'Ação recusada: opção desligada']
+  ['revoked', 'Autorização revogada']
 ]);
 
 function createMobileAudit({ appLog }) {
   const devices = new Map();
   let ordinal = 0, refusals = 0;
   function write(event, device, count) {
-    const level = ['refused', 'denied', 'action-denied', 'action-off', 'action-expired', 'action-cancelled'].includes(event) ? 'warn' : 'info';
+    const level = ['refused', 'denied'].includes(event) ? 'warn' : 'info';
     const suffix = (device ? ' · aparelho ' + device.number : '') +
       (count !== undefined && count !== '' ? ': ' + count : '');
     try { appLog[level]('celular', events.get(event) + suffix); } catch { /* não afetar a autorização */ }

@@ -6,11 +6,13 @@ const { exportOf, parseBackup, mergeInto, gameURL } = require('../src/backup');
 const UUID = '3f2b8a1c-4d5e-4f6a-9b7c-1d2e3f4a5b6c';
 const TOKEN = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
 const CIPHER = 'enc:QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo=';
-// O que nunca vai para o backup: segredos, dados da máquina, datas de voto, regras das extensões e o que o app não conhece.
-const OUTSIDE = ['remote', 'kick', 'twitch', 'window', 'reportBounds', 'votedAt', 'sniper', 'hunt', 'futureOption'];
+// O que nunca vai para o backup: segredos, dados da máquina, datas de voto e o que o app não conhece.
+const OUTSIDE = ['remote', 'kick', 'twitch', 'window', 'reportBounds', 'votedAt', 'futureOption'];
+// Automação retirada: não sai, não volta e não sobrevive a uma importação.
+const GONE = ['autoRecover', 'sniper', 'hunt', 'memory', 'torreSwap', 'passeAuto', 'torreAuto'];
 const LIST = ['appearance', 'rail', 'focusColumn', 'viewMode', 'accountCount', 'alerts', 'notify', 'names', 'colors', 'zoom', 'muted', 'browsers',
-  'lightMode', 'lightPinned', 'economy', 'memory', 'trayMode', 'startWithWindows', 'objectives', 'order', 'torreAuto', 'torreSwap', 'passeAuto', 'passeRemind', 'url',
-  'autoRecover', 'enabled', 'zoomFull', 'keepAwake', 'accountAlerts', 'quietHours', 'privateAlerts', 'miniReport'];
+  'lightMode', 'lightPinned', 'economy', 'trayMode', 'startWithWindows', 'objectives', 'order', 'torreDia', 'passeRemind', 'url',
+  'enabled', 'zoomFull', 'keepAwake', 'accountAlerts', 'quietHours', 'privateAlerts', 'miniReport'];
 const task = { id: UUID, text: 'Pegar o Passe', period: 'diaria', doneAt: 0 };
 const options = { version: '1.0.0-beta.4', now: Date.parse('2026-12-10T12:00:00Z') };
 
@@ -46,9 +48,11 @@ test('exportOf grava identificação, versão, data e só as chaves da lista, se
   assert.deepEqual(Object.keys(out.preferencias).sort(), LIST.slice().sort(), 'toda a lista e só a lista');
   assert.equal(out.descartadas, 0, 'preferências normais passam inteiras pela rede de segurança');
   const text = JSON.stringify(out);
-  // As opções de conta entram inteiras: contas ligadas, zoom ampliado, manter acordado, recuperação automática e avisos por conta.
-  assert.deepEqual([out.preferencias.enabled, out.preferencias.zoomFull, out.preferencias.keepAwake, out.preferencias.autoRecover, out.preferencias.accountAlerts],
-    [[true, true, true, false], [1.5, 1, 1, 1], true, true, { windows: [true, true, true, true], remote: [true, false, true, true] }]);
+  // As opções de conta entram inteiras: contas ligadas, zoom ampliado, manter acordado e avisos por conta.
+  assert.deepEqual([out.preferencias.enabled, out.preferencias.zoomFull, out.preferencias.keepAwake, out.preferencias.accountAlerts],
+    [[true, true, true, false], [1.5, 1, 1, 1], true, { windows: [true, true, true, true], remote: [true, false, true, true] }]);
+  assert.deepEqual(Object.keys(out.preferencias.torreDia).sort(), ['done', 'remind', 'remindHour'], 'da Torre vai só o lembrete');
+  assert.equal(Object.hasOwn(out.preferencias.notify, 'sniper'), false);
   // A janela do "Não incomodar" e o modo privacidade também vão: só horários e marcas de ligado, sem segredo.
   assert.deepEqual([out.preferencias.quietHours, out.preferencias.privateAlerts, out.preferencias.miniReport], [{ enabled: true, start: '22:00', end: '06:00' }, true, true]);
   for (const leak of [CIPHER, TOKEN, 'canal-da-twitch', 'chat-secreto-98765', 'reportBounds', 'votedAt', 'futureOption', '"bounds"', '"autoUpdate"', '"futureOption"']) {
@@ -68,11 +72,11 @@ test('exportOf deixa de fora o que parece segredo ou valor cifrado e conta os de
 
 test('exportOf tira função, valor fora do JSON, chave perigosa e estrutura profunda demais', () => {
   const out = exportOf({
-    alerts: () => true, names: [() => 1, 'Conta 2', undefined, 10n], memory: { limitMb: Infinity, hours: 0 }, order: [[[[[[[1]]]]]]],
+    alerts: () => true, names: [() => 1, 'Conta 2', undefined, 10n], kick: 7, order: [[[[[[[1]]]]]]],
     notify: JSON.parse('{"__proto__":{"poluido":1},"quedas":true}')
   }, options);
-  assert.deepEqual(out.preferencias, { names: [null, 'Conta 2', null, null], memory: { hours: 0 }, notify: { quedas: true } });
-  assert.equal(out.descartadas, 7, 'alerts, três nomes, limitMb, a chave __proto__ e a ordem funda');
+  assert.deepEqual(out.preferencias, { names: [null, 'Conta 2', null, null], notify: { quedas: true } });
+  assert.equal(out.descartadas, 7, 'alerts, três nomes, kick, a chave __proto__ e a ordem funda');
   assert.equal(Object.getPrototypeOf(out.preferencias.notify), Object.prototype);
   assert.equal({}.poluido, undefined);
 });
@@ -148,7 +152,7 @@ test('parseBackup recusa __proto__, constructor e prototype em qualquer nível, 
 test('parseBackup descarta e conta as chaves de fora da lista, inclusive as de segredo', () => {
   const outside = { twitch: { enabled: true }, kick: { token: TOKEN }, remote: { secret: CIPHER }, window: null, reportBounds: null, votedAt: [1, 0, 0, 0],
     sniper: { enabled: [true, true, true, true], autoUpdate: true }, hunt: { enabled: [true, true, true, true], autoUpdate: true }, futureOption: 1 };
-  assert.deepEqual(Object.keys(outside).sort(), OUTSIDE.slice().sort());
+  assert.deepEqual(Object.keys(outside).sort(), [...OUTSIDE, 'hunt', 'sniper'].slice().sort());
   const back = parseBackup(file({ ...outside, names: ['Novo 1', 'Novo 2', 'Novo 3', 'Novo 4'], alerts: false }));
   assert.deepEqual(back, { ok: true, preferencias: { names: ['Novo 1', 'Novo 2', 'Novo 3', 'Novo 4'], alerts: false }, descartadas: 9, erro: '' });
   const text = JSON.stringify(back);
@@ -196,17 +200,17 @@ test('mergeInto põe as chaves importadas por cima e preserva tudo o que não es
   const before = saved(), imported = parseBackup(file({ names: ['Novo 1', 'Novo 2', 'Novo 3', 'Novo 4'], accountCount: 4, economy: false,
     memory: { enabled: true, limitMb: 400, hours: 12 }, objectives: { tasks: [] } }));
   const merged = mergeInto(before, imported.preferencias);
-  assert.deepEqual([merged.names, merged.accountCount, merged.economy, merged.memory, merged.objectives, merged.alerts, merged.order],
-    [['Novo 1', 'Novo 2', 'Novo 3', 'Novo 4'], 4, false, { enabled: true, limitMb: 400, hours: 12 }, { tasks: [] }, false, before.order]);
+  assert.deepEqual([merged.names, merged.accountCount, merged.economy, merged.objectives, merged.alerts, merged.order],
+    [['Novo 1', 'Novo 2', 'Novo 3', 'Novo 4'], 4, false, { tasks: [] }, false, before.order]);
   for (const key of OUTSIDE) assert.deepEqual(merged[key], before[key], key);
   assert.equal(merged.remote.secret, CIPHER); assert.equal(merged.kick.token, TOKEN);
-  assert.deepEqual(Object.keys(merged), Object.keys(before), 'nenhuma chave nova nem a menos');
+  assert.deepEqual(Object.keys(merged).filter(key => key !== 'torreDia'), Object.keys(before).filter(key => !GONE.includes(key)), 'nenhuma chave nova; a menos, só a automação retirada');
 });
 
 test('mergeInto não altera as entradas e não divide objetos com elas', () => {
   const before = saved(), imported = parseBackup(file({ names: ['Novo 1', 'Novo 2', 'Novo 3', 'Novo 4'], notify: { quedas: false } })).preferencias;
   const snapshot = structuredClone(before), copy = structuredClone(imported), merged = mergeInto(before, imported);
-  merged.remote.types.lenta = false; merged.names[0] = 'Mudou'; merged.objectives.tasks.length = 0; merged.notify.quedas = true; merged.torreAuto.hour[0] = '23:00';
+  merged.remote.types.lenta = false; merged.names[0] = 'Mudou'; merged.objectives.tasks.length = 0; merged.notify.quedas = true; merged.torreDia.remindHour[0] = '23:00';
   assert.deepEqual(before, snapshot); assert.deepEqual(imported, copy);
   assert.deepEqual(merged.remote.types, { ...snapshot.remote.types, lenta: false });
 });
@@ -221,7 +225,7 @@ test('mergeInto ignora o que não está na lista e o que parece segredo, mesmo r
 });
 
 test('mergeInto sem nada para importar devolve uma cópia fiel, sem lançar nem poluir o protótipo', () => {
-  const before = saved();
+  const before = require('../src/automacao-retirada').semAutomacao(saved());
   for (const nothing of [null, undefined, 'lixo', 7, [], {}]) assert.deepEqual(mergeInto(before, nothing), before);
   assert.deepEqual(mergeInto(null, parseBackup(file({ alerts: false })).preferencias), { alerts: false });
   assert.deepEqual(mergeInto(undefined, undefined), {});

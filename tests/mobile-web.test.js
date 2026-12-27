@@ -137,7 +137,7 @@ test('four.json: quatro cartões, presenças, sessão, diárias, estoque e aviso
 
   // Valores do primeiro cartão: Sessão, XP/h, Gold/h, Abates, Shinies, Drops + diárias.
   const valores = cartao => elementos(cartao, 'dd').map(dd => dd.textContent);
-  assert.deepEqual(valores(cartoes[0]), ['31 min', '24.000', '480', '135', '0', '2', 'Pendente', 'Feito', 'Livre']);
+  assert.deepEqual(valores(cartoes[0]), ['31 min', '24.000', '480', '135', '0', '2', 'Pendente', 'Feito', 'Feita']);
   assert.deepEqual(valores(cartoes[1]), ['—', '—', '—', '—', '—', '—', 'Feito', 'Fora', 'Feita']);
   assert.deepEqual(valores(cartoes[2]), ['—', '—', '—', '—', '—', '—', '—', '—', '—']);
   assert.deepEqual(valores(cartoes[3]), ['—', '—', '—', '—', '—', '—', '—', '—', '—']);
@@ -968,7 +968,7 @@ test('detalhe: cabeçalho, sessão, local, equipe com HP acessível, drops, torr
   for (const trecho of ['Tempo', '2 min', 'XP/h', '3.000', 'Gold/h', '600', 'Abates', '40', 'Shinies', 'Capturas', '5', 'Shinies vistos']) {
     assert.equal(texto.includes(trecho), true, 'sessão contém ' + trecho);
   }
-  assert.equal(elementos(acharSecao('Diárias'), 'dd').map(d => d.textContent).join(','), 'Feito,Pendente,Livre');
+  assert.equal(elementos(acharSecao('Diárias'), 'dd').map(d => d.textContent).join(','), 'Feito,Pendente,Feita');
   assert.equal(elementos(acharSecao('Estoque'), 'dd').length, 0);
   assert.equal(textoDe(acharSecao('Torre')).includes('—'), true);
 

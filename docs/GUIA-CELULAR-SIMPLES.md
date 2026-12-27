@@ -3,12 +3,10 @@
 Este guia é para quem nunca configurou nada parecido. Ele mostra, passo a passo,
 como **ver** o painel do PokeIdle no celular, com o PC perto de você.
 
-> **Importante:** por padrão, o celular só **olha** (o acesso é **somente
-> leitura**). A beta 1.4 tem uma chave opcional, **Permitir ações pelo
-> celular**, em **Ajustes → Celular**; ela vem **desligada** e, mesmo ligada,
-> a página do celular ainda **não tem botões de ação**: a interface não
-> oferece ações sobre o jogo nem sobre os avisos do PC. O PC precisa ficar
-> **ligado** e com o aplicativo **desbloqueado** (com a senha colocada).
+> **Importante:** o celular só **olha** (o acesso é **somente leitura**). Ele
+> não controla o jogo nem o app, e não existe opção para permitir ações. O PC
+> precisa ficar **ligado** e com o aplicativo **desbloqueado** (com a senha
+> colocada).
 > O acesso funciona pela sua rede privada do **Tailscale** — não abra portas no
 > roteador e **não use o Funnel** (isso publicaria o painel na internet).
 
@@ -191,18 +189,8 @@ avisos do PC. A interface não oferece ações sobre o jogo nem sobre os avisos
 do PC; o único botão que age é o **Desparear este aparelho**, que muda só o
 estado do telefone (veja **Como revogar**).
 
-> A beta 1.4 tem em **Ajustes → Celular** a chave opcional **Permitir ações
-> pelo celular**. Ela vem **desligada** e pede confirmação no PC para ligar.
-> Mesmo ligada, a página do celular **ainda não tem botões de ação**: as
-> ações só existem na **API** opcional, e só enquanto a chave estiver ligada
-> — pausar ou retomar o Auto-hunt e silenciar ou reativar avisos de uma
-> conta, sempre com confirmação no PC. Detalhes no
-> [MOBILE-ACTIONS-V1.md](MOBILE-ACTIONS-V1.md).
->
-> ⚠️ O **diálogo** de ação no PC, o **efeito** e a **auditoria** dessas ações
-> em **Windows, telefone e Tailscale reais** seguem **não confirmados** em
-> teste (roteiro no [CHECKLIST-WINDOWS-1-4.md](CHECKLIST-WINDOWS-1-4.md);
-> ele ainda não os cobre).
+> As ações pelo celular da beta 1.4 foram **retiradas** na 1.5.0-beta.1.
+
 
 ---
 
@@ -327,9 +315,6 @@ Ainda com problema? Veja os guias técnicos abaixo e o checklist de teste.
 - [MOBILE-PWA.md](MOBILE-PWA.md) — como o painel celular funciona por dentro.
 - [MOBILE-SECURITY.md](MOBILE-SECURITY.md) — segurança do acesso móvel.
 - [MOBILE-ADMIN-V1.md](MOBILE-ADMIN-V1.md) — comandos de administração no PC.
-- [MOBILE-ACTIONS-V1.md](MOBILE-ACTIONS-V1.md) — ações pelo celular (contrato
-  da API opcional, que só aceita pedidos com a chave ligada; a PWA ainda não
-  tem botões de ação).
 - [CHECKLIST-WINDOWS-1-4.md](CHECKLIST-WINDOWS-1-4.md) — teste manual no
   Windows da 1.4 (1.4.0-beta.1).
 - [CHECKLIST-WINDOWS-1-3.md](CHECKLIST-WINDOWS-1-3.md) — teste manual no

@@ -8,7 +8,7 @@
       if (text !== undefined) node.textContent = text;
       return node;
     };
-    const ring = (className, pct) => {
+    const ring = className => {
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
       svg.setAttribute('class', className);
       svg.setAttribute('viewBox', '0 0 40 40');
@@ -16,7 +16,6 @@
       for (const part of ['ring-track', 'ring-value']) {
         const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
         for (const [key, value] of Object.entries({ cx: 20, cy: 20, r: 16, fill: 'none', 'stroke-width': 3, pathLength: 100, class: part })) circle.setAttribute(key, String(value));
-        if (pct !== undefined && part === 'ring-value') circle.setAttribute('stroke-dasharray', `${pct ?? 0} 100`);
         svg.append(circle);
       }
       return svg;
@@ -45,7 +44,7 @@
           const chips = el('span', 'chips');
           for (const [label, key] of [['Abates', 'kills'], ['Capturas', 'captures'], ['Shinies', 'shinies'], ['Drops', 'drops']]) chips.append(metric(label, card[key], 'chip'));
           const footer = el('span', 'card-footer');
-          footer.append(ring('memory-ring', card.memoryPct), el('span', 'memory-text', card.memoryPct === null || card.memoryMb === null ? 'indisponível' : `${card.memoryMb} MB`));
+          footer.append(el('span', 'memory-text', card.memoryMb === null ? 'indisponível' : `${card.memoryMb} MB`));
           if (card.vote) footer.append(el('span', 'vote', 'Voto disponível'));
           button.append(header, heroes, chips, footer);
           if (card.problem) button.append(el('span', 'problem', card.problem));

@@ -153,21 +153,12 @@ test('v1.1: quatro equipes, 12 categorias, estoque e 20 avisos cabem em 16 KiB',
 test('v1.1: horários, slug e espécie são os validados, mesmo com getters mutáveis', () => {
   const { g, first } = setup();
   const once = v => { let used = false; return () => { if (used) return secret; used = true; return v; }; };
-  const sample = g.autoHuntSnapshot(), reading = g.mobileReading();
+  const sample = g.leituraAtual(), reading = g.mobileReading();
   Object.defineProperty(sample, 'frameAt', { get: once(t) });
   Object.defineProperty(sample, 'slug', { get: once('rota-12') });
   Object.defineProperty(reading, 'stateAt', { get: once(t) });
   Object.defineProperty(reading.team[0], 'speciesId', { get: once(1) });
   g.mobileReading = () => reading;
-  g.autoHuntSnapshot = () => sample;
+  g.leituraAtual = () => sample;
   assert.deepEqual(first().detail, { ...fixture.accounts[0].detail, lastFrameAt: t, stateAt: t });
-});
-
-test('v1.1: metadados do celular não entram na política de escolha da Torre', () => {
-  const { g, first } = setup();
-  frame(g, { noCentro: false, torre: { andar: 1, alvo: 5, escolha: { ate: t + 30000 } },
-    pkParcial: [{ id: p.id, slot: 3, hp: 1, speciesId: 6 }] });
-  assert.equal(first().detail.team[1].species, 'Charizard');
-  assert.deepEqual(g.choicePolicyInput(p.id).equipe.find(m => m.id === p.id),
-    { id: p.id, hp: 1, hpMax: 3, caido: false, nivel: 30, poder: null, temAoE: null });
 });

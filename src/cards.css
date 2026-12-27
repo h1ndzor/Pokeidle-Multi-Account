@@ -13,11 +13,10 @@ button.card:focus-visible { outline: 2px solid var(--warn); outline-offset: 2px;
 .number { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .hero .number { font-size: clamp(24px, 5vw, 64px); }
 .metric-label { color: var(--text-dim); margin-right: var(--space-2); }
-.pulse-ring, .memory-ring { width: 36px; height: 36px; flex-shrink: 0; }
+.pulse-ring { width: 36px; height: 36px; flex-shrink: 0; }
 .pulse-ring { order: -1; color: var(--signal); }
 .ring-track { stroke: var(--ink-600); }
 .ring-value { stroke: currentColor; transform-origin: center; }
-.memory-ring { color: var(--signal); transform: rotate(-90deg); }
 .pulse-ok .pulse-ring .ring-value { animation: pulse var(--pulse-time) var(--ease) infinite; }
 .pulse-slow .pulse-ring { color: var(--warn); }
 .pulse-slow .pulse-ring .ring-value { animation: pulse calc(var(--pulse-time) / 2) var(--ease) infinite; }

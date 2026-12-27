@@ -11,7 +11,13 @@ function loginURL(value) {
   } catch { return false; }
 }
 const accountURL = url => gameURL(url) || loginURL(url);
-const gameStart = config => config.estritoSites && !gameURL(config.url) ? 'https://pokeidle.io' : config.url;
+// O jogo troca de hunt sozinho quando o endereço traz ?hunt=: um endereço salvo assim repetiria a ordem a cada abertura ou recarga.
+const carriesHunt = value => { try { const url = new URL(value); return gameURL(url.href) && url.searchParams.has('hunt'); } catch { return false; } };
+function gameStart(config) {
+  if (config.estritoSites && !gameURL(config.url)) return 'https://pokeidle.io';
+  if (!carriesHunt(config.url)) return config.url;
+  const url = new URL(config.url); url.searchParams.delete('hunt'); return url.href;
+}
 
 function guardAccount(wc, { locked, strict, external, vote, openVote, openLink, voteResponse }) {
   function check(event, target, redirect) {
@@ -37,4 +43,4 @@ function guardAccount(wc, { locked, strict, external, vote, openVote, openLink, 
     return { action: 'deny' };
   });
 }
-module.exports = { loginURL, accountURL, gameStart, guardAccount };
+module.exports = { loginURL, accountURL, carriesHunt, gameStart, guardAccount };

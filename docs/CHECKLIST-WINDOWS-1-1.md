@@ -1,5 +1,7 @@
 # Checklist no Windows — PokeIdle Multi 1.1.0-beta.1
 
+> **Histórico — não execute.** Esta versão tem funções que agem no jogo sozinhas, proibidas pelos Termos do jogo desde 27/12/2026 e retiradas na 1.5.0-beta.1. Use o [checklist da 1.5](CHECKLIST-WINDOWS-1-5.md).
+
 Use **contas de teste**. As opções novas começam desligadas; ligue uma de cada vez e anote o que aconteceu. A versão instalada aparece em **Ajustes → Sobre**.
 
 ## 1. Atualizar da beta.9 para a 1.1.0-beta.1 pelo botão

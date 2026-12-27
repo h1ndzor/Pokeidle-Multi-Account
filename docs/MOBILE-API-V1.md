@@ -48,7 +48,7 @@ inteiros seguros não negativos; datas em ms Unix do PC. Desconhecido = null
   conhecidas de drops. Não são estatísticas do vigia.
 - daily: sempre `{vote,passe,torre}`. vote: pendente, feito (estimativa
   local de 24 h) ou null; passe: pendente, feito, fora ou null; torre:
-  andamento, feita, livre, sem-tokens, fechada ou null. Independem da idade
+  andamento, feita ou null (livre, sem-tokens e fechada deixaram de existir na 1.5). Independem da idade
   da sessão, mas ficam nulos sem view atual.
 - stock: **null hoje** (sem leitores confirmados). Com painel confirmado,
   `{bolas,pocoes,revives}`; cada grupo é null se indisponível ou

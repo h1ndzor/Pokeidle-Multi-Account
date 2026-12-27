@@ -1,5 +1,4 @@
-// Ligação do Passe no main.js: enquanto o app está fechando, a lista de páginas esvazia, para o clique
-// automático não sair depois de o fechamento começar. Antes, closing só olhava auto/skip na montagem da fila.
+// Ligação do Passe no main.js: enquanto o app está fechando, a lista de páginas esvazia e nada mais é consultado.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

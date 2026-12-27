@@ -8,7 +8,7 @@ fs.writeFileSync(path.join(tmp,'main.cjs'),`const e=require('electron');e.app.se
  app=await _electron.launch({executablePath:path.join(root,'node_modules/electron/dist/electron.exe'),args:[path.join(tmp,'main.cjs')]});
  let page;for(let i=0;i<100;i++){page=app.windows().find(p=>p.url().endsWith('/index.html'));if(page)break;await new Promise(r=>setTimeout(r,100));}await page.waitForSelector('.account');
  const cmd=(n,v)=>page.evaluate(([n,v])=>window.poke.command(n,v),[n,v]);
- await cmd('health-options',{alerts:false,autoRecover:false});
+ await cmd('health-options',{alerts:false});
  await cmd('identity',{id:0,name:'Principal nome muito lon',color:'#abcdef'});await cmd('zoom',{id:0,step:-1});
  for(const [width,height] of [[1360,900],[1101,900],[1100,900],[1080,1800],[864,1440],[720,1280],[620,960],[604,480]]) {
   await app.evaluate(({BrowserWindow},[w,h])=>BrowserWindow.getAllWindows()[0].setContentSize(w,h),[width,height]);await page.waitForTimeout(100);

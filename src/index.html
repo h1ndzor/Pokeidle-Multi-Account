@@ -30,12 +30,9 @@
         <button type="button" id="columns" data-mode="colunas" title="Colunas: as contas lado a lado"><span class="icon-slot" data-icon="colunas"></span><span class="label view-label"> Colunas</span></button>
         <button type="button" id="focus-mode" data-mode="foco" title="Foco: uma conta ampliada"><span class="icon-slot" data-icon="foco"></span><span class="label view-label"> Foco</span></button>
       </div>
-      <button id="ultra" title="Modo ULTRA Economia do jogo em todas as contas (Ctrl+Alt+U)"><span class="icon-slot" data-icon="raio"></span><span class="label"><span class="ultra-label"> ULTRA</span></span></button>
-      <button id="passe" title="Pegar o prêmio do Passe de Batalha em todas as contas (Ctrl+Alt+P)"><span class="icon-slot" data-icon="ingresso"></span><span class="label"><span class="passe-label"> Passe</span></span></button>
       <button id="dailies" title="Diárias de cada conta: voto, Passe e Torre"><span class="icon-slot" data-icon="diarias"></span><span class="label"><span class="dailies-label"> Diárias</span></span></button>
       <button id="lives" hidden title="Lives oficiais do PokeIdle no ar"><span class="icon-slot" data-icon="video"></span><span class="label"> 0</span></button>
       <button id="update-ready" hidden><span class="icon-slot" data-icon="atualizar"></span><span class="label"><span class="update-label"> Atualizar</span></span></button>
-      <button type="button" id="sniper-open" class="sniper" hidden title="Abrir o Rotom Sniper (Ctrl+Alt+S)" aria-label="Abrir o Rotom Sniper"><span class="icon-slot" data-icon="mira" aria-hidden="true"></span></button>
       <button id="mute-all" aria-label="Silenciar todas" title="Silenciar todas"><span class="icon-slot" data-icon="mudo"></span></button>
       <button id="commands-open" title="Buscar comandos (Ctrl+K)" aria-label="Buscar comandos">⌕</button>
       <button id="refresh-active" aria-label="Recarregar conta ativa" title="Recarregar conta ativa (Shift: sem cache)"><span class="icon-slot" data-icon="recarregar"></span></button>
@@ -77,11 +74,6 @@
             <button type="button" role="tab" id="tab-identity" data-panel="identity-panel" title="Contas" aria-label="Contas" aria-controls="identity-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="contas"></span><span class="tab-label">Contas</span><span class="tab-badge" id="badge-identity"></span></button>
             <button type="button" role="tab" id="tab-account" data-panel="account-panel" title="Por conta" aria-label="Por conta" aria-controls="account-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="colunas"></span><span class="tab-label">Por conta</span><span class="tab-badge" id="badge-account"></span></button>
             <button type="button" role="tab" id="tab-lives" data-panel="lives-panel" title="Lives e links" aria-label="Lives e links" aria-controls="lives-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="video"></span><span class="tab-label">Lives e links</span><span class="tab-badge" id="badge-lives"></span></button>
-            <span class="tab-group" role="presentation">Automação do jogo</span>
-            <button type="button" role="tab" id="tab-sniper" data-panel="sniper-panel" title="Rotom Sniper" aria-label="Rotom Sniper" aria-controls="sniper-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="mira"></span><span class="tab-label">Rotom Sniper</span><span class="tab-badge" id="badge-sniper"></span></button>
-            <button type="button" role="tab" id="tab-hunt" data-panel="hunt-panel" title="/hunt" aria-label="/hunt" aria-controls="hunt-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="espadas"></span><span class="tab-label">/hunt</span><span class="tab-badge" id="badge-hunt"></span></button>
-            <button type="button" role="tab" id="tab-torre" data-panel="torre-panel" title="Torre" aria-label="Torre" aria-controls="torre-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="castelo"></span><span class="tab-label">Torre</span><span class="tab-badge" id="badge-torre"></span></button>
-            <button type="button" role="tab" id="tab-passe" data-panel="passe-panel" title="Passe" aria-label="Passe" aria-controls="passe-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="ingresso"></span><span class="tab-label">Passe</span><span class="tab-badge" id="badge-passe"></span></button>
             <span class="tab-group" role="presentation">Farming</span>
             <button type="button" role="tab" id="tab-twitch" data-panel="twitch-panel" title="Twitch (experimental)" aria-label="Twitch (experimental)" aria-controls="twitch-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="video"></span><span class="tab-label">Twitch (experimental)</span></button>
             <button type="button" role="tab" id="tab-lives-app" data-panel="lives-app-panel" title="Lives no app (experimental)" aria-label="Lives no app (experimental)" aria-controls="lives-app-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="video"></span><span class="tab-label">Lives no app (experimental)</span></button>
@@ -112,7 +104,7 @@
 
             <section id="dailies-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-dailies" tabindex="-1" hidden>
               <div class="section-head"><h2>✅ Diárias</h2></div>
-              <p class="section-desc">O que falta fazer hoje em cada conta. O botão de cada item faz por você.</p>
+              <p class="section-desc">O que falta fazer hoje em cada conta. O app só mostra e lembra: quem faz é você, no jogo.</p>
               <div class="card">
                 <table id="dailies-table" class="dailies-table">
                   <thead><tr><th scope="col">Conta</th><th scope="col">🗳 Voto</th><th scope="col">🎟 Passe</th><th scope="col">🗼 Torre</th></tr></thead>
@@ -122,8 +114,9 @@
               <details class="card help">
                 <summary>Como funciona</summary>
                 <p><b>Voto:</b> o jogo deixa votar a cada 24 h. "Abrir" amplia a conta para você votar.</p>
-                <p><b>Passe:</b> o prêmio vira à meia-noite de Brasília. "Pegar" pega nesta conta.</p>
-                <p><b>Torre:</b> uma entrada por dia, renova às 18h. "Conferir" abre a janela da Torre e vê se a entrada está livre; "Entrar" faz a entrada (gasta Boss Tokens) até o andar escolhido em Torre.</p>
+                <p><b>Passe:</b> o prêmio vira à meia-noite de Brasília. O app lê o selo do botão do jogo e avisa às 21h quem ainda não pegou.</p>
+                <p><b>Torre:</b> uma entrada por dia, renova às 18h. O app marca "feita" quando vê a conta na Torre; se você fez com o app fechado, ele não tem como saber.</p>
+                <p>Ligue ou desligue os lembretes de cada conta em Ajustes → Por conta.</p>
               </details>
             </section>
 
@@ -260,22 +253,15 @@
               <div class="card" id="pa-estoque-card">
                 <h3>Estoque</h3>
                 <div id="pa-estoque" class="estoque-resumo" role="status" aria-live="polite"></div>
-                <small>Poções e revives, quando houver dados recentes; bolas ainda indisponíveis. A duração é uma estimativa. Em Ajustes → Alertas, ative os avisos para quando o estoque estiver baixo, acabar ou a automação desligar com estoque baixo. O resumo do estoque omite grupos indisponíveis.</small>
+                <small>Poções e revives, quando houver dados recentes; bolas ainda indisponíveis. A duração é uma estimativa. Em Ajustes → Alertas, ative os avisos para quando o estoque estiver baixo, acabar ou a automação do próprio jogo desligar com estoque baixo. O resumo do estoque omite grupos indisponíveis.</small>
               </div>
               <div class="card">
                 <h3>🗼 Torre</h3>
-                <label class="setting" for="pa-torre-swap"><span class="setting-text"><strong>Troca automática de pokémon</strong><small>A cada andar, põe em campo quem tem vantagem e, no fim, devolve o seu escolhido.</small></span><input type="checkbox" id="pa-torre-swap" class="switch"></label>
-                <label class="setting" for="pa-torre-escolha"><span class="setting-text"><strong>Escolha automática por andar</strong><small>Depois de um chefe: dá o AoE 3×3 a um pokémon por vez até a equipe toda ter (depois revive um caído, depois cura). Nos andares comuns: mais dano, ou menos dano recebido se a vida média da equipe estiver abaixo de 35%. Só age pelos botões do jogo e deixa o padrão do jogo se não tiver certeza.</small></span><input type="checkbox" id="pa-torre-escolha" class="switch"></label>
-                <label class="setting" for="pa-torre-auto"><span class="setting-text"><strong>Entrada diária automática</strong><small>Sai da hunt, cura no Centro, entra na Torre e volta para a hunt no fim. Gasta Boss Tokens.</small></span><input type="checkbox" id="pa-torre-auto" class="switch"></label>
-                <label class="setting" for="pa-torre-alvo"><span class="setting-text"><strong>Até o andar</strong><small>Ou o maior que os Boss Tokens pagarem, sem passar dele.</small></span><select id="pa-torre-alvo"></select></label>
-                <label class="setting" for="pa-torre-hour"><span class="setting-text"><strong>Entrar a partir das</strong><small>A Torre renova às 18h; a entrada vai até 17h30.</small></span><select id="pa-torre-hour"></select></label>
-                <label class="setting" for="pa-torre-remind"><span class="setting-text"><strong>Lembrete se a Torre de hoje não foi feita</strong><small>Com a entrada automática ligada, ele espera 15 min depois do horário dela.</small></span><input type="checkbox" id="pa-torre-remind" class="switch"></label>
+                <label class="setting" for="pa-torre-remind"><span class="setting-text"><strong>Lembrete da Torre</strong><small>Avisa se o app não viu esta conta na Torre hoje. Ele não confere nem entra por você.</small></span><input type="checkbox" id="pa-torre-remind" class="switch"></label>
                 <label class="setting" for="pa-torre-remind-hour"><span class="setting-text"><strong>Horário do lembrete</strong></span><select id="pa-torre-remind-hour"></select></label>
-                <small id="pa-torre-status" role="status"></small>
               </div>
               <div class="card">
                 <h3>🎟 Passe de Batalha</h3>
-                <label class="setting" for="pa-passe-auto"><span class="setting-text"><strong>Pegar sozinho</strong><small>Assim que o prêmio libera (meia-noite de Brasília).</small></span><input type="checkbox" id="pa-passe-auto" class="switch"></label>
                 <label class="setting" for="pa-passe-remind"><span class="setting-text"><strong>Lembrete às 21h se não pegou</strong><small>Faltar um dia volta a trilha ao Dia 1.</small></span><input type="checkbox" id="pa-passe-remind" class="switch"></label>
               </div>
               <div class="card">
@@ -285,27 +271,8 @@
                 <small>O que avisa (shiny, drops, ritmo…) e o canal do celular valem para todas as contas e ficam em Alertas.</small>
               </div>
               <div class="card">
-                <h3>🧩 Extensões e links</h3>
-                <label class="setting" for="pa-sniper"><span class="setting-text"><strong>Rotom Sniper</strong><small id="pa-sniper-note"></small></span><input type="checkbox" id="pa-sniper" class="switch"></label>
-                <label class="setting" for="pa-hunt"><span class="setting-text"><strong>/hunt for PokeIdle</strong><small id="pa-hunt-note"></small></span><input type="checkbox" id="pa-hunt" class="switch"></label>
+                <h3>🧩 Links</h3>
                 <label class="setting" for="pa-browser"><span class="setting-text"><strong>Navegador dos links</strong><small>Links de nova aba e lives desta conta.</small></span><select id="pa-browser"></select></label>
-              </div>
-              <div class="card" id="pa-hunt2">
-                <h3>Auto hunt v2 (experimental)</h3>
-                <label class="setting" for="pa-hunt2-sugerir"><span class="setting-text"><strong>Sugerir a melhor hunt</strong><small>Usa o evento de XP e o ranking da /hunt para sugerir um destino para esta conta.</small></span><input type="checkbox" id="pa-hunt2-sugerir" class="switch" role="switch"></label>
-                <label class="setting" for="pa-hunt2-modo"><span class="setting-text"><strong>Modo</strong><small id="pa-hunt2-retorno-nota" hidden>Para usar “Trocar sozinho”, ative “Voltar à última hunt” para esta conta em Ajustes → Contas.</small></span><select id="pa-hunt2-modo"><option value="sugerir" selected>Só sugerir</option><option value="trocar">Trocar sozinho</option></select></label>
-                <label class="setting" for="pa-hunt2-plano"><span class="setting-text"><strong>Plano</strong><small>No plano de farm, o app prioriza XP se o bônus e o tempo restante atingirem os mínimos abaixo.</small></span><select id="pa-hunt2-plano"><option value="farm" selected>Farmar na Outland</option><option value="xp">Priorizar XP</option></select></label>
-                <label class="setting" for="pa-hunt2-limiar"><span class="setting-text"><strong>Bônus mínimo de XP (%)</strong><small>De 0 a 10.000%.</small></span><input type="number" id="pa-hunt2-limiar" min="0" max="10000" step="1" value="200"></label>
-                <label class="setting" for="pa-hunt2-restante"><span class="setting-text"><strong>Tempo restante mínimo (min)</strong><small>De 0 a 10.080 minutos (7 dias).</small></span><input type="number" id="pa-hunt2-restante" min="0" max="10080" step="1" value="15"></label>
-                <label class="setting" for="pa-hunt2-carencia"><span class="setting-text"><strong>Intervalo entre trocas (min)</strong><small>De 2 a 1.440 minutos (24 horas).</small></span><input type="number" id="pa-hunt2-carencia" min="2" max="1440" step="1" value="10"></label>
-                <p class="card-desc" id="pa-hunt2-ajuste" role="status" aria-live="polite" hidden></p>
-                <p class="card-desc" id="pa-hunt2-aviso-modo">Em “Só sugerir”, o app não troca de hunt. “Trocar sozinho” exige retorno automático e confirmação por conta.</p>
-                <p class="card-desc" id="pa-hunt2-aviso-leitura">Se não conseguir ler o evento ou o ranking da /hunt, o app aguarda sem trocar de hunt.</p>
-                <div class="status-box pa-hunt2-estado" id="pa-hunt2-estado" role="status" aria-live="polite">
-                  <p id="pa-hunt2-evento"></p>
-                  <p id="pa-hunt2-melhor"></p>
-                  <p id="pa-hunt2-minutos" hidden></p>
-                </div>
               </div>
             </section>
 
@@ -357,18 +324,6 @@
                 <small>Desligar encerra o jogo daquela conta (e a caça dela), mas mantém os cookies. Ligar carrega a página de novo. A escolha vale também na próxima abertura.</small>
               </div>
               <div class="card">
-                <h3>Auto-hunt · Voltar à última hunt</h3>
-                <p class="card-desc">Após 5 minutos online no Centro Pokémon sem ganhar XP, o app recarrega o jogo para voltar à última hunt, mesmo se você foi ao Centro por vontade própria. Não precisa da extensão /hunt.</p>
-                <small>Ative por conta a cada abertura. Não verifica equipe, itens ou janelas. Até 3 tentativas por hora. Em caso de falha, confira a conta e desligue e ligue a opção.</small>
-                <div id="auto-hunt-accounts" class="account-grid"></div>
-              </div>
-              <section class="card agenda" aria-labelledby="agenda-heading">
-                <h3 id="agenda-heading">Agenda semanal</h3>
-                <p>Escolha quando cada conta pode ficar ligada, no horário deste computador. Fora das faixas, a conta hibernada não caça nem rende XP.</p>
-                <div id="schedule-list"></div>
-                <small>Uma faixa pode terminar no dia seguinte. Partida, ação em andamento ou estado incerto: nova tentativa em 15 min. Com a tela bloqueada, a agenda fica pausada.</small>
-              </section>
-              <div class="card">
                 <h3>Nome</h3>
                 <div id="identities"></div>
                 <small>Muda só a identificação na barra e nos avisos, sem trocar cookies nem login.</small>
@@ -382,9 +337,6 @@
                 <dl class="shortcuts">
                   <div><dt><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd> a <kbd>4</kbd></dt><dd>Ampliar a conta que está nesse lugar da grade</dd></div>
                   <div><dt><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>5</kbd></dt><dd>Voltar ao grid</dd></div>
-                  <div><dt><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>S</kbd></dt><dd>Cockpit do Rotom Sniper</dd></div>
-                  <div><dt><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>U</kbd></dt><dd>Ligar/desligar o ULTRA</dd></div>
-                  <div><dt><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd></dt><dd>Pegar o Passe em todas as contas</dd></div>
                   <div><dt><kbd>F5</kbd> · <kbd>Ctrl</kbd>+<kbd>F5</kbd></dt><dd>Recarregar a conta · sem cache</dd></div>
                   <div><dt><kbd>Esc</kbd></dt><dd>Fechar as Configurações</dd></div>
                 </dl>
@@ -392,91 +344,9 @@
               </div>
             </section>
 
-            <section id="sniper-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-sniper" tabindex="-1" hidden>
-              <div class="section-head"><h2>🎯 Rotom Sniper</h2><span id="sniper-version" class="pill"></span><button type="button" id="sniper-panel-open" hidden>Abrir painel do Sniper</button></div>
-              <p class="section-desc">Sniper do Mercado da Comunidade com radar de Shiny, P5 e Nota. Cada conta tem as próprias regras; o sniper trabalha na página do jogo, com o cockpit aberto ou fechado.</p>
-              <div class="card">
-                <h3>Extensão</h3>
-                <p>O app usa a extensão instalada no seu Chrome, Edge, Brave, Opera ou Vivaldi e a carrega nas contas marcadas.</p>
-                <div class="sniper-actions"><button class="action-primary" id="sniper-import">Importar do navegador</button><button id="sniper-folder">Escolher pasta…</button><button class="action-danger" id="sniper-remove">Remover</button></div>
-                <label class="setting"><span class="setting-text"><strong>Atualizar pelo navegador ao abrir o app</strong><small>Pega sozinho a versão nova que estiver no navegador.</small></span><input type="checkbox" id="sniper-auto" class="switch"></label>
-                <div id="sniper-status" class="status-box" role="status"></div>
-              </div>
-              <div class="card">
-                <h3>Contas</h3>
-                <div id="sniper-accounts" class="account-grid"></div>
-                <small>Remover recarrega as contas afetadas, mas preserva as regras. Importar, atualizar ou ligar/desligar recarrega as contas afetadas. 🎯 na barra de cada conta ou Ctrl+Alt+S abre o cockpit da conta ampliada (ou da última usada).</small>
-              </div>
-              <div class="card" id="sniper-copy-card">
-                <h3>Copiar regras e radar</h3>
-                <p id="copy-warning">Substitui as regras e o radar das outras contas ativas com o Sniper carregado e zera os contadores das regras copiadas. Não altera histórico nem saldos.</p>
-                <div class="sniper-actions"><label for="sniper-copy-from">De</label><select id="sniper-copy-from"></select><button class="action-danger" id="sniper-copy" aria-describedby="copy-warning">Copiar para as outras contas ativas</button></div>
-              </div>
-            </section>
-
-            <section id="hunt-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-hunt" tabindex="-1" hidden>
-              <div class="section-head"><h2>🗡 /hunt for PokeIdle</h2><span id="hunt-version" class="pill"></span></div>
-              <p class="section-desc">Mostra, acima do pokémon em campo, as melhores hunts por XP/h e ouro/h com os dados do jogo.</p>
-              <div class="card">
-                <h3>Extensão</h3>
-                <p>Como no Rotom Sniper, o app copia a extensão instalada no seu navegador e a carrega nas contas marcadas.</p>
-                <div class="sniper-actions"><button class="action-primary" id="hunt-import">Importar do navegador</button><button id="hunt-folder">Escolher pasta…</button><button class="action-danger" id="hunt-remove">Remover</button></div>
-                <label class="setting"><span class="setting-text"><strong>Atualizar pelo navegador ao abrir o app</strong><small>Pega sozinho a versão nova que estiver no navegador.</small></span><input type="checkbox" id="hunt-auto" class="switch"></label>
-                <div id="hunt-status" class="status-box" role="status"></div>
-                <small>Remover recarrega as contas com a /hunt. Você pode importar de novo. Sem a extensão no navegador: instale "/hunt for PokeIdle" pela Chrome Web Store no Chrome, Edge, Brave, Opera ou Vivaldi e clique em Importar.</small>
-              </div>
-              <div class="card">
-                <h3>Contas</h3>
-                <div id="hunt-accounts" class="account-grid"></div>
-              </div>
-            </section>
-
-            <section id="torre-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-torre" tabindex="-1" hidden>
-              <div class="section-head"><h2>🗼 Torre Eterna</h2></div>
-              <p class="section-desc">Troca automática de pokémon a cada andar, a entrada de cada dia feita pelo app (no horário de cada conta) e o lembrete das contas que ainda não fizeram a Torre de hoje (ela renova às 18h).</p>
-              <div class="card">
-                <h3>Troca automática</h3>
-                <p class="card-desc">Coloca em campo o pokémon da sua equipe com vantagem real e volta para o seu escolhido quando a vantagem acaba ou a Torre termina.</p>
-                <div id="torre-accounts" class="account-grid torre-accounts"></div>
-              </div>
-              <div class="card">
-                <h3>Escolha automática por andar</h3>
-                <p class="card-desc">Depois de um chefe: dá o AoE 3×3 a um pokémon por vez até a equipe toda ter (depois revive um caído, depois cura). Nos andares comuns: mais dano, ou menos dano recebido se a vida média da equipe estiver abaixo de 35%. Só age pelos botões do jogo e deixa o padrão do jogo se não tiver certeza.</p>
-                <div id="torre-escolha-accounts" class="account-grid torre-accounts"></div>
-              </div>
-              <div class="card">
-                <h3>Entrada diária automática</h3>
-                <p class="card-desc">A partir do horário escolhido (até 17h30), a conta sai da hunt, cura a equipe no Centro e entra na Torre até o andar escolhido (ou o maior que os Boss Tokens pagarem, sem passar dele). No fim, cura e volta para a hunt. Não mexe na conta ampliada nem em conta na arena, no Safari ou em casa.</p>
-                <div id="torre-auto-accounts" class="account-grid torre-accounts"></div>
-              </div>
-              <div class="card">
-                <h3>Lembrete</h3>
-                <p class="card-desc">Aviso no horário de cada conta se a Torre de hoje ainda não foi feita. Com a entrada automática ligada, ele espera 15 min depois do horário dela (vira o aviso de que ela não deu certo).</p>
-                <div id="torre-remind-accounts" class="account-grid torre-accounts"></div>
-              </div>
-              <details class="card help">
-                <summary>Como funciona</summary>
-                <p><b>Entrada diária:</b> pelos mesmos botões do jogo: abre a Torre, vê se a entrada de hoje está livre, vai ao Centro, fala com a enfermeira, escolhe o andar, clica em "Entrar na Torre" e confirma. Ligue também a troca automática na mesma conta. No fim, fecha as telas de recompensa e anota os drops nos últimos avisos; se o jogo não devolveu a conta para a hunt, a página recarrega já na hunt de antes (o atalho ?hunt= do próprio jogo).</p>
-                <p><b>Troca automática:</b> vale contra os pokémon daquele andar, inclusive o boss do dia. Usa a tabela de tipos, os golpes e o poder que o próprio jogo usa. Só troca com ganho de pelo menos 50%, no máximo uma vez por andar e com 45 s entre trocas, pelo mesmo clique que você daria na lista "Equipe" do jogo. No modo ULTRA a lista some e a troca fica parada.</p>
-              </details>
-            </section>
-
-            <section id="passe-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-passe" tabindex="-1" hidden>
-              <div class="section-head"><h2>🎟 Passe de Batalha</h2></div>
-              <p class="section-desc">O botão 🎟 Passe na barra pega o prêmio do dia em todas as contas. Aqui você escolhe as contas em que o app pega sozinho assim que o prêmio libera (meia-noite de Brasília). Às 21h, lembrete das contas que ainda não pegaram: faltar um dia volta a trilha ao Dia 1 (o lembrete liga e desliga por conta em Por conta).</p>
-              <div class="card">
-                <h3>Pegar sozinho</h3>
-                <div id="passe-accounts" class="account-grid torre-accounts"></div>
-              </div>
-              <details class="card help">
-                <summary>Como funciona</summary>
-                <p>O app confere a cada 20 segundos o selo que o jogo põe no botão do Passe. Para pegar, abre o Passe, clica em Resgatar, fecha a caixa do prêmio e fecha o Passe, como você faria. Não mexe na conta ampliada nem em conta com outra janela do jogo aberta (tenta de novo em 5 min). Funciona no modo ULTRA e com o app minimizado.</p>
-              </details>
-            </section>
-
             <section id="health-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-health" tabindex="-1" hidden>
-              <div class="section-head"><h2>🔔 Alertas e recuperação</h2></div>
-              <p class="section-desc">Avisos do Windows e do celular, o horário para não incomodar e o que o app faz quando uma página para de responder.</p>
+              <div class="section-head"><h2>🔔 Alertas</h2></div>
+              <p class="section-desc">Avisos do Windows e do celular e o horário para não incomodar. Quando uma página para de responder, o app avisa; recarregar é com você.</p>
               <div class="card">
                 <label class="setting"><span class="setting-text"><strong>Notificações do Windows</strong><small>Escolha abaixo o que deve avisar.</small></span><input type="checkbox" id="health-alerts" class="switch"></label>
                 <div id="notify-options" role="group" aria-label="Avisar quando"></div>
@@ -538,13 +408,6 @@
                 <label class="setting"><span class="setting-text"><strong>Modo privacidade</strong><small>Para quando outra gente vê a tela do celular ou do computador.</small></span><input type="checkbox" id="private-alerts" class="switch"></label>
               </div>
               <div class="card">
-                <label class="setting"><span class="setting-text"><strong>Tentar recuperar automaticamente</strong><small>Até 3 recargas (15, 30 e 60 segundos) quando a página falha.</small></span><input type="checkbox" id="health-recover" class="switch"></label>
-                <details class="help">
-                  <summary>Quando ele recarrega</summary>
-                  <p>Erros de carregamento, página sem responder, processo interrompido e rede indisponível no Windows. Os avisos de conta caída ou parada (sessão aberta em outro lugar, tela de login, sem conexão com o jogo, parada no Centro) vêm do resumo das contas e não recarregam nada sozinhos.</p>
-                </details>
-              </div>
-              <div class="card">
                 <h3>Estado das contas</h3>
                 <div id="health-status" role="status"></div>
               </div>
@@ -577,7 +440,7 @@
               <p class="section-desc">Quanto o app está usando agora e opções para ele pesar menos.</p>
               <div class="card">
                 <h3>Perfis de desempenho</h3>
-                <p>Confira o que muda e clique no perfil para aplicar. ULTRA e os limites de recarga não mudam.</p>
+                <p>Confira o que muda e clique no perfil para aplicar. Nenhum perfil mexe no jogo nem recarrega contas.</p>
                 <p id="profile-current" role="status"></p>
                 <div id="profile-list"></div>
                 <button id="profile-undo" type="button" disabled>Desfazer último perfil</button>
@@ -588,10 +451,6 @@
                 <small>Leitura a cada 3 segundos com este painel aberto. Por conta: processo principal da página; GPU, popups e outros processos entram no total. No Windows: working set privado residente, atualizado a cada 20 segundos. Nos demais sistemas: memória residente quando disponível. CPU: 100% equivale a um núcleo.</small>
               </div>
               <div class="card">
-                <h3>⚡ ULTRA</h3>
-                <p>O botão ⚡ ULTRA na barra de cima (ou <span id="ultra-binding">Ctrl+Alt+U</span>) liga o Modo ULTRA Economia do próprio jogo em todas as contas: a tela vira uma caixa com XP, Gold e drops, sem cena, chat nem animações, e a caça continua no servidor. É o que mais economiza CPU, GPU e memória. Clique de novo para desligar em todas; cada conta também pode sair pelo "Voltar ao jogo" dela.</p>
-              </div>
-              <div class="card">
                 <label class="setting"><span class="setting-text"><strong>Modo econômico (experimental)</strong><small>Reduz animações e temporizadores das páginas em segundo plano ou com o app minimizado. Pode afetar a caça e conexões; desative se notar atrasos.</small></span><input id="economy" type="checkbox" class="switch"></label>
                 <label class="setting"><span class="setting-text"><strong>Ocultar jogos ao minimizar ou esconder a janela (experimental)</strong><small>Pode reduzir o uso de recursos enquanto a janela estiver minimizada ou na bandeja.</small></span><input id="hidden-economy" type="checkbox" class="switch" role="switch"></label>
                 <label class="setting"><span class="setting-text"><strong>Modo leve (experimental)</strong><small>No grid, só a conta em foco mostra o jogo; as outras viram um cartão com os números. A caça continua nas contas escondidas. Clique no cartão para trocar a conta em foco.</small></span><input id="light-mode" type="checkbox" class="switch"></label>
@@ -600,21 +459,10 @@
                 <label class="setting"><span class="setting-text"><strong>Iniciar com o Windows</strong><small>Abre o app quando você entra no Windows. Se 'Fechar = esconder na bandeja' também estiver ligado, ele abre escondido perto do relógio.</small></span><input id="start-with-windows" type="checkbox" class="switch" disabled></label>
               </div>
               <div class="card">
-                <label class="setting"><span class="setting-text"><strong>Liberar memória recarregando a conta</strong><small>Uma conta por vez, só quando ela está caçando, no Centro ou em casa.</small></span><input id="memory-enabled" type="checkbox" class="switch"></label>
-                <div class="memory-options">
-                  <label>acima de <select id="memory-limit"><option value="400">400 MB</option><option value="500">500 MB</option><option value="600">600 MB</option><option value="800">800 MB</option><option value="1000">1 GB</option></select></label>
-                  <label>e também a cada <select id="memory-hours"><option value="0">nunca</option><option value="0.5">30 min</option><option value="1">1 h</option><option value="2">2 h</option><option value="4">4 h</option><option value="6">6 h</option><option value="8">8 h</option><option value="12">12 h</option><option value="24">24 h</option></select></label>
-                </div>
-                <details class="help">
-                  <summary>Como funciona</summary>
-                  <p>A página do jogo acumula memória com as horas e não devolve. O app recarrega uma conta por vez (com pelo menos 3 min entre elas e 20 min de página aberta), só quando ela está caçando, no Centro ou em casa: nunca na arena do Boss, na Torre, no Místico ou no Safari. Uma conta que já abre grande (muitos pokémon) usa como limite 60% acima do próprio começo. Se ela não voltar para a hunt, o app avisa.</p>
-                </details>
-              </div>
-              <div class="card">
                 <h3>Popups de votação</h3>
                 <div class="settings-actions"><button class="action-danger" id="close-popups">Fechar todos os popups de votação</button><span>Termine a votação antes de usar.</span></div>
               </div>
-              <small class="note">Para economizar também nas telas visíveis, ative manualmente o modo economia do próprio jogo. O app não altera essa opção.</small>
+              <small class="note">Para economizar também nas telas visíveis, ligue você mesmo o modo ULTRA Economia nas Configurações do próprio jogo. O app não altera essa opção.</small>
             </section>
 
             <section id="about-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-about" tabindex="-1" hidden>
@@ -693,17 +541,15 @@
             </section>
             <section id="mobile-panel" class="settings-section" role="tabpanel" aria-labelledby="tab-mobile" tabindex="-1" hidden>
               <div class="section-head"><h2>Acesso pelo celular (beta)</h2></div>
-              <p class="section-desc" id="mobile-warning">Por padrão, só leitura. Se você permitir ações, o celular pode pedir pausar ou retomar a hunt automática e silenciar avisos, sempre com confirmação aqui no PC. Precisa de senha no app, Tailscale e esta versão beta instalada. O PC precisa ficar ligado e desbloqueado.</p>
+              <p class="section-desc" id="mobile-warning">Só leitura: o celular consulta as contas e não controla nada. Precisa de senha no app, Tailscale e esta versão beta instalada. O PC precisa ficar ligado e desbloqueado.</p>
               <div id="mobile-error" class="status-box error" role="alert"></div>
               <div id="mobile-note" class="status-box" role="status" aria-live="polite"></div>
               <div class="card" id="mobile-status-card">
                 <h3>Configuração do acesso</h3>
                 <p id="mobile-state" class="mobile-state" role="status" aria-live="polite">Indisponível</p>
                 <p id="mobile-reason" class="card-desc"></p>
-                <label class="setting"><span class="setting-text"><strong>Ligar acesso pelo celular</strong><small>O celular consulta as contas; ações só se você permitir abaixo, sempre com confirmação no PC.</small></span><input type="checkbox" id="mobile-enabled" class="switch" role="switch" aria-describedby="mobile-enabled-note"></label>
+                <label class="setting"><span class="setting-text"><strong>Ligar acesso pelo celular</strong><small>O celular só consulta as contas.</small></span><input type="checkbox" id="mobile-enabled" class="switch" role="switch" aria-describedby="mobile-enabled-note"></label>
                 <small id="mobile-enabled-note">Confirme no PC para ligar. Se cancelar, o acesso continua desligado. Desligar interrompe o acesso na hora.</small>
-                <label class="setting"><span class="setting-text"><strong>Permitir ações pelo celular</strong><small>Pausar ou retomar a hunt automática e silenciar avisos, uma ação por vez e sempre com confirmação aqui no PC.</small></span><input type="checkbox" id="mobile-actions-enabled" class="switch" role="switch" aria-describedby="mobile-actions-note"></label>
-                <small id="mobile-actions-note">Desligado por padrão. Ligar pede confirmação no PC. Pausas e silêncios são temporários: valem até retomar, reativar ou fechar o app; pertencem ao app e não somem ao desligar o acesso do celular nem ao parar o servidor do celular.</small>
               </div>
               <div class="card" id="mobile-origin-card">
                 <h3>Endereço na rede Tailscale</h3>
@@ -768,7 +614,6 @@
   <script src="objectives-view.js"></script>
   <script src="twitch-view.js"></script>
   <script src="lives-app-view.js"></script>
-  <script src="autohunt-v2-view.js"></script>
   <script src="estoque-view.js"></script>
   <script src="bar.js"></script>
   <script src="light-mode.js"></script>
@@ -776,7 +621,6 @@
   <script src="settings-tools.js"></script>
   <script src="pages.js"></script>
   <script src="commands.js"></script>
-  <script src="schedule-view.js"></script>
   <script src="shortcuts.js"></script>
   <script src="setup.js"></script>
   <script src="setup-view.js"></script>

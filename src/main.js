@@ -14,24 +14,20 @@ const { pathToFileURL } = require('node:url');
 const { browserIds, detectBrowsers, webURL, openBrowserLink } = require('./browser-links');
 const { installAccountPermissions, blockAccountDownloads } = require('./permissions');
 const { gameURL } = require('./backup');
-const { accountURL, gameStart, guardAccount } = require('./site-policy');
+const { accountURL, carriesHunt, gameStart, guardAccount } = require('./site-policy');
 const { isVoteURL, createVotePopups } = require('./vote-popups');
 const { recoveryOf } = require('./recovery-card');
 const { createHealth } = require('./account-health');
-const { createRotomSniper, isHunt } = require('./rotom-sniper');
+const { semAutomacao, paraGravar, jaDesligado } = require('./automacao-retirada');
+const { semExtensoes } = require('./sem-extensoes');
 const alertRules = require('./alert-rules');
 const ruleEngine = alertRules.create();
 const { createMonitor } = require('./monitor');
 const { createResumoEstoque } = require('./estoque-resumo');
-const { choicePrefs, saveChoice } = require('./torre-escolha-pref');
-const { createChoiceRunner } = require('./torre-escolha-run');
-const { probePanels } = require('./torre-escolha-sonda');
-const { createTorreSwap } = require('./torre-swap');
-const { createUltra } = require('./ultra');
 const periods = require('./period-summary');
 const { createRemoteAlerts, validSecret, validChat, CHANNELS: REMOTE_CHANNELS, DEFAULT_TYPES: REMOTE_DEFAULT_TYPES } = require('./remote-alerts');
 const { createPasse } = require('./passe');
-const { createTorreAuto, TARGETS: TORRE_TARGETS, validHour, ENTRY_HOUR, REMIND_HOUR: TORRE_REMIND_HOUR } = require('./torre-auto');
+const { createTorreDia, validHour, REMIND_HOUR: TORRE_REMIND_HOUR } = require('./torre-dia');
 const hiddenEconomy = require('./hidden-economy');
 const { allowed, LOG_COMMANDS, BACKUP_COMMANDS, PROBLEM_COMMANDS } = require('./command-guard');
 const { createGoogleLoginLog } = require('./google-login-log');
@@ -101,28 +97,20 @@ const windowsMemory = require('./windows-memory');
 const privateSet = windowsMemory.sampler(() => app.getAppMetrics(),
   () => appLog.warn('memoria', 'Não foi possível ler o working set privado.'));
 let profileUndo = null;
-const autoHunt = require('./auto-hunt');
-const huntV2 = require('./hunt-v2');
-const { createExecutor } = require('./hunt-executor');
-const schedule = require("./schedule");
 const shortcuts = require("./shortcuts");
 let shortcutWarning = '', capturingShortcut = false;
 const setup = require('./setup');
-let config = { estritoSites: false, setupDone: setup.completed(fs.existsSync(configPath)), shortcuts: {...shortcuts.defaults}, appearance: appearanceOf(), performanceProfile: 'Equilibrado', schedules: schedule.normalize(null), rail: normalizeRail(), focusColumn: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, autoRecover: false, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false, sniper: { enabled: [true, true, true, true], autoUpdate: true },
+let config = { estritoSites: false, setupDone: setup.completed(fs.existsSync(configPath)), shortcuts: {...shortcuts.defaults}, appearance: appearanceOf(), performanceProfile: 'Equilibrado', rail: normalizeRail(), focusColumn: normalizeRail(), twitch: normalizeConfig(), objectives: { tasks: [] }, accountCount: 4, viewMode: 'grid', alerts: true, names: ['Conta 1', 'Conta 2', 'Conta 3', 'Conta 4'], colors: ['#6ee7b7', '#60a5fa', '#fbbf24', '#c084fc'], economy: false, trayMode: false, startWithWindows: false, lightMode: false, lightPinned: [false, false, false, false], enabled: [true, true, true, true], url: 'https://pokeidle.io', zoom: [1, 1, 1, 1], zoomFull: [1, 1, 1, 1], muted: [false, false, false, false], browsers: ['default', 'default', 'default', 'default'], keepAwake: false,
   hiddenEconomy: false,
-  huntV2: huntV2.carregar(),
-  autoHunt: [false, false, false, false], huntAttempts: [[], [], [], []],
-  hunt: { enabled: [true, true, true, true], autoUpdate: true },
-  notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, sniper: true, reminders: true, lives: false, liveEnded: false, estoque: false, kick: true, objetivos: true },
-  memory: { enabled: true, limitMb: 500, hours: 0 }, votedAt: [0, 0, 0, 0], window: null, reportBounds: null, miniReport: false,
+  notify: { quedas: true, lenta: true, shiny: true, p5: true, drop: true, reminders: true, lives: false, liveEnded: false, estoque: false, kick: true, objetivos: true },
+  votedAt: [0, 0, 0, 0], window: null, reportBounds: null, miniReport: false,
   // Resumo do estoque a cada 6 h: horário (ms, inteiro) do último envio CONFIRMADO e da tentativa
   // que entrou na fila e ainda não teve resultado, por conta. A tentativa evita mandar de novo,
   // depois de um reinício, o resumo que pode já ter chegado. Nada disso vai para o backup.
   estoqueResumoAt: [0, 0, 0, 0],
   estoqueResumoTentativaEm: [0, 0, 0, 0],
-  torreEscolha: [false, false, false, false],
-  torreSwap: { enabled: [false, false, false, false] }, passeAuto: [false, false, false, false],
-  torreAuto: { enabled: [false, false, false, false], alvo: [10, 10, 10, 10], done: ['', '', '', ''], hour: Array(4).fill(ENTRY_HOUR), remind: [true, true, true, true], remindHour: Array(4).fill(TORRE_REMIND_HOUR) },
+  // Lembrete da Torre por conta e o dia em que o app a viu lá.
+  torreDia: { done: ['', '', '', ''], remind: [true, true, true, true], remindHour: Array(4).fill(TORRE_REMIND_HOUR) },
   passeRemind: [true, true, true, true],
   // Avisos de cada conta: no Windows e no celular (os dois também têm as opções gerais em Alertas).
   accountAlerts: { windows: [true, true, true, true], remote: [true, true, true, true] },
@@ -136,8 +124,6 @@ let config = { estritoSites: false, setupDone: setup.completed(fs.existsSync(con
   // Última versão cujas novidades a pessoa já viu (Ajustes → Sobre). Vazia na primeira execução; fica de fora do backup.
   seenVersion: '',
   mobileAccess: mobilePolicy.preferences(),
-  // Ações pelo celular: opt-in próprio, desligado por padrão e fora do backup.
-  mobileActionsEnabled: false,
   // Vigia da live da Kick (script no Firefox): só para a conta que usa os bônus da Kick.
   kick: { priorityEnabled: false, priority: [], enabled: false, account: 3, autoSwitch: true, autoReload: true, dailyReward: false, token: '' },
   remote: { channel: 'off', secret: '', chat: '', types: { ...REMOTE_DEFAULT_TYPES } } };
@@ -148,7 +134,6 @@ const factoryConfig = structuredClone(config);
 const bools = (value, fallback) => (Array.isArray(value) && value.length === 4 ? value.map(v => (typeof v === 'boolean' ? v : fallback)) : null);
 const isOrder = value => Array.isArray(value) && value.length === 4 && [0, 1, 2, 3].every(id => value.includes(id));
 const NOTIFY_KEYS = Object.keys(config.notify);
-const MEMORY_LIMITS = [400, 500, 600, 800, 1000], MEMORY_HOURS = [0, 0.5, 1, 2, 4, 6, 8, 12, 24];
 // Guarda das preferências (robustez): só ausência CONFIRMADA (ENOENT na leitura direta) é primeira execução.
 // A consulta de existência não serve para decidir — devolve false tanto para ausência quanto para erro
 // passageiro de consulta, e esse false viraria "primeira execução", autorizando a primeira gravação a
@@ -188,7 +173,8 @@ function suspendPreferences(reason, raw, warning) {
 // primeira execução o ENOENT confirmado.
 const prefsRead = (() => { try { return { raw: fs.readFileSync(configPath, 'utf8') }; } catch (error) { return { error }; } })();
 const prefsLoad = startRead(prefsRead);
-if (prefsLoad.saved !== undefined) saved = prefsLoad.saved;
+// Opção antiga de automação sai já na leitura: nada abaixo a vê, e a próxima gravação não a leva (automacao-retirada.js).
+if (prefsLoad.saved !== undefined) saved = semAutomacao(prefsLoad.saved);
 if ('raw' in prefsRead) savedRaw = prefsRead.raw;
 else if (prefsLoad.exists) prefsErro = prefsRead.error; // presente e não leu: o motivo vai para o registro
 if (prefsLoad.outcome === 'suspended') suspendPreferences(prefsLoad.reason, prefsLoad.preserve ? savedRaw : null,
@@ -203,19 +189,14 @@ if (prefsLoad.outcome !== 'first-run') try {
   if (shortcuts.valid(saved.shortcuts)) loaded.shortcuts = saved.shortcuts;
   if (channels.valid(saved.updateChannel)) loaded.updateChannel = saved.updateChannel;
   loaded.mobileAccess = mobilePolicy.preferences(saved.mobileAccess);
-  loaded.mobileActionsEnabled = saved.mobileActionsEnabled === true;
   loaded.appearance = appearanceOf(saved.appearance);
   loaded.rail = normalizeRail(saved.rail);
   loaded.focusColumn = normalizeRail(saved.focusColumn);
   loaded.twitch = normalizeConfig(saved.twitch);
   loaded.objectives = { tasks: sanitizeTasks(saved.objectives?.tasks) };
-  // A simulação antiga e backups nunca autorizam navegar. Consentimento só nesta sessão.
-  loaded.huntV2 = huntV2.carregar(saved.huntV2);
-  loaded.huntAttempts = autoHunt.history(saved.huntAttempts);
-  loaded.schedules = schedule.normalize(saved.schedules);
   loaded.accountCount = saved.accountCount === 3 ? 3 : 4;
   loaded.viewMode = normalizeViewMode(saved.viewMode);
-  loaded.alerts = saved.alerts !== false; loaded.autoRecover = saved.autoRecover === true;
+  loaded.alerts = saved.alerts !== false;
   if (Array.isArray(saved.names) && saved.names.length === 4) loaded.names = saved.names.map((v,i) => typeof v === 'string' && v.trim() ? v.trim().slice(0,24) : loaded.names[i]);
   if (Array.isArray(saved.colors) && saved.colors.length === 4) loaded.colors = saved.colors.map((v,i) => /^#[0-9a-f]{6}$/i.test(v) ? v : loaded.colors[i]);
   loaded.lightMode = normalizeLight(saved.lightMode);
@@ -225,20 +206,7 @@ if (prefsLoad.outcome !== 'first-run') try {
   loaded.economy = saved.economy === true;
   loaded.hiddenEconomy = hiddenEconomy.normalize(saved.hiddenEconomy);
   loaded.keepAwake = saved.keepAwake === true;
-  if (saved.sniper && typeof saved.sniper === 'object') {
-    if (Array.isArray(saved.sniper.enabled) && saved.sniper.enabled.length === 4) loaded.sniper.enabled = saved.sniper.enabled.map(v => v !== false);
-    loaded.sniper.autoUpdate = saved.sniper.autoUpdate !== false;
-  }
-  if (saved.hunt && typeof saved.hunt === 'object') {
-    if (Array.isArray(saved.hunt.enabled) && saved.hunt.enabled.length === 4) loaded.hunt.enabled = saved.hunt.enabled.map(v => v !== false);
-    loaded.hunt.autoUpdate = saved.hunt.autoUpdate !== false;
-  }
   if (saved.notify && typeof saved.notify === 'object') for (const key of NOTIFY_KEYS) if (typeof saved.notify[key] === 'boolean') loaded.notify[key] = saved.notify[key];
-  if (saved.memory && typeof saved.memory === 'object') {
-    loaded.memory.enabled = saved.memory.enabled !== false;
-    if (MEMORY_LIMITS.includes(saved.memory.limitMb)) loaded.memory.limitMb = saved.memory.limitMb;
-    if (MEMORY_HOURS.includes(saved.memory.hours)) loaded.memory.hours = saved.memory.hours;
-  }
   loaded.performanceProfile = Object.hasOwn(saved, 'performanceProfile') ? saved.performanceProfile :
     profiles.describe(loaded).find(p => !p.changes.length)?.id;
   loaded.performanceProfile = profiles.active(loaded);
@@ -249,21 +217,15 @@ if (prefsLoad.outcome !== 'first-run') try {
   if (bounds && ['x', 'y', 'width', 'height'].every(k => Number.isInteger(bounds[k])) && bounds.width >= 620 && bounds.height >= 480) {
     loaded.window = { bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height }, maximized: saved.window.maximized === true };
   }
-  loaded.torreEscolha = choicePrefs(saved.torreEscolha);
-  if (Array.isArray(saved.torreSwap?.enabled) && saved.torreSwap.enabled.length === 4) loaded.torreSwap.enabled = saved.torreSwap.enabled.map(v => v === true);
-  if (Array.isArray(saved.passeAuto) && saved.passeAuto.length === 4) loaded.passeAuto = saved.passeAuto.map(v => v === true);
   if (saved.remote && typeof saved.remote === 'object') {
     if (REMOTE_CHANNELS.includes(saved.remote.channel)) loaded.remote.channel = saved.remote.channel;
     if (typeof saved.remote.secret === 'string' && saved.remote.secret.length <= 4000) loaded.remote.secret = saved.remote.secret;
     if (typeof saved.remote.chat === 'string' && saved.remote.chat.length <= 64) loaded.remote.chat = saved.remote.chat;
     if (saved.remote.types && typeof saved.remote.types === 'object') for (const key of Object.keys(REMOTE_DEFAULT_TYPES)) if (typeof saved.remote.types[key] === 'boolean') loaded.remote.types[key] = saved.remote.types[key];
   }
-  if (Array.isArray(saved.torreAuto?.enabled) && saved.torreAuto.enabled.length === 4) loaded.torreAuto.enabled = saved.torreAuto.enabled.map(v => v === true);
-  if (Array.isArray(saved.torreAuto?.alvo) && saved.torreAuto.alvo.length === 4) loaded.torreAuto.alvo = saved.torreAuto.alvo.map(v => (TORRE_TARGETS.includes(v) ? v : 10));
-  if (Array.isArray(saved.torreAuto?.done) && saved.torreAuto.done.length === 4) loaded.torreAuto.done = saved.torreAuto.done.map(v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''));
-  if (Array.isArray(saved.torreAuto?.hour) && saved.torreAuto.hour.length === 4) loaded.torreAuto.hour = saved.torreAuto.hour.map(v => (validHour(v) ? v : ENTRY_HOUR));
-  if (Array.isArray(saved.torreAuto?.remindHour) && saved.torreAuto.remindHour.length === 4) loaded.torreAuto.remindHour = saved.torreAuto.remindHour.map(v => (validHour(v) ? v : TORRE_REMIND_HOUR));
-  loaded.torreAuto.remind = bools(saved.torreAuto?.remind, true) ?? loaded.torreAuto.remind;
+  if (Array.isArray(saved.torreDia?.done) && saved.torreDia.done.length === 4) loaded.torreDia.done = saved.torreDia.done.map(v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''));
+  if (Array.isArray(saved.torreDia?.remindHour) && saved.torreDia.remindHour.length === 4) loaded.torreDia.remindHour = saved.torreDia.remindHour.map(v => (validHour(v) ? v : TORRE_REMIND_HOUR));
+  loaded.torreDia.remind = bools(saved.torreDia?.remind, true) ?? loaded.torreDia.remind;
   loaded.passeRemind = bools(saved.passeRemind, true) ?? loaded.passeRemind;
   loaded.accountAlerts.windows = bools(saved.accountAlerts?.windows, true) ?? loaded.accountAlerts.windows;
   loaded.accountAlerts.remote = bools(saved.accountAlerts?.remote, true) ?? loaded.accountAlerts.remote;
@@ -347,7 +309,6 @@ function enterLock() {
   catch { appLog.warn('atalhos', 'O sistema não liberou o atalho; ação suspensa.'); }
   updates?.setLocked(true);
   lockEpoch++; ruleEngine.interrupt();
-  accounts.forEach((_, i) => observeAutoHunt(i));
   trayPopup?.closePopup();
   activeMenu?.closePopup(win);
   for (const owner of dialogOwners) if (!owner.isDestroyed()) owner.destroy();
@@ -359,7 +320,6 @@ function enterLock() {
   uiView?.webContents.send('clear-passwords');
   lockView?.webContents.send("clear-passwords");
   reportWindow?.destroy(); loginWindow?.destroy();
-  sniper.closeAll(); hunt.closeAll();
   accounts.forEach(a => { a.votePopups?.close(); a.view?.webContents.setAudioMuted(true); });
   for (const n of notifications) n.close();
   remote.pause();
@@ -402,13 +362,12 @@ const trayControl = createTrayControl({
           const visible = win.isVisible() && !win.isMinimized();
           const entries = require('./tray-menu').trayMenu(gate.locked ? { locked: true } : {
             visible, count: config.accountCount, accounts: accounts.slice(0, config.accountCount).map((a, i) => ({
-              on: Boolean(a.view), hibernated: config.enabled[i] && !a.view,
+              on: Boolean(a.view),
               pageProblem: a.health?.state().problem, game: a.view && monitor.accountState(i)
             }))
           });
           const actions = {
-            quit: onQuit, unlock: onOpen, show: onOpen, hide: () => win.hide(), ultra: toggleUltra,
-            passe: () => { headerHidden = false; openSection('passe'); layout(); updateMetrics(); onOpen(); uiView.webContents.focus(); },
+            quit: onQuit, unlock: onOpen, show: onOpen, hide: () => win.hide(),
             copy: () => { try { copyProblemReport(); } catch { nativeDialog.showErrorBox('Relatório', 'Não foi possível copiar o relatório.'); } }
           };
           trayPopup?.closePopup();
@@ -432,31 +391,6 @@ const trayControl = createTrayControl({
 let lastActiveAccount = 0;
 let keepAwakeId = null;
 const partitionOf = i => `persist:pokeidle-account-${i + 1}`;
-const sniper = createRotomSniper({
-  folder: path.join(app.getPath('userData'), 'extensions', 'rotom-sniper'),
-  options: () => config.sniper, save: () => save(),
-  sessionOf: i => session.fromPartition(partitionOf(i)),
-  isActive: i => Boolean(accounts[i]?.view) && !closing,
-  label: i => config.names[i],
-  reload: i => { if (accounts[i]?.view && !closing) refreshAccount(i); },
-  changed: () => publish(),
-  BrowserWindow,
-  openExternal: async url => { await shell.openExternal(webURL(url).href); }
-});
-// "/hunt for PokeIdle": mesma importação e carga por conta do Rotom Sniper, sem cockpit.
-const hunt = createRotomSniper({
-  folder: path.join(app.getPath('userData'), 'extensions', 'hunt-for-pokeidle'),
-  options: () => config.hunt, save: () => save(),
-  sessionOf: i => session.fromPartition(partitionOf(i)),
-  isActive: i => Boolean(accounts[i]?.view) && !closing,
-  label: i => config.names[i],
-  reload: i => { if (accounts[i]?.view && !closing) refreshAccount(i); },
-  changed: () => publish(),
-  BrowserWindow,
-  openExternal: async url => { await shell.openExternal(webURL(url).href); },
-  title: '/hunt for PokeIdle', article: 'a', storeId: '', match: isHunt, accepts: manifest => isHunt(manifest)
-});
-const extensions = { sniper, hunt };
 // Notificações do Windows. Guardadas até fechar: sem referência, o clique pode se perder.
 const notifications = new Set();
 // Nome curto da página interna interrompida, para o registro. As contas entram pelo número, em createAccount.
@@ -539,23 +473,6 @@ function accountMemory() {
   });
   return result;
 }
-// Troca automática na Torre: a conta roda dentro da página do jogo e o clique é o da lista "Equipe" do jogo.
-function runTower(i, code) {
-  const wc = accounts[i]?.view?.webContents;
-  if (!wc || wc.isDestroyed()) return Promise.reject(new Error('conta fechada'));
-  return wc.executeJavaScript(code, false);
-}
-const choiceRunner = createChoiceRunner({
-  enabled: i => !huntExecutor.busy(i) && !closing && config.torreEscolha?.[i] === true && !!accounts[i]?.view,
-  warn: (i, reason) => appLog.warn('torre-escolha', 'Conta ' + (i + 1) + ': ' + reason),
-  run: runTower, remember: (i, text) => monitor.note(i, 'torre', text), changed: () => publish()
-});
-const torreSwap = createTorreSwap({
-  enabled: i => config.torreSwap.enabled[i] === true && Boolean(accounts[i]?.view) && !closing,
-  blocked: i => huntExecutor.busy(i) || choiceRunner.blocked(i) || !!gameStates.get(i)?.choiceBlocksSwap(), run: runTower,
-  remember: (i, text) => monitor.note(i, 'torre', text),
-  changed: () => publish()
-});
 // Recusa o novo segredo antes de trocar config.remote. A leitura de versões antigas continua em openSecret.
 function sealSecret(value) {
   if (!value) return '';
@@ -587,8 +504,6 @@ const remote = createRemoteAlerts({
   fetch: (url, init) => net.fetch(url, init),
   changed: () => publish()
 });
-// Travas temporárias das ações do celular: só memória, não mudam preferências.
-const mobileHolds = require('./mobile-actions').createMobileHolds();
 const periodStats = periods.open(path.join(app.getPath('userData'),'period-stats.json'),fs);
 const summaries = periods.dispatcher({
   store: periodStats, config: () => config,
@@ -634,22 +549,14 @@ const monitor = createMonitor({
     const { width, height } = view.getBounds();
     appLog.info('vigia', `Conta ${id + 1}: ${status}; visível=${view.getVisible()} área=${width}x${height} leve=${config.lightMode} economia=${config.economy} vigia=${monitor.watching(id)}`);
   },
-  focused: () => selected,
-  accounts: () => closing ? [] : accounts.map((a, i) => ({ id: i, wc: a.view?.webContents, document: a.huntDocument })).filter(p => p.wc && !p.wc.isDestroyed()),
+  accounts: () => closing ? [] : accounts.map((a, i) => ({ id: i, wc: a.view?.webContents, document: a.gameDocument })).filter(p => p.wc && !p.wc.isDestroyed()),
   label: i => config.names[i],
   options: () => config,
   saveVotes: () => { try { save(); } catch { /* Tenta de novo no próximo voto. */ } },
   notify: ({ title, body, account }) => showNotification(title, body, account, true),
-  reload: (id, reason) => {
-    const account = accounts[id];
-    if (!account?.view || closing) return;
-    refreshAccount(id, false, true);
-    account.linkStatus = reason; publish();
-  },
   memory: accountMemory,
   changed: () => publish(),
-  observe: (i, game) => { gameStates.set(i, game); choiceRunner.observe(i, game); torreSwap.observe(i, game); torreAuto.observe(i, game); observeAutoHunt(i); },
-  disconnect: i => choiceRunner.forget(i),
+  observe: (i, game) => { gameStates.set(i, game); torreDia.observe(i, game); },
   forward: ({ account, type, text, fixedTitle, confirmar }, at) => {
     if (gate.locked || (Number.isInteger(account) && config.accountAlerts.remote[account] === false)) {
       if (typeof confirmar === 'function') confirmar(false);
@@ -659,8 +566,7 @@ const monitor = createMonitor({
     mobile.forward({ account, type, at });
     remote.forward({ type, account, text: out.text, title: out.title, confirmar });
   },
-  muted: (account, type) => quietHolds(account, type, ...alertChannels(account, type)) ||
-    (type !== 'shiny' && mobileHolds.muted(account))
+  muted: (account, type) => quietHolds(account, type, ...alertChannels(account, type))
 });
 const objectiveAlerts = createObjectiveAlerts({ tasks: () => config.objectives.tasks, now: Date.now, notify: text => monitor.alert(null, 'objetivos', text) });
 // Não persistir autorização nem incluir no backup. Consultar só as contas em uso.
@@ -702,44 +608,19 @@ function applyKeepAwake() {
   if (on && keepAwakeId === null) keepAwakeId = powerSaveBlocker.start('prevent-app-suspension');
   else if (!on && keepAwakeId !== null) { powerSaveBlocker.stop(keepAwakeId); keepAwakeId = null; }
 }
-const ultra = createUltra({
-  pages: () => accounts.map((a, i) => ({ id: i, wc: a.view?.webContents })).filter(p => p.wc && !p.wc.isDestroyed()),
-  changed: () => publish()
-});
-let ultraTimer, dailyTimer;
-function toggleUltra() {
-  if (huntExecutor.busy()) return;
-  ultra.toggle().catch(error => { const account = accounts[selected ?? lastActiveAccount]; if (account) account.linkStatus = error.message; publish(); });
-}
-// Passe de Batalha: o resultado de cada conta aparece na linha de status dela por um minuto.
+let dailyTimer;
+// Passe de Batalha: só a leitura do selo do botão e o lembrete da noite (passe.js). Quem pega é a pessoa, no jogo.
 const passe = createPasse({
-  // Fechando o app, a fila esvazia: o clique automático não pode sair depois de o fechamento começar.
   pages: () => closing ? [] : accounts.map((a, i) => ({ id: i, wc: a.view?.webContents })).filter(p => p.wc && !p.wc.isDestroyed()),
   changed: () => publish(),
-  report: (id, text) => showAccountNote(id, text),
-  history: (id, text) => monitor.note(id, 'reminders', text),
-  auto: id => config.passeAuto[id] === true && config.enabled[id] !== false,
-  skip: id => huntExecutor.busy(id) || id === selected || torreAuto.busy(id),
   remind: all => {
     const ids = all.filter(i => config.passeRemind[i] !== false);
     if (ids.length) monitor.remind(`🎟 Passe de hoje ainda não pego (o dia vira à meia-noite e a trilha volta ao Dia 1): ${ids.map(i => config.names[i]).join(', ')}`, ids);
   }
 });
-// Ações do celular: condição confiável e efeito síncrono. A pausa/silêncio vale só
-// até retomar/reativar ou fechar o app; não mexe em preferências nem no jogo.
-// A ponte isola falhas de atualização visual depois do ponto de efetivação.
-const mobileHost = require('./mobile-action-host').createMobileActionHost({
-  getConfig: () => config, getAccounts: () => accounts, getGate: () => gate,
-  isClosing: () => closing, isChanging: id => changingAccounts.has(id), holds: mobileHolds,
-  getExecutor: () => huntExecutor, getMotor: () => huntMotor,
-  observe: id => observeAutoHunt(id), publish: () => publish(),
-  report: () => appLog.warn('celular', 'Falha ao atualizar a tela depois de uma ação do celular.')
-});
 const mobile = require('./mobile-controller').createMobileController({
   version: app.getVersion(), packaged: app.isPackaged, gate, epoch: () => lockEpoch,
   closing: () => closing || restartingForBackup, config, save, appLog,
-  actionCheck: (action, account) => mobileHost.check(action, account),
-  actionApply: (action, account) => mobileHost.apply(action, account),
   confirm: async (message, detail) => (await dialog.showMessageBox(win, {
     type: 'question', title: 'Acesso pelo celular', message, detail,
     buttons: ['Cancelar', 'Confirmar'], defaultId: 0, cancelId: 0, noLink: true
@@ -750,90 +631,49 @@ const mobile = require('./mobile-controller').createMobileController({
       const a = accounts[i], wc = a?.view?.webContents;
       if (changingAccounts.has(i)) return 'unknown';
       if (!wc || wc.isDestroyed()) return 'absent';
-      if (a.mobileNavigating || !a.huntDocument || a.loadFailed || wc.isLoadingMainFrame() ||
+      if (a.mobileNavigating || !a.gameDocument || a.loadFailed || wc.isLoadingMainFrame() ||
           wc.isCrashed() || !game || game.connectionId() === a.previousConnection ||
-          !monitor.currentReading(i, wc, a.huntDocument, game)) return 'unknown';
+          !monitor.currentReading(i, wc, a.gameDocument, game)) return 'unknown';
       return 'current';
     }
   }
 });
 app.on('before-quit', mobile.stop);
 
-// Diárias de uma conta: voto (24 h desde o último), prêmio do Passe e entrada da Torre.
+// Diárias de uma conta, só para ler: voto (24 h desde o último), prêmio do Passe e Torre vista hoje.
 function dailyOf(i) {
   const game = monitor.accountState(i);
   const votedAt = Number(config.votedAt?.[i]) || 0;
   const vote = game?.vote ? 'pendente' : votedAt && Date.now() - votedAt < 24 * 3600000 ? 'feito' : 'desconhecido';
   const pass = { pronto: 'pendente', nada: 'feito', fora: 'fora' }[passe.stateOf(i)] ?? 'desconhecido';
-  return { vote, votedAt, passe: pass, torre: torreAuto.dayState(i) };
+  return { vote, votedAt, passe: pass, torre: torreDia.dayState(i) };
 }
-// Mensagem curta na linha de status da conta, por um minuto.
-function showAccountNote(id, text) {
-  const account = accounts[id];
-  if (!account) return;
-  account.linkStatus = text; publish();
-  setTimeout(() => { if (account.linkStatus === text) { account.linkStatus = ''; publish(); } }, 60000).unref?.();
-}
-// Torre diária: lembrete e entrada automática por conta, cada uma no seu horário (ver torre-auto.js).
-const torreAuto = createTorreAuto({
+// Torre do dia: marca a conta que passou pela Torre com o app aberto e lembra as outras, cada uma no seu horário (torre-dia.js).
+const torreDia = createTorreDia({
   accounts: () => closing ? [] : accounts.map((a, i) => ({ id: i, wc: a.view?.webContents })).filter(p => p.wc && !p.wc.isDestroyed() && p.id < config.accountCount),
-  settings: id => ({ enabled: config.torreAuto.enabled[id] === true && config.enabled[id] !== false, alvo: config.torreAuto.alvo[id],
-    hour: config.torreAuto.hour[id], remind: config.torreAuto.remind[id] !== false, remindHour: config.torreAuto.remindHour[id] }),
+  settings: id => ({ remind: config.torreDia.remind[id] !== false, remindHour: config.torreDia.remindHour[id] }),
   done: {
-    get: id => config.torreAuto.done[id],
-    set: (id, day) => { if (config.torreAuto.done[id] === day) return; config.torreAuto.done[id] = day; try { save(); } catch { /* Tenta de novo na próxima vez. */ } }
+    get: id => config.torreDia.done[id],
+    set: (id, day) => { if (config.torreDia.done[id] === day) return; config.torreDia.done[id] = day; try { save(); } catch { /* Tenta de novo na próxima vez. */ } }
   },
-  zoomed: () => selected,
-  run: (id, code) => {
-    const wc = accounts[id]?.view?.webContents;
-    if (!wc || wc.isDestroyed()) return Promise.reject(new Error('conta fechada'));
-    return wc.executeJavaScript(code, true);
-  },
-  reloadToHunt: (id, slug) => {
-    const account = accounts[id], wc = account?.view?.webContents;
-    if (!wc || wc.isDestroyed() || closing) return;
-    // ?hunt= é o atalho do próprio jogo: ao entrar, ele escolhe essa hunt.
-    const url = new URL('/', gameStart(config)); url.searchParams.set('hunt', slug);
-    account.reloadUntil = Date.now() + 10000;
-    account.status = 'Voltando para a hunt…'; publish();
-    wc.loadURL(url.href).catch(() => { account.status = 'Falha ao carregar. Use ↻ para tentar novamente.'; publish(); });
-  },
-  report: (id, text) => showAccountNote(id, text),
-  history: (id, text) => monitor.note(id, 'torre-dia', text),
-  remind: (ids, text) => monitor.remind(`${text}: ${ids.map(i => config.names[i]).join(', ')}`, ids),
-  busyElsewhere: id => huntExecutor.busy(id) || passe.summary().busy,
-  changed: () => publish()
+  remind: (ids, text) => monitor.remind(`${text}: ${ids.map(i => config.names[i]).join(', ')}`, ids)
 });
-function claimPasse() {
-  if (huntExecutor.busy()) return;
-  passe.claimAll().catch(error => { const account = accounts[selected ?? lastActiveAccount]; if (account) account.linkStatus = error.message; publish(); });
-}
-function openCockpit(id) {
-  if (gate.locked) return;
-  const account = accounts[id];
-  try { sniper.openCockpit(id); if (account) account.linkStatus = ''; }
-  catch (error) { if (account) account.linkStatus = error.message; else throw error; }
-  publish();
-}
-
-function refreshAccount(id, ignoreCache = false, automatic = false) {
+// Recarregar uma conta é sempre pedido da pessoa (botão, F5 ou menu): nada no app chama isto sozinho.
+function refreshAccount(id, ignoreCache = false) {
   const account = accounts[id];
   if (!account || closing || (!account.view || account.view.webContents.isDestroyed())) return;
   const wc = account.view.webContents;
-  account.refreshing = true;
-  try {
-    const safeBase = huntExecutor.refresh(id,wc);
-    if (!automatic) account.health?.manual();
-    // Uma recarga solicitada pelo usuário pode prosseguir apesar de beforeunload.
-    account.reloadUntil = Date.now() + 10000;
-    account.linkStatus = '';
-    account.status = ignoreCache ? 'Buscando versão nova…' : 'Recarregando…';
-    publish();
-    if (safeBase) void wc.loadURL(safeBase).catch(() => { account.status = 'Falha ao recarregar.'; publish(); });
-    else if (!wc.getURL() || (config.estritoSites && !accountURL(wc.getURL()))) loadAccount(account);
-    else if (ignoreCache) wc.reloadIgnoringCache();
-    else wc.reload();
-  } finally { account.refreshing = false; }
+  account.health?.manual();
+  // Uma recarga solicitada pelo usuário pode prosseguir apesar de beforeunload.
+  account.reloadUntil = Date.now() + 10000;
+  account.linkStatus = '';
+  account.status = ignoreCache ? 'Buscando versão nova…' : 'Recarregando…';
+  publish();
+  const current = wc.getURL();
+  // Endereço com ?hunt= manda o jogo trocar de hunt: recarregar por ele repetiria a ordem.
+  if (!current || carriesHunt(current) || (config.estritoSites && !accountURL(current))) loadAccount(account);
+  else if (ignoreCache) wc.reloadIgnoringCache();
+  else wc.reload();
 }
 function collapseFocus(collapsed) {
   const previous = config.focusColumn;
@@ -855,7 +695,6 @@ function installReloadKeys(wc, accountId) {
     const combo = shortcuts.chord(input.key, input.control, input.alt, input.shift, input.meta);
     const action = shortcuts.localAction(config.shortcuts, combo);
     if (action && !ui && win?.isFocused()) {
-      if (action === 'ultra') { event.preventDefault(); toggleUltra(); return; }
       if (headerHidden) return;
       if (action === 'collapse') {
         if (selected === null || page !== 'contas') return;
@@ -875,12 +714,6 @@ function installReloadKeys(wc, accountId) {
       if (id === 4) { selected = null; closeSettingsPanel(); layout(); publish(); }
       else if (accounts[id]?.view) { selected = id; closeSettingsPanel(); layout(); accounts[id].view.webContents.focus(); publish(); }
       return;
-    }
-    if (input.control && input.alt && !input.shift && input.key.toLowerCase() === 's') {
-      event.preventDefault(); openCockpit(accountId ?? selected ?? lastActiveAccount); return;
-    }
-    if (input.control && input.alt && !input.shift && input.key.toLowerCase() === 'p') {
-      event.preventDefault(); claimPasse(); return;
     }
     if (input.alt) return;
     const key = input.key.toLowerCase();
@@ -1018,7 +851,7 @@ function exclusiveTemp(target) {
 }
 // O conteúdo exatamente como o app grava as preferências (a mesma serialização do save, com o pin do backup).
 function preferenceText(source) {
-  return JSON.stringify(backup.pin({ ...source, mobileAccess: source.mobileAccess?.origin ? mobilePolicy.preferences(source.mobileAccess) : undefined, autoHunt: undefined, performanceProfile: profiles.active(source) }), null, 2);
+  return JSON.stringify(paraGravar(backup.pin({ ...source, mobileAccess: source.mobileAccess?.origin ? mobilePolicy.preferences(source.mobileAccess) : undefined, performanceProfile: profiles.active(source) })), null, 2);
 }
 // Escreve `target` de uma vez: temporário exclusivo ao lado, escrito pelo descritor e troca por rename no fim.
 // Falhando (gravar, fechar ou trocar), o temporário criado aqui sai e o destino continua como estava.
@@ -1102,19 +935,15 @@ function state() {
   const kick = { priorityEnabled: config.kick.priorityEnabled, priority: config.kick.priority, enabled: config.kick.enabled, account: kickAccount, autoSwitch: config.kick.autoSwitch, autoReload: config.kick.autoReload, dailyReward: false,
     bridge: kickBridge.status(), watch: kickWatch.state(), bonus: kickGame ? { ...kickGame.bonus, pct: kickGame.pct } : null,
     firefox: Boolean(browsers.find(b => b.id === 'firefox' && b.executable)) };
-  return { mobileAccess: mobile.summary(), estritoSites: config.estritoSites, setupOpen, shortcuts: config.shortcuts, shortcutWarning, schedules: config.schedules, passwordLock: gate.state(), performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), livesApp: livesApp.state(), kick, reportOpen: Boolean(reportWindow), miniReport: config.miniReport, order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, autoRecover: config.autoRecover, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, sniper: sniper.state(), hunt: hunt.state(), ultra: ultra.summary(), passe: passe.summary(), notify: { ...config.notify }, quietHours: { ...config.quietHours, active: isQuiet(config.quietHours, new Date()) }, privateAlerts: config.privateAlerts,
+  return { mobileAccess: mobile.summary(), estritoSites: config.estritoSites, setupOpen, shortcuts: config.shortcuts, shortcutWarning, passwordLock: gate.state(), performanceProfiles: profiles.describe(config), profile: profiles.active(config), canUndoProfile: !!profileUndo, focusColumn: config.focusColumn, accountMenu, activeAccount: selected ?? lastActiveAccount, appearance: config.appearance, rail: config.rail, sectionRequest, about: about(app.getVersion(), process.versions), appVersion: app.getVersion(), releaseNotes: releaseNotes.view(), twitch: twitchFarm.state(), livesApp: livesApp.state(), kick, reportOpen: Boolean(reportWindow), miniReport: config.miniReport, order: visibleOrder(), viewMode: config.viewMode, accountCount: config.accountCount, alerts: config.alerts, economy: config.economy, trayMode: config.trayMode, startWithWindows: config.startWithWindows, startWithWindowsSupported: autostart.supported, lightMode: config.lightMode, lightPinned: [...config.lightPinned], keepAwake: config.keepAwake, notify: { ...config.notify }, quietHours: { ...config.quietHours, active: isQuiet(config.quietHours, new Date()) }, privateAlerts: config.privateAlerts,
     hiddenEconomy: config.hiddenEconomy,
     objectives: viewOf({ tasks: config.objectives.tasks, autos: autosOf(accounts.map((a, i) => ({ enabled: Boolean(a.view), inMode: i < config.accountCount, daily: dailyOf(i) }))), now: Date.now() }),
     alertRules: config.alertRules, periodSummary: { ...config.periodSummary }, remote: { channel: config.remote.channel, hasSecret: Boolean(config.remote.secret), chat: config.remote.chat, types: { ...config.remote.types }, status: remote.status() },
-    rareLines: rareWriteFailed ? [...rare.lines(), 'Falha ao salvar; nova tentativa automática.'] : rare.lines(), memory: { ...config.memory }, game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, page, addressOpen: page !== 'contas', headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
-    id: i, manualEnabled: config.enabled[i], hibernated: config.enabled[i] && !a.view, name: config.names[i], color: config.colors[i], recovery: recovery[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
-    sniper: { enabled: config.sniper.enabled[i], loaded: sniper.loaded(i) }, hunt: { enabled: config.hunt.enabled[i], loaded: hunt.loaded(i) },
-    autoHunt: autoHuntStatus[i], autoHuntV2: huntMotor.estado(i),
-    ultra: ultra.stateOf(i), passe: passe.stateOf(i), passeAuto: config.passeAuto[i], passeRemind: config.passeRemind[i] !== false, daily: dailyOf(i), game: a.view ? monitor.accountState(i) : null,
-    torreAuto: { enabled: config.torreAuto.enabled[i], alvo: config.torreAuto.alvo[i], hour: config.torreAuto.hour[i], remind: config.torreAuto.remind[i] !== false, remindHour: config.torreAuto.remindHour[i], status: torreAuto.status(i) },
-    alerts: { windows: config.accountAlerts.windows[i] !== false, remote: config.accountAlerts.remote[i] !== false }, position: config.order.indexOf(i),
-    torreEscolha: { enabled: config.torreEscolha[i], status: choiceRunner.status(i) },
-    torre: { enabled: config.torreSwap.enabled[i], status: torreSwap.status(i) }
+    rareLines: rareWriteFailed ? [...rare.lines(), 'Falha ao salvar; nova tentativa automática.'] : rare.lines(), game: monitor.state(), usage, update: updates && { ...updates.getState(), waiting: Boolean(restartTimer) }, url: config.url, selected, page, addressOpen: page !== 'contas', headerHidden, browsers: browsers.map(b => ({ id: b.id, name: b.name, available: Boolean(b.executable) })), accounts: accounts.map((a, i) => ({
+    id: i, manualEnabled: config.enabled[i], name: config.names[i], color: config.colors[i], recovery: recovery[i], health: a.health?.state(), enabled: Boolean(a.view), muted: config.muted[i], zoom: currentZoom()[i], zoomMode: selected === null ? 'grid' : 'ampliada', status: a.status, linkStatus: a.linkStatus, browser: config.browsers[i],
+    passe: passe.stateOf(i), passeRemind: config.passeRemind[i] !== false, daily: dailyOf(i), game: a.view ? monitor.accountState(i) : null,
+    torreLembrete: { remind: config.torreDia.remind[i] !== false, remindHour: config.torreDia.remindHour[i] },
+    alerts: { windows: config.accountAlerts.windows[i] !== false, remote: config.accountAlerts.remote[i] !== false }, position: config.order.indexOf(i)
   })) };
 }
 // Relatório de problema (Ajustes → Registro de erros): reúne versões, sistema, janela, opções de desempenho, o estado de cada conta pelo
@@ -1141,10 +970,8 @@ function problemReport() {
       strict: config.estritoSites, hidden: config.hiddenEconomy, windows: config.notify?.estoque,
       remote: config.remote?.types?.estoque, lives: attempt(() => livesApp.state()),
       rows: states.slice(0, config.accountCount).map((state, i) => ({
-        choiceEnabled: config.torreEscolha?.[i], choiceSummary: attempt(() => choiceRunner.summary(i)),
         stats: state?.stats, groups: state?.estoque?.grupos,
-        stock: state && attempt(() => gameStates.get(i)?.entradaEstoque()),
-        hunt: attempt(() => huntMotor.estado(i)), pause: attempt(() => huntExecutor.pauseReason(i))
+        stock: state && attempt(() => gameStates.get(i)?.entradaEstoque())
       }))
     })),
     log: appLog.read(REPORT_EVENTS),
@@ -1171,7 +998,7 @@ function publishCards() {
       view.webContents.send('state', { appearance: config.appearance, column: { ...config.focusColumn, rows, shortcut: config.shortcuts.collapse } }); return;
     }
     view.webContents.send('state', {
-      appearance: config.appearance, cards: selected === null && plan.cards.includes(id) ? [{ ...cardOf({ id, name: config.names[id], color: config.colors[id], state: monitor.accountState(id) }), autoHuntV2: huntMotor.estado(id) }] : []
+      appearance: config.appearance, cards: selected === null && plan.cards.includes(id) ? [cardOf({ id, name: config.names[id], color: config.colors[id], state: monitor.accountState(id) })] : []
     });
   });
 }
@@ -1254,54 +1081,11 @@ function publishStatus() {
   statusView.webContents.send('state', { appearance: config.appearance, total: usage?.total, count: accounts.filter(a => a.view).length,
     version: app.getVersion(), reportOpen: Boolean(reportWindow) });
 }
-const autoHuntStatus = [];
-const huntExecutor = createExecutor({
-  read: huntSample,
-  paused: (id, reason) => diagnostics.pause(id, reason),
-  persist(i, attempts) { config.huntAttempts[i] = attempts; save(); },
-  // note encaminha lembretes ao celular; esta atividade é exclusivamente local.
-  note: (i, text) => monitor.localNote(i, 'reminders', 'Auto-hunt: ' + text)
-});
-const huntMotor = huntV2.criar({
-  diagnose: (...args) => diagnostics.hunt(...args),
-  rows:config.huntV2, read:huntSample, executor:huntExecutor, save,
-  alert:(id,text)=>monitor.alert(id,'reminders',text)
-});
-function huntSample(i) {
-  const held = mobileHolds.paused(i);
-  // `enabled` é a preferência local; a pausa do celular vai à parte em
-  // `suspended` para não ser confundida com o desligamento que reconhece falha.
-  const enabled = !!config.autoHunt[i], account = accounts[i], pref = config.schedules[i];
-  const wc = account?.view?.webContents;
-  const v2 = config.huntV2[i].pref;
-  const active = (enabled || v2.sugerirHunt) && !held && !closing && config.enabled[i] && i < config.accountCount &&
-    !!wc && !wc.isDestroyed() && !changingAccounts.has(i);
-  const sample = active ? gameStates.get(i)?.autoHuntSnapshot() : null;
-  return {
-    ...sample, enabled, suspended: held, active, wc, base:config.url, attempts:config.huntAttempts[i],
-    switchEnabled:enabled && !held && v2.sugerirHunt && v2.modo === 'trocar' && config.hunt.enabled[i] && hunt.loaded(i),
-    document:account?.huntDocument, locked:gate.locked,
-    expanded: selected === i, inSchedule: !pref.enabled || schedule.inside(pref, new Date()),
-    towerPending: active && (torreSwap.busy(i) || torreAuto.busy(i) || choiceRunner.blocked(i) ||
-      torreAuto.dayState(i) === 'andamento' ||
-      (config.torreAuto.enabled[i] && ['livre','desconhecida'].includes(torreAuto.dayState(i)))),
-    busy: active && (account.refreshing || recovery[i] || account.health.state().problem ||
-      (!huntExecutor.busy(i) && (torreAuto.occupied() || wc.isLoadingMainFrame())) ||
-      passe.summary().busy || ultra.summary().busy || sniper.state().busy || hunt.state().busy ||
-      sniper.cockpitOpen(i) || account.votePopups.isOpen())
-  };
-}
-function observeAutoHunt(i, manual = false) {
-  if (manual || gate.locked) huntMotor.interromper(i);
-  if (!config.autoHunt[i] && autoHuntStatus[i]?.enabled === false) return;
-  autoHuntStatus[i] = huntExecutor.observe(i,manual);
-}
 function publish() {
   if (gate.locked) return;
   const next = accounts.map((a, id) => a.view && id < config.accountCount ? recoveryOf(a.health?.state(), monitor.problemOf(id), recovery[id], Date.now()) : null);
   const changed = next.some((r, i) => Boolean(r) !== Boolean(recovery[i])) || next.length !== recovery.length;
   recovery = next;
-  accounts.forEach((_, i) => observeAutoHunt(i));
   if (changed && !closing) layout();
   publishReport();
   publishCards();
@@ -1413,15 +1197,6 @@ function loadAccount(account) {
     publish();
   });
 }
-// As extensões precisam estar na sessão antes de o jogo carregar; uma falha não impede o jogo de abrir.
-async function startAccount(account, i) {
-  if (!account?.view) return;
-  const results = await Promise.allSettled([sniper.attach(i), hunt.attach(i)]);
-  const failed = results.map((r, n) => r.status === 'rejected' ? `${n ? '/hunt' : 'Rotom Sniper'}: ${r.reason?.message ?? r.reason}` : null).filter(Boolean);
-  if (failed.length) account.linkStatus = failed.join(' · ');
-  if (closing || accounts[i] !== account || !account.view || account.view.webContents.isDestroyed()) return;
-  loadAccount(account);
-}
 function isWebURL(url) {
   try { webURL(url); return true; } catch { return false; }
 }
@@ -1456,12 +1231,11 @@ function createAccount(i) {
     const account = { view, status: 'Carregando…', linkStatus: '' };
     const number = 'Conta ' + String(i + 1).padStart(2, '0'); // No registro de erros a conta aparece pelo número, nunca pelo nome.
     const wc = view.webContents;
-    account.health = createHealth({ options: () => config, online: () => net.isOnline(),
-      reload: () => { if (!closing && accounts[i] === account) refreshAccount(i, false, true); },
+    account.health = createHealth({ options: () => config,
       // "Não incomodar": em vez da notificação, o aviso fica na Atividade, marcado como silenciado (o alerta da saúde só sai no Windows).
       notify: message => {
         if (accounts[i] !== account) return;
-        if (quietHolds(i, 'quedas', config.alerts !== false && config.accountAlerts.windows[i] !== false, false) || mobileHolds.muted(i)) monitor.held(i, 'quedas', '⚠️ ' + message);
+        if (quietHolds(i, 'quedas', config.alerts !== false && config.accountAlerts.windows[i] !== false, false)) monitor.held(i, 'quedas', '⚠️ ' + message);
         else showNotification(config.names[i] + ' precisa de atenção', message, i, true);
       },
       log: (kind, text, detail) => appLog[kind === 'falha' ? 'error' : 'info']('conta', number + (kind === 'falha' ? ': ' + text + (detail ? ' (' + detail + ')' : '') : ' voltou: ' + text)),
@@ -1469,11 +1243,6 @@ function createAccount(i) {
     // Vigia do jogo: ligado antes de a página carregar, para ler o "welcome" do servidor desde o início.
     gameStates.delete(i);
     monitor.attach(i, wc);
-    const interruptHunt = (_, input) => {
-      if (accounts[i] === account && ['mouseDown', 'keyDown', 'rawKeyDown'].includes(input.type)) observeAutoHunt(i, true);
-    };
-    wc.on('before-mouse-event', interruptHunt);
-    wc.on('before-input-event', interruptHunt);
     wc.on('unresponsive', () => account.health.fail('Página sem responder'));
     wc.on('responsive', () => { if (account.health.state().message === 'Página sem responder') account.health.loaded(); });
     watchGoogleLogin(i, wc);
@@ -1483,6 +1252,7 @@ function createAccount(i) {
     wc.setAudioMuted(gate.locked || config.muted[i]);
     installReloadKeys(wc, i);
     blockAccountDownloads(wc.session);
+    semExtensoes(wc.session);
     wc.on('focus', () => { lastActiveAccount = i; if (config.lightMode) { layout(); publish(); } });
     wc.on('will-prevent-unload', event => {
       if (closing || account.reloadUntil > Date.now()) { event.preventDefault(); return; }
@@ -1519,129 +1289,55 @@ function createAccount(i) {
       menu.popup({ window: win, callback: () => { if (activeMenu === menu) activeMenu = null; } });
     });
     wc.on('did-start-loading', () => { account.loadFailed = false; account.status = 'Carregando…'; publish(); });
-    let probeGeneration = 0, probeStarted = false;
     wc.on('did-start-navigation', (_event, details, inPlace, mainFrame) => {
       if ((typeof details === 'object' ? details.isMainFrame : mainFrame) !== false) {
-        choiceRunner.forget(i);
         if (!(typeof details === 'object' ? details.isInPlace ?? details.isSameDocument : inPlace)) {
           account.mobileNavigating = true;
           account.previousConnection = gameStates.get(i)?.connectionId();
         }
       }
     });
-    wc.on('did-stop-loading', () => huntExecutor.stopped(wc));
-    wc.on('did-navigate', () => { account.mobileNavigating = false; huntExecutor.committed(wc, account.huntDocument = Symbol()); });
-    wc.on('did-navigate', () => { probeGeneration++; choiceRunner.forget(i); });
-    account.choiceProbe = () => {
-      // Diagnóstico opt-in: POKEIDLE_TORRE_SONDA=1..4 ativa somente a conta indicada.
-      const generation = ++probeGeneration;
-      if (probeStarted && !wc.isDestroyed()) void wc.executeJavaScriptInIsolatedWorld(1, [{ code: 'globalThis.stopTowerProbe?.()' }]).catch(() => {});
-      probeStarted = false;
-      if (config.torreEscolha[i] || process.env.POKEIDLE_TORRE_SONDA === String(i + 1)) {
-        probeStarted = true;
-        void probePanels({
-          current: () => generation === probeGeneration && !closing && accounts[i] === account && !wc.isDestroyed(),
-          read: code => wc.executeJavaScriptInIsolatedWorld(1, [{ code }]),
-          fields: () => gameStates.get(i)?.choiceFields(),
-          log: (origem, texto) => {
-            if (config.torreEscolha[i]) choiceRunner.panel(i, gameStates.get(i), huntExecutor.busy(i));
-            monitor.localNote(i, origem, texto);
-          }
-        }).catch(() => {});
-      }
-    };
+    wc.on('did-navigate', () => { account.mobileNavigating = false; account.gameDocument = Symbol(); });
     wc.on('did-finish-load', () => {
-      account.choiceProbe();
       if (!wc.getURL() || account.loadFailed) return;
       account.reloadUntil = 0;
-      account.health.loaded(); ultra.pageLoaded(i); monitor.pageLoaded(i, wc);
+      account.health.loaded(); monitor.pageLoaded(i, wc);
       wc.setZoomFactor(currentZoom()[i]); account.status = 'Pronta'; publish();
     });
-    wc.on('did-navigate', (_event, _url, status) => { if (status >= 400) { account.loadFailed = true; account.health.fail('Servidor respondeu HTTP ' + status, status >= 500); } });
+    wc.on('did-navigate', (_event, _url, status) => { if (status >= 400) { account.loadFailed = true; account.health.fail('Servidor respondeu HTTP ' + status); } });
     wc.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
-      if (isMainFrame && code !== -3) { account.loadFailed = true; account.status = `Erro: ${description}`; account.health.fail(account.status, code > -200, 'código ' + code); publish(); }
+      if (isMainFrame && code !== -3) { account.loadFailed = true; account.status = `Erro: ${description}`; account.health.fail(account.status, 'código ' + code); publish(); }
     });
-    wc.on('render-process-gone', (_event, details) => { if (closing) return; account.health.fail('Página interrompida', true, gone(details)); account.status = 'Página interrompida. Use ↻.'; publish(); });
+    wc.on('render-process-gone', (_event, details) => { if (closing) return; account.health.fail('Página interrompida', gone(details)); account.status = 'Página interrompida. Use ↻.'; publish(); });
     if (hiddenEconomy.shouldHide(config.hiddenEconomy, win)) view.setVisible(false);
     win.contentView.addChildView(view);
     return account;
 }
 const changingAccounts = new Set();
-const scheduleUntil = [0,0,0,0];
-function scheduledDecision(id) {
-  const acct = accounts[id], pref = config.schedules[id];
-  if (!acct || !config.enabled[id] || id >= config.accountCount || closing || gate.locked ||
-      (!pref.enabled && acct.view)) return null;
-  const date = new Date(), mono = performance.now();
-  const busy = acct.view && (!monitor.safeToHibernate(id) || inProtectedPlace(monitor.accountState(id)) ||
-    torreAuto.busy(id) || choiceRunner.blocked(id) || passe.summary().busy || ultra.summary().busy ||
-    sniper.state().busy || hunt.state().busy || sniper.cockpitOpen(id) || acct.votePopups.isOpen());
-  return schedule.decision({pref,date,mono,until:scheduleUntil[id],locked:gate.locked,manual:config.enabled[id],awake:!!acct.view,busy});
-}
-// Uma página suspensa ou travada não deve prender a trava que protege a escolha manual.
-async function boundedScheduleRead(task) {
-  let timer;
-  try { return await Promise.race([task, new Promise((_,reject) => {
-    timer = setTimeout(() => reject(Error('Conta sem resposta.')),5000);
-  })]); } finally { clearTimeout(timer); }
-}
-async function applySchedule(id) {
-  if (changingAccounts.has(id)) return;
-  try {
-    const next = scheduledDecision(id);
-    if (!next) return;
-    if (next.action === 'defer') { scheduleUntil[id] = next.until; return; }
-    await setAccountEnabled(id,next.action === 'wake',config.accountCount,true);
-  } catch {
-    scheduleUntil[id] = performance.now()+300000;
-    appLog.error('agenda', `Conta ${id+1}: falha ao aplicar horário.`);
-  }
-}
-async function setAccountEnabled(id, enabled, accountCount = config.accountCount, automatic = false) {
+async function setAccountEnabled(id, enabled, accountCount = config.accountCount) {
   if (changingAccounts.has(id)) throw new Error('Aguarde a alteração desta conta.');
   changingAccounts.add(id);
   try {
   const old = accounts[id];
-  if (!automatic && config.enabled[id] === enabled && accountCount === config.accountCount) return;
-  if (!enabled && old.view) {
-    const flush = old.view.webContents.session.cookies.flushStore();
-    await (automatic ? boundedScheduleRead(flush) : flush);
-  }
+  if (config.enabled[id] === enabled && accountCount === config.accountCount) return;
+  if (!enabled && old.view) await old.view.webContents.session.cookies.flushStore();
   if (closing || !win || win.isDestroyed()) return;
-  if (automatic) {
-    // A gravação dos cookies pode demorar: conferir de novo antes de fechar a view.
-    if (!enabled) {
-      // Verificação fresca da interface do jogo; a leitura não abre nem fecha nada.
-      const clear = await boundedScheduleRead(old.view.webContents.executeJavaScript(
-        "Boolean(document.querySelector('#app:not(.hidden)')) && !document.querySelector('#modal:not(.hidden), #sessao-tomada:not(.hidden), #alerta-conta:not(.hidden), dialog[open]')", false));
-      if (clear !== true) { scheduleUntil[id] = performance.now()+900000; return; }
-    }
-    const fresh = scheduledDecision(id);
-    if (fresh?.action !== (enabled ? 'wake' : 'sleep')) {
-      if (fresh?.action === 'defer') scheduleUntil[id] = fresh.until;
-      return;
-    }
-    scheduleUntil[id] = fresh.until;
-  } else {
-    const previous = config.enabled[id], previousCount = config.accountCount;
-    config.enabled[id] = enabled; config.accountCount = accountCount;
-    try { save(); } catch (error) { config.enabled[id] = previous; config.accountCount = previousCount; throw error; }
-    if (enabled && config.schedules[id].enabled && !schedule.inside(config.schedules[id],new Date())) enabled = false;
-  }
+  const previous = config.enabled[id], previousCount = config.accountCount;
+  config.enabled[id] = enabled; config.accountCount = accountCount;
+  try { save(); } catch (error) { config.enabled[id] = previous; config.accountCount = previousCount; throw error; }
   if (Boolean(old.view) === enabled) { layout(); updateMetrics(); return; }
   if (enabled) {
     accounts[id] = createAccount(id);
     // A barra (com as Configurações) e os botões flutuantes devem continuar acima das páginas recém-criadas.
     for (const view of [...cardsViews, railView, statusView, uiView, toggleView, gridShortcutView]) { win.contentView.removeChildView(view); win.contentView.addChildView(view); }
-    void startAccount(accounts[id], id);
+    loadAccount(accounts[id]);
   } else {
-    old.health.stop(); sniper.closeCockpit(id); ultra.forget(id); passe.forget(id); monitor.forget(id); torreSwap.forget(id); choiceRunner.forget(id); torreAuto.forget(id);
+    old.health.stop(); passe.forget(id); monitor.forget(id); torreDia.forget(id);
     old.votePopups.close(); win.contentView.removeChildView(old.view);
     old.view.webContents.close();
     accounts[id] = { view: null, status: 'Desativada', linkStatus: '' };
     if (selected === id) selected = null;
   }
-  if (automatic) appLog.info('agenda', `Conta ${id+1}: ${enabled ? 'reativada' : 'hibernada'}.`);
   layout(); updateMetrics(); publish();
   } finally { changingAccounts.delete(id); }
 }
@@ -1691,8 +1387,8 @@ function commonClose(event) {
   closing = true;
   livesApp.stop(); mobile.stop(); closeTwitch();
   reportWindow?.close();
-  clearInterval(networkTimer); clearInterval(ultraTimer); clearInterval(dailyTimer); accounts.forEach(a => a.health?.stop());
-  monitor.stopAll(); sniper.closeAll(); applyKeepAwake(); void kickBridge.stop();
+  clearInterval(networkTimer); clearInterval(dailyTimer); accounts.forEach(a => a.health?.stop());
+  monitor.stopAll(); applyKeepAwake(); void kickBridge.stop();
   // Cookies pendentes vão para o disco com prazo e uma segunda rodada; se alguma sessão não gravar, a
   // instalação automática desta saída é desarmada (flushSessionsOnClose). O fechamento nunca fica preso aqui.
   void flushSessionsOnClose();
@@ -1766,7 +1462,7 @@ function createWindow(startHidden) {
     else win.maximize();
   }
   Menu.setApplicationMenu(null);
-  accounts = Array.from({ length: 4 }, (_, i) => config.enabled[i] && (!config.schedules[i].enabled || schedule.inside(config.schedules[i], new Date())) ? createAccount(i) : { view: null, status: 'Desativada', linkStatus: '' });
+  accounts = Array.from({ length: 4 }, (_, i) => config.enabled[i] ? createAccount(i) : { view: null, status: 'Desativada', linkStatus: '' });
   win.webContents.on('will-navigate', event => event.preventDefault());
   installReloadKeys(win.webContents);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -1817,15 +1513,12 @@ function createWindow(startHidden) {
   lockView = chromeView('unlock');
   layout();
   if (gate.locked) lockView.webContents.focus();
-  accounts.forEach((account, i) => void startAccount(account, i));
+  accounts.forEach(loadAccount);
   applyKeepAwake();
-  networkTimer = setInterval(() => { accounts.forEach((_,i) => void applySchedule(i)); if (!closing && !net.isOnline()) accounts.forEach(a => a.health?.fail('Rede indisponível no Windows')); }, 15000);
+  networkTimer = setInterval(() => { if (!closing && !net.isOnline()) accounts.forEach(a => a.health?.fail('Rede indisponível no Windows')); }, 15000);
   networkTimer.unref();
-  // Estado do ULTRA de cada conta (a pessoa também pode ligar ou sair pelo próprio jogo) e prêmio do Passe disponível.
-  ultraTimer = setInterval(() => { if (!closing && win && !win.isMinimized()) void ultra.refreshAll(); }, 20000);
-  // Passe e Torre diária continuam com o app minimizado (pegar sozinho e lembretes).
-  dailyTimer = setInterval(() => { if (!closing) { void summaries().catch(()=>appLog.warn('resumo','Falha no acumulado.')); void passe.refreshAll(); void torreAuto.tick(); if (!gate.locked) kickWatch.tick(); objectiveAlerts.tick(); } }, 20000);
-  ultraTimer.unref();
+  // Leitura do Passe e lembretes continuam com o app minimizado.
+  dailyTimer = setInterval(() => { if (!closing) { void summaries().catch(()=>appLog.warn('resumo','Falha no acumulado.')); void passe.refreshAll(); torreDia.tick(); if (!gate.locked) kickWatch.tick(); objectiveAlerts.tick(); } }, 20000);
   let compactRail = win.getContentSize()[0] < COMPACT_WIDTH;
   win.on('resize', () => {
     layout();
@@ -1838,9 +1531,9 @@ function createWindow(startHidden) {
   win.on('closed', () => {
     trayControl.destroy();
     // WebContentsView exige limpeza explícita quando a janela termina.
-    clearInterval(metricsTimer); clearInterval(networkTimer); clearInterval(ultraTimer); clearInterval(dailyTimer);
+    clearInterval(metricsTimer); clearInterval(networkTimer); clearInterval(dailyTimer);
     accounts.forEach(a => a.health?.stop());
-    monitor.stopAll(); sniper.closeAll(); applyKeepAwake();
+    monitor.stopAll(); applyKeepAwake();
     accounts.filter(a => a.view).forEach(({ view, votePopups }) => { votePopups.close(); if (!view.webContents.isDestroyed()) view.webContents.close(); });
     if (uiView && !uiView.webContents.isDestroyed()) uiView.webContents.close();
     if (toggleView && !toggleView.webContents.isDestroyed()) toggleView.webContents.close();
@@ -1997,7 +1690,7 @@ else {
           if (command === 'recovery-refresh') refreshAccount(senderCard);
           else {
             const choice = config.browsers[senderCard];
-            await openBrowserLink(config.url, choice === 'internal' ? 'default' : choice, { browsers, openExternal: url => shell.openExternal(url) });
+            await openBrowserLink(gameStart(config), choice === 'internal' ? 'default' : choice, { browsers, openExternal: url => shell.openExternal(url) });
           }
           return null;
         }
@@ -2231,10 +1924,9 @@ else {
         try { save(); } catch (error) { config.names[id] = previousName; config.colors[id] = previousColor; throw error; }
       }
       else if (command === 'health-options') {
-        if (typeof value?.alerts !== 'boolean' || typeof value.autoRecover !== 'boolean') throw new Error('Opções inválidas');
-        const previous = { alerts: config.alerts, autoRecover: config.autoRecover }; Object.assign(config, { alerts: value.alerts, autoRecover: value.autoRecover });
-        try { save(); } catch (error) { Object.assign(config, previous); throw error; }
-        accounts.forEach(a => a.health?.configure());
+        if (typeof value?.alerts !== 'boolean' || Object.keys(value).length !== 1) throw new Error('Opções inválidas');
+        const previous = config.alerts; config.alerts = value.alerts;
+        try { save(); } catch (error) { config.alerts = previous; throw error; }
       }
       else if (command === 'view-mode') {
         if (typeof value !== 'string' || !['grid', 'colunas', 'foco'].includes(value)) throw new Error('Valor inválido');
@@ -2260,48 +1952,6 @@ else {
         if (value ?? (page === 'contas')) openSection('settings'); else page = 'contas';
         layout(); updateMetrics(); if (page !== 'contas') void monitor.probeAll(); else railView?.webContents.focus();
       }
-      else if (command === 'auto-hunt-v2-config') {
-        if (!allowed('ui',command,value,gate.locked) || value.id >= config.accountCount)
-          throw Error('Conta ou preferência inválida');
-        const {id,...pref} = value;
-        if (pref.modo === 'trocar') {
-          if (!config.autoHunt[id] || !pref.sugerirHunt) throw Error('Ative o retorno e as sugestões nesta conta.');
-          const atual = config.huntV2[id].pref, conta = accounts[id];
-          const resposta = await dialog.showMessageBox(win,{
-            type:'warning', title:'Auto-hunt · Conta '+(id+1),
-            message:'Permitir trocas automáticas nesta conta até fechar o app?',
-            detail:'O app pode interromper sua hunt e recarregar o jogo pelo destino indicado pela /hunt. Os sinais são experimentais e podem estar errados. Não verifica equipe, itens, janelas nem acesso à área. Até 3 tentativas por hora, incluindo retornos.',
-            buttons:['Cancelar','Permitir trocas'], defaultId:0, cancelId:0
-          });
-          if (resposta.response !== 1) return state();
-          if (gate.locked || closing || id >= config.accountCount || accounts[id] !== conta ||
-              !config.autoHunt[id] || config.huntV2[id].pref !== atual) throw Error('Conta ou preferência alterada.');
-        }
-        huntMotor.configurar(id,pref);
-      }
-      else if (command === 'auto-hunt') {
-        if (!allowed('ui', command, value, gate.locked) || value.id >= config.accountCount)
-          throw Error('Conta ou preferência inválida');
-        config.autoHunt[value.id] = value.enabled;
-        if (!value.enabled) {
-          const row = config.huntV2[value.id];
-          row.pref = {...row.pref,modo:'sugerir'};
-          huntMotor.interromper(value.id);
-        }
-        observeAutoHunt(value.id);
-      }
-      else if (command === 'torre-escolha') {
-        if (!allowed('ui', command, value)) throw new Error('Conta ou preferência inválida');
-        saveChoice(config, value, save);
-        if (!value.enabled) choiceRunner.forget(value.id);
-        accounts[value.id]?.choiceProbe?.();
-      }
-      else if (command === 'torre-swap') {
-        if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3 || typeof value.enabled !== 'boolean') throw new Error('Conta inválida');
-        const previous = config.torreSwap.enabled[value.id]; config.torreSwap.enabled[value.id] = value.enabled;
-        try { save(); } catch (error) { config.torreSwap.enabled[value.id] = previous; throw error; }
-        if (!value.enabled) torreSwap.forget(value.id);
-      }
       else if (command === 'notify-options') {
         if (!value || typeof value !== 'object' || !Object.entries(value).every(([k, v]) => NOTIFY_KEYS.includes(k) && typeof v === 'boolean')) throw new Error('Opções inválidas');
         const previous = { ...config.notify }; Object.assign(config.notify, value);
@@ -2316,11 +1966,6 @@ else {
         config.quietHours = next.quietHours; config.privateAlerts = next.privateAlerts;
         try { save(); } catch (error) { config.quietHours = previous.quietHours; config.privateAlerts = previous.privateAlerts; throw error; }
         if (next.privateAlerts !== previous.privateAlerts) remote.pause(); // o texto na fila foi montado com a privacidade antiga
-      }
-      else if (command === 'memory-options') {
-        if (typeof value?.enabled !== 'boolean' || !MEMORY_LIMITS.includes(value.limitMb) || !MEMORY_HOURS.includes(value.hours)) throw new Error('Opções inválidas');
-        const previous = config.memory; config.memory = { enabled: value.enabled, limitMb: value.limitMb, hours: value.hours };
-        try { save(); } catch (error) { config.memory = previous; throw error; }
       }
       else if (command === 'open-live') {
         const { platform, name, id } = value ?? {};
@@ -2409,19 +2054,6 @@ else {
         try { save(); } catch (error) { config.keepAwake = previous; throw error; }
         applyKeepAwake();
       }
-      else if (['ultra','passe','daily'].includes(command) && huntExecutor.busy())
-        throw Error('Aguarde a confirmação do auto-hunt.');
-      else if (command === 'ultra') { await ultra.toggle(); }
-      else if (command === 'passe') { await passe.claimAll(); }
-      else if (command === 'daily') {
-        if (!Number.isInteger(value?.id) || value.id < 0 || value.id >= config.accountCount || !['vote', 'passe', 'torre'].includes(value.item)) throw new Error('Opção inválida.');
-        if (value.item === 'vote') focusAccount(value.id);
-        else if (value.item === 'passe') await passe.claimOne(value.id);
-        else {
-          const text = torreAuto.dayState(value.id) === 'desconhecida' ? await torreAuto.checkNow(value.id) : await torreAuto.enterNow(value.id);
-          if (text) showAccountNote(value.id, `🗼 ${text}`);
-        }
-      }
       else if (command === 'remote-options') {
         if (!value || typeof value !== 'object') throw new Error('Opções inválidas.');
         const next = { ...config.remote, types: { ...config.remote.types } };
@@ -2458,26 +2090,16 @@ else {
           : command === 'objective-toggle' ? toggleTask(previous, value.id, value.done, { now: Date.now() }) : removeTask(previous, value.id);
         try { save(); } catch (error) { config.objectives.tasks = previous; throw error; }
       }
-      else if (command === 'passe-auto') {
-        if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3) throw new Error('Opção inválida.');
-        if (value.enabled === undefined && value.remind === undefined) throw new Error('Opção inválida.');
-        if ([value.enabled, value.remind].some(v => v !== undefined && typeof v !== 'boolean')) throw new Error('Opção inválida.');
-        const previous = { auto: config.passeAuto[value.id], remind: config.passeRemind[value.id] };
-        if (value.enabled !== undefined) config.passeAuto[value.id] = value.enabled;
-        if (value.remind !== undefined) config.passeRemind[value.id] = value.remind;
-        try { save(); } catch (error) { config.passeAuto[value.id] = previous.auto; config.passeRemind[value.id] = previous.remind; throw error; }
-        if (value.enabled) void passe.refreshAll();
-      }
-      else if (command === 'torre-auto') {
-        if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3) throw new Error('Opção inválida.');
-        for (const key of ['enabled', 'remind']) if (value[key] !== undefined && typeof value[key] !== 'boolean') throw new Error('Opção inválida.');
-        if (value.alvo !== undefined && !TORRE_TARGETS.includes(value.alvo)) throw new Error('Andar inválido.');
-        for (const key of ['hour', 'remindHour']) if (value[key] !== undefined && !validHour(value[key])) throw new Error('Horário inválido.');
-        const keys = ['enabled', 'alvo', 'hour', 'remind', 'remindHour'].filter(key => value[key] !== undefined);
-        const previous = Object.fromEntries(keys.map(key => [key, config.torreAuto[key][value.id]]));
-        for (const key of keys) config.torreAuto[key][value.id] = value[key];
-        try { save(); } catch (error) { for (const key of keys) config.torreAuto[key][value.id] = previous[key]; throw error; }
-        if (keys.some(key => ['enabled', 'hour'].includes(key))) void torreAuto.tick();
+      // Lembretes das diárias por conta: só texto, no horário escolhido. Nada é feito no jogo.
+      else if (command === 'daily-reminder') {
+        if (!allowed('ui', command, value)) throw new Error('Opção inválida.');
+        const { id, item } = value, previous = { passe: config.passeRemind[id], torre: config.torreDia.remind[id], hour: config.torreDia.remindHour[id] };
+        if (item === 'passe') config.passeRemind[id] = value.remind;
+        else {
+          if (value.remind !== undefined) config.torreDia.remind[id] = value.remind;
+          if (value.hour !== undefined) config.torreDia.remindHour[id] = value.hour;
+        }
+        try { save(); } catch (error) { config.passeRemind[id] = previous.passe; config.torreDia.remind[id] = previous.torre; config.torreDia.remindHour[id] = previous.hour; throw error; }
       }
       else if (command === 'kick-options') {
         if (!value || typeof value !== 'object') throw new Error('Opção inválida.');
@@ -2531,43 +2153,6 @@ else {
         try { save(); } catch (error) { config.remote = previous; throw error; }
         if (previous.chat !== config.remote.chat) { remoteDestino.valor++; remote.pause(); }
         await remote.test();
-      }
-      else if (/^(sniper|hunt)-(import|folder|auto-update|remove|enabled)$/.test(command)) {
-        const [key, ...rest] = command.split('-'), action = rest.join('-'), extension = extensions[key];
-        const name = key === 'sniper' ? 'Rotom Sniper' : '/hunt for PokeIdle';
-        if (action === 'import') await extension.importFromBrowser();
-        else if (action === 'folder') {
-          const choice = await dialog.showOpenDialog(win, { title: `Pasta da extensão ${name} (com manifest.json)`, properties: ['openDirectory'] });
-          ensureActive();
-          if (!choice.canceled && choice.filePaths[0]) await extension.importFromFolder(choice.filePaths[0]);
-        }
-        else if (action === 'auto-update') {
-          if (typeof value !== 'boolean') throw new Error('Valor inválido');
-          extension.setAutoUpdate(value);
-        }
-        else if (action === 'remove') await extension.remove();
-        else {
-          if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3 || typeof value.enabled !== 'boolean') throw new Error('Conta inválida');
-          await extension.setEnabled(value.id, value.enabled);
-        }
-      }
-      else if (command === 'sniper-cockpit') {
-        if (!Number.isInteger(value?.id) || value.id < 0 || value.id > 3) throw new Error('Conta inválida');
-        sniper.openCockpit(value.id);
-      }
-      else if (command === 'sniper-copy') {
-        const from = value?.from;
-        if (!Number.isInteger(from) || from < 0 || from > 3) throw new Error('Conta inválida');
-        const targets = [0, 1, 2, 3].filter(i => i !== from && sniper.loaded(i) && accounts[i]?.view);
-        if (!targets.length) throw new Error('Nenhuma outra conta ativa está com o Rotom Sniper carregado.');
-        await sniper.copyRules(from, targets);
-      }
-      else if (command === 'schedule-save') {
-        if (!allowed('ui',command,value) || value.id >= config.accountCount) throw Error('Agenda inválida.');
-        const {id,pref} = value, previous = config.schedules[id];
-        config.schedules[id] = pref;
-        try { save(); } catch (error) { config.schedules[id] = previous; throw error; }
-        await applySchedule(id);
       }
       else if (command === 'account-count') {
         if (![3, 4].includes(value)) throw new Error('Escolha 3 ou 4 contas.');
@@ -2630,7 +2215,6 @@ else {
       }
       publish(); return state();
     });
-    void sniper.start(); void hunt.start();
     if (process.platform === 'win32') {
       privateSet.refresh();
       const timer = setInterval(privateSet.refresh, windowsMemory.period);
@@ -2647,21 +2231,8 @@ else {
     idleTimer.unref(); app.once('will-quit', () => clearInterval(idleTimer));
     trayControl.sync();
     monitor.start();
-    const huntTimer = setInterval(() => {
-      if (closing || gate.locked || !config.huntV2.some(row=>row.pref.sugerirHunt)) return;
-      accounts.forEach(async (_,i) => {
-        if (!config.huntV2[i].pref.sugerirHunt) return;
-        try {
-          await huntMotor.tick(i);
-          if (!closing && !gate.locked) publish();
-        } catch {
-          diagnostics.hunt(i,'temporizador');
-          huntMotor.interromper(i);
-        }
-      });
-    },30000);
-    huntTimer.unref();
-    app.once('will-quit',()=>clearInterval(huntTimer));
+    // Arquivo de uma versão antiga: grava já, com a automação desligada, para uma versão anterior aberta por engano não agir.
+    if (prefsLoad.saved !== undefined && !jaDesligado(prefsLoad.saved)) { try { save(); } catch { /* Já registrado; tenta de novo na próxima gravação. */ } }
     // Chave do vigia da Kick: criada uma vez e guardada (o script instalado no Firefox usa a mesma).
     if (!config.kick.token) { config.kick.token = crypto.randomBytes(16).toString('hex'); try { save(); } catch { /* Tenta de novo na próxima abertura. */ } }
     void applyKick();

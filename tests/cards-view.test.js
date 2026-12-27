@@ -17,7 +17,7 @@ function setup(extra = {}) {
   const root = node('main'), calls = [];
   const document = { querySelector: () => root, createElement: node, createElementNS: (_, tag) => node(tag) };
   const view = createCardView({ document, format, onFocus: id => calls.push(id) });
-  const card = { id: 7, name: 'Ash', color: '#123456', pulse: 'ok', xpH: 123456, goldH: 98765, kills: 5, captures: 4, shinies: 3, drops: 2, memoryMb: 50, memoryPct: 25, ...extra };
+  const card = { id: 7, name: 'Ash', color: '#123456', pulse: 'ok', xpH: 123456, goldH: 98765, kills: 5, captures: 4, shinies: 3, drops: 2, memoryMb: 50, ...extra };
   view.render([card]);
   const all = () => {
     const walk = n => [n, ...n.children.flatMap(walk)];
@@ -63,13 +63,10 @@ test('voto aparece apenas quando disponível', () => {
   assert.equal(setup().find('vote'), undefined);
   assert.equal(setup({ vote: true }).find('vote').textContent, 'Voto disponível');
 });
-test('memória usa atributos SVG e informa indisponibilidade', () => {
-  for (const pct of [0, 25, 100, null]) {
-    const s = setup({ memoryPct: pct });
-    const svg = s.all().find(n => n.attrs.class === 'memory-ring');
-    assert.equal(svg.children[1].attrs['stroke-dasharray'], (pct ?? 0) + ' 100');
-    assert.equal(s.find('memory-text').textContent, pct === null ? 'indisponível' : '50 MB');
-  }
+test('memória mostra os MB medidos e informa indisponibilidade', () => {
+  assert.equal(setup().find('memory-text').textContent, '50 MB');
+  assert.equal(setup({ memoryMb: 0 }).find('memory-text').textContent, '0 MB');
+  assert.equal(setup({ memoryMb: null }).find('memory-text').textContent, 'indisponível');
 });
 test('render substitui cartões sem acumular', () => {
   const s = setup();

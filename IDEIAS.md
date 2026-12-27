@@ -1,5 +1,7 @@
 # Ideias (a fazer)
 
+**Regra desde 27/12/2026:** os Termos do jogo (seção 5) proíbem qualquer automação de fora do jogo. Nenhuma ideia pode clicar, negociar, mandar comando ao jogo ou ao Mercado, recarregar conta sozinha ou carregar extensão. O app só mostra e avisa. Os itens de automação em "Feito" foram **retirados** na 1.5.0-beta.1 e ficam só como histórico.
+
 ## Ainda falta na UI v3
 
 - **T4 — Atividade e Objetivos:** renovar as duas páginas. O histórico da sessão e as tarefas já existem.
@@ -15,19 +17,15 @@
 
 ## A fazer
 
-- **Auto hunt (XP):** por conta, olha na extensão /hunt qual é a melhor hunt de XP/h para o pokémon em campo e leva a conta sozinha para lá (o app já volta para uma hunt pelo atalho `?hunt=` do jogo).
-- **Auto farm (Outland):** por conta, leva a conta para o Outland mais alto que ela aguenta, para farmar drops (os degraus de cima multiplicam a chance dos fragmentos). "Aguenta" = continua abatendo sem ficar parada no Centro; se travar (sem abates, desmaios), desce um degrau.
 - **Kick: priorizar os canais seguidos.** Na troca automática de live, ir primeiro para as lives oficiais de canais que a conta da Kick segue (ou de uma lista de prioridade escolhida no app), em vez da mais vista, para os pontos não se espalharem: os pontos da Kick são de cada canal. Só cair para outra live oficial quando nenhum canal seguido estiver no ar.
 - **Estoque de pokébola, poção e revive:** por conta, avisar antes de acabar. Sem poção e revive a conta fica parada no Centro, porque o "Voltar à hunt" do jogo só volta enquanto houver um dos dois na mochila.
   - **De onde vem (estudado no código do jogo):** o app já recebe tudo pelo WebSocket, sem clicar em nada. O estado da conta traz `balls` (quantidade por bola), `items` (quantidade por item) e `automation` (o que cada automação usa: `ballIds`, `reviveIds`, `potionIds`, e se "Lançar", "Usar Revive" e "Usar Poções" estão ligados). Os nomes vêm no `welcome` (`catalogoBolas` e `itensNossos`, com categoria `revive` ou `heal`).
   - **Conta certa:** somar só o que a automação da conta usa e medir o gasto por hora, para mostrar quanto tempo dura (ex.: "bolas: 9 dias"). Número solto engana: a Rezix gasta umas 2.000 Ultra Balls por hora com "Lançar sem Parar" (medido em 08/12; 469 mil dão uns 9 a 10 dias), e poção e revive quase não mexem.
   - **Avisos:** na hora, quando um grupo for durar menos de 24 h, zerar, ou a automação desligar; e um resumo a cada 6 h com a duração de bolas, poções e revives de cada conta (no celular também).
   - **No painel:** duração do estoque por conta no Resumo e na página Por conta.
-  - **Depois, se quiser:** repor sozinho na loja do NPC (o jogo compra com `shop.buy`), com teto de gold por dia. Só com o seu ok.
 
 ## Para decidir depois
 
-- **Modo leve sem navegador** (só a conexão com o servidor do jogo): estudo de viabilidade. Riscos: falar direto com o servidor e mexer nos logins/tokens. Fere a regra de agir só pelos botões do jogo; só com decisão do Yuri.
 - **Limite de FPS por conta:** o `webContents.setFrameRate` do Electron 44 só vale com renderização offscreen ([documentação oficial da v44.12.0](https://github.com/electron/electron/blob/v44.12.0/docs/api/web-contents.md#contentssetframeratefps)); não serve nas views normais. Procurar outro jeito seguro.
 
 - **Histórico de drops e sessões:** registro por conta que não some ao fechar o app, resumo do dia e exportar CSV.

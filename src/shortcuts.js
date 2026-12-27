@@ -2,7 +2,7 @@
 (() => {
   const keys = Object.freeze({palette:'Ctrl+K', grid:'Ctrl+Alt+G', columns:'Ctrl+Alt+C', focus:'Ctrl+Alt+F',
     collapse:'Ctrl+Alt+J', painel:'Ctrl+Alt+H', contas:'Ctrl+Alt+N', atividade:'Ctrl+Alt+A',
-    ajustes:'Ctrl+Alt+T', ultra:'Ctrl+Alt+U', global:'Ctrl+Alt+M'});
+    ajustes:'Ctrl+Alt+T', global:'Ctrl+Alt+M'});
   const defaults = Object.freeze({...keys, enabled:false});
   function normalize(s) {
     if (typeof s !== 'string' || s.length > 22) return null;

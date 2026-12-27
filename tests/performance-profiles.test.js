@@ -1,10 +1,10 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const p = require('../src/performance-profiles'), {allowed} = require('../src/command-guard');
 const {summarize} = require('../src/process-usage');
-const config = () => ({performanceProfile:null, lightMode:false, economy:false, keepAwake:true, memory:{enabled:false, hours:2, limitMb:800}});
+const config = () => ({performanceProfile:null, lightMode:false, economy:false, keepAwake:true});
 test('Cada perfil aplica a prévia e desfaz para o estado personalizado anterior', () => {
   const c = config(), old = structuredClone(c);
-  assert.equal(p.describe(c).length,5);
+  assert.equal(p.describe(c).length,4);
   for (const {id,changes} of p.describe(c)) {
     const before = p.apply(c,id);
     assert.equal(p.active(c),id);

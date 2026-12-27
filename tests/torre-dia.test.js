@@ -1,0 +1,51 @@
+// Torre do dia: leitura passiva e lembrete. Nada entra na página.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const torre = require('../src/torre-dia');
+
+function setup({ settings = () => ({ remind: true, remindHour: 16 }), start = '2026-12-05T18:00:00Z' } = {}) { // 15h em Brasília
+  let now = Date.parse(start);
+  const days = ['', '', '', ''], reminders = [], floors = [null, null];
+  const dia = torre.createTorreDia({ accounts: () => [{ id: 0 }, { id: 1 }], settings, now: () => now, remind: (...a) => reminders.push(a),
+    done: { get: id => days[id], set: (id, day) => { days[id] = day; } },
+    // Da versão antiga, passados de propósito: ninguém pode chamá-los.
+    run: () => assert.fail('nada roda na página'), reloadToHunt: () => assert.fail('nada recarrega') });
+  // Só tower() existe: qualquer outra coisa pedida ao jogo quebraria o teste.
+  const see = id => dia.observe(id, { tower: () => floors[id] && { andar: floors[id] } });
+  return { dia, days, reminders, floors, see, at: iso => { now = Date.parse(iso); } };
+}
+
+test('a conta vista na Torre conta como feita no dia da Torre; sem ver, o app diz que não sabe', () => {
+  const x = setup();
+  x.see(0); x.see(1);
+  assert.deepEqual([x.dia.dayState(0), x.dia.dayState(1)], ['desconhecida', 'desconhecida']);
+  x.floors[0] = 3; x.see(0);
+  assert.equal(x.dia.dayState(0), 'andamento');
+  x.floors[0] = null;
+  assert.deepEqual([x.dia.dayState(0), x.days[0]], ['feita', '2026-12-04'], 'antes das 18h ainda é o dia da Torre que começou ontem');
+  x.at('2026-12-05T21:00:00Z'); // 18h: renovou
+  assert.equal(x.dia.dayState(0), 'desconhecida');
+});
+
+test('lembrete: uma vez por dia, no horário de cada conta, só de quem não foi vista e com texto que não afirma o que não sabe', () => {
+  const x = setup({ settings: id => ({ remind: true, remindHour: id ? 17 : 16 }) });
+  x.see(0); x.see(1);
+  x.dia.tick(); assert.deepEqual(x.reminders, []);
+  x.at('2026-12-05T19:01:00Z'); x.dia.tick(); x.dia.tick(); // 16h01
+  assert.deepEqual(x.reminders.map(([ids]) => ids), [[0]]);
+  assert.match(x.reminders[0][1], /não viu/);
+  x.floors[1] = 1; x.see(1); x.floors[1] = null;
+  x.at('2026-12-05T20:01:00Z'); x.dia.tick(); // 17h01: a conta 2 já foi vista
+  assert.equal(x.reminders.length, 1);
+});
+
+test('lembrete desligado, conta sem leitura e opções antigas de entrada automática não fazem nada', () => {
+  const x = setup({ settings: () => ({ remind: false, enabled: true, alvo: 100, hour: 18 }), start: '2026-12-05T20:30:00Z' });
+  x.see(0); x.dia.tick();
+  assert.deepEqual(x.reminders, []);
+  const y = setup({ start: '2026-12-05T20:30:00Z' });
+  y.dia.tick();
+  assert.deepEqual(y.reminders, [], 'conta que o vigia ainda não leu');
+  assert.deepEqual(Object.keys(y.dia).sort(), ['dayState', 'forget', 'observe', 'tick'], 'não existe entrar, conferir, trocar nem escolher');
+  assert.deepEqual([torre.validHour(0), torre.validHour(23), torre.validHour(24), torre.validHour('16')], [true, true, false, false]);
+});

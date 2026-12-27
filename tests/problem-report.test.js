@@ -443,15 +443,12 @@ test('o relatório omite eventos do bloqueio e nomes dos canais prioritários at
   assert.match(text,/ficou offline/);
 });
 
-test('processo principal: opções, pausas e forma do estoque sem chaves/valores privados, nem no objeto de suporte', () => {
+test('processo principal: opções e forma do estoque sem chaves/valores privados, nem no objeto de suporte', () => {
   const {handed} = mainWorld(ctx => {
     Object.assign(ctx.config, {estritoSites:true,hiddenEconomy:false,notify:{estoque:true}});
     ctx.config.remote.types = {estoque:false};
     ctx.livesApp = {state:()=>({enabled:true,maxTwitch:2,maxKick:4,memoryGuard:true,memoryWarning:true,
       lives:[{name:'CanalPrivado',erro:'https://url.privada',token:'MeuToken'}],error:'MeuToken'})};
-    ctx.huntExecutor = {pauseReason:id=>id===0?'Falha ao navegar. Confira e desligue/ligue a opção.':null};
-    ctx.huntMotor = {estado:()=>({modo:'trocar',plano:'xp',sugerirHunt:true,leiturasNulas:7,
-      melhorHunt:{motivo:'MeuToken',destino:'DestinoPrivado'}})};
     const game = require('../src/game-watch').createGameState();
     game.socketOpened();
     game.onFrame(JSON.stringify({t:'welcome',estado:{nick:'NickPrivado',balls:{9876543:457891,NickPrivado:123456},
@@ -465,10 +462,10 @@ test('processo principal: opções, pausas e forma do estoque sem chaves/valores
   const report = buildProblemReport(handed);
   for (const part of ['Modo estrito: sim; ocultar jogos: não','Lives no app: ligado: sim','limites Twitch/Kick: 2/4',
     'memoryWarning: sim; abertas: 1; com erro: 1; erro geral: sim','Windows: sim; remoto: não','tipos desconhecidos: 1',
-    'modo: trocar; plano: xp; pausa: sim; motivo: Falha ao navegar.','leituras nulas da /hunt: 7',
     'bolas ativo: sim; pocoes indisponível','Formato do estoque (amostra)','balls: objeto{chaves:3, valores:número}',
     'items: lista{chaves:1, valores:objeto}','ballIds: lista','potionIds: lista','reviveIds: lista','autoCatch: booleano','usarPocoes: booleano'])
     assert.ok(report.includes(part),part);
+  assert.doesNotMatch(report,/Auto hunt|Escolha da Torre|pausa:/);
   assert.doesNotMatch(report + JSON.stringify(handed.diagnostics),
     /CanalPrivado|MeuToken|DestinoPrivado|NickPrivado|TipoPrivado|OutroNick|accountIds|9876543|457891|123456|876543|url\.privada|https:|Conta 4:/);
 });

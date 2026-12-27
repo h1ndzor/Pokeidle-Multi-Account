@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { accountsOf, headline, appendSample, points, segments, createView } = require('../src/home-view');
 const { railItems } = require('../src/chrome-ui');
-const state = () => ({ accountCount: 2, order: [1, 0, 2], memory: { limitMb: 200 },
+const state = () => ({ accountCount: 2, order: [1, 0, 2],
   accounts: [{ enabled: true, name: 'Azul', game: { memory: 50, summary: { xpH: 12345 } } }, { enabled: false, name: 'Sol' }], game: {} });
 test('Faixa distingue vazio, caça, espera, ocupação e prioridade dos problemas', () => {
   const head = (...pulses) => headline(pulses.map(pulse => ({ enabled: true, name: 'Sol', pulse, problem: pulse === 'problem' ? 'Sem conexão' : '' })));
@@ -16,9 +16,7 @@ test('Faixa distingue vazio, caça, espera, ocupação e prioridade dos problema
 test('Projeção segue a grade e limita a barra sem aceitar campos privados', () => {
   const s = state(); Object.assign(s.accounts[0].game, { token: 'segredo', url: 'https://teste', hunt: { secret: true } });
   const rows = accountsOf(s); assert.deepEqual(rows.map(r => r.id), [1, 0]);
-  assert.doesNotMatch(JSON.stringify(rows), /segredo|https|secret/); assert.equal(rows[1].memoryPct, 25);
-  s.memory.limitMb = 5; assert.equal(accountsOf(s)[1].memoryPct, 100);
-  s.memory.limitMb = 0; assert.equal(accountsOf(s)[1].memoryPct, null);
+  assert.doesNotMatch(JSON.stringify(rows), /segredo|https|secret/); assert.equal(rows[1].memoryMb, 50);
 });
 test('Segmentos somam cem e ignoram contas sem medida', () => {
   const s = state(); s.accounts[1].enabled = true;

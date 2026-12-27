@@ -6,9 +6,9 @@ const item = (at, type = 'shiny') => ({ at, type, text: 'aviso', account: 0 });
 test('junta em ordem decrescente', () => assert.deepEqual(a.merge([item(1)], [item(2)]).map(x => x.at), [2, 1]));
 test('descarta entradas inválidas', () => assert.equal(a.merge([null, {}, { at: '1', text: '' }, { at: Infinity, text: '' }, { at: 1 }, item(0)]).length, 1));
 test('limita aos 150 mais novos', () => { const result = a.merge(Array.from({ length: 200 }, (_, i) => item(i))); assert.equal(result.length, 150); assert.equal(result[149].at, 50); });
-const all = ['shiny', 'p5', 'drop', 'sniper', 'quedas', 'lenta', 'memoria', 'reminders', 'lives', 'kick', 'desconhecido'].map((type, i) => item(i, type));
-for (const [id, n] of Object.entries({ todos: 11, jogo: 4, contas: 3, app: 2, farming: 2, desconhecido: 11 })) test(`filtra ${id}`, () => assert.equal(a.filterItems(all, id).length, n));
-test('conta por filtro', () => assert.deepEqual(a.counts(all), { todos: 11, jogo: 4, contas: 3, app: 2, farming: 2 }));
+const all = ['shiny', 'p5', 'drop', 'quedas', 'lenta', 'memoria', 'reminders', 'lives', 'kick', 'desconhecido'].map((type, i) => item(i, type));
+for (const [id, n] of Object.entries({ todos: 10, jogo: 3, contas: 3, app: 2, farming: 2, desconhecido: 10 })) test(`filtra ${id}`, () => assert.equal(a.filterItems(all, id).length, n));
+test('conta por filtro', () => assert.deepEqual(a.counts(all), { todos: 10, jogo: 3, contas: 3, app: 2, farming: 2 }));
 test('agrupa hoje ontem e data antiga', () => {
   const now = Date.parse('2026-12-09T12:00:00Z');
   assert.deepEqual(a.groupByDay([item(now), item(now - 86400000), item(now - 172800000)], { now, timeZone: 'UTC' }).map(g => g.label), ['Hoje', 'Ontem', '07/12']);

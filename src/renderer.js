@@ -8,18 +8,11 @@ const toolRows = [];
 const browserOptions = document.querySelector('#browser-options');
 let browserChoices = ['default', 'default', 'default', 'default'];
 let savingBrowsers = false;
-let sniperError = null; // { text, until }: erro do Rotom Sniper mostrado no próprio painel
 // O Electron prefixa erros do processo principal com "Error invoking remote method…"; o usuário só precisa do motivo.
 const errorText = error => String(error?.message ?? error).replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, '');
 async function command(name, value) {
   try { message.textContent = ''; render(await window.poke.command(name, value)); return true; }
   catch (error) { message.textContent = errorText(error); try { render(await window.poke.command('state')); } catch {} return false; }
-}
-async function sniperCommand(name, value) {
-  const ok = await command(name, value);
-  sniperError = ok ? null : { text: message.textContent, until: Date.now() + 20000 };
-  if (!ok) document.querySelector('#sniper-status').textContent = sniperError.text;
-  return ok;
 }
 async function saveBrowsers(choices) {
   if (savingBrowsers) return;
@@ -52,11 +45,6 @@ for (let id = 0; id < 4; id++) {
   const gold = document.createElement('span'); gold.className = 'goldh';
   nameButton.replaceChildren(ring, caption, xph, gold);
   card.querySelector('.select').onclick = () => command('focus', { id });
-  const sniperButton = document.createElement('button');
-  sniperButton.className = 'sniper';
-  sniperButton.appendChild(window.PokeIcons.createIcon({ document, name: 'mira', size: 14 }));
-  sniperButton.onclick = () => command('sniper-cockpit', { id });
-  card.querySelector('.controls').append(sniperButton);
   const mute = document.createElement('button');
   mute.className = 'mute';
   mute.onclick = () => command('mute', { id });
@@ -67,7 +55,7 @@ for (let id = 0; id < 4; id++) {
     card.querySelector(selector).onclick = () => command('zoom', { id, step });
   }
   const tools = document.createElement('div'); tools.hidden = true; tools.className = 'menu-tools';
-  tools.append(...card.querySelectorAll('.minus,.zoom,.plus,.refresh,.sniper,.mute'));
+  tools.append(...card.querySelectorAll('.minus,.zoom,.plus,.refresh,.mute'));
   toolRows.push(tools); card.append(tools);
   const more = document.createElement('button'); more.className = 'more';
   more.append(window.PokeIcons.createIcon({ document, name: 'engrenagem', size: 14 }));
@@ -117,145 +105,14 @@ bind(hiddenEconomy, () => command('hidden-economy', hiddenEconomy.checked));
 const estritoSites = document.querySelector('#estrito-sites');
 bind(estritoSites, () => command('estrito-sites', estritoSites.checked));
 document.querySelector('#keep-awake').onchange = event => command('keep-awake', event.target.checked);
-for (let id = 0; id < 4; id++) {
-  const row = document.createElement('div'); row.className = 'sniper-account';
-  const label = document.createElement('label');
-  const input = document.createElement('input'); input.type = 'checkbox';
-  input.onchange = async () => { input.disabled = true; await sniperCommand('sniper-enabled', { id, enabled: input.checked }); input.disabled = false; };
-  label.append(input, document.createElement('span'));
-  const open = document.createElement('button'); open.textContent = 'Cockpit';
-  open.onclick = () => sniperCommand('sniper-cockpit', { id });
-  const status = document.createElement('small');
-  row.append(label, open, status);
-  document.querySelector('#sniper-accounts').append(row);
-  const option = document.createElement('option'); option.value = String(id);
-  document.querySelector('#sniper-copy-from').append(option);
-}
-async function sniperAction(button, name, value) {
-  button.disabled = true;
-  try { await sniperCommand(name, value); } finally { button.disabled = false; }
-}
-document.querySelector('#sniper-import').onclick = event => sniperAction(event.currentTarget, 'sniper-import');
-document.querySelector('#sniper-folder').onclick = event => sniperAction(event.currentTarget, 'sniper-folder');
-document.querySelector('#sniper-remove').onclick = event => sniperAction(event.currentTarget, 'sniper-remove');
-document.querySelector('#sniper-copy').onclick = event => sniperAction(event.currentTarget, 'sniper-copy', { from: Number(document.querySelector('#sniper-copy-from').value) });
-document.querySelector('#sniper-auto').onchange = event => sniperCommand('sniper-auto-update', event.target.checked);
 document.querySelector('#close-popups').onclick = () => command('close-popups');
-// /hunt for PokeIdle: mesmos controles do Rotom Sniper, sem cockpit.
-let huntError = null;
-async function huntCommand(name, value) {
-  const ok = await command(name, value);
-  huntError = ok ? null : { text: message.textContent, until: Date.now() + 20000 };
-  if (!ok) document.querySelector('#hunt-status').textContent = huntError.text;
-  return ok;
-}
-for (let id = 0; id < 4; id++) {
-  const row = document.createElement('div'); row.className = 'sniper-account';
-  const label = document.createElement('label');
-  const input = document.createElement('input'); input.type = 'checkbox';
-  input.onchange = async () => { input.disabled = true; await huntCommand('hunt-enabled', { id, enabled: input.checked }); input.disabled = false; };
-  label.append(input, document.createElement('span'));
-  row.append(label, document.createElement('small'));
-  document.querySelector('#hunt-accounts').append(row);
-}
-const autoHuntRows = Array.from({ length: 4 }, (_, id) => {
-  const row = document.createElement('div'); row.className = 'sniper-account';
-  const label = document.createElement('label'), name = document.createElement('span');
-  const input = document.createElement('input'), reason = document.createElement('small');
-  input.type = 'checkbox';
-  reason.id = 'auto-hunt-reason-' + id;
-  input.setAttribute('aria-describedby', reason.id);
-  bind(input, async () => {
-    const enabled = input.checked;
-    if (!await command('auto-hunt', { id, enabled })) input.checked = !enabled;
-  });
-  label.append(input, name);
-  row.append(label, reason);
-  document.querySelector('#auto-hunt-accounts').append(row);
-  return { row, input, name, reason };
-});
-for (const action of ['import', 'folder', 'remove']) {
-  document.querySelector(`#hunt-${action}`).onclick = async event => {
-    const button = event.currentTarget; button.disabled = true;
-    try { await huntCommand(`hunt-${action}`); } finally { button.disabled = false; }
-  };
-}
-document.querySelector('#hunt-auto').onchange = event => huntCommand('hunt-auto-update', event.target.checked);
-for (let id = 0; id < 4; id++) {
-  const row = document.createElement('div'); row.className = 'torre-account';
-  const label = document.createElement('label');
-  const input = document.createElement('input'); input.type = 'checkbox';
-  input.onchange = async () => { input.disabled = true; await command('torre-swap', { id, enabled: input.checked }); input.disabled = false; };
-  label.append(input, document.createElement('span'));
-  row.append(label, document.createElement('small'));
-  document.querySelector('#torre-accounts').append(row);
-}
-for (let id = 0; id < 4; id++) {
-  const row = document.createElement('div'); row.className = 'torre-account torre-escolha-account';
-  const label = document.createElement('label');
-  const input = document.createElement('input'); input.type = 'checkbox';
-  bind(input, () => toggleChoice(id, input));
-  label.append(input, document.createElement('span'));
-  row.append(label, document.createElement('small'));
-  document.querySelector('#torre-escolha-accounts').append(row);
-}
-const TORRE_TARGETS = [10, 20, 30, 40, 50, 60, 100];
-// Horários da Torre na ordem do dia dela (renova às 18h): a entrada pode começar logo depois; o lembrete, a partir das 19h.
-const ENTRY_HOURS = [18, 19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
-const REMIND_HOURS = ENTRY_HOURS.slice(1);
-const hourText = (hour, entry = false, short = false) => (entry && hour === 18 ? (short ? '18h05' : '18h05 (logo que renova)') : `${hour}h`);
-function fillTargets(select) {
-  for (const alvo of TORRE_TARGETS) { const option = document.createElement('option'); option.value = String(alvo); option.textContent = alvo === 100 ? 'Torre inteira' : `Andar ${alvo}`; select.append(option); }
-}
-function fillHours(select, hours, entry, short = false) {
-  for (const hour of hours) { const option = document.createElement('option'); option.value = String(hour); option.textContent = hourText(hour, entry, short); select.append(option); }
-}
-async function toggleChoice(id, input) {
-  const wanted = input.checked;
-  if (!await command('torre-escolha', { id, enabled: wanted })) input.checked = !wanted;
-}
+// Horários do lembrete da Torre, na ordem do dia dela (renova às 18h).
+const REMIND_HOURS = [19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17];
 // Liga um controle a um comando: desativa enquanto salva.
 function bind(element, send) {
   element.onchange = async () => { element.disabled = true; try { await send(); } finally { element.disabled = false; } };
 }
-for (let id = 0; id < 4; id++) {
-  const row = document.createElement('div'); row.className = 'torre-account torre-auto-account';
-  const label = document.createElement('label');
-  const input = document.createElement('input'); input.type = 'checkbox';
-  bind(input, () => command('torre-auto', { id, enabled: input.checked }));
-  label.append(input, document.createElement('span'));
-  const select = document.createElement('select'); select.title = 'Até qual andar subir';
-  fillTargets(select);
-  bind(select, () => command('torre-auto', { id, alvo: Number(select.value) }));
-  const hour = document.createElement('select'); hour.className = 'torre-hour'; hour.title = 'Entrar a partir de que horas (a Torre renova às 18h)';
-  fillHours(hour, ENTRY_HOURS, true, true);
-  bind(hour, () => command('torre-auto', { id, hour: Number(hour.value) }));
-  const selects = document.createElement('div'); selects.className = 'torre-selects'; selects.append(select, hour);
-  row.append(label, selects, document.createElement('small'));
-  document.querySelector('#torre-auto-accounts').append(row);
-}
-for (let id = 0; id < 4; id++) {
-  const row = document.createElement('div'); row.className = 'torre-account torre-remind-account';
-  const label = document.createElement('label');
-  const input = document.createElement('input'); input.type = 'checkbox';
-  bind(input, () => command('torre-auto', { id, remind: input.checked }));
-  label.append(input, document.createElement('span'));
-  const hour = document.createElement('select'); hour.title = 'Horário do lembrete';
-  fillHours(hour, REMIND_HOURS, false);
-  bind(hour, () => command('torre-auto', { id, remindHour: Number(hour.value) }));
-  row.append(label, hour, document.createElement('small'));
-  document.querySelector('#torre-remind-accounts').append(row);
-}
-for (let id = 0; id < 4; id++) {
-  const row = document.createElement('div'); row.className = 'torre-account passe-account';
-  const label = document.createElement('label');
-  const input = document.createElement('input'); input.type = 'checkbox';
-  input.onchange = async () => { input.disabled = true; await command('passe-auto', { id, enabled: input.checked }); input.disabled = false; };
-  label.append(input, document.createElement('span'));
-  row.append(label, document.createElement('small'));
-  document.querySelector('#passe-accounts').append(row);
-}
-const NOTIFY_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo de abates caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', sniper: 'Compras do Rotom Sniper', reminders: 'Lembretes (18h, voto, Passe e Torre)', lives: 'Live oficial começou', liveEnded: 'Live oficial terminou', estoque: 'Estoque de poções e revives', kick: 'Vigia da Kick', objetivos: 'Objetivos vencendo' };
+const NOTIFY_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo de abates caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', reminders: 'Lembretes (18h, voto, Passe e Torre)', lives: 'Live oficial começou', liveEnded: 'Live oficial terminou', estoque: 'Estoque de poções e revives', kick: 'Vigia da Kick', objetivos: 'Objetivos vencendo' };
 for (const [key, text] of Object.entries(NOTIFY_LABELS)) {
   const label = document.createElement('label');
   const input = document.createElement('input'); input.type = 'checkbox'; input.dataset.key = key;
@@ -264,7 +121,7 @@ for (const [key, text] of Object.entries(NOTIFY_LABELS)) {
   document.querySelector('#notify-options').append(label);
 }
 // Avisos no celular.
-const REMOTE_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', reminders: 'Lembretes', 'torre-dia': 'Torre diária', sniper: 'Rotom Sniper', lives: 'Live oficial', liveEnded: 'Live oficial terminou', estoque: 'Estoque de poções e revives', kick: 'Vigia da Kick', objetivos: 'Objetivos vencendo', estoqueResumo: 'Resumo do estoque (a cada 6 h)' };
+const REMOTE_LABELS = { quedas: 'Conta caída ou parada', lenta: 'Ritmo caiu', shiny: 'Shiny e lendário', p5: 'P5', drop: 'Drops raros', reminders: 'Lembretes', lives: 'Live oficial', liveEnded: 'Live oficial terminou', estoque: 'Estoque de poções e revives', kick: 'Vigia da Kick', objetivos: 'Objetivos vencendo', estoqueResumo: 'Resumo do estoque (a cada 6 h)' };
 const REMOTE_HELP = {
   off: '',
   discord: 'No Discord: Editar canal → Integrações → Webhooks → Novo webhook → Copiar URL do webhook. Cole aqui e clique em Salvar.',
@@ -382,13 +239,13 @@ function renderQuiet(state) {
   // O estado chega a cada poucos segundos: a linha diz se a janela está valendo agora, sem precisar esperar um aviso.
   quiet.status.textContent = !q.enabled ? '' : q.active ? `Silenciando agora, até ${q.end}. Só shiny e lendário avisam.` : `Fora da janela: silencia das ${q.start} às ${q.end} (horário deste computador).`;
 }
-// Diárias.
+// Diárias: só mostra o que falta. O único botão amplia a conta para a pessoa votar.
 const DAILY = {
   vote: { pendente: ['⬜', 'disponível', 'Abrir'], feito: ['✅', 'votado'], desconhecido: ['·', '—'] },
-  passe: { pendente: ['⬜', 'prêmio para pegar', 'Pegar'], feito: ['✅', 'pego'], fora: ['·', 'fora do jogo'], desconhecido: ['·', 'conferindo…'] },
-  torre: { feita: ['✅', 'feita'], andamento: ['⏳', 'em andamento'], livre: ['⬜', 'entrada livre', 'Entrar'], 'sem-tokens': ['·', 'sem Boss Tokens'], fechada: ['·', 'fechada'], desconhecida: ['?', 'não conferida', 'Conferir'] }
+  passe: { pendente: ['⬜', 'prêmio para pegar'], feito: ['✅', 'pego'], fora: ['·', 'fora do jogo'], desconhecido: ['·', 'conferindo…'] },
+  torre: { feita: ['✅', 'feita'], andamento: ['⏳', 'em andamento'], desconhecida: ['?', 'não vista hoje'] }
 };
-const pendingDaily = daily => (daily.vote === 'pendente') + (daily.passe === 'pendente') + (daily.torre === 'livre');
+const pendingDaily = daily => (daily.vote === 'pendente') + (daily.passe === 'pendente');
 const dailyRows = [];
 for (let id = 0; id < 4; id++) {
   const row = document.createElement('tr'); row.className = 'daily-row'; dailyRows.push(row);
@@ -398,7 +255,7 @@ for (let id = 0; id < 4; id++) {
     const box = document.createElement('span'); box.className = 'daily';
     const icon = document.createElement('span'), text = document.createElement('span');
     const button = document.createElement('button'); button.type = 'button'; button.hidden = true;
-    button.onclick = async () => { button.disabled = true; await command('daily', { id, item }); button.disabled = false; };
+    button.onclick = async () => { button.disabled = true; await command('report-focus', id); button.disabled = false; };
     box.append(icon, text, button); cell.append(box); row.append(cell);
   }
   document.querySelector('#dailies-table tbody').append(row);
@@ -420,7 +277,7 @@ function renderDailies(state) {
       const [iconEl, textEl, button] = cell.querySelector('.daily').children;
       iconEl.textContent = icon; textEl.textContent = text;
       button.hidden = !action;
-      if (action) button.textContent = item === 'torre' && value === 'livre' ? `Entrar (andar ${account.torreAuto.alvo})` : action;
+      if (action) button.textContent = action;
       cell.classList.toggle('pending', icon === '⬜');
     }
   });
@@ -428,13 +285,10 @@ function renderDailies(state) {
   const label = document.createElement('span'); label.className = 'dailies-label'; label.textContent = ' Diárias';
   header.querySelector('.label').replaceChildren(label, pending ? ` ${pending}` : '');
   header.classList.toggle('on', pending > 0);
-  header.title = pending ? `${pending} diária${pending === 1 ? '' : 's'} para fazer (voto, Passe ou Torre). Clique para ver.` : 'Diárias de cada conta: voto, Passe e Torre.';
+  header.title = pending ? `${pending} diária${pending === 1 ? '' : 's'} para fazer (voto ou Passe). Clique para ver.` : 'Diárias de cada conta: voto, Passe e Torre.';
   return pending;
 }
 document.querySelector('#dailies').onclick = () => command('open-section', 'dailies');
-const memoryOptions = () => command('memory-options', { enabled: document.querySelector('#memory-enabled').checked,
-  limitMb: Number(document.querySelector('#memory-limit').value), hours: Number(document.querySelector('#memory-hours').value) });
-for (const id of ['memory-enabled', 'memory-limit', 'memory-hours']) document.getElementById(id).onchange = memoryOptions;
 // Configurações: menu à esquerda e uma seção por vez, num painel que desce por cima das telas.
 const settingsPanel = document.querySelector('#settings-panel');
 // Intercepta só o primeiro clique; o segundo chega ao manipulador original.
@@ -911,26 +765,23 @@ for (let id = 0; id < 4; id++) {
   form.append(name, color, button); form.onsubmit = async event => { event.preventDefault(); button.disabled = true; await command('identity', { id, name: name.value, color: color.value }); button.disabled = false; };
   document.querySelector('#identities').append(form);
 }
-for (const id of ['health-alerts', 'health-recover']) document.getElementById(id).onchange = () => command('health-options', { alerts: document.querySelector('#health-alerts').checked, autoRecover: document.querySelector('#health-recover').checked });
+document.querySelector('#health-alerts').onchange = event => command('health-options', { alerts: event.target.checked });
 document.querySelector('#account-count').onchange = async event => {
   const select = event.target; select.disabled = true;
   try { await command('account-count', Number(select.value)); }
   finally { select.disabled = false; }
 };
-// Por conta: todas as opções de uma conta num lugar só (como as configurações por conta do Rotom Sniper).
+// Por conta: todas as opções de uma conta num lugar só.
 const pa = selector => document.querySelector(selector);
 let lastState = null;
 const storedAccount = () => { try { return Number(localStorage.getItem('per-account')); } catch { return NaN; } };
 let paId = [0, 1, 2, 3].includes(storedAccount()) ? storedAccount() : null; // sem escolha salva: a 1ª da grade
-let huntV2NotaConta = null;
 for (let id = 0; id < 4; id++) {
   const button = document.createElement('button'); button.type = 'button'; button.className = 'pa-pick';
   button.onclick = () => { paId = id; try { localStorage.setItem('per-account', String(id)); } catch { /* Vale até fechar. */ } if (lastState) renderAccountPage(lastState); };
   pa('#pa-picker').append(button);
 }
-fillTargets(pa('#pa-torre-alvo'));
-fillHours(pa('#pa-torre-hour'), ENTRY_HOURS, true);
-fillHours(pa('#pa-torre-remind-hour'), REMIND_HOURS, false);
+pa('#pa-torre-remind-hour').append(...REMIND_HOURS.map(hour => new Option(`${hour}h`, String(hour))));
 pa('#pa-identity').onsubmit = async event => {
   event.preventDefault();
   const button = event.currentTarget.querySelector('button'); button.disabled = true;
@@ -940,56 +791,12 @@ bind(pa('#pa-position'), () => command('order', { id: paId, position: Number(pa(
 bind(pa('#pa-enabled'), () => command('enabled', { id: paId, enabled: pa('#pa-enabled').checked }));
 bind(pa('#pa-sound'), async () => { if (lastState?.accounts[paId]?.muted === pa('#pa-sound').checked) await command('mute', { id: paId }); });
 bind(pa('#pa-light-pin'), () => command('light-pin', { id: paId, pinned: pa('#pa-light-pin').checked }));
-bind(pa('#pa-torre-escolha'), () => toggleChoice(paId, pa('#pa-torre-escolha')));
-bind(pa('#pa-torre-swap'), () => command('torre-swap', { id: paId, enabled: pa('#pa-torre-swap').checked }));
-bind(pa('#pa-torre-auto'), () => command('torre-auto', { id: paId, enabled: pa('#pa-torre-auto').checked }));
-bind(pa('#pa-torre-alvo'), () => command('torre-auto', { id: paId, alvo: Number(pa('#pa-torre-alvo').value) }));
-bind(pa('#pa-torre-hour'), () => command('torre-auto', { id: paId, hour: Number(pa('#pa-torre-hour').value) }));
-bind(pa('#pa-torre-remind'), () => command('torre-auto', { id: paId, remind: pa('#pa-torre-remind').checked }));
-bind(pa('#pa-torre-remind-hour'), () => command('torre-auto', { id: paId, remindHour: Number(pa('#pa-torre-remind-hour').value) }));
-bind(pa('#pa-passe-auto'), () => command('passe-auto', { id: paId, enabled: pa('#pa-passe-auto').checked }));
-bind(pa('#pa-passe-remind'), () => command('passe-auto', { id: paId, remind: pa('#pa-passe-remind').checked }));
+bind(pa('#pa-torre-remind'), () => command('daily-reminder', { id: paId, item: 'torre', remind: pa('#pa-torre-remind').checked }));
+bind(pa('#pa-torre-remind-hour'), () => command('daily-reminder', { id: paId, item: 'torre', hour: Number(pa('#pa-torre-remind-hour').value) }));
+bind(pa('#pa-passe-remind'), () => command('daily-reminder', { id: paId, item: 'passe', remind: pa('#pa-passe-remind').checked }));
 bind(pa('#pa-alert-windows'), () => command('account-alerts', { id: paId, windows: pa('#pa-alert-windows').checked }));
 bind(pa('#pa-alert-remote'), () => command('account-alerts', { id: paId, remote: pa('#pa-alert-remote').checked }));
-bind(pa('#pa-sniper'), () => sniperCommand('sniper-enabled', { id: paId, enabled: pa('#pa-sniper').checked }));
-bind(pa('#pa-hunt'), () => huntCommand('hunt-enabled', { id: paId, enabled: pa('#pa-hunt').checked }));
 bind(pa('#pa-browser'), async () => { const choices = [...browserChoices]; choices[paId] = pa('#pa-browser').value; await saveBrowsers(choices); });
-let huntV2Edicao = 0;
-function huntV2Nota(text) {
-  huntV2Edicao++;
-  const el = pa('#pa-hunt2-ajuste');
-  if (el.textContent !== text) el.textContent = text;
-  el.hidden = !text;
-}
-function huntV2Config() {
-  const account = lastState?.accounts?.[paId];
-  const base = account?.autoHuntV2 && typeof account.autoHuntV2 === 'object' ? account.autoHuntV2 : window.AutohuntV2View.DEFAULTS;
-  const returnOn = account?.autoHunt?.enabled === true;
-  return window.AutohuntV2View.configFrom(paId, base, {
-    sugerirHunt: pa('#pa-hunt2-sugerir').checked,
-    modo: returnOn ? pa('#pa-hunt2-modo').value : 'sugerir',
-    plano: pa('#pa-hunt2-plano').value,
-    limiarXpEvento: pa('#pa-hunt2-limiar').value,
-    restanteMinutos: pa('#pa-hunt2-restante').value,
-    carenciaMinutos: pa('#pa-hunt2-carencia').value
-  });
-}
-for (const selector of ['#pa-hunt2-sugerir', '#pa-hunt2-modo', '#pa-hunt2-plano', '#pa-hunt2-limiar']) {
-  bind(pa(selector), () => { huntV2Nota(''); return command('auto-hunt-v2-config', huntV2Config()); });
-}
-// Minutos digitados: se o valor for arredondado ou limitado, a tela diz qual foi aplicado.
-for (const [selector, campo, chave] of [['#pa-hunt2-restante', 'restante', 'restanteMinimoEvento'], ['#pa-hunt2-carencia', 'carencia', 'carencia']]) {
-  bind(pa(selector), async () => {
-    const config = huntV2Config();
-    const digitado = pa(selector).value;
-    huntV2Nota('');
-    const edicao = huntV2Edicao;
-    if (!await command('auto-hunt-v2-config', config) || edicao !== huntV2Edicao || paId !== config.id) return;
-    // Cancelar a confirmação de troca também devolve sucesso, mas mantém o estado anterior.
-    const aplicado = lastState?.accounts?.[paId]?.autoHuntV2?.[chave];
-    if (aplicado === config[chave]) huntV2Nota(window.AutohuntV2View.ajusteMinutosText(campo, digitado, aplicado));
-  });
-}
 // Estoque (bolas, poções e revives): texto do contrato, sem números inventados.
 function renderEstoqueResumo(root, estoque) {
   const view = window.PokeEstoqueView.viewOf(estoque);
@@ -1019,7 +826,6 @@ function renderEstoqueResumo(root, estoque) {
 function renderAccountPage(state) {
   lastState = state;
   if (!state.order.includes(paId)) paId = state.order[0] ?? 0;
-  if (huntV2NotaConta !== paId) { huntV2NotaConta = paId; huntV2Nota(''); }
   const a = state.accounts[paId];
   [...pa('#pa-picker').children].forEach((button, id) => {
     const account = state.accounts[id];
@@ -1032,7 +838,6 @@ function renderAccountPage(state) {
   // Não sobrescreve o controle que a pessoa está mexendo.
   const check = (selector, value, disabled = false) => { const el = pa(selector); if (document.activeElement !== el) el.checked = value; el.disabled = disabled; };
   const choose = (selector, value, disabled = false) => { const el = pa(selector); if (document.activeElement !== el) el.value = String(value); el.disabled = disabled; };
-  const number = (selector, value, disabled = false) => { const el = pa(selector); if (document.activeElement !== el) el.value = String(value); el.disabled = disabled; };
   if (!pa('#pa-identity').contains(document.activeElement)) { pa('#pa-name').value = a.name; pa('#pa-color').value = a.color; }
   const position = pa('#pa-position');
   if (position.options.length !== state.order.length) {
@@ -1044,27 +849,11 @@ function renderAccountPage(state) {
   const off = !a.enabled;
   check('#pa-sound', !a.muted, off);
   check('#pa-light-pin', state.lightPinned[paId], off);
-  check('#pa-torre-escolha', a.torreEscolha.enabled, off);
-  check('#pa-torre-swap', a.torre.enabled, off);
-  check('#pa-torre-auto', a.torreAuto.enabled, off);
-  choose('#pa-torre-alvo', a.torreAuto.alvo, off);
-  choose('#pa-torre-hour', a.torreAuto.hour, off);
-  check('#pa-torre-remind', a.torreAuto.remind, off);
-  choose('#pa-torre-remind-hour', a.torreAuto.remindHour, off || !a.torreAuto.remind);
-  pa('#pa-torre-status').textContent = off ? 'Conta desativada.' : [
-    a.torreEscolha.enabled ? (a.torreEscolha.status || 'Escolha: aguardando nova subida.') : '',
-    a.torre.enabled ? `Troca: ${a.torre.status || (a.game?.place === 'torre' ? 'avaliando o andar…' : 'ligada, age quando a conta entrar na Torre')}` : '',
-    `Entrada: ${a.torreAuto.status || (a.torreAuto.enabled ? `ligada, entra a partir das ${hourText(a.torreAuto.hour, true)}` : 'desligada')}`
-  ].filter(Boolean).join('\n');
-  check('#pa-passe-auto', a.passeAuto, off);
+  check('#pa-torre-remind', a.torreLembrete.remind, off);
+  choose('#pa-torre-remind-hour', a.torreLembrete.remindHour, off || !a.torreLembrete.remind);
   check('#pa-passe-remind', a.passeRemind, off);
   check('#pa-alert-windows', a.alerts.windows, !state.alerts);
   check('#pa-alert-remote', a.alerts.remote, state.remote.channel === 'off');
-  for (const key of ['sniper', 'hunt']) {
-    const ext = state[key];
-    check(`#pa-${key}`, a[key].enabled, !ext.installed || ext.busy);
-    pa(`#pa-${key}-note`).textContent = !ext.installed ? `Não importad${key === 'sniper' ? 'o' : 'a'}: veja a seção ${key === 'sniper' ? 'Rotom Sniper' : '/hunt'}.` : !a[key].enabled ? 'desligad' + (key === 'sniper' ? 'o' : 'a') : a[key].loaded ? 'carregad' + (key === 'sniper' ? 'o' : 'a') : 'aguardando';
-  }
   const browser = pa('#pa-browser');
   if (!browser.options.length) {
     [{ id: 'default', name: 'Padrão do Windows', available: true }, ...state.browsers, { id: 'internal', name: 'No aplicativo (substitui o jogo)', available: true }].forEach(b => {
@@ -1072,26 +861,6 @@ function renderAccountPage(state) {
     });
   }
   choose('#pa-browser', a.browser);
-  // Auto hunt v2 (experimental): os seis campos do contrato + leitura do estado.
-  const view2 = window.AutohuntV2View;
-  const hv = a.autoHuntV2 && typeof a.autoHuntV2 === 'object' ? a.autoHuntV2 : view2.DEFAULTS;
-  const returnOn = a.autoHunt?.enabled === true;
-  check('#pa-hunt2-sugerir', hv.sugerirHunt === true, off);
-  const modoAtual = hv.modo === 'trocar' && returnOn ? 'trocar' : 'sugerir';
-  choose('#pa-hunt2-modo', modoAtual, off);
-  pa('#pa-hunt2-modo').querySelector('option[value="trocar"]').disabled = !returnOn;
-  choose('#pa-hunt2-plano', hv.plano === 'xp' ? 'xp' : 'farm', off);
-  const limiar = Number.isFinite(Number(hv.limiarXpEvento))
-    ? Math.min(view2.LIMIAR_MAX, Math.max(0, Math.round(Number(hv.limiarXpEvento)))) : view2.DEFAULTS.limiarXpEvento;
-  number('#pa-hunt2-limiar', limiar, off);
-  number('#pa-hunt2-restante', view2.minutosDeSegundos(hv.restanteMinimoEvento, view2.DEFAULTS.restanteMinimoEvento, 0, view2.RESTANTE_MAX / 60), off);
-  number('#pa-hunt2-carencia', view2.minutosDeSegundos(hv.carencia, view2.DEFAULTS.carencia, view2.CARENCIA_MIN / 60, view2.CARENCIA_MAX / 60), off);
-  pa('#pa-hunt2-retorno-nota').hidden = returnOn;
-  pa('#pa-hunt2-evento').textContent = view2.eventoText(hv.evento);
-  pa('#pa-hunt2-melhor').textContent = view2.melhorText(hv.melhorHunt);
-  const minutosHoje = view2.minutosText(hv.minutosHoje);
-  pa('#pa-hunt2-minutos').textContent = minutosHoje;
-  pa('#pa-hunt2-minutos').hidden = !minutosHoje;
 }
 // Vigia da Kick.
 const fmtNumber = n => Number(n).toLocaleString('pt-BR');
@@ -1192,7 +961,7 @@ pw('pw-lock').onclick = () => passwordAction('password-now');
 pw('pw-remove').onclick = () => passwordAction('password-remove');
 const sc = window.PokeShortcuts;
 let bindings = sc.defaults, previousWarning = '';
-const bindingLabels = {palette:'Abrir paleta',grid:'Grid',columns:'Colunas',focus:'Foco',collapse:'Recolher coluna do Foco',painel:'Painel',contas:'Contas',atividade:'Atividade',ajustes:'Ajustes',ultra:'Alternar ULTRA',global:'Mostrar/ocultar o app (global)'};
+const bindingLabels = {palette:'Abrir paleta',grid:'Grid',columns:'Colunas',focus:'Foco',collapse:'Recolher coluna do Foco',painel:'Painel',contas:'Contas',atividade:'Atividade',ajustes:'Ajustes',global:'Mostrar/ocultar o app (global)'};
 const feedback = document.querySelector('#shortcut-feedback');
 async function saveBindings(pref) {
   if (!sc.valid(pref)) { feedback.textContent = 'Combinação inválida, duplicada ou reservada.'; return; }
@@ -1218,7 +987,6 @@ function render(state) {
   document.querySelector("#commands-open").title = "Buscar comandos (" + bindings.palette + ")";
   for (const field of document.querySelectorAll("[data-binding]")) field.value = bindings[field.dataset.binding];
   document.querySelector("#shortcut-global").checked = bindings.enabled;
-  document.querySelector('#ultra-binding').textContent = bindings.ultra;
   if (state.shortcutWarning && state.shortcutWarning !== previousWarning) feedback.textContent = state.shortcutWarning;
   previousWarning = state.shortcutWarning;
   const privacy = state.passwordLock || {enabled:false, minutes:0};
@@ -1250,16 +1018,7 @@ function render(state) {
   document.querySelector('#account-count').value = String(state.accountCount);
   document.documentElement.style.setProperty('--account-count', state.accountCount);
   document.querySelector('#health-alerts').checked = state.alerts;
-  document.querySelector('#health-recover').checked = state.autoRecover;
-  document.querySelector('#health-status').textContent = state.accounts.map(a => a.name + ': ' + (a.health ? a.health.message + (a.health.nextRetry ? ' · próxima tentativa às ' + new Date(a.health.nextRetry).toLocaleTimeString() : '') + (a.health.attempts ? ' · tentativas: ' + a.health.attempts + '/3' : '') : 'Desativada')).join('\n');
-  state.accounts.forEach(account => {
-    const auto = autoHuntRows[account.id], status = account.autoHunt;
-    auto.row.hidden = account.id >= state.accountCount;
-    auto.name.textContent = auto.name.title = account.name;
-    auto.input.checked = status?.enabled === true;
-    auto.reason.textContent = status?.enabled ? (status.paused ? 'Pausado · ' : '') + status.reason : 'Desligado';
-  });
-  window.renderSchedule(state, command);
+  document.querySelector('#health-status').textContent = state.accounts.map(a => a.name + ': ' + (a.health ? a.health.message : 'Desativada')).join('\n');
   renderProfiles(state);
   document.querySelector('#light-mode').checked = state.lightMode;
   const startWithWindows = document.querySelector('#start-with-windows');
@@ -1271,74 +1030,11 @@ function render(state) {
   hiddenEconomy.checked = state.hiddenEconomy === true;
   estritoSites.checked = state.estritoSites === true;
   document.querySelector('#keep-awake').checked = state.keepAwake;
-  renderSniper(state);
-  renderHunt(state);
-  state.accounts.forEach(account => {
-    const row = document.querySelectorAll('#torre-accounts .torre-account')[account.id];
-    row.hidden = account.id >= state.accountCount;
-    const input = row.querySelector('input');
-    if (document.activeElement !== input) input.checked = account.torre.enabled;
-    input.disabled = !account.enabled;
-    row.querySelector('span').textContent = account.name;
-    const small = row.querySelector('small');
-    small.textContent = !account.enabled ? 'conta desativada' : !account.torre.enabled ? 'desligada'
-      : account.torre.status || (account.game?.place === 'torre' ? 'avaliando o andar…' : 'ligada: age quando a conta entrar na Torre');
-    small.title = small.textContent;
-  });
-  state.accounts.forEach(account => {
-    const row = document.querySelectorAll('.torre-escolha-account')[account.id];
-    row.hidden = account.id >= state.accountCount;
-    const input = row.querySelector('input');
-    if (document.activeElement !== input) input.checked = account.torreEscolha.enabled;
-    input.disabled = !account.enabled;
-    row.querySelector('span').textContent = account.name;
-    const small = row.querySelector('small');
-    small.textContent = !account.enabled ? 'conta desativada' : !account.torreEscolha.enabled ? 'desligada'
-      : account.torreEscolha.status || 'aguardando nova subida';
-    small.title = small.textContent;
-  });
-  state.accounts.forEach(account => {
-    const row = document.querySelectorAll('.torre-auto-account')[account.id];
-    row.hidden = account.id >= state.accountCount;
-    const input = row.querySelector('input'), select = row.querySelector('select'), hour = row.querySelector('.torre-hour');
-    if (document.activeElement !== input) input.checked = account.torreAuto.enabled;
-    if (document.activeElement !== select) select.value = String(account.torreAuto.alvo);
-    if (document.activeElement !== hour) hour.value = String(account.torreAuto.hour);
-    input.disabled = !account.enabled;
-    row.querySelector('span').textContent = account.name;
-    const small = row.querySelector('small');
-    small.textContent = !account.enabled ? 'conta desativada' : account.torreAuto.status || (account.torreAuto.enabled ? `ligada: entra a partir das ${hourText(account.torreAuto.hour, true)}` : 'desligada');
-    small.title = small.textContent;
-    const remindRow = document.querySelectorAll('.torre-remind-account')[account.id];
-    remindRow.hidden = account.id >= state.accountCount;
-    const remindInput = remindRow.querySelector('input'), remindHour = remindRow.querySelector('select');
-    if (document.activeElement !== remindInput) remindInput.checked = account.torreAuto.remind;
-    if (document.activeElement !== remindHour) remindHour.value = String(account.torreAuto.remindHour);
-    remindInput.disabled = !account.enabled; remindHour.disabled = !account.enabled || !account.torreAuto.remind;
-    remindRow.querySelector('span').textContent = account.name;
-    remindRow.querySelector('small').textContent = !account.enabled ? 'conta desativada' : !account.torreAuto.remind ? 'desligado'
-      : `avisa às ${account.torreAuto.remindHour}h${account.torreAuto.enabled ? ' (ou 15 min depois da entrada automática)' : ''}`;
-    const passeRow = document.querySelectorAll('.passe-account')[account.id];
-    passeRow.hidden = account.id >= state.accountCount;
-    const passeInput = passeRow.querySelector('input');
-    if (document.activeElement !== passeInput) passeInput.checked = account.passeAuto;
-    passeInput.disabled = !account.enabled;
-    passeRow.querySelector('span').textContent = account.name;
-    const passeSmall = passeRow.querySelector('small');
-    const passeState = { pronto: 'prêmio de hoje para pegar', nada: 'nada para pegar agora', fora: 'conta fora do jogo' }[account.passe] ?? 'conferindo…';
-    passeSmall.textContent = !account.enabled ? 'conta desativada' : `${account.passeAuto ? 'pega sozinho' : 'só pelo botão'} · ${passeState}`;
-    passeSmall.title = passeSmall.textContent;
-  });
-  renderUltra(state);
-  renderPasse(state);
   renderRemote(state);
   renderQuiet(state);
   renderDailies(state);
   renderGame(state);
   document.querySelectorAll('#notify-options input').forEach(input => { input.checked = state.notify[input.dataset.key] === true; input.disabled = !state.alerts; });
-  document.querySelector('#memory-enabled').checked = state.memory.enabled;
-  document.querySelector('#memory-limit').value = String(state.memory.limitMb);
-  document.querySelector('#memory-hours').value = String(state.memory.hours);
   const format = value => value ? value.cpu.toFixed(1) + '% CPU · ' + (Number.isFinite(value.memory) ? value.memory.toFixed(0) + ' MB RAM' : 'RAM indisponível') : 'Sem processo ativo';
   document.querySelector('#usage').textContent = state.usage ? 'Total do app: ' + format(state.usage.total) + '\n' + state.usage.accounts.map((a, i) => state.accounts[i].name + ': ' + format(a)).join('\n') : 'Aguardando medição…';
   if (state.update) {
@@ -1377,7 +1073,7 @@ function render(state) {
   renderBadges(state);
   if (document.activeElement !== document.querySelector('#url')) document.querySelector('#url').value = state.url;
   const activeMode = PokeBar.activeMode(state);
-  for (const id of ['ultra','passe','dailies','lives','update-ready','grid','columns','focus-mode']) { const b = document.getElementById(id); b.setAttribute('aria-label', b.title || b.textContent.trim()); }
+  for (const id of ['dailies','lives','update-ready','grid','columns','focus-mode']) { const b = document.getElementById(id); b.setAttribute('aria-label', b.title || b.textContent.trim()); }
   const canFocus = state.accounts.some(account => account.enabled && account.id < state.accountCount);
   document.querySelectorAll('#view-modes [data-mode]').forEach(button => {
     const active = button.dataset.mode === activeMode;
@@ -1393,7 +1089,7 @@ function render(state) {
     browserOptions.children[account.id].hidden = outsideMode;
     document.querySelectorAll('#identities .identity')[account.id].hidden = outsideMode;
     document.querySelectorAll('#account-power label')[account.id].hidden = outsideMode;
-    card.querySelector('.capsule-name').textContent = String(account.id + 1).padStart(2, '0') + ' · ' + (account.hibernated ? 'Hibernada' : account.name);
+    card.querySelector('.capsule-name').textContent = String(account.id + 1).padStart(2, '0') + ' · ' + account.name;
     card.style.order = String(Math.max(0, state.order.indexOf(account.id)));
     const capsule = window.PokeBar.capsuleOf(account);
     for (const pulse of ['off', 'ok', 'slow', 'problem', 'busy', 'waiting']) card.classList.toggle('pulse-' + pulse, capsule.pulse === pulse);
@@ -1409,24 +1105,18 @@ function render(state) {
     const identity = document.querySelectorAll('.identity')[account.id];
     if (!identity.contains(document.activeElement)) { identity.children[0].value = account.name; identity.children[1].value = account.color; }
     card.classList.toggle('off', !account.enabled);
-    card.classList.toggle('hibernated', account.hibernated === true);
     card.querySelectorAll('button').forEach(button => { button.disabled = !account.enabled; });
     document.querySelectorAll('#account-power input')[account.id].checked = account.manualEnabled ?? account.enabled;
     card.classList.toggle('active', state.selected === account.id);
     card.querySelector('.select').setAttribute('aria-pressed', String(state.selected === account.id));
     toolRows[account.id].querySelector('.zoom').textContent = `${Math.round(account.zoom * 100)}%`;
     toolRows[account.id].querySelector('.zoom').title = `Zoom no modo ${account.zoomMode}. Clique para restaurar 100% somente neste modo.`;
-    const sniperButton = toolRows[account.id].querySelector('.sniper');
-    sniperButton.hidden = !state.sniper.installed || !account.sniper.enabled;
-    sniperButton.classList.toggle('on', account.sniper.loaded);
-    sniperButton.title = account.sniper.loaded ? `Abrir o cockpit do Rotom Sniper da ${account.name} (Ctrl+Alt+S)` : `Rotom Sniper ainda não carregou na ${account.name}`;
-    sniperButton.setAttribute('aria-label', sniperButton.title);
     const mute = toolRows[account.id].querySelector('.mute');
     window.PokeIcons.setIcon({ document, slot: mute, name: account.muted ? 'mudo' : 'som' });
     mute.title = `${account.muted ? 'Ativar' : 'Silenciar'} som da Conta ${account.id + 1}`;
     mute.setAttribute('aria-label', mute.title);
     mute.setAttribute('aria-pressed', String(account.muted));
-    const status = account.hibernated ? 'Hibernada por agenda' : account.health?.problem ? account.health.message : account.game?.problem || account.linkStatus || account.status;
+    const status = account.health?.problem ? account.health.message : account.game?.problem || account.linkStatus || account.status;
     card.querySelector('.select').setAttribute('aria-label', [account.name, warning, capsule.xpTitle].filter(Boolean).join(' · '));
     card.querySelector('.select').title = `${account.name}: ${status}${gameLine(account.game)}`;
     card.querySelector('.status').textContent = status;
@@ -1447,7 +1137,7 @@ function render(state) {
   });
   browserChoices = state.accounts.map(a => a.browser);
   // Cada cartão por conta leva a cor da conta, como na barra de cima.
-  for (const selector of ['#sniper-accounts', '#hunt-accounts', '#auto-hunt-accounts', '#torre-accounts', '#torre-auto-accounts', '#torre-remind-accounts', '#passe-accounts', '#account-power', '#identities', '#browser-options']) {
+  for (const selector of ['#account-power', '#identities', '#browser-options']) {
     [...document.querySelector(selector).children].forEach((item, i) => {
       if (!state.accounts[i]) return;
       item.style.order = String(Math.max(0, state.order.indexOf(i))); // mesma ordem da grade
@@ -1467,79 +1157,14 @@ function renderBadges(state) {
   badge('summary', problems ? String(problems) : '', 'alert', `${problems} conta${problems === 1 ? '' : 's'} precisando de atenção`);
   const lives = state.game.lives.length;
   badge('lives', lives ? String(lives) : '', 'live', lives === 1 ? '1 live oficial no ar' : `${lives} lives oficiais no ar`);
-  for (const key of ['sniper', 'hunt']) {
-    const wanted = active.filter(a => a[key].enabled).length, loaded = active.filter(a => a[key].enabled && a[key].loaded).length;
-    const name = key === 'sniper' ? 'Rotom Sniper' : '/hunt';
-    badge(key, state[key].installed && wanted ? `${loaded}/${wanted}` : '', loaded === wanted ? 'ok' : 'warn', `${name} carregado em ${loaded} de ${wanted} conta${wanted === 1 ? '' : 's'}`);
-  }
-  const torre = active.filter(a => a.torre.enabled || a.torreEscolha.enabled || a.torreAuto.enabled).length;
-  badge('torre', torre ? String(torre) : '', 'ok', `Troca ou entrada automática ligada em ${torre} conta${torre === 1 ? '' : 's'}`);
   const dailiesPending = active.reduce((sum, a) => sum + pendingDaily(a.daily), 0);
   badge('dailies', dailiesPending ? String(dailiesPending) : '', 'warn', `${dailiesPending} diária${dailiesPending === 1 ? '' : 's'} para fazer`);
-  const passeReady = active.filter(a => a.passe === 'pronto').length;
   const kw = state.kick.watch;
   const kickConnected = kw.tabs.filter(tab => tab.connected).length;
   badge('kick', !state.kick.enabled ? '' : kw.problem ? '!' : kickConnected ? String(kickConnected) : '', kw.problem ? 'alert' : 'ok', kw.problem ? kw.problem.text : `${kickConnected} aba${kickConnected === 1 ? '' : 's'} da Kick conectada${kickConnected === 1 ? '' : 's'}`);
-  badge('passe', passeReady ? String(passeReady) : '', 'warn', `Prêmio do Passe para pegar em ${passeReady} conta${passeReady === 1 ? '' : 's'}`);
   const phase = state.update?.phase;
   badge('updates', ['available', 'downloading', 'ready', 'installing'].includes(phase) ? 'nova' : '', 'ok', state.update?.nextVersion ? `Versão ${state.update.nextVersion}` : 'Versão nova');
   badge('about', newsShown ? 'nova' : '', 'ok', newsShown ? 'Novidades da versão ' + newsShown.version : '');
-}
-function renderSniper(state) {
-  const sniper = state.sniper;
-  document.querySelector('#sniper-version').textContent = sniper.installed ? `v${sniper.version}` : 'não importado';
-  document.querySelector('#sniper-import').textContent = sniper.installed ? 'Atualizar do navegador' : 'Importar do navegador';
-  document.querySelector('#sniper-auto').checked = sniper.autoUpdate;
-  document.querySelector('#sniper-remove').hidden = !sniper.installed;
-  document.querySelectorAll('#sniper-panel button, #sniper-panel select').forEach(el => { if (sniper.busy) el.disabled = true; else if (!el.matches('#sniper-accounts *')) el.disabled = false; });
-  const account = state.accounts[state.activeAccount];
-  const open = document.querySelector('#sniper-open');
-  const panelOpen = document.querySelector('#sniper-panel-open');
-  open.hidden = panelOpen.hidden = !sniper.installed;
-  open.disabled = panelOpen.disabled = sniper.busy || !account;
-  open.classList.toggle('on', Boolean(account?.sniper.loaded));
-  open.title = panelOpen.title = `Abrir o Rotom Sniper da ${account?.name ?? 'conta ativa'} (Ctrl+Alt+S)`;
-  open.setAttribute('aria-label', open.title);
-  open.onclick = panelOpen.onclick = () => command('sniper-cockpit', { id: account.id });
-  const recentError = sniperError && Date.now() < sniperError.until ? sniperError.text : '';
-  document.querySelector('#sniper-status').textContent = sniper.busy ? 'Trabalhando…' : recentError || sniper.message;
-  document.querySelector('#sniper-status').classList.toggle('error', !sniper.busy && Boolean(recentError));
-  const copyFrom = document.querySelector('#sniper-copy-from');
-  state.accounts.forEach(account => {
-    const row = document.querySelectorAll('#sniper-accounts .sniper-account')[account.id];
-    const outsideMode = account.id >= state.accountCount;
-    row.hidden = outsideMode || !sniper.installed;
-    const input = row.querySelector('input');
-    input.checked = account.sniper.enabled; input.disabled = sniper.busy;
-    row.querySelector('span').textContent = account.name;
-    row.querySelector('button').disabled = sniper.busy || !account.sniper.loaded;
-    row.querySelector('small').textContent = !account.enabled ? 'conta desativada' : !account.sniper.enabled ? 'desligado' : account.sniper.loaded ? 'carregado' : 'aguardando';
-    const option = copyFrom.options[account.id];
-    option.textContent = account.name; option.hidden = outsideMode; option.disabled = !account.sniper.loaded;
-  });
-  document.querySelector('#sniper-accounts').closest('.card').hidden = !sniper.installed;
-  document.querySelector('#sniper-copy-card').hidden = !sniper.installed || !sniper.cockpit;
-}
-function renderHunt(state) {
-  const hunt = state.hunt;
-  document.querySelector('#hunt-version').textContent = hunt.installed ? `v${hunt.version}` : 'não importada';
-  document.querySelector('#hunt-import').textContent = hunt.installed ? 'Atualizar do navegador' : 'Importar do navegador';
-  document.querySelector('#hunt-auto').checked = hunt.autoUpdate;
-  document.querySelector('#hunt-remove').hidden = !hunt.installed;
-  document.querySelectorAll('#hunt-panel button').forEach(el => { el.disabled = hunt.busy; });
-  const recentError = huntError && Date.now() < huntError.until ? huntError.text : '';
-  const status = document.querySelector('#hunt-status');
-  status.textContent = hunt.busy ? 'Trabalhando…' : recentError || hunt.message;
-  status.classList.toggle('error', !hunt.busy && Boolean(recentError));
-  state.accounts.forEach(account => {
-    const row = document.querySelectorAll('#hunt-accounts .sniper-account')[account.id];
-    row.hidden = account.id >= state.accountCount || !hunt.installed;
-    const input = row.querySelector('input');
-    input.checked = account.hunt.enabled; input.disabled = hunt.busy;
-    row.querySelector('span').textContent = account.name;
-    row.querySelector('small').textContent = !account.enabled ? 'conta desativada' : !account.hunt.enabled ? 'desligada' : account.hunt.loaded ? 'carregada' : 'aguardando';
-  });
-  document.querySelector('#hunt-accounts').closest('.card').hidden = !hunt.installed;
 }
 // Números curtos: 12,3 mil · 1,2 mi.
 const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
@@ -1632,34 +1257,6 @@ pa('#mute-all').onclick = async event => {
   try { for (const a of lastState.accounts.filter(a => a.enabled && !a.muted)) if (!await command('mute', { id: a.id })) break; }
   finally { button.disabled = false; }
 };
-document.querySelector('#ultra').onclick = event => { const button = event.currentTarget; button.disabled = true; command('ultra').finally(() => { button.disabled = false; }); };
-function renderUltra(state) {
-  const { total, on, saved, busy } = state.ultra;
-  const button = document.querySelector('#ultra');
-  const all = total > 0 && on + saved === total;
-  // Em janelas estreitas a palavra ULTRA some (CSS) para não apertar os nomes das contas.
-  const label = document.createElement('span'); label.className = 'ultra-label'; label.textContent = ' ULTRA';
-  button.querySelector('.label').replaceChildren(label, busy ? ' …' : ` ${on}/${total}`);
-  button.classList.toggle('on', all);
-  button.setAttribute('aria-pressed', String(all));
-  button.disabled = busy || total === 0;
-  const pending = saved ? ` (${saved} entra${saved > 1 ? 'm' : ''} ao chegar no jogo)` : '';
-  button.title = `Modo ULTRA Economia do jogo: ${on} de ${total} conta${total === 1 ? '' : 's'}${pending}. Clique para ${all ? 'desligar' : 'ligar'} em todas (${bindings.ultra}).`;
-}
-document.querySelector('#passe').onclick = event => { const button = event.currentTarget; button.disabled = true; command('passe').finally(() => { button.disabled = false; }); };
-function renderPasse(state) {
-  const { total, ready, busy } = state.passe;
-  const button = document.querySelector('#passe');
-  // Como no ULTRA, em janelas estreitas a palavra some e fica só o ícone com a contagem.
-  const label = document.createElement('span'); label.className = 'passe-label'; label.textContent = ' Passe';
-  button.querySelector('.label').replaceChildren(label, busy ? ' …' : ready ? ` ${ready}` : '');
-  button.classList.toggle('on', ready > 0 && !busy);
-  button.disabled = busy || total === 0;
-  const names = state.accounts.filter(a => a.passe === 'pronto').map(a => a.name);
-  button.title = busy ? 'Pegando o Passe nas contas…'
-    : ready ? `Prêmio do Passe de Batalha para pegar: ${names.join(', ')}. Clique para pegar em todas as contas (Ctrl+Alt+P).`
-      : 'Passe de Batalha: nenhum prêmio pendente agora. Clique para conferir em todas as contas (Ctrl+Alt+P).';
-}
 document.querySelector('#apply-all').onclick = () => saveBrowsers(Array(4).fill(browserChoices[0]));
 document.querySelector('#address').onsubmit = event => {
   event.preventDefault(); command('url', document.querySelector('#url').value.trim());
@@ -1716,12 +1313,12 @@ async function runCommand(row) {
 }
 pa('#commands-open').onclick = toggleCommands;
 function performShortcut(id) {
-  if (!lastState || lastState.locked || (lastState.headerHidden && id !== 'ultra')) return;
+  if (!lastState || lastState.locked || lastState.headerHidden) return;
   if (id === 'palette') return toggleCommands();
   if (document.querySelector('dialog[open]')) return;
   if (id === 'collapse') {
     if (lastState.page === 'contas' && lastState.selected != null) return command('focus-collapse',!lastState.focusColumn?.collapsed);
-  } else if (['grid','columns','focus','ultra'].includes(id)) document.getElementById(id === 'focus' ? 'focus-mode' : id).click();
+  } else if (['grid','columns','focus'].includes(id)) document.getElementById(id === 'focus' ? 'focus-mode' : id).click();
   else if (id === 'contas') return command('address',false);
   else if (['ajustes','painel','atividade'].includes(id)) return command('open-section',pages.rail[id]);
 }

@@ -4,12 +4,14 @@
 
 App Electron para Windows que reúne 3 ou 4 contas do PokeIdle (https://pokeidle.io) na mesma janela, cada uma
 com login, zoom e som próprios. Além disso: resumo e alertas das contas (só lendo o jogo), avisos no celular,
-Diárias, Passe e Torre automáticos, Rotom Sniper e /hunt como extensões, vigia da Kick e atualização silenciosa.
+lista de Diárias, lembretes, vigia da Kick e atualização silenciosa.
+
+**O app não joga.** Os Termos do jogo (seção 5, 27/12/2026) proíbem qualquer automação de fora. Nunca adicione clique, tecla, comando,
+negociação, recarga automática de conta ou extensão. `tests/sem-automacao.test.js` guarda a lista fechada do que roda nas páginas.
 No trilho, **Atividade** reúne avisos e **Objetivos** mostra tarefas diárias e semanais.
 A barra alterna **Grid**, **Colunas** e **Foco**. Também há relatório flutuante, opção de esconder na
-bandeja, modo leve com escolha por conta de manter o jogo visível e recarga agendada de 30 min a 24 h
-(sem recarregar automaticamente a conta ampliada por memória ou horário).
-Páginas do trilho: Painel, Contas, Objetivos, Atividade, Farming, Automação e Ajustes. Só Contas mostra as views do jogo.
+bandeja e modo leve com escolha por conta de manter o jogo visível.
+Páginas do trilho: Painel, Contas, Objetivos, Atividade, Farming, Diárias e Ajustes. Só Contas mostra as views do jogo.
 Detalhes de uso no [README.md](README.md).
 
 O dono do projeto (Yuri) está aprendendo a trabalhar com agentes: explique o que faz em português simples.
@@ -21,24 +23,19 @@ Processo principal (main):
 - `light-mode.js` — lógica pura do modo leve: quais contas desenham e dados seguros dos cartões.
 - `format.js` — formatação pt-BR de números, usada em Node e na página.
 - `ui-layout.js` — calcula as medidas da barra única e das views, incluindo a divisão entre jogo e coluna direita no Foco (lógica pura).
-- `account-health.js` — saúde de cada conta e recarga automática com espera de 15/30/60 s.
+- `account-health.js` — saúde da página de cada conta: avisa e registra, nunca recarrega.
+- `automacao-retirada.js` — lista das opções de automação retiradas; limpa preferências e backups antigos na leitura e na gravação.
+- `sem-extensoes.js` — tira da sessão das contas qualquer extensão que apareça.
 - `app-updates.js` — máquina de estados da atualização em volta do electron-updater.
 - `app-log.js` — registro de erros e eventos em `logs`, dentro da pasta de dados do app: rodízio de arquivos, texto limpo antes de gravar (sem senhas, cookies nem endereços completos) e as últimas linhas na memória. Consultado em Ajustes → Registro de erros.
 - `personal-folders.js` — tira o nome da pasta do usuário do Windows do registro e do relatório de problema (lógica pura).
 - `browser-links.js` — acha Chrome/Edge/Firefox e abre links no navegador escolhido por conta.
 - `vote-popups.js` — popups de votação (IdleHub/TopIdle) na sessão da conta.
 - `game-clock.js` — horas de Brasília: dia do jogo, virada da Torre às 18h.
-- `game-watch.js` — lê as mensagens do WebSocket do jogo (`welcome`, `estado`, `batalha`) e tem o PROBE injetado.
-- `monitor.js` — liga o depurador nas páginas, consulta a cada 20 s e dispara alertas, lembretes e recarga de memória.
-- `passe.js` — pegar o Passe de Batalha (código injetado na página do jogo).
-- `ultra.js` — liga/desliga o modo ULTRA do jogo em todas as contas.
-- `page-owner.js` — descarta, no Passe e no ULTRA, a resposta de uma página que não é mais a da conta.
-- `torre-auto.js` — entrada diária automática na Torre e lembrete.
-- `torre-escolha.js` — política pura para a vantagem de andar.
-- `torre-escolha-run.js` — tentativa única por conta/subida/andar/prazo; congela o principal, espera e relê o estado. `torre-escolha-dom.js` valida a impressão digital, marca e confirma no mesmo script síncrono. Sem mensagens ao servidor.
-- `torre-escolha-sonda.js` — observação DOM com diagnóstico local sem identificadores; `torre-escolha-pref.js` — normalização da preferência por conta e rollback de gravação. A calibração do relógio é privada do game-watch e depende do handshake observado pelo monitor.
-- `torre-swap.js` — troca automática do pokémon em campo a cada andar da Torre.
-- `rotom-sniper.js` — copia as extensões (Rotom Sniper, /hunt) do navegador e carrega nas partições; janela do cockpit.
+- `game-watch.js` — lê as mensagens do WebSocket do jogo (`welcome`, `estado`, `batalha`) e tem o PROBE, que só lê a página.
+- `monitor.js` — liga o depurador nas páginas, consulta a cada 20 s e dispara alertas e lembretes.
+- `passe.js` — lê o selo do Passe e lembra às 21h; `torre-dia.js` — marca a Torre vista hoje e lembra no horário da conta.
+- `page-owner.js` — descarta a resposta de uma página que não é mais a da conta.
 - `remote-alerts.js` — fila de avisos para Discord, Telegram e ntfy.
 - `kick-bridge.js` — servidor HTTP só em 127.0.0.1, com chave, que recebe o status do script da Kick.
 - `kick-userscript.js` — funções do script Violentmonkey da Kick (testadas no Node e montadas com `toString`).
@@ -79,9 +76,9 @@ Código:
 - Comentários e textos da interface em português do Brasil, com acentos.
 - Cada arquivo começa com um comentário em português explicando o que faz e suas regras.
 - Lógica testável em fábricas `createX({ ... })` com dependências injetadas (`now`, `later`, `every`, `notify`, `fetch`, `fs`…).
-  Só `main.js` (e um pouco de `vote-popups.js` e `rotom-sniper.js`) fala direto com o Electron.
-- Funções `page*` e as do `kick-userscript.js` são enviadas com `fn.toString()`: precisam ser autocontidas (sem closure, sem `require`).
-- Ações no jogo sempre pelos botões do próprio jogo; nada é enviado direto ao servidor.
+  Só `main.js` (e um pouco de `vote-popups.js`) fala direto com o Electron.
+- As funções do `kick-userscript.js` são enviadas com `fn.toString()`: precisam ser autocontidas (sem closure, sem `require`).
+- Nenhuma ação no jogo: nem pelos botões, nem direto ao servidor.
 - `preferences.json` é gravado com arquivo `.tmp` + rename. Novos links e tokens de aviso exigem `safeStorage` (`enc:`); se a cifra falhar, recuse a gravação. Valores antigos em texto claro continuam legíveis, sem migração automática.
 
 Testes:
@@ -110,11 +107,10 @@ Git e documentação:
 - Nomes das partições `persist:pokeidle-account-N` (`src/main.js:137`), a pasta `PokeIdleMulti` (`src/main.js:34`)
   e o `appId` `local.pokeidle.multi`: mudar faz perder os logins.
 - Chaves do `preferences.json` (padrões em `src/main.js`): renomear apaga a preferência de quem já usa.
-- Pastas `extensions/rotom-sniper` e `extensions/hunt-for-pokeidle`: o ID da extensão vem do caminho; mover apaga as regras do Sniper.
 - Segurança das views: `nodeIntegration: false`, `contextIsolation: true`, `sandbox: true`, CSP nos HTML, permissões
   negadas nas páginas do jogo. O IPC `command` só pode ser chamado pela interface local, nunca pelas páginas do jogo.
 - `kick-bridge.js` só escuta em 127.0.0.1 e confere a chave; não abrir para a rede.
-- Seletores e chaves do jogo usados no código injetado (`#cfg-ultra`, `#trr-janela`, `sessao-hunt:<nick>`…):
+- Seletores e chaves do jogo usados na leitura (`#btn-votar`, `sessao-hunt:<nick>`…):
   só mudar se o jogo mudar, e conferindo no jogo real.
 - `KICK_SCRIPT_VERSION` e o protocolo do script estão ligados ao `kick-watch.js`; subir a versão ao mudar o script.
 - Nome do instalador `PokeIdle-Multi-Setup-X.Y.Z.exe` e `release-config.json`: o instalador online depende deles.

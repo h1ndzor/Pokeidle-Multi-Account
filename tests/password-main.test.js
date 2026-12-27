@@ -5,7 +5,7 @@ const fs = require('node:fs'), path = require('node:path'), vm = require('node:v
 const {pathToFileURL} = require('node:url');
 const dir = path.resolve(__dirname,'../src'), main = fs.readFileSync(path.join(dir,'main.js'),'utf8');
 test('IPC bloqueado: autentica view, frame, URL e valor antes de qualquer despacho normal',async () => {
-  const start = main.indexOf("ipcMain.handle('command'"), end = main.indexOf('    void sniper.start()',start);
+  const start = main.indexOf("ipcMain.handle('command'"), end = main.indexOf("    if (process.platform === 'win32') {\n      privateSet.refresh();",start);
   let run, unlocked = 0, resumed = 0;
   const frame = {url:pathToFileURL(path.join(dir,'unlock.html')).href}, sender = {mainFrame:frame};
   const ctx = {ipcMain:{handle:(_,fn)=>{run=fn;}},lockEpoch:1,gate:{locked:true,unlock:value=>{if(value !== 'abcdef') throw Error('Senha incorreta'); unlocked++;}},

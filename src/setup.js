@@ -32,7 +32,7 @@ function changes(state, data) {
     }
   }
   if (data.alerts !== state.alerts)
-    result.push(['health-options', {alerts:data.alerts, autoRecover:state.autoRecover}]);
+    result.push(['health-options', {alerts:data.alerts}]);
   if (data.profile && data.profile !== state.profile) result.push(['profile-apply', data.profile]);
   return result;
 }

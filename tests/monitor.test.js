@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { createMonitor, nextDaily, memoryLimit } = require('../src/monitor');
+const { createMonitor, nextDaily } = require('../src/monitor');
 const { createResumoEstoque } = require('../src/estoque-resumo');
 
 // Relógio e temporizadores falsos: `tick(ms)` avança o tempo e dispara o que venceu.
@@ -40,7 +40,7 @@ function fakePage(probe) {
   page.open = () => dbg.emit('message', {}, 'Network.webSocketCreated', { requestId: 'ws1', url: 'wss://pokeidle.io/ws' });
   return page;
 }
-const inGame = (extra = {}) => ({ inGame: true, taken: false, alert: null, vote: false, nick: 'Ash', session: null, purchases: [], ...extra });
+const inGame = (extra = {}) => ({ inGame: true, taken: false, alert: null, vote: false, nick: 'Ash', session: null, ...extra });
 
 function setup({ pages, discarded, leitoresEstoque, config = {}, memory = new Map(), focused, forward, muted, estoqueResumo } = {}) {
   const time = fakeTime();
@@ -104,8 +104,8 @@ test('conta caída: confirma em duas consultas, avisa uma vez por incidente e se
   monitor.stopAll();
 });
 
-test('compras do Rotom Sniper, voto disponível e lembrete 24 h depois do voto', async () => {
-  const page = fakePage(inGame({ vote: true, purchases: [{ item: 'Ultra Ball', qty: 5, price: 100, currency: 'gold' }] }));
+test('voto disponível e lembrete 24 h depois do voto', async () => {
+  const page = fakePage(inGame({ vote: true }));
   let saved = 0;
   const time = fakeTime();
   const notes = [];
@@ -114,60 +114,21 @@ test('compras do Rotom Sniper, voto disponível e lembrete 24 h depois do voto',
     notify: n => notes.push(n), reload: () => {}, memory: () => new Map(), changed: () => {}, now: time.now, every: time.every, at: time.at, stop: time.stop, cancel: time.cancel });
   await monitor.probeAll();
   await time.tick(4000);
-  assert.equal(notes.length, 2);
-  assert.match(notes[0].body, /Sniper comprou 5× Ultra Ball/);
-  assert.equal(notes[1].body, '🗳 Voto disponível no IdleHub: Conta 1.');
-  assert.equal(notes[1].account, 0);
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].body, '🗳 Voto disponível no IdleHub: Conta 1.');
+  assert.equal(notes[0].account, 0);
   page.probe = inGame({ vote: true });
   await monitor.probeAll(); await time.tick(5000);
-  assert.equal(notes.length, 2, 'voto disponível avisa uma vez');
+  assert.equal(notes.length, 1, 'voto disponível avisa uma vez');
   page.probe = inGame({ vote: false });
   await monitor.probeAll();
   assert.equal(options.votedAt[0], time.now(), 'o voto foi registrado');
   assert.equal(saved, 1);
   await time.tick(24 * 3600000);
   await monitor.probeAll(); await time.tick(5000);
-  assert.equal(notes.length, 3);
-  assert.match(notes[2].body, /Voto liberado de novo no IdleHub \(24 h desde o último\): Conta 1\./);
+  assert.equal(notes.length, 2);
+  assert.match(notes[1].body, /Voto liberado de novo no IdleHub \(24 h desde o último\): Conta 1\./);
   assert.equal(options.votedAt[0], 0);
-});
-
-test('memória: recarrega uma conta por vez, só em lugar seguro, e confere a volta para a hunt', async () => {
-  const pages = [fakePage(inGame()), fakePage(inGame()), fakePage(inGame())];
-  const memory = new Map([[0, 300], [1, 300], [2, 300]]);
-  const { time, notes, reloads, monitor } = setup({ pages, memory });
-  pages.forEach((page, i) => { monitor.attach(i, page); page.open(); monitor.pageLoaded(i); });
-  pages[0].frame({ t: 'welcome', estado: { nick: 'A', huntSlug: 'rota-1' } });
-  pages[1].frame({ t: 'welcome', estado: { nick: 'B', boss: { arena: 'x' } } });
-  pages[2].frame({ t: 'welcome', estado: { nick: 'C', huntSlug: 'rota-2' } });
-  monitor.start();
-  await time.tick(6 * 60000); // base de memória medida aos 5 min: 300 MB
-  assert.equal(monitor.accountState(0).memoryLimit, 500);
-  memory.set(0, 700); memory.set(1, 900); memory.set(2, 650);
-  await time.tick(10 * 60000);
-  assert.equal(reloads.length, 0, 'nenhuma conta com 20 min de página ainda');
-  await time.tick(5 * 60000);
-  assert.equal(reloads.length, 1);
-  assert.equal(reloads[0].id, 0, 'a maior em lugar seguro (a Conta 2 está na arena do Boss)');
-  assert.match(reloads[0].reason, /700 MB/);
-  await time.tick(60000);
-  assert.equal(reloads.length, 1, 'espera 3 min antes da próxima');
-  // Depois da recarga a Conta 1 não voltou para a hunt.
-  monitor.pageLoaded(0);
-  pages[0].frame({ t: 'welcome', estado: { nick: 'A', noCentro: true } });
-  memory.set(0, 300);
-  await time.tick(2 * 60000);
-  assert.equal(reloads.length, 2);
-  assert.equal(reloads[1].id, 2);
-  await time.tick(60000);
-  assert.ok(notes.some(n => /não voltou para a hunt rota-1/.test(n.body)));
-  monitor.stopAll();
-});
-
-test('conta que já abre grande usa 60% acima do próprio começo como limite', () => {
-  assert.equal(memoryLimit(500, 300), 500);
-  assert.equal(memoryLimit(500, 450), 720);
-  assert.equal(memoryLimit(500, undefined), 500);
 });
 
 test('lives novas avisam (quando ligado) e 18h é calculado no horário de Brasília', async () => {
@@ -324,96 +285,6 @@ test('avisos da Kick ficam numa lista própria e as duas listas guardam bem mais
   assert.equal(monitor.state().recent.length, 150, 'tem limite');
 });
 
-test('memória: conta ampliada acima do limite não é recarregada', async () => {
-  let selected = 0;
-  const pages = [fakePage(inGame())];
-  const memory = new Map(pages.map((_, id) => [id, 300]));
-  const { time, reloads, monitor } = setup({ pages, memory, focused: () => selected,
-    config: { memory: { enabled: true, limitMb: 500, hours: 0 } } });
-  pages.forEach((page, id) => {
-    monitor.attach(id, page); page.open(); monitor.pageLoaded(id);
-    page.frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } });
-  });
-  monitor.start();
-  await time.tick(6 * 60000);
-  memory.set(0, 900);
-  await time.tick(15 * 60000);
-  assert.equal(reloads.length, 0);
-  monitor.stopAll();
-});
-
-test('memória: conta ampliada após 6 h não é recarregada', async () => {
-  let selected = 0;
-  const pages = [fakePage(inGame())];
-  const memory = new Map(pages.map((_, id) => [id, 300]));
-  const { time, reloads, monitor } = setup({ pages, memory, focused: () => selected,
-    config: { memory: { enabled: true, limitMb: 500, hours: 6 } } });
-  pages.forEach((page, id) => {
-    monitor.attach(id, page); page.open(); monitor.pageLoaded(id);
-    page.frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } });
-  });
-  monitor.start();
-  await time.tick(6 * 60000);
-  await time.tick(6 * 3600000);
-  assert.equal(reloads.length, 0);
-  monitor.stopAll();
-});
-
-test('memória: conta ampliada não bloqueia a recarga de outra candidata', async () => {
-  let selected = 0;
-  const pages = [fakePage(inGame()), fakePage(inGame())];
-  const memory = new Map(pages.map((_, id) => [id, 300]));
-  const { time, reloads, monitor } = setup({ pages, memory, focused: () => selected,
-    config: { memory: { enabled: true, limitMb: 500, hours: 0 } } });
-  pages.forEach((page, id) => {
-    monitor.attach(id, page); page.open(); monitor.pageLoaded(id);
-    page.frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } });
-  });
-  monitor.start();
-  await time.tick(6 * 60000);
-  memory.set(0, 900); memory.set(1, 700);
-  await time.tick(15 * 60000);
-  assert.deepEqual(reloads.map(r => r.id), [1]);
-  monitor.stopAll();
-});
-
-test('memória: ao sair do foco a conta é recarregada na checagem seguinte', async () => {
-  let selected = 0;
-  const pages = [fakePage(inGame())];
-  const memory = new Map(pages.map((_, id) => [id, 300]));
-  const { time, reloads, monitor } = setup({ pages, memory, focused: () => selected,
-    config: { memory: { enabled: true, limitMb: 500, hours: 0 } } });
-  pages.forEach((page, id) => {
-    monitor.attach(id, page); page.open(); monitor.pageLoaded(id);
-    page.frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } });
-  });
-  monitor.start();
-  await time.tick(6 * 60000);
-  memory.set(0, 900);
-  await time.tick(15 * 60000);
-  assert.equal(reloads.length, 0);
-  selected = null;
-  await time.tick(60000);
-  assert.deepEqual(reloads.map(r => r.id), [0]);
-  monitor.stopAll();
-});
-
-test('memória: recarga de meia hora espera o intervalo e informa 30 min', async () => {
-  const page = fakePage(inGame());
-  const { time, reloads, monitor } = setup({ pages: [page], memory: new Map([[0, 300]]),
-    config: { memory: { enabled: true, limitMb: 500, hours: 0.5 } } });
-  monitor.attach(0, page); page.open(); monitor.pageLoaded(0);
-  page.frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } });
-  monitor.start();
-  await time.tick(20 * 60000);
-  assert.equal(reloads.length, 0);
-  await time.tick(10 * 60000);
-  assert.equal(reloads.length, 0);
-  await time.tick(60000);
-  assert.deepEqual(reloads, [{ id: 0, reason: 'Recarregada após 30 min aberta, para liberar memória.' }]);
-  monitor.stopAll();
-});
-
 test('uma página pendente não impede novas leituras nas contas 3 e 4', async () => {
   let resume;
   const pages = Array.from({ length: 4 }, () => fakePage(inGame()));
@@ -425,27 +296,6 @@ test('uma página pendente não impede novas leituras nas contas 3 e 4', async (
   await monitor.probeAll();
   resume(inGame()); await first;
   for (const id of [2, 3]) assert.equal(monitor.accountState(id).summary?.xpH, id);
-});
-
-test('memória: última leitura alta não recarrega se a atual falhar', async () => {
-  let selected = 0;
-  const pages = [fakePage(inGame())];
-  const memory = new Map(pages.map((_, id) => [id, 300]));
-  const { time, reloads, monitor } = setup({ pages, memory, focused: () => selected,
-    config: { memory: { enabled: true, limitMb: 500, hours: 0 } } });
-  pages.forEach((page, id) => {
-    monitor.attach(id, page); page.open(); monitor.pageLoaded(id);
-    page.frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } });
-  });
-  monitor.start();
-  await time.tick(6 * 60000);
-  memory.set(0, 900);
-  await time.tick(15 * 60000);
-  assert.equal(reloads.length, 0);
-  memory.clear(); selected = null;
-  await time.tick(60000);
-  assert.equal(reloads.length, 0);
-  monitor.stopAll();
 });
 
 function liveSetup(config, count = 1, muted) {
@@ -916,5 +766,19 @@ test('celular: leitura pertence à conta, à view, ao documento e à conexão qu
   page.probe = null;
   await monitor.probeAll();
   assert.equal(current(), false);
+  monitor.stopAll();
+});
+
+test('memória: o app mede e mostra, mas nunca recarrega, mesmo com as opções antigas ligadas e muitas horas aberto', async () => {
+  const pages = [fakePage(inGame()), fakePage(inGame())], memory = new Map([[0, 300], [1, 300]]);
+  const { time, reloads, monitor } = setup({ pages, memory, config: { memory: { enabled: true, limitMb: 400, hours: 0.5 }, autoRecover: true } });
+  pages.forEach((page, id) => { monitor.attach(id, page); page.open(); monitor.pageLoaded(id); page.frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } }); });
+  monitor.start();
+  await time.tick(6 * 60000);
+  memory.set(0, 5000); memory.delete(1);
+  await time.tick(25 * 3600000);
+  assert.deepEqual(reloads, []);
+  assert.deepEqual([monitor.accountState(0).memory, monitor.accountState(1).memory], [5000, null], 'medida atual; sem medida fica sem número');
+  for (const page of pages) assert.deepEqual(page.debugger.commands.map(([method]) => method), ['Network.enable'], 'o depurador só liga a leitura da rede');
   monitor.stopAll();
 });

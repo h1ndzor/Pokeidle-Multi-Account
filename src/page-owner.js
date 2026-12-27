@@ -1,4 +1,4 @@
-// De quem é a resposta de uma página: a conta pode ser desativada ou trocar de página enquanto o Passe ou o ULTRA espera (segundos), e a
+// De quem é a resposta de uma página: a conta pode ser desativada ou trocar de página enquanto a leitura do Passe espera, e a
 // resposta da página antiga não pode ser gravada na conta nova.
 //
 // - ticket(página) guarda o momento do pedido; mine(ticket) diz, na volta, se a conta ainda é a mesma.

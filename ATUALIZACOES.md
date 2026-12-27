@@ -2,6 +2,18 @@
 
 **Esta é uma beta e pode ter bugs.** As opções novas começam desligadas; o relatório flutuante começa fechado.
 
+## 1.5.0-beta.1 — pré-lançamento
+
+- **Atualize antes de usar:** desde 27/12/2026 os Termos do jogo (seção 5) proíbem qualquer automação de fora do jogo. As versões anteriores têm funções que agem sozinhas, algumas já ligadas de fábrica (a conferência da Torre pelo lembrete, a recarga por memória e as extensões). Não use as versões anteriores com contas reais.
+- **O app só mostra e avisa:** não clica, não negocia, não manda comando ao jogo ou ao Mercado e não recarrega conta sozinho.
+- **Retirado:** Auto-hunt v1 e v2; Passe pelo app (botão, atalho Ctrl+Alt+P e sozinho); Torre (conferir, entrar, trocar pokémon e escolher vantagem); botões das Diárias que agiam no jogo; ULTRA pelo app (botão, bandeja e Ctrl+Alt+U); extensões Rotom Sniper e /hunt; ações pelo celular; agenda semanal; recarga por memória e recuperação automática.
+- **Opções antigas não voltam:** o que estava ligado é ignorado ao abrir e some do arquivo na gravação seguinte. O arquivo também passa a dizer às versões anteriores que está tudo desligado; mesmo assim, apague as cópias antigas do app. Backup antigo continua valendo, sem essas opções; um backup desta versão não é aceito pelas anteriores. Endereço do jogo salvo com `?hunt=` abre sem essa parte.
+- **Contas que a agenda deixava fechadas passam a abrir com o app.** Para manter uma conta fechada, desligue-a em Ajustes → Contas.
+- **Continua:** as contas lado a lado, os números, o relatório, o histórico, os avisos no Windows e no celular, os lembretes de voto, Passe e Torre, e as lives da Twitch e da Kick sem clique.
+- **Torre nas Diárias:** o app marca "feita" só quando vê a conta na Torre; sem isso, mostra "não vista hoje".
+- **Confira também o navegador:** o app não desinstala extensões nem scripts do Chrome, Edge ou Firefox. As cópias antigas das extensões na pasta de dados ficam paradas, sem uso.
+- Não testado no Windows nem no jogo reais.
+
 ## 1.4.0-beta.1 — pré-lançamento
 
 - **Sem cliques automáticos na Twitch e na Kick:** baú e Daily das Lives no app, baú da Twitch e Daily Reward do script da Kick não são mais clicados. As opções ficam indisponíveis na tela e uma opção salva como ligada vale como desligada. A leitura do saldo continua. O script da Kick sobe para 1.3.0; o app não pede mais o clique, então o script 1.2.0 instalado também para. Não confirmado no Firefox, na Twitch ou na Kick reais.

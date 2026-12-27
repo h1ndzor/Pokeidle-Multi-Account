@@ -42,7 +42,7 @@ Enviar uma branch `build/...` ao GitHub também gera o instalador automaticament
 - [ ] Confira **`<versão>`** em Ajustes → Sobre, os quatro logins e o modo de quatro contas.
 - [ ] Com quatro contas em caça, compare os jogos e as taxas após duas consultas (cerca de 40 s). Abra as contas **3 e 4** em Foco, volte à grade, mude a ordem e recolha o trilho: a conta certa deve continuar progredindo.
 - [ ] No topo e no **Painel**, confira XP/h e Gold/h de cada conta: zero é **0**, sem leitura é **—**. Confira de novo com modo leve e economia, se usados.
-- [ ] Em um perfil sem preferências anteriores, confira que a automação da **Torre começa desligada**. Não a ligue para testar sincronização.
+- [ ] Em um perfil sem preferências anteriores, confira que não existe nenhuma opção de automação: nem Torre, Passe, ULTRA, Auto-hunt, extensões, agenda ou recarga automática.
 - [ ] Em Ajustes → **Backup**, exporte as configurações; em **Registro de erros**, confira as linhas de origem “vigia” por número de conta. Se falhar, anote a hora, o modo e se o jogo parou ou só os números pararam.
 
 - [ ] No Gerenciador de Tarefas → Detalhes, selecione “Working set (privado)” (não commit nem working set total). Some os KiB dos PIDs do app, inclusive GPU e utilitários, uma vez cada; divida por 1024. Com o jogo parado, compare ao total em MB da barra e do monitor após 20 segundos. Os instantes de coleta podem diferir.

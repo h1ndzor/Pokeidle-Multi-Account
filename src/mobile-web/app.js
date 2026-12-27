@@ -47,10 +47,7 @@
   const PASSE = mapa({ pendente: 'Pendente', feito: 'Feito', fora: 'Fora' });
   const TORRE = mapa({
     andamento: 'Em andamento',
-    feita: 'Feita',
-    livre: 'Livre',
-    'sem-tokens': 'Sem tokens',
-    fechada: 'Fechada'
+    feita: 'Feita'
   });
   const TIPO_EVENTO = mapa({
     shiny: { rotulo: 'Shiny', icone: 'shiny' },
