@@ -126,15 +126,12 @@ fn envio_cortado(sem_tls: bool, pedido: Pedido, falar: fn(&mut TcpStream) -> std
   let ouvido = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
   let porta = ouvido.local_addr().map_err(|e| e.to_string())?.port();
   let (fim, fechou) = mpsc::channel();
-  let nota: Arc<Mutex<String>> = Arc::default();
-  let anota = nota.clone();
   std::thread::spawn(move || {
     let mut vistos = Vec::new();
-    let t = Instant::now();
-    let r = ouvido.accept();
-    let quem = format!("{:?} em {:?}", r.as_ref().map(|(_, a)| *a), t.elapsed());
-    let r = r.and_then(|(mut c, _)| falar(&mut c).and_then(|_| c.read_to_end(&mut vistos)));
-    *anota.lock().unwrap() = format!("{quem}; fim {r:?} em {:?}; veio {:?}", t.elapsed(), String::from_utf8_lossy(&vistos[..vistos.len().min(60)]));
+    // O Windows às vezes abre uma conexão, fecha sem mandar nada e usa outra (medido na CI, 1 em 40): vale a que traz o pedido.
+    let com_pedido = ouvido.incoming().take(5).flatten().find(|c| matches!(c.peek(&mut [0; 1]), Ok(1)));
+    // Volta quando o outro lado fecha, com aviso ou de repente.
+    let _ = com_pedido.map(|mut c| falar(&mut c).and_then(|_| c.read_to_end(&mut vistos)));
     let _ = fim.send(vistos);
   });
   let rede = internet::Internet::nova(sem_tls.then_some(porta));
@@ -146,7 +143,7 @@ fn envio_cortado(sem_tls: bool, pedido: Pedido, falar: fn(&mut TcpStream) -> std
   let resposta = rx.recv_timeout(Duration::from_secs(2));
   let vistos = fechou.recv_timeout(Duration::from_secs(4));
   let soltou = esperar(|| rede.trabalhando() == 0); // O Windows avisou que fechou, e a memória do envio foi solta.
-  let r = format!("porta={porta} [{}] esperava={esperava} {resposta:?} soltou={soltou} fechou={:?}", nota.lock().unwrap(), vistos.as_ref().map(|v| v.len()));
+  let r = format!("esperava={esperava} {resposta:?} soltou={soltou} fechou={:?}", vistos.as_ref().map(|v| v.len()));
   exigir(esperava && resposta == Ok(RespostaLeitura::Abortado) && soltou, r.clone())?;
   vistos.map_err(|_| r)
 }
@@ -838,7 +835,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     passo("desistir de um aviso derruba a conexão na hora".into(), cortar_na_conexao());
     passo("desistir à espera da resposta ou no meio dela derruba a conexão na hora".into(), {
       let ruins: Vec<String> = (0..20).filter_map(|n| cortar_na_resposta().err().map(|e| format!("{n}: {e}"))).collect();
-      exigir(ruins.is_empty(), format!("vigia={} serviço={} {}", auto.vigia.porta, auto.servico.porta, ruins.join(" // ")))
+      exigir(ruins.is_empty(), ruins.join(" // "))
     });
     passo("desistir no meio de muitos envios responde uma vez a cada um e solta tudo".into(), cortar_muitos());
     let desvio = Pedido { url: "https://ntfy.invalid/redireciona".into(), method: "POST", json: true, body: Some("{}".into()) };
