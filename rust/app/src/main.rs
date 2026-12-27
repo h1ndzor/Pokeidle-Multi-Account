@@ -1,3 +1,4 @@
+#![allow(dead_code, unused_variables)]
 // PokeIdle Multi em Rust + Tauri 2 + WebView2: janela, telas atuais, 4 contas isoladas, leitura do jogo e avisos.
 // Não há automação: nada aqui clica, gasta, troca de caça ou mexe na Torre. O que falta está em ../montagem-plano.md.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]

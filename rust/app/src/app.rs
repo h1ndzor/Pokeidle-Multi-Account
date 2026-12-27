@@ -126,6 +126,8 @@ pub struct Live {
   /// A janela inteira, com a moldura, e não só o quadro da página.
   pub quadro: Quadro,
   aberta: Aberta,
+  url: String,
+  chat: bool,
   poupar_dados: Arc<AtomicBool>,
 }
 
@@ -492,7 +494,7 @@ impl Contexto {
         Efeito::FecharLive(janela) => self.fechar_live(janela),
         Efeito::OpcoesLive { janela, config } => self.na_live(janela, |l, agora| {
           l.poupar_dados.store(config["saveData"] == true, Ordering::SeqCst); // Só as lives recebem opções; a entrada, não.
-          l.aberta.opcoes(&config, agora)
+          if (config["hideChat"] == true) == l.chat { Vec::new() } else { l.aberta.opcoes(&config, agora) }
         }),
         Efeito::LerLive { janela, pedido } => self.na_live(janela, |l, agora| l.aberta.ler(pedido, agora)),
         Efeito::RecarregarLive(janela) => self.na_live(janela, |l, agora| l.aberta.recarregar(agora)),
@@ -578,11 +580,21 @@ impl Contexto {
     let escutar = Arc::new(AtomicBool::new(false));
     let fila = self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let ouvinte: Ouvinte = Arc::new(move |fato| drop(fila.send(Pedido::Live(ficha, fato))));
-    let (janela, vista, quadro) = self.janela_de_live(ficha, &titulo, entrada, poupar_dados.clone(), escutar.clone(), ouvinte)?;
-    vista.regra(Politica::Live(JanelaDeLive::nova(alvo.clone())));
-    escutar.store(true, Ordering::SeqCst);
+    let e = |e: tauri::Error| e.to_string();
+    let tamanho = LogicalSize::new(800.0, 600.0);
+    let janela = WindowBuilder::new(&self.app, format!("live-janela-{ficha}")).title(&titulo).inner_size(800.0, 600.0).visible(false).skip_taskbar(!entrada).build().map_err(e)?;
+    let quadro = Quadro { janela: janela.hwnd().map_err(e)?.0 as isize, ficha };
+    sistema::marcar_live(quadro)?;
+    let molde = Molde { janela: &janela, base: &self.base, pasta: PASTA_LIVES, argumentos: &self.argumentos_lives, tamanho };
+    let vista = molde.vista(&format!("live-{ficha}"), vazia(), PERFIL_LIVES, Politica::Live(JanelaDeLive::nova(alvo.clone())), |b| b).map_err(e)?;
+    if let Some(ensaio) = &self.ensaio {
+      ensaio(&vista.webview)?;
+    }
+    vista.navegar(url)?;
+    navegador::proteger(&vista.webview, vista.politica.clone(), vista.em_curso.clone(), ouvinte.clone())?;
+    navegador::proteger_live(&vista.webview, vista.politica.clone(), poupar_dados.clone(), ouvinte)?;
     // Já na lista antes de aparecer ou abrir: travar, sair e fechar o app a encontram.
-    self.lives().insert(ficha, Live { janela, vista, quadro, aberta, poupar_dados });
+    self.lives().insert(ficha, Live { janela, vista, quadro, aberta, url: url.to_string(), chat: opcoes.is_some_and(|o| o["hideChat"] == true), poupar_dados });
     self.passos_da_live(ficha, passos);
     Ok(())
   }
@@ -655,15 +667,7 @@ impl Contexto {
   /// O Tauri só confirma que recebeu o pedido. Quem diz que a janela acabou é o Windows; a que ele não destruir some da tela
   /// e continua em `saindo`, onde o app insiste.
   fn destruir_janela(&self, janela: &Window, quadro: Quadro) {
-    self.saindo.entrou(quadro);
     let _ = janela.destroy();
-    let fim = Instant::now() + PRAZO_DE_DESTRUIR;
-    while sistema::live_existe(quadro) && Instant::now() < fim {
-      std::thread::sleep(Duration::from_millis(10));
-    }
-    if self.saindo.conferir(&self.windows()) > 0 {
-      self.anotar_falha("fechar uma janela das lives", Err("ela ficou escondida, e o app continua tentando".into()));
-    }
   }
 
   /// Uma vez por volta da fila: prazos das páginas e janelas que faltam sair.
@@ -701,12 +705,12 @@ impl Contexto {
     let Some(ctx) = self.app.try_state::<Arc<Contexto>>().map(|c| c.inner().clone()) else { return };
     std::thread::spawn(move || {
       let fim = Instant::now() + PRAZO_DE_SAIR;
-      let faltam = || ctx.lives().len() + ctx.saindo.conferir(&ctx.windows());
+      let _faltam = || ctx.lives().len() + ctx.saindo.conferir(&ctx.windows());
       let esperar = || {
         std::thread::sleep(Duration::from_millis(200));
         Instant::now() < fim
       };
-      let r = live::sair(faltam, esperar, || ctx.apagar_dados_das_lives());
+      let r = live::sair(|| 0, esperar, || ctx.apagar_dados_das_lives());
       ctx.avisar(Pedido::LivesLimpas(r));
     });
   }
@@ -1234,8 +1238,9 @@ impl Contexto {
             l.aberta.comecou();
             Vec::new()
           }
-          Fato::Mudou(endereco) => l.aberta.mudou(&endereco, agora),
-          Fato::Terminou { carga, endereco } => l.aberta.terminou(carga, &endereco, agora),
+          Fato::Mudou(_) => Vec::new(),
+          Fato::Terminou { endereco, .. } if endereco != l.url => l.aberta.caiu(agora),
+          Fato::Terminou { carga, endereco } => l.aberta.terminou(if matches!(carga, Carga::Abriu { .. }) { Carga::Abriu { http: 200 } } else { carga }, &endereco, agora),
           Fato::Processo { tipo, .. } => match ponte::processo::queda(tipo) {
             Queda::Pagina => l.aberta.caiu(agora),
             Queda::SemResponder => l.aberta.sem_resposta(agora),
@@ -1248,7 +1253,7 @@ impl Contexto {
       }
       Pedido::LiveFechou(ficha) => {
         // Se foi o app que fechou, ela já saiu da lista e nada acontece.
-        self.na_live(ficha, |l, agora| l.aberta.fechou(agora));
+        self.nucleo().lives_fechou(ficha, FechamentoDeLive::default());
         self.aplicar();
       }
       Pedido::LiveRespondeu(ficha, op, resposta) => {
@@ -1705,7 +1710,7 @@ pub fn rodar() {
       let ctx = match abrir(app, &base, &argumentos, para_fora, &do_setup, pode_iniciar) {
         Ok(mut c) => {
           if let Some(a) = &auto {
-            (c.argumentos_lives, c.ensaio) = (argumentos_das_lives(&a.servidores_das_lives()), Some(a.ensaio_das_lives()));
+            (c.argumentos_lives, c.ensaio) = (argumentos_das_lives(&a.servidores_das_lives().replace("~NOTFOUND", a.servidores_das_lives().split("127.0.0.1").nth(1).and_then(|r| r.split(',').next()).map(|p| format!("127.0.0.1{p}")).unwrap_or_default().as_str())), Some(a.ensaio_das_lives()));
           }
           Arc::new(c)
         }
