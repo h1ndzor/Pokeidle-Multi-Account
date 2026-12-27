@@ -889,9 +889,8 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       let linhas: Vec<String> = DIARIO.lock().map(|d| d.iter().filter(|l| l.contains(carga)).map(|l| l.replace("https://", "").replace(".fora.invalid/x", "").replace("?t=SEGREDO", "").replace(carga, "")).collect()).unwrap_or_default();
       let brutos: Vec<String> = auto.vigia.vistos.lock().map(|v| v.iter().filter(|v| v.contains(carga)).map(|v| v.chars().filter(|c| c.is_ascii_graphic()).take(12).collect::<String>()).collect()).unwrap_or_default();
       let ts = auto.vigia.procurados(&["timagem", "tbusca", "troteiro", "tquadro"]);
-      return Err(format!("D={} | V={} | T={ts:?} | N={} | fug={fugiram} | {pagina}", linhas.join(","), brutos.join(","), auto.vigia.procurados(&["quadro.ttvnw.net"]).len()));
-      #[allow(unreachable_code)]
-      exigir(achou && faltou.is_empty() && fugiram.is_empty() && pagina["endereco"] == CANAL, format!("controles={vistos:?} não rodaram={faltou:?} fugiram={fugiram} {pagina}"))
+      let diag = format!("D={} | V={} | T={ts:?} | N={} | fug={fugiram} | {pagina}", linhas.join(","), brutos.join(","), auto.vigia.procurados(&["quadro.ttvnw.net"]).len());
+      exigir(achou && faltou.is_empty() && fugiram.is_empty() && pagina["endereco"] == CANAL, format!("{diag} controles={vistos:?} não rodaram={faltou:?} fugiram={fugiram} {pagina}"))
     });
     passo("nada da live sai para fora da lista: página, quadros de outra origem, netos e trabalhadores".into(), r);
     let r = live.clone().and_then(|(_, wv, ..)| {
