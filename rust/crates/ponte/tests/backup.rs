@@ -427,8 +427,19 @@ fn computador(ligado: bool) -> Value {
 fn importar(a: &mut App, preferencias: &Value) -> Value {
     let arquivo = a.pasta.join("importado.json");
     std::fs::write(&arquivo, json!({ "app": "pokeidle-multi", "formato": 1, "preferencias": preferencias }).to_string()).unwrap();
+    let antes = std::fs::read(a.pasta.join("preferences.json")).ok();
     let p = prever(a, &arquivo).unwrap();
     assert_eq!(p["ok"], json!(true), "{p}");
+    if p["quantas"] == json!(0) {
+        // Revisão 3 do backup: prévia sem nada restaurável não fica pendente. Aplicar direto recusa,
+        // e nada é gravado — nem a cópia de segurança, nem as preferências (nem em nova tentativa).
+        let erro = aplicar(a).expect_err("sem nada restaurável, aplicar devia recusar");
+        assert!(erro.contains("prévia"), "{erro}");
+        assert_eq!(std::fs::read(a.pasta.join("preferences.json")).ok(), antes, "nada devia ser gravado");
+        assert!(!a.pasta.join("preferences.antes-do-backup.json").exists(), "cópia de segurança não devia existir");
+        assert!(aplicar(a).is_err(), "uma segunda tentativa também devia recusar");
+        return p;
+    }
     assert_eq!(aplicar(a), Ok(json!({ "ok": true, "reiniciar": true })));
     p
 }

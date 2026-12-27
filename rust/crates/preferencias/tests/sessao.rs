@@ -257,10 +257,11 @@ fn local_muito_fundo_recusa_sem_derrubar() {
     ] {
         let mundo = Falso(Rc::new(RefCell::new(Mundo { tempo: 1_796_000_000_000.0, ..Mundo::default() })));
         mundo.0.borrow_mut().arquivos.insert(ARQ.into(), local.clone().into_bytes());
-        // Backup válido: preferências vazias passam da validação estrita.
+        // Backup válido com uma chave restaurável: passa da validação estrita e DEIXA pendência —
+        // assim a recusa vem da leitura das preferências locais, não da falta de prévia.
         mundo.0.borrow_mut().arquivos.insert(
             "/tmp/backup.json".into(),
-            br#"{"app":"pokeidle-multi","formato":1,"preferencias":{}}"#.to_vec(),
+            br#"{"app":"pokeidle-multi","formato":1,"preferencias":{"miniReport":true}}"#.to_vec(),
         );
         let mut sessao = Sessao::new(ARQ, mundo.clone(), mundo.clone(), "1.4.0", 1000.0, &ALLOWED);
         let antes = retrato(&mundo.0.borrow().arquivos);
@@ -303,4 +304,34 @@ fn so_a_lista_do_app_passa_da_previa() {
     assert_eq!(sessao.applied().unwrap().stringify(), r#"{"zoom":[2,1,1,1]}"#);
     assert_eq!(sessao.pin(&memoria).stringify(), r#"{"alerts":true,"trayMode":false,"zoom":[2,1,1,1]}"#);
     assert!(mundo.0.borrow().logs.iter().any(|l| l.stringify().contains("1 preferência. Ficam como estão: 2.")));
+}
+
+/// Revisão 3 do backup: prévia sem nada restaurável (só chaves fora da lista do app) não deixa pendência.
+/// Aplicar direto depois recusa com a falta de prévia, e nada é gravado — nem cópia, nem preferências.
+#[test]
+fn previa_sem_nada_restauravel_nao_deixa_pendente() {
+    let mundo = Falso(Rc::new(RefCell::new(Mundo::default())));
+    mundo.0.borrow_mut().arquivos.insert("/dados/preferences.json".into(), br#"{"setupDone":true}"#.to_vec());
+    // `accountCount` e `enabled` são conhecidos (ALLOWED) mas não restauráveis: a prévia os nomeia e não fica pendente.
+    mundo.0.borrow_mut().arquivos.insert(
+        "/x/b.json".into(),
+        br#"{"app":"pokeidle-multi","formato":1,"preferencias":{"accountCount":4,"enabled":[true,true,true,true]}}"#.to_vec(),
+    );
+    let mut sessao = Sessao::new("/dados/preferences.json", mundo.clone(), mundo.clone(), "", 1000.0, &RESTAURAVEIS);
+    let antes = retrato(&mundo.0.borrow().arquivos);
+
+    let p = sessao.preview_from("/x/b.json");
+    assert_eq!((p.ok, p.quantas, p.trazidas.len()), (true, 0, 0), "{:?}", p);
+    assert_eq!(p.mantidas, vec!["Número de contas", "Contas ligadas"]);
+
+    let falha = sessao.apply(None).expect_err("sem nada restaurável, aplicar devia recusar");
+    assert!(falha.contains("prévia"), "{falha}");
+
+    // Nenhum arquivo mudou: nem as preferências, nem cópia de segurança nova; nada foi "aplicado".
+    assert_eq!(retrato(&mundo.0.borrow().arquivos), antes, "arquivos alterados na recusa");
+    assert!(!mundo.0.borrow().arquivos.contains_key("/dados/preferences.antes-do-backup.json"));
+    assert!(sessao.applied().is_none());
+    // E o pin segue devolvendo a memória como veio: não há backup aplicado.
+    let memoria = Js::parse(r#"{"alerts":true}"#).unwrap();
+    assert_eq!(sessao.pin(&memoria).stringify(), r#"{"alerts":true}"#);
 }

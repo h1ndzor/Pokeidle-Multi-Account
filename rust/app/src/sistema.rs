@@ -38,8 +38,8 @@ use windows::Win32::UI::Shell::{
   FOS_PICKFOLDERS, KNOWN_FOLDER_FLAG, SHGetKnownFolderPath, SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-  CallNextHookEx, DestroyWindow, FindWindowExW, GetAncestor, GetPropW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, MessageBoxW, PostMessageW, SetPropW, SetWindowsHookExW, ShowWindow, WindowFromPoint,
-  GA_PARENT, HCBT_DESTROYWND, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, SW_HIDE, SW_SHOWNA, SW_SHOWNORMAL, WH_CBT, WM_CLOSE, WM_COMMAND,
+  CallNextHookEx, DestroyWindow, FindWindowExW, GetAncestor, GetPropW, GetWindowTextW, GetWindowLongW, GetWindowThreadProcessId, IsWindowVisible, MessageBoxW, PostMessageW, SetPropW, SetWindowsHookExW, ShowWindow, WindowFromPoint,
+  GA_PARENT, GWL_STYLE, HCBT_DESTROYWND, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, SW_HIDE, SW_SHOWNA, SW_SHOWNORMAL, WH_CBT, WM_CLOSE, WM_COMMAND, WS_VISIBLE,
 };
 
 pub const TITULO: &str = "PokeIdle Multi em Rust";
@@ -727,11 +727,13 @@ pub fn destruir_live(q: Quadro) {
   }
 }
 
-/// Fora da tela e sem receber teclado nem mouse.
+/// Fora da tela e sem receber teclado nem mouse. A visibilidade é o ESTILO PRÓPRIO do quadro (WS_VISIBLE), não
+/// IsWindowVisible: com a janela pai escondida (na bandeja), IsWindowVisible do filho responde "não" mesmo que ele
+/// não tenha obedecido ao SW_HIDE, e aí a conferência não distinguiria a falha do sucesso (revisão de 26/12).
 pub fn escondido(quadro: isize) -> bool {
   let h = HWND(quadro as *mut _);
-  // SAFETY: só consulta a janela.
-  unsafe { !IsWindowVisible(h).as_bool() && !IsWindowEnabled(h).as_bool() }
+  // SAFETY: só consulta o estilo e a janela.
+  unsafe { (GetWindowLongW(h, GWL_STYLE) & WS_VISIBLE.0 as i32) == 0 && !IsWindowEnabled(h).as_bool() }
 }
 
 /// Só para a conferência automática: há uma janela de mensagem ou de salvar deste programa visível com este título?

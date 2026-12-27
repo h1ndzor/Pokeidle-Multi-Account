@@ -12,7 +12,26 @@ backup.exportOf = (salvo, options) => {
   out.preferencias = podarPreferencias(out.preferencias);
   return out;
 };
-const { createBackupSession, backupFileName } = require('../../../../src/backup-session');
+const { createBackupSession: criarSessaoOriginal, backupFileName } = require('../../../../src/backup-session');
+// Divergência deliberada do app atual (revisão de 27/12): no Rust, prévia sem nada restaurável não deixa
+// pendência — `apply` recusa com a falta de prévia e nada é gravado (nem cópia, nem preferências). A sessão
+// de mentira aqui segue o Rust, para os roteiros conferirem iguais.
+const SEM_PREVIA = 'Faça a prévia do backup de novo antes de aplicar: ela vale por 2 minutos e serve uma vez só.';
+function createBackupSession(opcoes) {
+  const s = criarSessaoOriginal(opcoes);
+  let pendenciaVazia = false;
+  const previaDeVerdade = s.previewFrom.bind(s), aplicarDeVerdade = s.apply.bind(s);
+  s.previewFrom = origem => { const p = previaDeVerdade(origem); pendenciaVazia = Boolean(p && p.ok && p.quantas === 0); return p; };
+  s.apply = memoria => {
+    if (pendenciaVazia) {
+      pendenciaVazia = false;
+      opcoes.log.error('Backup não aplicado: não há prévia válida (não feita, vencida ou já usada).');
+      throw new Error(SEM_PREVIA);
+    }
+    return aplicarDeVerdade(memoria);
+  };
+  return s;
+}
 
 // Conferência pesada: CASOS=3000 SEMENTE=7 SAIDA=/tmp/x node gerar-sessao.cjs
 const r = sorteio(Number(process.env.SEMENTE || 99));

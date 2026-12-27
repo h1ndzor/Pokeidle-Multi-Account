@@ -866,12 +866,15 @@ impl Contexto {
     }
   }
 
-  /// Traz a janela para quem a pediu por fora das telas. Travado o app, primeiro as contas somem. Devolve se ela apareceu.
+  /// Traz a janela para quem a pediu por fora das telas. Travado o app, primeiro as contas somem. Devolve se ela apareceu
+  /// POR CAUSA DESTE pedido: com o travar incompleto (esconder e minimizar falharam), a janela pode já estar à vista sem
+  /// autorização, e isso não conta como "atendida" — a marca fica e a segunda abertura espera o prazo (revisão de 26/12).
   fn abrir_janela(&self) -> bool {
+    let autorizado = self.nucleo().pode_mostrar();
     self.nucleo().pedir_janela();
     self.aplicar();
     self.aplicar(); // O pedido que esperava as contas sumirem.
-    self.janela.is_visible().unwrap_or(false) && !self.janela.is_minimized().unwrap_or(true)
+    autorizado && self.janela.is_visible().unwrap_or(false) && !self.janela.is_minimized().unwrap_or(true)
   }
 
   fn anotar_falha(&self, o_que: &str, r: Result<(), String>) {

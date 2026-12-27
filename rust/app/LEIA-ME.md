@@ -100,11 +100,11 @@ Fica em **Ajustes > Bloqueio**. As contas continuam jogando com o programa trava
 3. **Janela:** trave, aumente a janela pela borda, minimize e volte. Alguma conta aparece, mesmo por um instante?
 4. **Bandeja:** destrave. Em **Ajustes > Desempenho**, ligue **Fechar = esconder na bandeja** e **Ocultar jogos ao minimizar ou esconder a janela**. Trave, feche no X e abra pelo ícone perto do relógio. Repita abrindo o programa de novo pelo arquivo. Nas duas vezes só aparece a senha?
 5. **Aviso:** destrave, clique em **Testar notificação** e trave em seguida. O aviso some da tela e da central do Windows (Win+N)?
-6. **Computador dormindo:** ponha **5 minutos** sem mexer, coloque o computador para dormir por uns 10 minutos e acorde-o. O programa está travado?
+6. **Computador dormindo:** destrave com a senha de teste e volte em **Ajustes > Bloqueio**. Preencha só a **Senha atual** (deixe **Nova senha** e **Confirmar senha** vazias), escolha **5 minutos** no tempo sem mexer e clique em **Salvar**. Só depois ponha o computador para dormir por uns 10 minutos e acorde-o. O programa está travado?
 7. **Reabrir:** feche de verdade (botão direito no ícone, **Sair**), espere uns 15 segundos e abra. Ele começa pedindo a senha?
-8. **Fim:** digite a senha atual e clique em **Remover senha**. Desligue as duas opções do passo 4, se não quiser usá-las.
+8. **Fim:** primeiro destrave com a senha de teste. Depois, em **Ajustes > Bloqueio**, preencha a **Senha atual** (nova e confirmação vazias) e clique em **Remover senha**. Desligue as duas opções do passo 4, se não quiser usá-las.
 
-Se o alto da janela disser **BLOQUEIO INCOMPLETO** por mais de alguns segundos, me avise e diga o que estava aberto. Se esquecer a senha de teste, me chame antes de apagar qualquer coisa.
+Se o alto da janela disser **BLOQUEIO INCOMPLETO** por mais de alguns segundos, me avise e diga o que estava aberto. Se a janela ficar inacessível nesse estado, use **Sair** no botão direito do ícone (com a bandeja ativa, o X só esconde). Se esquecer a senha de teste, me chame antes de apagar qualquer coisa.
 
 Travado, o botão direito no ícone ainda deixa **Sair**: fecha o programa sem mostrar nada, e ele só abre de novo com a senha.
 
@@ -171,9 +171,9 @@ Se o Windows recusar uma destas opções (impedir a suspensão ou criar o ícone
 O backup fica em **Ajustes > Backup** e usa o mesmo arquivo do app atual.
 
 1. **Exportar:** escolha onde salvar (o nome sugerido vai para Downloads) e confira depois se o arquivo foi criado. Senhas, tokens, links de aviso e logins não entram no arquivo.
-2. **Importar:** escolha um arquivo de backup. O app mostra os nomes do que vem do arquivo e do que fica como está. Clique em **Confirmar** em até 2 minutos. O app guarda as preferências atuais em `preferences.antes-do-backup.json` antes de gravar; se algo falhar, nada muda.
+2. **Importar:** escolha um arquivo de backup. O app mostra os nomes do que vem do arquivo e do que fica como está. Clique em **Confirmar** em até 2 minutos. O app guarda as preferências atuais em `preferences.antes-do-backup.json` antes de gravar; se algo falhar, nada muda. Se o arquivo não trouxer nada do que volta, o app diz que nada muda aqui e não há **Confirmar**: nada é gravado.
 3. **Reiniciar agora:** aparece depois de aplicar. O app fecha as contas, espera os cookies irem para o disco e abre de novo com o backup.
-4. **O que volta:** aparência, barra lateral, coluna do foco, modo de visão, nomes, cores e ordem das contas, zoom, zoom ampliado e relatório mini. **O que não volta, de propósito:** todo o resto, como contas ligadas, número de contas, som, avisos, agendas, objetivos, atalhos, endereço do jogo, desempenho, privacidade, bandeja e início com o Windows. Isso fica exatamente como está neste computador, ligado ou desligado. No app atual, o mesmo arquivo traz tudo de volta. Um arquivo grande demais, quebrado, de versão mais nova ou com campo desconhecido é recusado sem mudar nada.
+4. **O que volta:** aparência, barra lateral, coluna do foco, modo de visão, nomes, cores e ordem das contas, zoom, zoom ampliado e relatório mini. A ordem não é só posição: com contas fechadas, ela também decide qual conta aberta vem primeiro (e quem recebe o foco ou o recarregar quando a ativa não está lá). **O que não volta, de propósito:** todo o resto, como contas ligadas, número de contas, som, avisos, agendas, objetivos, atalhos, endereço do jogo, desempenho, privacidade, bandeja e início com o Windows. Isso fica exatamente como está neste computador, ligado ou desligado. No app atual, o mesmo arquivo traz tudo de volta. Um arquivo grande demais, quebrado, de versão mais nova ou com campo desconhecido é recusado sem mudar nada.
 5. Com a senha do app ligada, os quatro botões são recusados e nada é gravado.
 
 ## O que ainda não existe

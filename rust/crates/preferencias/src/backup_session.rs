@@ -229,11 +229,18 @@ impl<D: DiscoBackup, A: Ambiente> Sessao<D, A> {
                     }
                 }
                 let quantas = trazidas.len();
-                self.pendente = Some(Pendente { expira, preferencias });
                 let mut extra = if lido.descartadas > 0 { format!(" Descartados: {}.", lido.descartadas) } else { String::new() };
                 if !mantidas.is_empty() {
                     extra += &format!(" Ficam como estão: {}.", mantidas.len());
                 }
+                if quantas == 0 {
+                    // Nada restaurável: a pendência vazia NÃO fica (revisão de 27/12; divergência deliberada do
+                    // app atual, anotada no README e no `gerar-sessao.cjs`). Um `apply` direto depois desta prévia
+                    // recusa sem gravar nada — nem a cópia de segurança, nem as preferências.
+                    self.ambiente.info(&format!("Prévia do backup {nome}: {}.{extra}", varias(quantas, "preferência")));
+                    return Previa { ok: true, quantas: 0, descartadas: lido.descartadas, erro: String::new(), trazidas, mantidas };
+                }
+                self.pendente = Some(Pendente { expira, preferencias });
                 self.ambiente.info(&format!("Prévia do backup {nome}: {}.{extra}", varias(quantas, "preferência")));
                 Previa { ok: true, quantas, descartadas: lido.descartadas, erro: String::new(), trazidas, mantidas }
             }
