@@ -25,8 +25,13 @@ pub struct Falso {
     pub mente: Arc<AtomicBool>,
     /// Segundos sem ninguém mexer no computador. O maior número: o Windows não responde.
     pub ocioso: Arc<AtomicU64>,
+    /// Extensões podem rodar nas contas. Como no programa, começa em "não".
+    pub extensoes: Arc<AtomicBool>,
 }
 impl Mundo for Falso {
+    fn extensoes_nas_contas(&self) -> bool {
+        self.extensoes.load(Ordering::SeqCst)
+    }
     /// No Windows quem conta os nomes é o programa, que não está aqui.
     fn contar_nomes(&self) -> ContarNomes {
         CONTAR
@@ -74,7 +79,7 @@ impl App {
         let pasta = std::env::temp_dir().join(format!("ponte-avisos-{}-{}", std::process::id(), PASTAS.fetch_add(1, Ordering::SeqCst)));
         std::fs::create_dir_all(&pasta).unwrap();
         std::fs::write(pasta.join("preferences.json"), preferencias.to_string()).unwrap();
-        let mundo = Falso { relogio: Arc::new(AtomicU64::new(INICIO)), online: Arc::new(AtomicBool::new(true)), cofre: Arc::new(AtomicBool::new(true)), mente: Arc::default(), ocioso: Arc::default() };
+        let mundo = Falso { relogio: Arc::new(AtomicU64::new(INICIO)), online: Arc::new(AtomicBool::new(true)), cofre: Arc::new(AtomicBool::new(true)), mente: Arc::default(), ocioso: Arc::default(), extensoes: Arc::default() };
         App { n: Self::abrir(&pasta, &mundo), mundo, pasta, feitos: Vec::new() }
     }
 

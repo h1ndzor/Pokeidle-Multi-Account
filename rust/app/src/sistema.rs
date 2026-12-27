@@ -296,8 +296,13 @@ pub fn nomes_do_arquivo(arquivo: &Path) -> Option<u64> {
 pub struct MundoReal {
   /// Só no app instalado (fora de desenvolvimento e da conferência automática).
   pub inicio_windows: bool,
+  /// Falso no uso real: ver [`Mundo::extensoes_nas_contas`].
+  pub extensoes: bool,
 }
 impl Mundo for MundoReal {
+  fn extensoes_nas_contas(&self) -> bool {
+    self.extensoes
+  }
   fn contar_nomes(&self) -> ponte::extensoes::ContarNomes {
     nomes_do_arquivo
   }

@@ -382,7 +382,7 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   // O baú e o Daily clicariam na página da live: as opções ficam paradas. O saldo, que só lê, não.
   assert.deepEqual(await principal.evaluate(() => ['livesAppAutoBau', 'livesAppDailyKick', 'livesAppMostrarPontos'].map(i => Boolean(document.getElementById(i).closest('[inert]')))), [true, true, false]);
 
-  // Extensões: importar de um Chrome de mentira, ligar numa conta, ver a recusa do Windows e remover, pelos painéis reais.
+  // Extensões: importar de um Chrome de mentira, ver que não dá para ligar em conta nenhuma e remover, pelos painéis reais.
   await pedir('tela-trilho', 'open-section', 'dailies'); await quieto(principal);
   for (const [chave, nome, id] of [['sniper', 'Rotom Sniper', 'olccbpdjdkbfgondiiaicmlifhbcggmk'], ['hunt', '/hunt for PokeIdle', 'abcdefghijklmnopabcdefghijklmnop']]) {
     const s = parte => `#${chave}-${parte}`;
@@ -397,15 +397,13 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
     const caixas = principal.locator(`${s('accounts')} input`), notas = () => principal.locator(`${s('accounts')} small`).allTextContents();
     assert.deepEqual(await caixas.evaluateAll(l => l.map(c => c.checked)), [false, false, false, false], 'importar não liga nada');
     // A tela de src/ só tira o erro anterior do painel no desenho seguinte: aqui vale o que o Rust respondeu.
-    assert.match(await principal.evaluate(c => window.poke.command('state').then(e => e[c].message), chave), /Falta ligar/);
-    await caixas.nth(1).check(); await quieto(principal);
-    assert.deepEqual((await notas()).map(t => t === 'carregado' || t === 'carregada'), [false, true, false, false]);
-    assert.deepEqual(salvo()[chave].enabled, [false, true, false, false]);
+    assert.match(await principal.evaluate(c => window.poke.command('state').then(e => e[c].message), chave), /importada .* desligadas nas contas/);
+    assert.match(await principal.locator(`[data-sem-rust="${chave}-panel"]`).textContent(), /^Desligad[oa] nas contas nesta versão/);
+    await caixas.nth(1).click(); await apareceu(s('status'), 'desligadas nas contas'); await quieto(principal);
+    assert.deepEqual(await caixas.evaluateAll(l => l.map(c => c.checked)), [false, false, false, false], 'a caixa volta sozinha');
+    assert.deepEqual((await notas()).filter(t => /^carregad/.test(t)), []);
+    assert.deepEqual(salvo()[chave].enabled, [false, false, false, false]);
     await foto(principal, '14-extensao-' + chave);
-    await mandar({ recusar: 'código 0x1' });
-    await caixas.nth(2).click(); await apareceu(s('status'), 'não carregou \\(código 0x1\\)');
-    await mandar({ recusar: null });
-    await caixas.nth(2).uncheck(); await quieto(principal);
     if (chave === 'sniper') {
       assert.deepEqual(await principal.evaluate(() => ['#sniper-open', '#sniper-panel-open'].map(b => document.querySelector(b)).map(b => [b.hidden, b.getAttribute('aria-disabled')])), [[false, 'true'], [false, 'true']]);
       await faixa(principal).waitFor({ state: 'detached' });

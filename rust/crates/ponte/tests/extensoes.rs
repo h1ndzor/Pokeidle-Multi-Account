@@ -1,5 +1,8 @@
 //! Etapa 5: importar, ligar por conta e remover as extensões, com arquivos de verdade numa pasta temporária e o navegador de
 //! mentira. O WebView2 real é conferido no .exe (rust/app/src/autoteste.rs).
+//!
+//! No programa as extensões estão desligadas nas contas (`Mundo::extensoes_nas_contas`), e há testes disso no fim. Os outros
+//! abrem essa porta, para o caminho inteiro continuar provado enquanto a decisão não vem.
 mod apoio;
 use apoio::{App, CONTAR};
 use ponte::catalogo::FUNCIONAM;
@@ -9,6 +12,7 @@ use ponte::telas::Tela;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 
 const ID_DO_SNIPER: &str = "olccbpdjdkbfgondiiaicmlifhbcggmk";
 const OITO: [&str; 8] = ["sniper-import", "sniper-folder", "sniper-enabled", "sniper-remove", "hunt-import", "hunt-folder", "hunt-enabled", "hunt-remove"];
@@ -36,7 +40,8 @@ fn escrever(pasta: &Path, manifesto: &Value) {
 /// O app inteiro menos o Windows: faz o que os efeitos pedem, na ordem, como `rust/app`.
 struct Mesa {
     a: App,
-    /// O que está ligado no perfil de cada conta: a extensão e o manifesto que estava no disco na hora.
+    /// O que está ligado no perfil de cada conta: a extensão e o manifesto que estava no disco na hora. Fica de uma abertura para
+    /// a outra, como no WebView2.
     perfis: [Vec<(Qual, String)>; 4],
     /// O que a janela fez com cada conta, na ordem.
     feito: Vec<String>,
@@ -44,8 +49,10 @@ struct Mesa {
     escolha: Option<PathBuf>,
     /// O WebView2 responde isto às cargas.
     recusa: Option<&'static str>,
-    /// O WebView2 não responde.
+    /// O WebView2 não responde, e o que estava ligado continua.
     mudo: bool,
+    /// As contas com o jogo na tela.
+    jogo: [bool; 4],
     /// Importação que ficou pela metade: a cópia só termina quando o teste mandar.
     segurar: bool,
     presa: Option<(u64, Qual, bool)>,
@@ -53,7 +60,15 @@ struct Mesa {
 
 impl Mesa {
     fn nova(preferencias: Value) -> Mesa {
-        let mut m = Mesa { a: App::novo(preferencias), perfis: Default::default(), feito: vec![], escolha: None, recusa: None, mudo: false, segurar: false, presa: None };
+        let mut m = Mesa::fechada(preferencias);
+        m.a.mundo.extensoes.store(true, Ordering::SeqCst);
+        m.reabrir();
+        m
+    }
+
+    /// Como o programa é hoje: extensões desligadas nas contas.
+    fn fechada(preferencias: Value) -> Mesa {
+        let mut m = Mesa { a: App::novo(preferencias), jogo: [false; 4], perfis: Default::default(), feito: vec![], escolha: None, recusa: None, mudo: false, segurar: false, presa: None };
         m.reabrir();
         m
     }
@@ -67,7 +82,7 @@ impl Mesa {
     /// Abre o programa como `rust/app`: as contas ficam prontas uma a uma, e os efeitos de cada uma são feitos.
     fn reabrir(&mut self) {
         self.fechar();
-        self.perfis = Default::default();
+        self.jogo = [false; 4];
         self.a.n = Nucleo::abrir(&self.a.pasta, "0.1.0", Box::new(self.a.mundo.clone()));
         self.feito.clear();
         for i in 0..4 {
@@ -109,7 +124,16 @@ impl Mesa {
                         self.feito.push("apagar".into());
                         self.a.n.apagar_extensao(*q);
                     }
-                    Efeito::Abrir(i) => self.feito.push(format!("abrir {i}")),
+                    Efeito::Abrir(i) => {
+                        self.feito.push(format!("abrir {i}"));
+                        self.jogo[*i] = true;
+                        // Nenhum jogo abre com uma extensão de que o app não sabe. (Travado, o estado não conta nada.)
+                        if !self.a.n.bloqueado() {
+                            let ligadas = Qual::TODAS.map(|q| self.a.n.estado()[q.chave()]["loaded"][*i] == true);
+                            assert_eq!(Qual::TODAS.map(|q| self.rodando(*i, q).is_some()), ligadas, "conta {i}");
+                        }
+                    }
+                    Efeito::Fechar(i) => self.jogo[*i] = false,
                     Efeito::Recarregar { conta, .. } => self.feito.push(format!("recarregar {conta}")),
                     Efeito::Esconder(s) => self.a.n.escondeu(*s, Ok(())),
                     _ => {}
@@ -172,8 +196,19 @@ impl Mesa {
         self.a.pasta.join(PASTA).join(qual.pasta())
     }
 
+    /// O navegador roda o que está ligado no perfil, se nasceu com suporte a extensões e a pasta é a mesma.
+    fn rodando(&self, i: usize, qual: Qual) -> Option<String> {
+        let (_, manifesto) = self.perfis[i].iter().find(|p| p.0 == qual)?;
+        let igual = fs::read_to_string(self.instalada(qual).join("manifest.json")).is_ok_and(|m| m == *manifesto);
+        (self.a.n.extensoes_ligadas() && igual).then(|| serde_json::from_str::<Value>(manifesto).unwrap()["version"].as_str().unwrap().into())
+    }
+
     fn versoes(&self, qual: Qual) -> [Option<String>; 4] {
-        [0, 1, 2, 3].map(|i| self.perfis[i].iter().find(|p| p.0 == qual).map(|p| serde_json::from_str::<Value>(&p.1).unwrap()["version"].as_str().unwrap().into()))
+        [0, 1, 2, 3].map(|i| self.rodando(i, qual))
+    }
+
+    fn salvas(&self, qual: Qual) -> Value {
+        self.a.salvo()[qual.chave()]["enabled"].clone()
     }
 
     /// Tela e navegador contam a mesma história?
@@ -307,7 +342,7 @@ fn remover_tira_das_contas_e_do_disco_e_a_proxima_comeca_desligada() {
         m.ligar(qual, 0, true).unwrap();
         let e = m.pedir(&pedido, None).unwrap();
         assert_eq!((&e[qual.chave()]["installed"], &e[qual.chave()]["enabled"]), (&json!(false), &json!([false, false, false, false])));
-        assert_eq!(m.feito, ["acertar 0", "apagar", "recarregar 0"]);
+        assert_eq!(m.feito, ["acertar 0", "acertar 1", "acertar 2", "acertar 3", "apagar", "recarregar 0"], "todos os perfis confirmam antes");
         assert_eq!(fs::read_dir(m.a.pasta.join(PASTA)).unwrap().count(), 0, "nada fica na pasta");
         m.reabrir();
         assert_eq!(m.versoes(qual), [None, None, None, None]);
@@ -432,10 +467,11 @@ fn pasta_trocada_com_o_app_fechado_nao_carrega() {
         m.ligar(Qual::Hunt, 2, true).unwrap_err();
         assert!(m.mensagem(Qual::Sniper).starts_with("Não carreguei."), "{caso}: o motivo não some com a falha de outra");
         m.mudo = false;
-        m.ligar(Qual::Hunt, 2, false).unwrap();
-        // Importar de novo resolve, e as contas que a pessoa tinha ligado voltam.
+        m.reabrir();
+        assert!(m.mensagem(Qual::Sniper).starts_with("Não carreguei."), "{caso}: nem na abertura seguinte");
+        // Importar de novo resolve, e a conta que a pessoa tinha ligado volta. A que deu erro, não.
         m.importar(Qual::Sniper, &manifesto(Qual::Sniper, "1.0")).unwrap();
-        assert_eq!(m.versoes(Qual::Sniper), [v("1.0"), v("1.0"), None, None], "{caso}");
+        assert_eq!(m.versoes(Qual::Sniper), [None, v("1.0"), None, None], "{caso}");
         assert!(!m.a.pasta.join(PASTA).join("rotom-sniper.recusada").exists(), "{caso}");
     }
 }
@@ -507,28 +543,226 @@ fn travado_pela_senha_os_pedidos_sao_recusados() {
     assert_eq!(m.versoes(Qual::Sniper), [v("1.0"), None, None, None]);
 }
 
-/// Falha do WebView2: o jogo abre sem ela, a tela diz o motivo, e nada aparece como carregado sem estar.
+/// O WebView2 recusa a carga e confirma que nada ficou ligado: o jogo abre sem ela, e a tela diz o motivo.
 #[test]
-fn carga_que_falha_avisa_e_nao_segura_o_jogo() {
+fn carga_recusada_avisa_e_nao_segura_o_jogo() {
     let mut m = Mesa::nova(json!({}));
     m.importar(Qual::Sniper, &manifesto(Qual::Sniper, "1.0")).unwrap();
+    m.ligar(Qual::Sniper, 0, true).unwrap();
     m.recusa = Some("código 0x80070002");
-    assert_eq!(m.ligar(Qual::Sniper, 0, true), Err("Conta 1: o Rotom Sniper não carregou (código 0x80070002).".into()));
-    m.conferir(Qual::Sniper);
     m.reabrir();
     assert_eq!(m.feito[..2], ["acertar 0 sniper", "abrir 0"]);
     assert!(m.mensagem(Qual::Sniper).contains("não carregou"));
+    m.conferir(Qual::Sniper);
     // Importar deu certo e carregar não: o painel não pode ficar só com a boa notícia.
     m.importar(Qual::Sniper, &manifesto(Qual::Sniper, "2.0")).unwrap();
     assert_eq!((m.a.n.estado()["sniper"]["version"].clone(), m.mensagem(Qual::Sniper)), (json!("2.0"), "Conta 1: o Rotom Sniper não carregou (código 0x80070002).".into()));
-    (m.recusa, m.mudo) = (None, true);
+}
+
+/// Achado A2: sem a resposta do WebView2 não se sabe o que roda na conta, e o jogo não fica aberto nela.
+#[test]
+fn sem_confirmacao_o_jogo_nao_abre() {
+    let mut m = Mesa::nova(json!({}));
+    m.importar(Qual::Sniper, &manifesto(Qual::Sniper, "1.0")).unwrap();
+    m.ligar(Qual::Sniper, 0, true).unwrap();
+    m.mudo = true;
     m.reabrir();
-    assert!(m.feito.contains(&"abrir 0".to_string()) && m.mensagem(Qual::Sniper).contains("não consegui conferir"));
-    assert_eq!(m.a.n.estado()["sniper"]["loaded"], json!([false, false, false, false]));
-    // Voltou a responder: a próxima mudança passa pelo perfil de novo, mesmo sem nada para carregar.
+    assert_eq!(m.jogo, [false; 4]);
+    assert!(m.a.n.estado()["accounts"][0]["status"].as_str().unwrap().starts_with("Não abri o jogo"), "{}", m.a.n.estado()["accounts"][0]);
+    assert!(m.mensagem(Qual::Sniper).contains("não consegui conferir"));
+    assert!(m.a.registro().contains("as extensões não foram conferidas"));
+    // O navegador avisa que a página vazia abriu, a pessoa muda o endereço: nada disso abre o jogo.
+    m.a.n.pagina_abriu(0, 200);
+    let _ = m.pedir("url", Some(json!("https://pokeidle.io/x")));
+    assert_eq!(m.jogo, [false; 4]);
+    // Voltou a responder. O pedido sem resposta ainda pode terminar depois: nem uma conferência boa abre o jogo nesta vez.
     m.mudo = false;
-    m.ligar(Qual::Sniper, 0, false).unwrap();
-    assert_eq!(m.feito, ["acertar 0", "recarregar 0"]);
+    let _ = m.pedir("enabled", Some(json!({ "id": 0, "enabled": false })));
+    m.pedir("enabled", Some(json!({ "id": 0, "enabled": true }))).unwrap_err();
+    assert_eq!(m.jogo, [false; 4]);
+
+    // Fechar e abrir confere do zero. Com o jogo já aberto, a mesma dúvida o fecha.
+    m.reabrir();
+    m.conferir(Qual::Sniper);
+    assert_eq!(m.jogo, [true; 4]);
+    m.mudo = true;
+    assert!(m.ligar(Qual::Sniper, 0, false).unwrap_err().contains("não consegui conferir"));
+    assert_eq!((m.jogo, m.salvas(Qual::Sniper)), ([false, true, true, true], json!([false, false, false, false])));
+}
+
+/// O perfil de uma conta desligada também guarda extensão: ele é conferido na abertura, sem abrir o jogo.
+#[test]
+fn conta_desligada_tambem_e_conferida() {
+    let mut m = Mesa::nova(json!({}));
+    m.importar(Qual::Hunt, &manifesto(Qual::Hunt, "3.0")).unwrap();
+    m.ligar(Qual::Hunt, 2, true).unwrap();
+    m.mudo = true;
+    let _ = m.pedir("enabled", Some(json!({ "id": 2, "enabled": false })));
+    assert!(m.rodando(2, Qual::Hunt).is_some() && !m.jogo[2]);
+    m.mudo = false;
+    m.reabrir();
+    assert_eq!((m.versoes(Qual::Hunt), m.jogo), ([None, None, None, None], [true, true, false, true]));
+}
+
+/// Achado A2: a aprovação sumiu e a pasta ficou. Ela sai do lugar, aparece como recusada e dá para remover.
+#[test]
+fn pasta_sem_aprovacao_e_recusada() {
+    for qual in Qual::TODAS {
+        let mut m = Mesa::nova(json!({}));
+        m.importar(qual, &manifesto(qual, "1.0")).unwrap();
+        m.ligar(qual, 0, true).unwrap();
+        m.fechar();
+        fs::remove_file(m.a.pasta.join(PASTA).join(format!("{}.json", qual.pasta()))).unwrap();
+        m.reabrir();
+        assert_eq!((m.versoes(qual), m.instalada(qual).exists()), ([None, None, None, None], false));
+        assert!(m.mensagem(qual).starts_with("Não carreguei."), "{}", m.mensagem(qual));
+        assert_eq!(m.a.n.estado()[qual.chave()]["installed"], true);
+        m.pedir(&format!("{}-remove", qual.chave()), None).unwrap();
+        assert_eq!(fs::read_dir(m.a.pasta.join(PASTA)).unwrap().count(), 0);
+    }
+}
+
+/// Achado A2: a pasta recusada não sai do lugar. O navegador inteiro nasce sem suporte a extensões, e o jogo abre sem nenhuma.
+#[cfg(unix)]
+#[test]
+fn pasta_recusada_que_nao_sai_do_lugar_desliga_o_motor() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut m = Mesa::nova(json!({}));
+    m.importar(Qual::Sniper, &manifesto(Qual::Sniper, "1.0")).unwrap();
+    m.importar(Qual::Hunt, &manifesto(Qual::Hunt, "3.0")).unwrap();
+    m.ligar(Qual::Sniper, 0, true).unwrap();
+    m.fechar();
+    let quarentena = m.a.pasta.join(PASTA).join("rotom-sniper.recusada");
+    fs::create_dir_all(quarentena.join("presa")).unwrap();
+    fs::write(quarentena.join("presa/x"), "").unwrap();
+    let permitir = |modo| fs::set_permissions(quarentena.join("presa"), fs::Permissions::from_mode(modo)).unwrap();
+    permitir(0o555);
+    fs::write(m.instalada(Qual::Sniper).join("js/novo.js"), "").unwrap();
+    m.reabrir();
+    assert!(m.instalada(Qual::Sniper).exists(), "o ensaio depende de a pasta ficar presa (não rodar como root)");
+    assert_eq!((m.versoes(Qual::Sniper), m.jogo, m.a.n.extensoes_ligadas()), ([None, None, None, None], [true; 4], false));
+    assert!(m.ligar(Qual::Hunt, 1, true).unwrap_err().contains("desligadas"));
+    assert_eq!(m.salvas(Qual::Hunt), json!([false, false, false, false]));
+    // Remover não esconde que os arquivos ficaram, e continua disponível.
+    let erro = m.pedir("sniper-remove", None).unwrap_err();
+    permitir(0o755);
+    assert!(erro.contains("parte dos arquivos ficou"), "{erro}");
+    m.reabrir();
+    assert!(m.a.n.extensoes_ligadas());
+    m.conferir(Qual::Sniper);
+}
+
+/// Achado A2: remover só diz "removido" com a resposta de todos os perfis.
+#[test]
+fn remover_sem_confirmacao_nao_anuncia_remocao() {
+    for qual in Qual::TODAS {
+        let mut m = Mesa::nova(json!({}));
+        let pedido = format!("{}-remove", qual.chave());
+        m.importar(qual, &manifesto(qual, "1.0")).unwrap();
+        m.ligar(qual, 0, true).unwrap();
+        m.mudo = true;
+        assert!(m.pedir(&pedido, None).is_err());
+        assert!(!m.mensagem(qual).contains("removid") || m.mensagem(qual).contains("não foi removid"), "{}", m.mensagem(qual));
+        assert!(m.instalada(qual).exists() && m.a.pasta.join(PASTA).join(format!("{}.json", qual.pasta())).exists());
+        assert_eq!((&m.a.n.estado()[qual.chave()]["installed"], m.jogo[0], m.salvas(qual)), (&json!(true), false, json!([false, false, false, false])));
+        m.mudo = false;
+        assert!(m.pedir(&pedido, None).unwrap_err().contains("não"), "a conta 1 só volta a ser confiável depois de fechar o app");
+        assert!(m.instalada(qual).exists());
+        m.reabrir();
+        m.pedir(&pedido, None).unwrap();
+        assert!(m.mensagem(qual).contains("do app.") && !m.instalada(qual).exists());
+
+        // Depois de uma carga recusada, remover também passa por todos os perfis.
+        let mut m = Mesa::nova(json!({}));
+        m.importar(qual, &manifesto(qual, "1.0")).unwrap();
+        m.recusa = Some("código 0x1");
+        m.ligar(qual, 0, true).unwrap_err();
+        m.recusa = None;
+        m.pedir(&pedido, None).unwrap();
+        assert_eq!(m.feito[..5], ["acertar 0", "acertar 1", "acertar 2", "acertar 3", "apagar"]);
+    }
+}
+
+/// Trocar a versão com uma conta que não confirmou ter soltado a antiga: nada é trocado.
+#[test]
+fn trocar_sem_confirmacao_nao_troca() {
+    let mut m = Mesa::nova(json!({}));
+    m.importar(Qual::Hunt, &manifesto(Qual::Hunt, "3.0")).unwrap();
+    m.ligar(Qual::Hunt, 1, true).unwrap();
+    m.mudo = true;
+    assert!(m.importar(Qual::Hunt, &manifesto(Qual::Hunt, "4.0")).is_err());
+    assert_eq!((&m.a.n.estado()["hunt"]["version"], &m.a.n.estado()["hunt"]["busy"], m.jogo[1]), (&json!("3.0"), &json!(false), false));
+    assert!(!m.a.pasta.join(PASTA).join("hunt-for-pokeidle.novo").exists());
+    m.mudo = false;
+    m.reabrir();
+    assert_eq!(m.versoes(Qual::Hunt), [None, v("3.0"), None, None]);
+}
+
+/// Ressalva virada regra: ligar que devolve erro não fica salvo, e nada liga sozinho depois.
+#[test]
+fn ligar_que_da_erro_nao_fica_salvo() {
+    let nada = json!([false, false, false, false]);
+    for mudo in [false, true] {
+        let mut m = Mesa::nova(json!({}));
+        m.importar(Qual::Sniper, &manifesto(Qual::Sniper, "1.0")).unwrap();
+        (m.mudo, m.recusa) = (mudo, Some("código 0x1"));
+        assert!(m.ligar(Qual::Sniper, 0, true).is_err());
+        assert_eq!((m.salvas(Qual::Sniper), &m.a.n.estado()["sniper"]["enabled"]), (nada.clone(), &nada), "mudo={mudo}");
+        (m.mudo, m.recusa) = (false, None);
+        m.reabrir();
+        m.importar(Qual::Sniper, &manifesto(Qual::Sniper, "1.1")).unwrap();
+        assert_eq!((m.versoes(Qual::Sniper), m.jogo), ([None, None, None, None], [true; 4]), "mudo={mudo}");
+    }
+    // Com os arquivos recusados: a que já estava escolhida fica, a do erro não entra.
+    let mut m = Mesa::nova(json!({}));
+    m.importar(Qual::Sniper, &manifesto(Qual::Sniper, "1.0")).unwrap();
+    m.ligar(Qual::Sniper, 0, true).unwrap();
+    m.fechar();
+    fs::write(m.instalada(Qual::Sniper).join("js/novo.js"), "").unwrap();
+    m.reabrir();
+    assert!(m.ligar(Qual::Sniper, 1, true).unwrap_err().starts_with("Não carreguei."));
+    assert_eq!(m.salvas(Qual::Sniper), json!([true, false, false, false]));
+    m.importar(Qual::Sniper, &manifesto(Qual::Sniper, "1.0")).unwrap();
+    assert_eq!(m.versoes(Qual::Sniper), [v("1.0"), None, None, None]);
+    // Carregou, mas a escolha não pôde ser gravada: sai da conta.
+    m.a.quebrar_disco();
+    assert!(m.ligar(Qual::Sniper, 2, true).is_err());
+    assert_eq!((m.versoes(Qual::Sniper), m.jogo[2]), ([v("1.0"), None, None, None], true));
+    m.conferir(Qual::Sniper);
+}
+
+/// Achado A1. O jogo mostra a tela de login na mesma página em que se joga: no programa, nenhuma extensão roda nas contas, nem a
+/// mais comportada, nem a que ficou ligada no perfil. Só importar e remover continuam.
+#[test]
+fn no_programa_nenhuma_extensao_roda_nas_contas() {
+    let nada = json!([false, false, false, false]);
+    for qual in Qual::TODAS {
+        let mut m = Mesa::fechada(json!({}));
+        m.reabrir();
+        let mut x = manifesto(qual, "1.0");
+        x["permissions"] = json!(["storage", "tabs", "webNavigation", "cookies", "clipboardRead", "downloads", "activeTab", "scripting"]);
+        x["host_permissions"] = json!(["https://pokeidle.io/*", "https://api.exemplo.invalid/*"]);
+        for x in [x, manifesto(qual, "1.0")] {
+            m.importar(qual, &x).unwrap();
+            assert!(m.mensagem(qual).contains("desligadas") && !m.mensagem(qual).contains("Falta ligar"), "{}", m.mensagem(qual));
+            for i in 0..4 {
+                assert!(m.ligar(qual, i, true).unwrap_err().contains("desligadas"));
+                assert!(m.feito.is_empty(), "{:?}", m.feito);
+            }
+            assert_eq!((m.salvas(qual), &m.a.n.estado()[qual.chave()]["loaded"]), (nada.clone(), &nada));
+        }
+        // Um perfil em que ela já rodava.
+        m.a.mundo.extensoes.store(true, Ordering::SeqCst);
+        m.reabrir();
+        m.ligar(qual, 0, true).unwrap();
+        assert_eq!(m.versoes(qual), [v("1.0"), None, None, None]);
+        m.a.mundo.extensoes.store(false, Ordering::SeqCst);
+        m.reabrir();
+        assert_eq!((m.versoes(qual), m.feito.clone()), ([None, None, None, None], vec!["abrir 0".to_string(), "abrir 1".into(), "abrir 2".into(), "abrir 3".into()]));
+        assert_eq!(m.salvas(qual), nada, "se um dia forem permitidas, nenhuma volta sozinha");
+        m.pedir(&format!("{}-remove", qual.chave()), None).unwrap();
+        assert!(!m.instalada(qual).exists());
+    }
 }
 
 /// Sem poder gravar, nada muda pela metade.
@@ -571,7 +805,11 @@ fn so_as_contas_do_jogo_recebem_extensao() {
     assert_eq!(app.matches("acertar_extensoes(").count(), 1);
     assert!(app.contains("navegador::acertar_extensoes(&self.contas[conta].webview, &pastas)"));
     assert_eq!(app.matches(".browser_extensions_enabled(").count(), 1);
-    assert!(app.contains(".browser_extensions_enabled(self.pasta == PASTA)") && app.contains("pasta: PASTA_LIVES"));
+    assert!(app.contains(".browser_extensions_enabled(self.extensoes)") && app.contains("pasta: PASTA_LIVES, extensoes: false,"));
+    // A porta: fechada por padrão, e o programa só a abre na primeira fase da conferência automática, com páginas sintéticas.
+    assert!(include_str!("../src/nucleo.rs").contains("fn extensoes_nas_contas(&self) -> bool {\n        false\n    }"));
+    assert_eq!((app.matches("extensoes: auto").count(), app.matches("MundoReal {").count()), (1, 1));
+    assert!(app.contains("extensoes: auto.as_ref().is_some_and(|a| a.com_extensoes())"));
     assert_eq!(navegador.matches(".AddBrowserExtension(").count(), 1);
     assert_eq!(navegador.matches(".Remove(").count(), 0, "desinstalar apagaria as regras da pessoa");
     // As impressões são conferidas antes de o primeiro navegador nascer.

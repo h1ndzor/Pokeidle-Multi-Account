@@ -133,7 +133,7 @@ pub enum Efeito {
     /// [`Nucleo::extensao_preparada`], sempre.
     PrepararExtensao { operacao: u64, qual: Qual, escolher: bool },
     /// Deixar ligadas no perfil da conta SÓ as extensões destas pastas e chamar [`Nucleo::extensoes_acertadas`], antes do efeito
-    /// seguinte. Só existe para as contas do jogo.
+    /// seguinte. Só existe para as contas do jogo, e só com [`Nucleo::extensoes_ligadas`].
     AcertarExtensoes { conta: usize, pastas: Vec<(Qual, String)>, recarregar: bool },
     /// As contas soltaram a versão antiga: chamar [`Nucleo::trocar_extensao`].
     TrocarExtensao(Qual),
@@ -178,6 +178,12 @@ pub trait Mundo: Send {
     /// Quantos nomes um arquivo tem no disco. O programa pergunta ao Windows.
     fn contar_nomes(&self) -> ContarNomes {
         extensoes::nomes_do_arquivo
+    }
+    /// Extensões podem rodar nas contas do jogo? NÃO, até o Yuri decidir: o jogo mostra a tela de login na mesma página em que se
+    /// joga, e quem lê o jogo lê também a entrada da conta (ver "Etapa 5" em `rust/montagem-plano.md`). Só os testes e a
+    /// primeira fase da conferência automática, com páginas sintéticas, respondem que sim.
+    fn extensoes_nas_contas(&self) -> bool {
+        false
     }
     /// Registra ou tira o programa do início do Windows. O app real usa o registro do usuário; os testes guardam o pedido.
     fn definir_inicio_com_windows(&self, _ligado: bool) -> Result<(), String> {
@@ -354,7 +360,7 @@ impl Nucleo {
         let carimbo = local_stamp(agora, mundo.fuso());
         let registro = Registro::abrir(pasta.join("logs"), Disco, Opcoes::default());
         let aberta = Preferencias::abrir(pasta, &carimbo, agora);
-        let (extensoes, recusadas) = Extensoes::abrir(pasta, mundo.contar_nomes());
+        let (extensoes, recusadas) = Extensoes::abrir(pasta, mundo.contar_nomes(), mundo.extensoes_nas_contas());
         let mut n = Nucleo {
             assistente: !sim(&aberta.config["setupDone"]),
             config: aberta.config,
@@ -771,7 +777,10 @@ impl Nucleo {
     pub fn conta_pronta(&mut self, i: usize) {
         if self.contas[i].aberta {
             self.pedir(Efeito::Som { conta: i, mudo: self.bloqueado() || sim(&self.config["muted"][i]) });
-            self.acertar_conta(i, None, false); // Antes de o jogo abrir: o que elas põem na página só entra em página nova.
+        }
+        // Antes de o jogo abrir: o que elas põem na página só entra em página nova, e sem saber o que o perfil tem ligado o jogo
+        // não abre. O perfil de uma conta desligada também é conferido.
+        if !self.acertar_antes_de_abrir(i) && self.contas[i].aberta {
             self.pedir(Efeito::Abrir(i));
         }
     }
@@ -782,13 +791,18 @@ impl Nucleo {
         if !self.contas[i].aberta {
             return; // Desligada pela pessoa: o aviso aparece se ela ligar a conta.
         }
-        self.contas[i].aberta = false;
-        self.contas[i].sem_protecao = true;
-        self.contas[i].situacao = "Não abri o jogo: as proteções não ligaram.".into();
+        self.nao_abrir(i, "Não abri o jogo: as proteções não ligaram.");
         self.avisos.sem_protecao(i);
-        self.esquecer_avisos(i);
         self.acertar_conta(i, None, false);
         self.pedir(Efeito::Publicar);
+    }
+
+    /// A conta fica ligada nas preferências e com o jogo fechado, com o motivo à vista. Desligar e ligar a conta tenta de novo.
+    pub(crate) fn nao_abrir(&mut self, i: usize, motivo: &str) {
+        self.contas[i].aberta = false;
+        self.contas[i].sem_protecao = true;
+        self.contas[i].situacao = motivo.into();
+        self.esquecer_avisos(i);
     }
 
     // ---- leitura do jogo ----

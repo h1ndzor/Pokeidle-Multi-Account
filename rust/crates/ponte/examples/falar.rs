@@ -2,7 +2,7 @@
 //! (ver rust/app/ci/telas.test.cjs): lê `{tela, nome, valor?}` e responde `{ok|erro, efeitos, telas}`.
 //! `{medida: {todos: [[pid, cpuMs, MB]], contas: [pid]}}` faz o papel dos contadores do Windows (`null` = não informou).
 //! `{conta, rede: [metodo, dados]}` e `{conta, consulta}` fazem o papel da página do jogo; `{passar}` adianta o relógio.
-//! `{recusar: "motivo"}` faz o Windows recusar a bandeja, o "manter acordado" e as extensões daí em diante (`null` = volta a aceitar).
+//! `{recusar: "motivo"}` faz o Windows recusar a bandeja e o "manter acordado" daí em diante (`null` = volta a aceitar).
 //! `{mostrar: true}` é o clique no ícone da bandeja, e `{bater: true}`, a volta que o app dá a cada segundo.
 //! A primeira linha traz o texto que o app roda na página (`consulta`), para sonda.test.cjs rodá-lo.
 use ponte::catalogo::NAO_DISPONIVEL;

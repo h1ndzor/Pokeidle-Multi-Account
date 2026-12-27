@@ -8,6 +8,7 @@ use ponte::extensoes::e_nossa;
 use ponte::live::Carga;
 use ponte::leitura::{como_consultar, Consulta, AVISOS_DE_REDE};
 use ponte::navegacao::{self, EmCurso, Politica};
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
@@ -578,21 +579,29 @@ pub fn extensoes(wv: &Webview) -> Result<Vec<Instalada>, String> {
   Ok(extensoes_em(wv, PRAZO)?.into_iter().filter(|e| e_nossa(&e.nome)).collect())
 }
 
-/// Deixa ligadas no perfil desta conta só as extensões destas pastas. `Err`: não se sabe o que ficou. Dentro do `Ok`, uma
-/// resposta por pasta. Nunca chamar com uma página das lives nem com uma tela.
+/// Deixa ligadas no perfil desta conta só as extensões destas pastas. `Err`: não se sabe o que ficou, inclusive quando um passo
+/// passou do prazo e ainda pode terminar depois. `Ok`: o navegador confirmou exatamente as que deviam, com uma resposta por pasta.
+/// Nunca chamar com uma página das lives nem com uma tela.
 pub fn acertar_extensoes(wv: &Webview, pastas: &[String]) -> Result<Vec<Result<(), String>>, String> {
   let fim = Instant::now() + PRAZO_DAS_EXTENSOES;
   let falta = || fim.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
   // As internas do navegador ficam como estão. Desligar, e não desinstalar: a documentação não garante que as regras da pessoa
   // sobrevivam a uma desinstalação.
   mudar_extensoes(wv, falta(), false, |e| Ok(e_nossa(&nome_da_extensao(e)?)))?;
-  let por = |pasta: &String| {
+  let mut deviam = BTreeSet::new();
+  let mut por = |pasta: &String| {
     let id = instalar_extensao(wv, pasta, falta())?;
-    mudar_extensoes(wv, falta(), true, move |e| Ok(texto(|t| unsafe { e.Id(t) })? == id))
+    let esta = id.clone();
+    mudar_extensoes(wv, falta(), true, move |e| Ok(texto(|t| unsafe { e.Id(t) })? == esta))?;
+    deviam.insert(id);
+    Ok(())
   };
-  let r: Vec<_> = pastas.iter().map(por).collect();
-  let (ha, devia) = (extensoes_em(wv, falta())?.iter().filter(|e| e.ligada && e_nossa(&e.nome)).count(), r.iter().filter(|r| r.is_ok()).count());
-  if ha == devia { Ok(r) } else { Err(format!("{ha} ligadas, e deviam ser {devia}")) }
+  let r: Vec<_> = pastas.iter().map(&mut por).collect();
+  let ha: BTreeSet<_> = extensoes_em(wv, falta())?.into_iter().filter(|e| e.ligada && (e_nossa(&e.nome) || deviam.contains(&e.id))).map(|e| e.id).collect();
+  if Instant::now() >= fim {
+    return Err("tempo esgotado".into());
+  }
+  if ha == deviam { Ok(r) } else { Err(format!("{} ligadas, e deviam ser {}", ha.len(), deviam.len())) }
 }
 
 // ---- só para a conferência automática (autoteste.rs) ----

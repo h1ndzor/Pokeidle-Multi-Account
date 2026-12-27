@@ -588,7 +588,7 @@ impl Contexto {
     let quadro = janela.hwnd().map(|h| Quadro { janela: h.0 as isize, ficha }).map_err(e).and_then(|q| sistema::marcar_live(q).map(|_| q));
     let quadro = quadro.inspect_err(|_| drop(janela.destroy()))?;
     let montar = || -> Result<Vista, String> {
-      let molde = Molde { janela: &janela, base: &self.base, pasta: PASTA_LIVES, argumentos: &self.argumentos_lives, tamanho };
+      let molde = Molde { janela: &janela, base: &self.base, pasta: PASTA_LIVES, extensoes: false, argumentos: &self.argumentos_lives, tamanho };
       let vista = molde.vista(&format!("live-{ficha}"), vazia(), PERFIL_LIVES, Politica::Vazia, |b| b).map_err(e)?;
       if let Ok(mut p) = self.processo_lives.lock() {
         *p = navegador::processo_do_navegador(&vista.webview).ok().and_then(sistema::Espera::de);
@@ -1065,7 +1065,8 @@ impl Contexto {
 
     let fila = self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let dentro = janela.inner_size().map_err(e)?.to_logical(escala);
-    let vista = Molde { janela, base: &self.base, pasta: PASTA, argumentos: &self.argumentos, tamanho: dentro }.tela(Tela::Relatorio, &fila).map_err(e)?;
+    let extensoes = self.nucleo().extensoes_ligadas();
+    let vista = Molde { janela, base: &self.base, pasta: PASTA, extensoes, argumentos: &self.argumentos, tamanho: dentro }.tela(Tela::Relatorio, &fila).map_err(e)?;
     navegador::proteger(&vista.webview, vista.politica.clone(), vista.em_curso.clone(), Arc::new(|_| {}))?;
     vista.protegida.store(true, Ordering::SeqCst);
     Ok(vista)
@@ -1367,6 +1368,8 @@ struct Molde<'a> {
   base: &'a Path,
   /// Pasta do navegador, dentro da base. Toda webview da mesma pasta precisa dos mesmos argumentos.
   pasta: &'a str,
+  /// O navegador aceita extensões? Sem isto, nem as já instaladas no perfil funcionam. Igual para toda webview da mesma pasta.
+  extensoes: bool,
   argumentos: &'a str,
   tamanho: LogicalSize<f64>,
 }
@@ -1384,9 +1387,9 @@ impl Molde<'_> {
       .data_directory(self.base.join(self.pasta))
       .profile_identifier(id)
       .devtools(false)
-      // Só no navegador das contas e das telas; o das lives nem aceita extensão. Ligar aqui não instala nenhuma: quem faz isso
-      // é navegador::acertar_extensoes, e só com as contas.
-      .browser_extensions_enabled(self.pasta == PASTA)
+      // Desligado no uso real (Nucleo::extensoes_ligadas), e sempre no das lives. Ligar aqui não instala nenhuma: quem faz isso é
+      // navegador::acertar_extensoes, e só com as contas.
+      .browser_extensions_enabled(self.extensoes)
       .background_color(FUNDO)
       // O Tauri não recebe o que for arrastado. Quem recusa é o WebView2, em navegador::proteger (AllowExternalDrop).
       .disable_drag_drop_handler()
@@ -1439,8 +1442,9 @@ fn por_no_canto(janela: &Window, canto: Option<(i32, i32)>) -> tauri::Result<()>
   canto.map_or(Ok(()), |(x, y)| janela.set_position(PhysicalPosition::new(x, y)))
 }
 
-fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'static str, Internet), fila: &Sender<Pedido>, pode_iniciar: bool) -> tauri::Result<Contexto> {
-  let mut nucleo = Nucleo::abrir_com_novidades(base, env!("CARGO_PKG_VERSION"), NOVIDADES, Box::new(MundoReal { inicio_windows: pode_iniciar }));
+fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'static str, Internet), fila: &Sender<Pedido>, mundo: MundoReal) -> tauri::Result<Contexto> {
+  let pode_iniciar = mundo.inicio_windows;
+  let mut nucleo = Nucleo::abrir_com_novidades(base, env!("CARGO_PKG_VERSION"), NOVIDADES, Box::new(mundo));
   nucleo.ram_total(sistema::ram_total());
   let iniciado_pelo_windows = std::env::args_os().any(|a| a == std::ffi::OsStr::new(autostart::FLAG));
   let escondido = autostart::inicio_escondido(pode_iniciar, sim(&nucleo.config()["trayMode"]), iniciado_pelo_windows);
@@ -1463,7 +1467,7 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'sta
     janela.show()?;
   }
 
-  let molde = Molde { janela: &janela, base, pasta: PASTA, argumentos, tamanho: LogicalSize::new(400.0, 300.0) };
+  let molde = Molde { janela: &janela, base, pasta: PASTA, extensoes: nucleo.extensoes_ligadas(), argumentos, tamanho: LogicalSize::new(400.0, 300.0) };
   // A ordem de criação é a de empilhamento: as contas embaixo e as telas por cima.
   let mut contas = Vec::new();
   for i in 0..CONTAS {
@@ -1772,9 +1776,10 @@ pub fn rodar() {
       }
     })
     .setup(move |app| {
-      let pode_iniciar = auto.is_none() && !cfg!(debug_assertions);
+      // As extensões só rodam na primeira fase da conferência automática, com páginas sintéticas e sem internet.
+      let mundo = MundoReal { inicio_windows: auto.is_none() && !cfg!(debug_assertions), extensoes: auto.as_ref().is_some_and(|a| a.com_extensoes()) };
       let para_fora = auto.as_ref().map_or_else(|| (ID_DO_PROGRAMA, Internet::nova(None)), |a| (autoteste::ID, Internet::nova(Some(a.servico.porta))));
-      let ctx = match abrir(app, &base, &argumentos, para_fora, &do_setup, pode_iniciar) {
+      let ctx = match abrir(app, &base, &argumentos, para_fora, &do_setup, mundo) {
         Ok(mut c) => {
           if let Some(a) = &auto {
             c.navegadores = Some(a.navegadores());

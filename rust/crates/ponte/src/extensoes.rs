@@ -1,7 +1,11 @@
 //! Extensões das contas do jogo (`createRotomSniper` de `src/rotom-sniper.js`): importar, ligar por conta, desligar e
 //! remover. A conferência e a troca de arquivos são de `suporte`. Código de terceiros roda aqui dentro, então:
 //!
-//! - nada vem ligado: a pessoa importa e depois liga, conta por conta;
+//! - NO PROGRAMA ELAS NÃO RODAM NAS CONTAS ([`crate::nucleo::Mundo::extensoes_nas_contas`]): o jogo mostra a tela de login na
+//!   mesma página em que se joga. O navegador das contas nasce sem suporte a extensões, e aí nem a que já está instalada no perfil
+//!   funciona. Importar, conferir e remover continuam. O resto desta lista vale para o dia em que forem permitidas;
+//! - nada vem ligado: a pessoa importa e depois liga, conta por conta. Ligar que dá erro não fica salvo;
+//! - o jogo só abre depois de o navegador confirmar o que está ligado no perfil, e só se diz "removido" com todos confirmados;
 //! - o app guarda a impressão digital (SHA-256) do que foi importado e a confere antes de CADA carga, inclusive antes de o
 //!   navegador nascer, porque ele carrega sozinho o que ficou instalado no perfil. O que não bate não carrega;
 //! - uma extensão que alcance as páginas de login, ou o computador, é recusada;
@@ -30,6 +34,9 @@ const ESTILO: Estilo = Estilo::NATIVO;
 /// Dentro da pasta do app. Nunca muda: o ID de uma extensão sem chave sai do caminho, e os dados dela ficam nesse ID.
 pub const PASTA: &str = "extensoes";
 const MIB: u64 = 1024 * 1024;
+
+const DESLIGADAS: &str = "As extensões estão desligadas nas contas nesta versão: o jogo pede o login na mesma página em que se joga, e uma extensão ligada poderia ler essa tela.";
+const PRESA: &str = "As extensões ficam desligadas até você fechar e abrir o app: a pasta de uma extensão recusada não pôde sair do lugar.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Qual {
@@ -342,6 +349,18 @@ struct Operacao {
     fim: Result<(), String>,
 }
 
+/// O que se sabe das extensões ligadas no perfil de uma conta. Fora de `Confirmado`, o jogo não abre, e nada é apagado nem trocado.
+#[derive(Default, Clone, Copy, PartialEq)]
+enum Perfil {
+    #[default]
+    Confirmado,
+    /// Pode ter algo de outra vez.
+    Conferir,
+    /// O navegador deixou de confirmar. O pedido sem resposta ainda pode terminar, até depois de uma conferência boa: só fechando
+    /// o programa se volta a saber.
+    Perdido,
+}
+
 #[derive(Default)]
 struct Extensao {
     situacao: Situacao,
@@ -354,32 +373,52 @@ pub(crate) struct Extensoes {
     base: PathBuf,
     nomes: ContarNomes,
     lista: [Extensao; 2],
-    /// O perfil da conta ainda pode ter algo de outra vez (o app caiu, por exemplo): passar por ele antes de abrir o jogo.
-    varrer: [bool; CONTAS],
+    /// Por que o navegador das contas nasce sem suporte a extensões. Assim nenhuma funciona, e não há perfil a acertar.
+    desligadas: Option<&'static str>,
+    perfis: [Perfil; CONTAS],
+    /// O jogo desta conta espera a confirmação para abrir.
+    abrir: [bool; CONTAS],
+    /// A pessoa pediu para ligar esta, nesta conta. Só vai para as preferências depois de carregar.
+    ligando: Option<(Qual, usize)>,
+}
+
+/// Na dúvida, existe.
+fn existe(caminho: &str) -> bool {
+    !fs::symlink_metadata(caminho).is_err_and(|e| e.kind() == ErrorKind::NotFound)
 }
 
 impl Extensoes {
     /// Chamar ANTES de existir qualquer página: o navegador carrega sozinho, ao nascer, o que ficou instalado no perfil.
     /// Devolve o que a pessoa precisa saber.
-    pub(crate) fn abrir(base: &Path, nomes: ContarNomes) -> (Extensoes, Vec<(Qual, String)>) {
-        let mut e = Extensoes { base: base.into(), nomes, lista: Default::default(), varrer: [base.join(PASTA).exists(); CONTAS] };
+    pub(crate) fn abrir(base: &Path, nomes: ContarNomes, permitidas: bool) -> (Extensoes, Vec<(Qual, String)>) {
+        let desligadas = (!permitidas).then_some(DESLIGADAS);
+        let mut e = Extensoes { base: base.into(), nomes, lista: Default::default(), desligadas, perfis: Default::default(), abrir: Default::default(), ligando: None };
         let mut avisos = Vec::new();
         for qual in Qual::TODAS {
             let destino = destino(base, qual);
-            match e.aprovada(qual) {
-                None => {}
-                Some(aprovada) => {
-                    if let Err(motivo) = e.reconferir(qual, &aprovada) {
-                        // Fora do lugar, o navegador não a encontra.
-                        let mut disco = DiscoReal(nomes);
-                        let _ = disco.remover_tudo(&format!("{destino}.recusada")).and_then(|_| disco.renomear(&destino, &format!("{destino}.recusada")));
-                        avisos.push((qual, motivo));
-                    }
+            let conferida = match e.aprovada(qual) {
+                Some(aprovada) => e.reconferir(qual, &aprovada),
+                None if existe(&destino) => Err(e.recusar(qual, "?", "Não achei o registro de quando ela foi importada.".into())),
+                None => Ok(()),
+            };
+            if let Err(motivo) = conferida {
+                // Fora do lugar, o navegador não a encontra.
+                if existe(&destino) {
+                    let mut disco = DiscoReal(nomes);
+                    let _ = disco.remover_tudo(&format!("{destino}.recusada")).and_then(|_| disco.renomear(&destino, &format!("{destino}.recusada")));
                 }
+                // Continua lá: o navegador poderia rodá-la ao nascer, antes de qualquer conferência.
+                if existe(&destino) {
+                    e.desligadas = e.desligadas.or(Some(PRESA));
+                }
+                avisos.push((qual, motivo));
             }
             if !matches!(e.lista[qual as usize].situacao, Situacao::Boa(_)) && copia::copia_guardada(&destino, ESTILO, &mut DiscoReal(nomes)) {
                 e.lista[qual as usize].mensagem = copia::AVISO_COPIA_GUARDADA.into();
             }
+        }
+        if e.desligadas.is_none() && base.join(PASTA).exists() {
+            e.perfis = [Perfil::Conferir; CONTAS];
         }
         (e, avisos)
     }
@@ -422,9 +461,14 @@ impl Extensoes {
             Ok(_) => "Os arquivos mudaram depois de importados.".to_string(),
             Err(m) => m,
         };
-        e.situacao = Situacao::Recusada { versao: aprovada.versao.clone() };
+        Err(self.recusar(qual, &aprovada.versao, motivo))
+    }
+
+    fn recusar(&mut self, qual: Qual, versao: &str, motivo: String) -> String {
+        let e = &mut self.lista[qual as usize];
+        e.situacao = Situacao::Recusada { versao: versao.into() };
         e.mensagem = format!("Não carreguei. {motivo} Importe de novo para voltar a usar.");
-        Err(motivo)
+        motivo
     }
 
     /// O que a tela mostra (`state()`), com as contas ligadas nas preferências. Sem nada importado, tudo aparece desligado.
@@ -436,9 +480,13 @@ impl Extensoes {
             Situacao::Recusada { versao } => versao,
         };
         let ligadas: Vec<bool> = (0..CONTAS).map(|i| self.ligada(qual, i, config)).collect();
-        let falta_ligar = matches!(e.situacao, Situacao::Boa(_)) && !ligadas.contains(&true);
-        let mensagem = format!("{}{}", e.mensagem, if falta_ligar { " Falta ligar: marque as contas em que deve rodar." } else { "" });
-        json!({ "installed": self.importada(qual), "version": versao, "cockpit": false, "busy": e.operacao.is_some(), "message": mensagem.trim_start(), "autoUpdate": false,
+        let falta = match self.desligadas {
+            Some(motivo) if self.importada(qual) => motivo,
+            None if matches!(e.situacao, Situacao::Boa(_)) && !ligadas.contains(&true) => "Falta ligar: marque as contas em que deve rodar.",
+            _ => "",
+        };
+        let mensagem = format!("{} {falta}", e.mensagem);
+        json!({ "installed": self.importada(qual), "version": versao, "cockpit": false, "busy": e.operacao.is_some(), "message": mensagem.trim(), "autoUpdate": false,
             "enabled": ligadas, "loaded": e.carregada })
     }
 
@@ -451,7 +499,7 @@ impl Extensoes {
     }
 
     fn ligada(&self, qual: Qual, i: usize, config: &Value) -> bool {
-        self.importada(qual) && sim(&config[qual.chave()]["enabled"][i])
+        self.desligadas.is_none() && self.importada(qual) && (self.ligando == Some((qual, i)) || sim(&config[qual.chave()]["enabled"][i]))
     }
 
     /// Um pedido de importar que nem saiu do núcleo.
@@ -465,10 +513,29 @@ impl Nucleo {
         &mut self.extensoes.lista[qual as usize]
     }
 
+    /// O navegador das contas deve nascer com suporte a extensões? Perguntar antes de criar a primeira página.
+    pub fn extensoes_ligadas(&self) -> bool {
+        self.extensoes.desligadas.is_none()
+    }
+
     /// Os avisos da abertura, com o registro já aberto.
     pub(crate) fn avisar_extensoes(&mut self, avisos: Vec<(Qual, String)>) {
         for (qual, motivo) in avisos {
             self.recusou_extensao(qual, &motivo);
+        }
+        // Se um dia forem permitidas, nenhuma volta sozinha por uma escolha antiga.
+        if !self.mundo.extensoes_nas_contas() {
+            for qual in Qual::TODAS.into_iter().filter(|q| self.extensoes.importada(*q)).collect::<Vec<_>>() {
+                self.desarmar(qual);
+            }
+        }
+    }
+
+    /// Nenhuma conta fica com esta escolhida. Sem disco, vale até fechar.
+    fn desarmar(&mut self, qual: Qual) {
+        let nenhuma = Value::from(vec![false; CONTAS]);
+        if self.config[qual.chave()]["enabled"] != nenhuma {
+            self.mudar_mesmo_sem_gravar(|c| c[qual.chave()]["enabled"] = nenhuma);
         }
     }
 
@@ -502,10 +569,14 @@ impl Nucleo {
                 if !self.extensoes.importada(qual) {
                     return Err(format!("{titulo} não está importad{artigo}."));
                 }
-                for i in 0..CONTAS {
-                    if self.extensao(qual).carregada[i] {
-                        self.acertar_conta(i, Some(qual), true);
-                    }
+                let tinha: Vec<bool> = (0..CONTAS).map(|i| self.extensao(qual).carregada[i] || self.extensoes.perfis[i] != Perfil::Confirmado).collect();
+                self.desarmar(qual);
+                // Todos os perfis precisam confirmar que a soltaram, inclusive os das contas desligadas.
+                if self.extensoes_ligadas() {
+                    self.extensoes.perfis = self.extensoes.perfis.map(|p| if p == Perfil::Perdido { p } else { Perfil::Conferir });
+                }
+                for (i, recarregar) in tinha.into_iter().enumerate() {
+                    self.acertar_conta(i, Some(qual), recarregar);
                 }
                 self.pedir(Efeito::ApagarExtensao(qual));
             }
@@ -515,16 +586,24 @@ impl Nucleo {
                 if i >= self.quantas() {
                     return Err("Escolha o modo de 4 contas primeiro.".into());
                 }
+                if let Some(motivo) = self.extensoes.desligadas.filter(|_| liga) {
+                    return Err(motivo.into());
+                }
                 if !self.extensoes.importada(qual) {
                     return Err(format!("Importe {artigo} {titulo} primeiro."));
                 }
-                self.mudar(|c| c[qual.chave()]["enabled"][i] = liga.into())?;
-                if self.contas[i].aberta {
+                if liga && self.contas[i].aberta {
+                    // Só é gravado em extensoes_acertadas, depois de carregar: um pedido que dá erro não pode ligar sozinho mais tarde.
+                    self.extensoes.ligando = Some((qual, i));
                     self.acertar_conta(i, None, true);
-                    if liga && matches!(self.extensao(qual).situacao, Situacao::Recusada { .. }) {
-                        self.pedir(Efeito::Publicar);
-                        return Err(self.extensao(qual).mensagem.clone());
-                    }
+                } else {
+                    self.mudar(|c| c[qual.chave()]["enabled"][i] = liga.into())?;
+                    self.acertar_conta(i, None, true);
+                }
+                if liga && matches!(self.extensao(qual).situacao, Situacao::Recusada { .. }) {
+                    self.extensoes.ligando = None;
+                    self.pedir(Efeito::Publicar);
+                    return Err(self.extensao(qual).mensagem.clone());
                 }
             }
         }
@@ -532,8 +611,19 @@ impl Nucleo {
         Ok(self.estado())
     }
 
-    /// Deixa na conta só as extensões que ela deve ter, conferidas agora. `menos`: uma que vai sair do lugar.
-    pub(crate) fn acertar_conta(&mut self, i: usize, menos: Option<Qual>, recarregar: bool) {
+    /// [`Nucleo::acertar_conta`] com o jogo ainda fechado: quem o abre é [`Nucleo::extensoes_acertadas`]. `false`: não há o que
+    /// acertar.
+    pub(crate) fn acertar_antes_de_abrir(&mut self, i: usize) -> bool {
+        self.extensoes.abrir[i] = self.acertar_conta(i, None, false);
+        self.extensoes.abrir[i]
+    }
+
+    /// Deixa na conta só as extensões que ela deve ter, conferidas agora. `menos`: uma que vai sair do lugar. `false`: não havia o
+    /// que mudar no perfil.
+    pub(crate) fn acertar_conta(&mut self, i: usize, menos: Option<Qual>, recarregar: bool) -> bool {
+        if !self.extensoes_ligadas() {
+            return false;
+        }
         let mut pastas = Vec::new();
         for qual in Qual::TODAS {
             let quer = Some(qual) != menos && self.contas[i].aberta && self.extensoes.ligada(qual, i, &self.config);
@@ -542,9 +632,11 @@ impl Nucleo {
             }
         }
         let tinha = Qual::TODAS.iter().any(|q| self.extensoes.lista[*q as usize].carregada[i]);
-        if !pastas.is_empty() || tinha || self.extensoes.varrer[i] {
+        let acertar = !pastas.is_empty() || tinha || self.extensoes.perfis[i] != Perfil::Confirmado;
+        if acertar {
             self.pedir(Efeito::AcertarExtensoes { conta: i, pastas, recarregar });
         }
+        acertar
     }
 
     /// Antes de cada carga. Se os arquivos mudaram, ela sai também das contas em que já estava.
@@ -563,11 +655,13 @@ impl Nucleo {
         false
     }
 
-    /// Resposta de [`Efeito::AcertarExtensoes`]. `Err`: não se sabe o que ficou na conta. Dentro do `Ok`, uma resposta por
-    /// extensão pedida, na ordem.
+    /// Resposta de [`Efeito::AcertarExtensoes`]. `Err`: não se sabe o que ficou na conta, e o jogo não fica aberto nela. `Ok`: o
+    /// navegador confirmou o que está ligado, com uma resposta por extensão pedida, na ordem.
     pub fn extensoes_acertadas(&mut self, i: usize, quais: &[Qual], recarregar: bool, r: Result<Vec<Result<(), String>>, String>) {
-        // Uma carga que passou do prazo ainda pode terminar depois: na próxima vez, passar pelo perfil de novo.
-        self.extensoes.varrer[i] = !r.as_ref().is_ok_and(|l| l.iter().all(Result::is_ok));
+        let r = if self.extensoes.perfis[i] == Perfil::Perdido { Err(r.err().unwrap_or_else(|| "ele já tinha deixado de responder".into())) } else { r };
+        self.extensoes.perfis[i] = if r.is_err() { Perfil::Perdido } else { Perfil::Confirmado };
+        let abrir = std::mem::take(&mut self.extensoes.abrir[i]);
+        let ligando = self.extensoes.ligando.take_if(|l| l.1 == i).map(|l| l.0);
         let numero = i + 1;
         let mut falhas = Vec::new();
         for qual in Qual::TODAS {
@@ -577,7 +671,7 @@ impl Nucleo {
                 (_, Some(Err(e))) => format!("Conta {numero}: {} {} não carregou ({e}).", qual.artigo(), qual.titulo()),
                 // A recusada fica com o motivo dela.
                 (Err(e), _) if matches!(self.extensao(qual).situacao, Situacao::Boa(_)) => {
-                    format!("Conta {numero}: não consegui conferir as extensões ({e}). O que está ligado nela pode não ser o que a tela mostra: feche e abra o app.")
+                    format!("Conta {numero}: não consegui conferir as extensões ({e}), e o jogo não fica aberto assim. Feche e abra o app.")
                 }
                 _ => continue,
             };
@@ -589,12 +683,41 @@ impl Nucleo {
         } else if !falhas.is_empty() {
             self.anotar("aviso", "extensoes", &format!("Conta {numero:02}: uma extensão não carregou ({})", falhas.join(" ")));
         }
-        self.recusa_do_windows = falhas.into_iter().next().or(self.recusa_do_windows.take());
-        // O que a extensão pôs na página só entra, ou sai, com ela recarregada.
-        if recarregar && r.is_ok() && self.contas[i].aberta {
-            self.recarregar(i, false);
+        let mut falha = falhas.into_iter().next();
+        let mut acertar_de_novo = false;
+        if let Some(qual) = ligando {
+            let ligou = self.extensao(qual).carregada[i];
+            if ligou || sim(&self.config[qual.chave()]["enabled"][i]) {
+                let gravou = self.mudar(|c| c[qual.chave()]["enabled"][i] = ligou.into());
+                acertar_de_novo = ligou && gravou.is_err(); // Sem a escolha gravada, ela não fica.
+                falha = falha.or(gravou.err());
+            }
+        }
+        self.recusa_do_windows = falha.or(self.recusa_do_windows.take());
+        if acertar_de_novo {
+            self.acertar_conta(i, None, true);
+        } else if self.contas[i].aberta {
+            match r {
+                Err(_) => {
+                    if !abrir {
+                        self.pedir(Efeito::Fechar(i));
+                    }
+                    self.nao_abrir(i, "Não abri o jogo: não sei quais extensões estão ligadas nesta conta. Feche e abra o app.");
+                    self.pedir(Efeito::Organizar);
+                }
+                Ok(_) if abrir => self.pedir(Efeito::Abrir(i)),
+                // O que a extensão pôs na página só entra, ou sai, com ela recarregada.
+                Ok(_) if recarregar => self.recarregar(i, false),
+                Ok(_) => {}
+            }
         }
         self.pedir(Efeito::Publicar);
+    }
+
+    /// As contas que não confirmaram o que têm ligado, em texto. None: todas confirmaram.
+    fn contas_incertas(&self) -> Option<String> {
+        let quais: Vec<String> = (0..CONTAS).filter(|i| self.extensoes.perfis[*i] != Perfil::Confirmado).map(|i| (i + 1).to_string()).collect();
+        (!quais.is_empty()).then(|| format!("não consegui confirmar que ela saiu destas contas: {}", quais.join(", ")))
     }
 
     /// Resposta de [`Efeito::PrepararExtensao`]. `Ok(None)`: a pessoa desistiu de escolher a pasta.
@@ -622,7 +745,7 @@ impl Nucleo {
         }
         // O navegador solta os arquivos antes da troca.
         for i in 0..CONTAS {
-            if self.extensao(qual).carregada[i] {
+            if self.extensao(qual).carregada[i] || self.extensoes.perfis[i] != Perfil::Confirmado {
                 self.acertar_conta(i, Some(qual), false);
             }
         }
@@ -632,6 +755,11 @@ impl Nucleo {
     /// [`Efeito::TrocarExtensao`]: as contas já soltaram a versão antiga.
     pub fn trocar_extensao(&mut self, qual: Qual) {
         let Some(pronta) = self.extensao(qual).operacao.as_mut().and_then(|o| o.pronta.take()) else { return };
+        if let Some(porque) = self.contas_incertas() {
+            descartar(&self.extensoes.base, qual, self.extensoes.nomes);
+            let fim = self.anunciar(qual, Err(format!("Nada foi importado: {porque}. Feche e abra o app e tente de novo.")));
+            return self.voltar_e_concluir(qual, fim);
+        }
         let Pronta { preparada, versao, impressao, origem } = *pronta;
         let anterior = self.extensoes.aprovada(qual);
         self.extensao(qual).situacao = Situacao::Ausente; // Solta as trancas.
@@ -659,12 +787,20 @@ impl Nucleo {
             None => format!("v{versao} importada de {origem}."),
         };
         let fim = self.anunciar(qual, r.map(|_| Some(texto)));
+        self.voltar_e_concluir(qual, fim);
+    }
+
+    /// Volta para as contas ligadas: a nova ou, se a troca falhou, a que já estava. A tela só ouve a resposta depois disso, e
+    /// uma conta que não carregou deixa o motivo no painel, no lugar do "importada".
+    fn voltar_e_concluir(&mut self, qual: Qual, fim: Result<(), String>) {
         if let Some(o) = &mut self.extensao(qual).operacao {
             o.fim = fim;
         }
-        // Volta para as contas ligadas: a nova ou, se a troca falhou, a que já estava. A tela só ouve a resposta depois disso, e
-        // uma conta que não carregou deixa o motivo no painel, no lugar do "importada".
-        self.por_nas_contas(qual);
+        for i in 0..CONTAS {
+            if self.contas[i].aberta && self.extensoes.ligada(qual, i, &self.config) {
+                self.acertar_conta(i, None, true);
+            }
+        }
         self.pedir(Efeito::ConcluirExtensao(qual));
     }
 
@@ -674,14 +810,6 @@ impl Nucleo {
             self.responder(o.id, o.fim);
         }
         self.pedir(Efeito::Publicar);
-    }
-
-    fn por_nas_contas(&mut self, qual: Qual) {
-        for i in 0..CONTAS {
-            if self.contas[i].aberta && self.extensoes.ligada(qual, i, &self.config) {
-                self.acertar_conta(i, None, true);
-            }
-        }
     }
 
     /// Fim de uma importação que não chegou à troca: solta o painel e responde à tela, se ela ainda esperar.
@@ -712,15 +840,20 @@ impl Nucleo {
         }
     }
 
-    /// [`Efeito::ApagarExtensao`]: as contas já a soltaram. Os dados que ela guardou nas contas não são tocados.
+    /// [`Efeito::ApagarExtensao`]: as contas já responderam. Os dados que ela guardou nas contas não são tocados.
     pub fn apagar_extensao(&mut self, qual: Qual) {
         let sorteio = self.mundo.sorteio(6);
-        // Sem a aprovação nada carrega, mesmo que apagar os arquivos falhe no meio.
-        let r = self.extensoes.aprovar(qual, None, &sorteio);
+        let r = match self.contas_incertas() {
+            Some(porque) => Err(format!("{} não foi removid{}: {porque}. Feche e abra o app e remova de novo.", qual.titulo(), qual.artigo())),
+            None => self.extensoes.aprovar(qual, None, &sorteio), // Sem a aprovação nada carrega, mesmo que apagar os arquivos falhe no meio.
+        };
         let r = r.and_then(|_| {
             self.extensao(qual).situacao = Situacao::Ausente; // Solta as trancas.
             let (destino, mut disco) = (destino(&self.extensoes.base, qual), DiscoReal(self.extensoes.nomes));
             ["", ".novo", ".recusada"].iter().map(|fim| disco.remover_tudo(&format!("{destino}{fim}"))).fold(Ok(()), Result::and).map_err(|_| {
+                if existe(&destino) {
+                    self.extensao(qual).situacao = Situacao::Recusada { versao: "?".into() }; // Dá para pedir de novo.
+                }
                 format!("{} não carrega mais, mas parte dos arquivos ficou na pasta do app: outro programa pode estar usando.", qual.titulo())
             })
         });
@@ -733,8 +866,6 @@ impl Nucleo {
                 self.anotar("aviso", "extensoes", &format!("A extensão não foi removida por inteiro ({e})"));
                 self.extensao(qual).mensagem = e.clone();
                 self.recusa_do_windows = Some(e);
-                // Se nem começou a apagar, ela continua importada: volta para as contas ligadas.
-                self.por_nas_contas(qual);
             }
         }
         self.pedir(Efeito::Publicar);
