@@ -541,6 +541,10 @@ impl Contexto {
           self.nucleo().trocar_extensao(qual);
           de_novo = true;
         }
+        Efeito::ConcluirExtensao(qual) => {
+          self.nucleo().concluir_extensao(qual);
+          de_novo = true;
+        }
         Efeito::ApagarExtensao(qual) => {
           self.nucleo().apagar_extensao(qual);
           de_novo = true;

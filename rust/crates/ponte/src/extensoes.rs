@@ -338,6 +338,8 @@ struct Operacao {
     /// A geração da trava: travou no meio, não vale mais.
     geracao: u64,
     pronta: Option<Box<Pronta>>,
+    /// O que a tela vai ouvir quando as contas também estiverem prontas.
+    fim: Result<(), String>,
 }
 
 #[derive(Default)]
@@ -491,7 +493,7 @@ impl Nucleo {
             "import" | "folder" => {
                 let id = self.adiar();
                 let geracao = self.trava.geracao();
-                self.extensao(qual).operacao = Some(Operacao { id, geracao, pronta: None });
+                self.extensao(qual).operacao = Some(Operacao { id, geracao, pronta: None, fim: Ok(()) });
                 self.pedir(Efeito::PrepararExtensao { operacao: id, qual, escolher: acao == "folder" });
                 self.pedir(Efeito::Publicar);
                 return Ok(Value::Null);
@@ -656,9 +658,22 @@ impl Nucleo {
             Some(antes) => format!("Atualizado da v{antes} para a v{versao} ({origem})."),
             None => format!("v{versao} importada de {origem}."),
         };
-        self.terminar(qual, r.map(|_| Some(texto)));
-        // Volta para as contas ligadas: a nova ou, se a troca falhou, a que já estava.
+        let fim = self.anunciar(qual, r.map(|_| Some(texto)));
+        if let Some(o) = &mut self.extensao(qual).operacao {
+            o.fim = fim;
+        }
+        // Volta para as contas ligadas: a nova ou, se a troca falhou, a que já estava. A tela só ouve a resposta depois disso, e
+        // uma conta que não carregou deixa o motivo no painel, no lugar do "importada".
         self.por_nas_contas(qual);
+        self.pedir(Efeito::ConcluirExtensao(qual));
+    }
+
+    /// [`Efeito::ConcluirExtensao`]: as contas já receberam o que tinham de receber.
+    pub fn concluir_extensao(&mut self, qual: Qual) {
+        if let Some(o) = self.extensao(qual).operacao.take() {
+            self.responder(o.id, o.fim);
+        }
+        self.pedir(Efeito::Publicar);
     }
 
     fn por_nas_contas(&mut self, qual: Qual) {
@@ -669,10 +684,18 @@ impl Nucleo {
         }
     }
 
-    /// Fim de uma importação: solta o painel e responde à tela, se ela ainda esperar.
+    /// Fim de uma importação que não chegou à troca: solta o painel e responde à tela, se ela ainda esperar.
     fn terminar(&mut self, qual: Qual, r: Result<Option<String>, String>) {
-        let operacao = self.extensao(qual).operacao.take();
-        let resposta = match r {
+        let fim = self.anunciar(qual, r);
+        if let Some(o) = &mut self.extensao(qual).operacao {
+            o.fim = fim;
+        }
+        self.concluir_extensao(qual);
+    }
+
+    /// Conta ao registro e ao painel como a importação acabou.
+    fn anunciar(&mut self, qual: Qual, r: Result<Option<String>, String>) -> Result<(), String> {
+        match r {
             Ok(texto) => {
                 if let Some(t) = texto {
                     self.anotar("info", "extensoes", &format!("Extensão importada: {t}"));
@@ -686,11 +709,7 @@ impl Nucleo {
                 }
                 Err(e)
             }
-        };
-        if let Some(o) = operacao {
-            self.responder(o.id, resposta);
         }
-        self.pedir(Efeito::Publicar);
     }
 
     /// [`Efeito::ApagarExtensao`]: as contas já a soltaram. Os dados que ela guardou nas contas não são tocados.

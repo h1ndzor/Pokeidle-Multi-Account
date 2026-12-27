@@ -104,6 +104,7 @@ impl Mesa {
                         self.feito.push("trocar".into());
                         self.a.n.trocar_extensao(*q);
                     }
+                    Efeito::ConcluirExtensao(q) => self.a.n.concluir_extensao(*q),
                     Efeito::ApagarExtensao(q) => {
                         self.feito.push("apagar".into());
                         self.a.n.apagar_extensao(*q);
@@ -256,6 +257,7 @@ fn escolher_pasta_importa_e_desistir_nao_muda_nada() {
         assert_eq!(m.feito, ["acertar 0".into(), "acertar 3".into(), "trocar".into(), format!("acertar 0 {}", qual.chave()), format!("acertar 3 {}", qual.chave()), "recarregar 0".into(), "recarregar 3".into()]);
         assert_eq!(m.versoes(qual), [v("2.1"), None, None, v("2.1")]);
         m.conferir(qual);
+        assert_eq!((&e[qual.chave()]["loaded"], &e[qual.chave()]["busy"]), (&json!([true, false, false, true]), &json!(false)), "a resposta já conta o que as contas receberam");
         // A pasta do próprio app não serve de origem.
         m.escolha = Some(m.instalada(qual));
         assert!(m.pedir(&pedido, None).unwrap_err().contains("pasta externa"));
@@ -516,6 +518,9 @@ fn carga_que_falha_avisa_e_nao_segura_o_jogo() {
     m.reabrir();
     assert_eq!(m.feito[..2], ["acertar 0 sniper", "abrir 0"]);
     assert!(m.mensagem(Qual::Sniper).contains("não carregou"));
+    // Importar deu certo e carregar não: o painel não pode ficar só com a boa notícia.
+    m.importar(Qual::Sniper, &manifesto(Qual::Sniper, "2.0")).unwrap();
+    assert_eq!((m.a.n.estado()["sniper"]["version"].clone(), m.mensagem(Qual::Sniper)), (json!("2.0"), "Conta 1: o Rotom Sniper não carregou (código 0x80070002).".into()));
     (m.recusa, m.mudo) = (None, true);
     m.reabrir();
     assert!(m.feito.contains(&"abrir 0".to_string()) && m.mensagem(Qual::Sniper).contains("não consegui conferir"));

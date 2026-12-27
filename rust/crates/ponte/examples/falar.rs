@@ -131,6 +131,7 @@ fn main() {
                         n.extensoes_acertadas(conta, &quais, recarregar, Ok(r));
                     }
                     Efeito::TrocarExtensao(qual) => n.trocar_extensao(qual),
+                    Efeito::ConcluirExtensao(qual) => n.concluir_extensao(qual),
                     Efeito::ApagarExtensao(qual) => n.apagar_extensao(qual),
                     Efeito::Notificar(x) => n.notificacao_mostrada(x.espera, Ok(())),
                     Efeito::Esconder(esconder) => n.escondeu(esconder, Ok(())),

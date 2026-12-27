@@ -1312,8 +1312,8 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       let desligada = de_novo["enabled"][3] == false && rastro(&conta4.webview, "sniper")[0] == "";
       ligar("sniper", 3, true)?;
       let depois = ate_a_versao(conta4, "sniper", "1.1.0")?;
-      // Se os dados voltam depois de remover é só anotado: o app não promete.
-      exigir(r["installed"] == false && sumiu && desligada, format!("sumiu={sumiu} volta desligada={desligada}; rodou {antes} e depois {depois} vezes"))
+      // Com o programa ainda aberto, os dados desta extensão de mentira voltam. Depois de fechar, não foi medido.
+      exigir(r["installed"] == false && sumiu && desligada && depois > antes, format!("sumiu={sumiu} volta desligada={desligada}; rodou {antes} e depois {depois} vezes"))
     });
     passo("remover tira a extensão da conta e do disco, e importar de novo não a liga".into(), r);
     let r = importar(HUNT, "3.0.0").and_then(|_| ligar("hunt", 1, true)).and_then(|_| ate_a_versao(conta2, "hunt", "3.0.0")).and_then(|_| {

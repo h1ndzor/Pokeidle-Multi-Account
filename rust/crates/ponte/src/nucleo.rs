@@ -137,6 +137,8 @@ pub enum Efeito {
     AcertarExtensoes { conta: usize, pastas: Vec<(Qual, String)>, recarregar: bool },
     /// As contas soltaram a versão antiga: chamar [`Nucleo::trocar_extensao`].
     TrocarExtensao(Qual),
+    /// Depois da troca, com as contas já carregadas: chamar [`Nucleo::concluir_extensao`], que responde à tela.
+    ConcluirExtensao(Qual),
     /// As contas a soltaram: chamar [`Nucleo::apagar_extensao`].
     ApagarExtensao(Qual),
     /// Apagar os dados de login das Lives (perfil separado do das contas) e chamar lives_limpo: com sucesso, só depois de o
