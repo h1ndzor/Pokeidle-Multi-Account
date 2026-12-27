@@ -2,7 +2,7 @@
 const { BrowserWindow } = require('electron');
 const { webURL } = require('./browser-links');
 // O botão VOTE do jogo passou do TopIdle para o IdleHub (idlehub.io/votar/pokeidle-io?jogador=NICK).
-const { loginURL } = require('./site-policy');
+const { loginURL, openAddress } = require('./site-policy');
 const voteSites = [
   { hosts: ['idlehub.io', 'www.idlehub.io'], path: '/votar/' },
   { hosts: ['topidle.com', 'www.topidle.com'], path: '/jogo/' }
@@ -57,7 +57,7 @@ function createVotePopups({ parent, session, accountId, watchGoogleLogin, strict
     open(url) {
       if (!isVoteURL(url, strict()) || windows.size >= 8) return;
       const popup = new BrowserWindow(options()); register(popup, { url });
-      popup.loadURL(url).catch(() => { if (!popup.isDestroyed()) popup.setTitle(`Conta ${accountId + 1} — Falha ao carregar; tente recarregar`); });
+      popup.loadURL(openAddress(url)).catch(() => { if (!popup.isDestroyed()) popup.setTitle(`Conta ${accountId + 1} — Falha ao carregar; tente recarregar`); });
     },
     close() { for (const popup of windows) if (!popup.isDestroyed()) popup.destroy(); windows.clear(); }
   };

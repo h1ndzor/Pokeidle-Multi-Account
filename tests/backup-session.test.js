@@ -558,7 +558,8 @@ function loadMain(disk, extra = {}) {
     normalizeViewMode: layout.normalizeViewMode, normalizeConfig: require('../src/twitch-farm').normalizeConfig, normalizeLight: require('../src/light-mode').normalizeLight,
     normalizePinned: require('../src/light-mode').normalizePinned, sanitizeTasks: require('../src/objectives').sanitizeTasks, browserIds: require('../src/browser-links').browserIds,
     validHour: torre.validHour, TORRE_REMIND_HOUR: torre.REMIND_HOUR,
-    REMOTE_DEFAULT_TYPES: require('../src/remote-alerts').DEFAULT_TYPES, REMOTE_CHANNELS: require('../src/remote-alerts').CHANNELS, ...extra };
+    REMOTE_DEFAULT_TYPES: require('../src/remote-alerts').DEFAULT_TYPES, REMOTE_CHANNELS: require('../src/remote-alerts').CHANNELS,
+    savedAddress: require('../src/site-policy').savedAddress, ...extra }; // Endereço lido pela função única (game-address.js).
   vm.runInNewContext(main.slice(copyStart, copyEnd) + '\n' + main.slice(start, end + tail.length) + '\nglobalThis.loaded = config;', context); // \`let\` no topo do script não vira propriedade do contexto.
   return JSON.parse(JSON.stringify(context.loaded));
 }
@@ -610,14 +611,14 @@ test('ponta a ponta: o que o backup exporta e aplica passa pelo carregamento rea
   assert.deepEqual(memory, B, 'nada é aplicado na memória: só o arquivo muda');
   const loaded = loadMain(disk);
   assert.deepEqual([loaded.appearance.palette, loaded.appearance.density, loaded.rail.collapsed, loaded.url, loaded.alerts, Object.hasOwn(loaded, 'autoRecover'), loaded.economy, loaded.keepAwake],
-    ['brasa', 'compact', true, 'https://beta.pokeidle.io/', false, false, true, true], 'a recuperação automática ligada em A não existe mais em B');
+    ['brasa', 'compact', true, 'https://pokeidle.io/', false, false, true, true], 'a recuperação automática ligada em A não existe mais em B; o endereço do jogo sai limpo');
   assert.deepEqual([loaded.names, loaded.accountCount, loaded.enabled, loaded.zoom, loaded.zoomFull, loaded.accountAlerts, loaded.order],
     [A.names, 3, [true, false, true, false], A.zoom, A.zoomFull, A.accountAlerts, A.order], 'com 3 contas, a quarta fica desligada como o carregamento sempre fez');
   assert.deepEqual([loaded.remote.channel, loaded.remote.secret, loaded.remote.chat, loaded.kick.token, loaded.kick.enabled, loaded.votedAt, loaded.window],
     ['telegram', B.remote.secret, 'chat-da-maquina-B', B.kick.token, false, B.votedAt, null], 'segredos e dados de B continuam sendo de B');
   assert.ok(!JSON.stringify(loaded).includes(CIPHER) && !JSON.stringify(loaded).includes('a'.repeat(32)));
   // 2. Backup adulterado para apontar as contas para outro site: a prévia recusa o backup inteiro e B segue no jogo.
-  const evil = setup({ [FILE]: JSON.stringify(B), [TARGET]: text.replace('https://beta.pokeidle.io/', 'https://pokeidle.io.evil.com/') });
+  const evil = setup({ [FILE]: JSON.stringify(B), [TARGET]: text.replace('https://pokeidle.io/', 'https://pokeidle.io.evil.com/') });
   const refused = evil.session.previewFrom(TARGET);
   assert.deepEqual(refused, { ok: false, quantas: 0, descartadas: 0, erro: 'Backup recusado: a configuração "Endereço do jogo" está com um valor fora do limite permitido.' });
   assert.ok(!refused.erro.includes('evil.com'), 'a mensagem não repete o valor do arquivo');

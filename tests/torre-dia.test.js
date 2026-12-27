@@ -76,3 +76,77 @@ test('desconexão nunca marca a Torre de um dia novo como feita; o lembrete cont
   assert.equal(dia.dayState(0), 'desconhecida');
   assert.deepEqual(reminders.map(([ids]) => ids), [[0]], 'o lembrete sai: sem evidência atual, o app não sabe');
 });
+
+test('silêncio de 180 s na virada: campo antigo não marca o dia novo; lembrete sai', () => {
+  const { createGameState } = require('../src/game-watch');
+  const msg = value => JSON.stringify(value);
+  let now = Date.parse('2026-12-05T20:59:00Z'); // 17h59 de Brasília de 05/12: ainda vale o dia da Torre 04/12
+  const jogo = createGameState({ now: () => now });
+  const days = { 0: '2026-12-04' }, reminders = [];
+  const dia = torre.createTorreDia({ accounts: () => [{ id: 0 }], settings: () => ({ remind: true, remindHour: 16 }), now: () => now,
+    done: { get: id => days[id], set: (id, day) => { days[id] = day; } }, remind: (...a) => reminders.push(a) });
+  jogo.socketOpened();
+  jogo.onFrame(msg({ t: 'welcome', estado: { nick: 'Ash', torre: { andar: 3, alvo: 10 } } }));
+  dia.observe(0, jogo);
+  assert.equal(days[0], '2026-12-04', 'a leitura de 17h59 ainda é do dia da Torre de ontem');
+  now += 180000; // 18h02 de Brasília de 05/12: dia novo, sem socketClosed e sem nenhum frame novo
+  dia.tick();
+  assert.equal(days[0], '2026-12-04', 'silêncio não marca o dia novo como feito');
+  assert.equal(dia.dayState(0), 'desconhecida');
+  now = Date.parse('2026-12-06T19:01:00Z'); // 16h01 de 06/12: o dia da Torre atual ainda é 05/12
+  dia.tick();
+  assert.equal(days[0], '2026-12-04');
+  assert.equal(dia.dayState(0), 'desconhecida');
+  assert.deepEqual(reminders.map(([ids]) => ids), [[0]], 'o lembrete sai: sem leitura atual, o app não sabe');
+});
+
+test('reconexão com boas-vindas sem estado: Torre fica desconhecida; fora da Torre, o lembrete sai', () => {
+  const { createGameState } = require('../src/game-watch');
+  const msg = value => JSON.stringify(value);
+  let now = Date.parse('2026-12-05T20:59:00Z'); // 17h59 de Brasília
+  const jogo = createGameState({ now: () => now });
+  const days = { 0: '2026-12-04' }, reminders = [];
+  const dia = torre.createTorreDia({ accounts: () => [{ id: 0 }], settings: () => ({ remind: true, remindHour: 16 }), now: () => now,
+    done: { get: id => days[id], set: (id, day) => { days[id] = day; } }, remind: (...a) => reminders.push(a) });
+  jogo.socketOpened();
+  jogo.onFrame(msg({ t: 'welcome', estado: { nick: 'Ash', torre: { andar: 3, alvo: 10 } } }));
+  dia.observe(0, jogo);
+  jogo.socketClosed();
+  now += 80000; // 18h00 e 20 s: o dia da Torre virou (2026-12-05)
+  jogo.socketOpened(); // reconectou
+  jogo.onFrame(msg({ t: 'welcome', estado: null })); // boas-vindas sem estado válido: não confirma nada
+  dia.observe(0, jogo);
+  dia.tick();
+  assert.equal(days[0], '2026-12-04', 'boas-vindas inválidas não marcam o dia novo');
+  assert.equal(dia.dayState(0), 'desconhecida');
+  // Reconectou normalmente fora da Torre: continua desconhecida até a hora do lembrete.
+  jogo.onFrame(msg({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } }));
+  dia.observe(0, jogo);
+  assert.equal(dia.dayState(0), 'desconhecida');
+  now = Date.parse('2026-12-06T19:01:00Z'); // 16h01 de 06/12 (dia da Torre 05/12)
+  dia.tick();
+  assert.equal(days[0], '2026-12-04');
+  assert.equal(dia.dayState(0), 'desconhecida');
+  assert.deepEqual(reminders.map(([ids]) => ids), [[0]], 'o lembrete sai');
+});
+
+test('campo da Torre recebido em conexão que muda não marca o dia novo; sem confirmação, desconhecida', () => {
+  const { createGameState } = require('../src/game-watch');
+  const msg = value => JSON.stringify(value);
+  let now = Date.parse('2026-12-05T20:59:30Z'); // 17h59:30 de Brasília
+  const jogo = createGameState({ now: () => now });
+  const days = { 0: '2026-12-04' }, reminders = [];
+  const dia = torre.createTorreDia({ accounts: () => [{ id: 0 }], settings: () => ({ remind: true, remindHour: 16 }), now: () => now,
+    done: { get: id => days[id], set: (id, day) => { days[id] = day; } }, remind: (...a) => reminders.push(a) });
+  jogo.socketOpened();
+  jogo.onFrame(msg({ t: 'welcome', estado: { nick: 'Ash', torre: { andar: 2, alvo: 10 } } }));
+  dia.observe(0, jogo);
+  now += 40000; // 18h00:10, dia novo; a conexão é trocada (novo soquete) sem boas-vindas nem frame
+  jogo.socketOpened();
+  dia.tick();
+  assert.equal(days[0], '2026-12-04', 'a conexão mudou: a confirmação antiga não vale para o dia novo');
+  assert.equal(dia.dayState(0), 'desconhecida');
+  now = Date.parse('2026-12-06T19:01:00Z');
+  dia.tick();
+  assert.deepEqual(reminders.map(([ids]) => ids), [[0]], 'o lembrete sai: sem confirmação atual, o app não sabe');
+});

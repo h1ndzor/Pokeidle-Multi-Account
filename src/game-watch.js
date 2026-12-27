@@ -9,6 +9,7 @@
 // Tudo aqui é lógica pura, testável sem Electron.
 
 const FRESH = 60000; // leitura mais velha que isso não vale como atual
+const { torreDayKey } = require('./game-clock');
 const validSlug = s => typeof s === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$/.test(s);
 const RARE_DROPS = new Map([
   [70000, 'Boss Token'], [70011, 'Fragmento de Chave'], [70012, 'Fragmento de Shiny Stone'], [70013, 'Fragmento de Bicicleta'],
@@ -51,6 +52,8 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
   let readAt = null, connection = null;
   const hunt = () => typeof fields?.huntSlug === 'string' ? text(fields.huntSlug, 40) : '';
   let lastFrameAt = 0, socketOpen = false, socketClosedAt = 0;
+  // Evidência da Torre: quando o campo "torre" foi confirmado e em qual conexão. Idade e dia são conferidos em tower().
+  let torreAt = 0, torreConnection = null;
   let probe = null, probeAt = 0;
   let placeSince = 0, lastPlace = null;
   // Abates da sessão de caça (o contador do próprio jogo), a cada leitura: mostra se a conta parou ou ficou lenta.
@@ -105,6 +108,10 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
     if (!Array.isArray(partial)) estadoLidoEm = now();
     if (restart) { estoqueCamposEm.balls = 0; estoqueCamposEm.items = 0; estoqueCamposEm.automation = 0; }
     for (const campo of ['balls', 'items', 'automation']) if (rest[campo] != null) estoqueCamposEm[campo] = now();
+    // A Torre só foi confirmada quando o campo vem no quadro, nesta conexão. Delta sem "torre" não renova nem apaga o
+    // carimbo (a idade vale em tower()); sessão nova sem "torre" apaga. Conexão que troca zera nos eventos de socket.
+    if (restart) { torreAt = 0; torreConnection = null; }
+    if (Object.hasOwn(rest, 'torre')) { torreAt = now(); torreConnection = connection; }
     fields = restart ? rest : Object.assign(fields, rest);
     const current = place();
     if (current !== lastPlace) { lastPlace = current; placeSince = now(); }
@@ -145,9 +152,14 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
     const nick = String(fields?.nick ?? '').toLowerCase();
     switch (message.t) {
       case 'welcome':
-        welcomed = true;
-        sessaoEstoque = message.estado && typeof message.estado === 'object' && !Array.isArray(message.estado) ? Symbol() : null;
-        merge(message.estado, true);
+        {
+          // Boas-vindas sem estado válido não confirmam nada: o flag só vale com o estado inteiro do servidor.
+          const estado = message.estado && typeof message.estado === 'object' && !Array.isArray(message.estado) ? message.estado : null;
+          welcomed = Boolean(estado);
+          sessaoEstoque = estado ? Symbol() : null;
+          if (estado) merge(estado, true);
+          else { torreAt = 0; torreConnection = null; }
+        }
         break;
       case 'torre': break; // Resposta da janela da Torre que a pessoa abriu: conhecida, sem uso.
       case 'estado':
@@ -190,9 +202,9 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
 
   return {
     onFrame,
-    socketOpened() { connection = Symbol(); welcomed = false; socketOpen = true; },
-    socketClosed() { welcomed = false; socketOpen = false; socketClosedAt = now(); },
-    reset() { readAt = null; welcomed = false; team.clear(); hasTeam = false; fields = null; probe = null; socketOpen = false; socketClosedAt = 0; lastFrameAt = 0; lastPlace = null; placeSince = now(); paceSamples = []; },
+    socketOpened() { connection = Symbol(); welcomed = false; socketOpen = true; torreAt = 0; torreConnection = null; },
+    socketClosed() { welcomed = false; socketOpen = false; socketClosedAt = now(); torreAt = 0; torreConnection = null; },
+    reset() { readAt = null; welcomed = false; team.clear(); hasTeam = false; fields = null; probe = null; socketOpen = false; socketClosedAt = 0; lastFrameAt = 0; lastPlace = null; placeSince = now(); paceSamples = []; torreAt = 0; torreConnection = null; },
     setProbe(result) {
       if (!result || typeof result !== 'object') return;
       probe = result; probeAt = now();
@@ -316,10 +328,13 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
     },
     vote: () => Boolean(probe?.vote),
     stats: () => ({ ...stats }),
-    // Para a lista de diárias e o lembrete da Torre. Evidência atual: conexão viva com boas-vindas do servidor —
-    // igual às outras leituras. Campo recebido numa conexão que caiu não pode marcar a Torre de um dia novo como feita.
+    // Para a lista de diárias e o lembrete da Torre. Evidência atual e válida: conexão viva, boas-vindas válidas do
+    // servidor, campo "torre" confirmado nesta conexão, dentro da janela de leitura e no mesmo dia da Torre (renova às
+    // 18h de Brasília). Campo de conexão que caiu, de delta antigo ou de antes da renovação não marca dia novo como feito.
     tower: () => {
-      if (!socketOpen || !welcomed) return null;
+      if (!socketOpen || !welcomed || !torreAt || torreConnection !== connection) return null;
+      const age = now() - torreAt;
+      if (age < 0 || age > FRESH || torreDayKey(torreAt) !== torreDayKey(now())) return null;
       const t = fields?.torre;
       return t && Number.isSafeInteger(Number(t.andar)) ? { andar: Number(t.andar), alvo: Number(t.alvo) || 0 } : null;
     },

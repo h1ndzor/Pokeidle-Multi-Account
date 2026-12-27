@@ -10,7 +10,9 @@
 //   porque parece senha, token, cookie ou e-mail: o valor é descartado e contado.
 // - O endereço do jogo (`url`) só sai e só volta se for https, sem usuário e senha, na porta padrão e no servidor do jogo
 //   (pokeidle.io) ou em um subdomínio dele. O carregamento normal só confere o https: sem esta regra, um backup de outra
-//   pessoa poderia apontar as contas para um site falso. O que não passa é descartado e contado.
+//   pessoa poderia apontar as contas para um site falso. O que não passa é descartado e contado. A aceitação é a mesma
+//   de antes (não amplia: http, usuário, porta e ponto final seguem recusados); o destino é conferido pela função única
+//   de endereço (game-address.js) e o que sai ou volta do jogo fica na forma limpa https://pokeidle.io.
 // - parseBackup lê o texto do arquivo: até 256 KB, JSON com `app` e `formato` certos, só dados simples (sem funções),
 //   sem as chaves perigosas __proto__, constructor e prototype em qualquer nível e com até 6 níveis. O envelope só pode
 //   ter as chaves históricas app, formato, versao, criadoEm e preferencias: qualquer outra recusa o arquivo. Dentro de
@@ -26,6 +28,7 @@
 // - As três funções nunca lançam: entrada estranha vira resultado vazio ou erro.
 const { sanitize } = require('./app-log');
 const { RETIRED, semAutomacao } = require('./automacao-retirada');
+const { openAddress, isGameHome } = require('./game-address');
 
 const APP = 'pokeidle-multi';
 const FORMAT = 1;
@@ -54,23 +57,21 @@ const ALLOWED = [
 // Chaves que as versões 1.0 a 1.4 exportavam e que hoje são só reconhecidas para descartar.
 const LEGACY = RETIRED;
 
-// Servidor do jogo: ele próprio ou um subdomínio (beta.pokeidle.io, por exemplo).
-const GAME_HOST = 'pokeidle.io';
-const isGameHost = host => host === GAME_HOST || host.endsWith('.' + GAME_HOST);
-
 // Texto que não é da pessoa e só precisa de formato válido: o identificador de um objetivo é sorteado pelo app (UUID),
 // e o sanitize o esconderia por parecer código. Sem ele, o app descarta o objetivo ao carregar.
 const IDENTIFIERS = new Set(['objectives.tasks.id']);
 const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(id);
 
-// Endereço do jogo que pode sair e voltar: https, sem usuário e senha, na porta padrão (a 443 some em url.port) e no
-// servidor do jogo. `new URL` é o mesmo leitor de endereços do carregamento (src/main.js) e do Chromium: o que ele não lê
-// como pokeidle.io aqui também não conta. Nunca lança: o que não é texto nem endereço fica fora.
+// Endereço do jogo que pode sair e voltar: destino é o jogo pela função única (game-address.js) e a forma continua a
+// mesma de antes — https, sem usuário e senha, na porta padrão (a 443 some em url.port) e no servidor do jogo. `new URL`
+// é o mesmo leitor de endereços do carregamento e do Chromium: o que ele não lê como pokeidle.io aqui também não conta.
+// Nunca lança: o que não é texto nem endereço fica fora. Variante não canônica nenhuma é aceita a mais por causa disso.
 function gameURL(value) {
-  if (typeof value !== 'string') return false;
+  if (typeof value !== 'string' || !isGameHome(openAddress(value))) return false;
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && !url.username && !url.password && url.port === '' && isGameHost(url.hostname);
+    // Ponto final não passa (o leitor de endereços o mantém em hostname); o resto da aceitação é o de sempre.
+    return url.protocol === 'https:' && !url.username && !url.password && url.port === '' && url.hostname === url.hostname.replace(/\.+$/, '');
   } catch { return false; }
 }
 
@@ -127,7 +128,9 @@ function validatePreferences(preferencias) {
     if (torreDia && !Object.hasOwn(preferencias, 'torreDia')) preferencias = { ...preferencias, torreDia };
     for (const key of Object.keys(preferencias)) {
       if (LEGACY.includes(key)) continue; // Automação retirada: não volta, então o conteúdo não importa.
-      const value = semAutomacao({ [key]: preferencias[key] })[key];
+      // O endereço do jogo é conferido como veio no arquivo: o backup não passa a aceitar formas que antes recusava
+      // (http, porta, ponto final, usuário). A forma limpa sai da função única na exportação e ao abrir.
+      const value = key === 'url' ? preferencias[key] : semAutomacao({ [key]: preferencias[key] })[key];
       switch (key) {
         case 'appearance':
           if (!object(value)) return bad(key, BAD_FORMAT);
@@ -345,6 +348,8 @@ function pick(source, state, countUnknown = false) {
     const keys = Object.keys(source);
     for (const key of ALLOWED) {
       if (!keys.includes(key)) continue;
+      // Mesma aceitação de antes para o endereço do jogo; o que passar vira a forma limpa pelo semAutomacao abaixo.
+      if (key === 'url' && !gameURL(source[key])) { drop(state); continue; }
       if (key === 'shortcuts') {
         // Importar combinações não concede permissão para registrar teclas do sistema.
         const { shortcuts } = semAutomacao({ shortcuts: source[key] });

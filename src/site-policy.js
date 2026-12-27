@@ -1,5 +1,5 @@
 // A lista é de páginas principais, não de CDNs nem de recursos embutidos.
-const { gameURL } = require('./backup');
+const { openAddress, GAME_HOME, isGameHome } = require('./game-address');
 const { webURL, isTwitchURL } = require('./browser-links');
 const providers = new Set(['accounts.google.com', 'discord.com', 'kick.com',
   'www.twitch.tv', 'twitch.tv', 'passport.twitch.tv', 'id.twitch.tv']);
@@ -10,29 +10,30 @@ function loginURL(value) {
     return url.protocol === 'https:' && !url.port && providers.has(url.hostname);
   } catch { return false; }
 }
-const accountURL = url => gameURL(url) || loginURL(url);
-// O jogo troca de hunt sozinho quando o endereço traz ?hunt=: um endereço salvo assim repetiria a ordem a cada abertura ou recarga.
-// A ordem se disfarça: nome do parâmetro em maiúsculas (?HUNT=), codificado (?%68unt=), repetido, ou escondida dentro
-// de um valor (?para=%2F%3FHunt%3D…) ou do fragmento (#/?hunt=), que o jogo lê do mesmo jeito. Toda forma é ordem.
-const decodes = value => { try { return decodeURIComponent(value ?? ''); } catch { return String(value ?? ''); } };
-const orderText = value => /(?:^|[?&#;])hunt(?:=|&|$|#)/i.test(decodes(value));
-const huntOrder = url => [...url.searchParams.keys()].some(name => /hunt/i.test(decodes(name))) || orderText(url.search) || orderText(url.hash);
-const carriesHunt = value => { try { const url = new URL(value); return gameURL(url.href) && huntOrder(url); } catch { return false; } };
+// Página de conta permitida no modo estrito: o endereço limpo do jogo (por qualquer forma) ou um provedor de login.
+const accountURL = url => isGameHome(openAddress(url)) || loginURL(url);
+
+// TODOS os caminhos que abrem endereço passam por openAddress (game-address.js): carregar a conta, abrir link,
+// nova janela, menu, navegador externo, recarga, endereço salvo e backup. Aqui ficam os invólucros do jogo.
+// Endereço com que a conta é carregada: jogo (por qualquer forma) vira o endereço limpo; fora do jogo, só https no modo estrito.
 function gameStart(config) {
-  if (config.estritoSites && !gameURL(config.url)) return 'https://pokeidle.io';
-  let url; try { url = new URL(config.url); } catch { return config.url; }
-  if (!gameURL(url.href) || !huntOrder(url)) return config.url;
-  for (const name of [...url.searchParams.keys()]) if (/hunt/i.test(decodes(name))) url.searchParams.delete(name);
-  // Na dúvida (a ordem sobreviveu escondida num valor), abre só o endereço limpo do jogo.
-  url.hash = '';
-  return huntOrder(url) ? url.origin + url.pathname : url.href;
+  const target = openAddress(config.url);
+  if (!target || (config.estritoSites && !isGameHome(target))) return GAME_HOME;
+  return target;
 }
-// Endereço que o app repassa (popup, link, nova janela): se é do jogo, vai limpo — só servidor e caminho. Nenhuma
-// consulta nem fragmento sobrevive, então nenhuma ordem sai do app por dentro. Login, voto e sites de fora ficam como estão.
-function openAddress(value) {
-  let url; try { url = new URL(value); } catch { return value; }
-  if (!gameURL(url.href)) return value;
-  return url.origin + url.pathname;
+// Endereço lido do preferences.json: passa pela mesma função; para fora do jogo só https; dúvida fica de fora.
+function savedAddress(value) {
+  const target = openAddress(value);
+  if (!target) return null;
+  try { return new URL(target).protocol === 'https:' ? target : null; } catch { return null; }
+}
+// Endereço digitado em Ajustes ("Abrir nas contas ativas"): mesma regra; segue só https.
+function configAddress(value, strict) {
+  const target = openAddress(value);
+  if (!target) throw new Error('Informe um endereço HTTPS válido.');
+  if (new URL(target).protocol !== 'https:') throw new Error('Informe um endereço HTTPS válido.');
+  if (strict && !isGameHome(target)) throw Error('O modo estrito exige o site do jogo.');
+  return target;
 }
 
 function guardAccount(wc, { locked, strict, external, vote, openVote, openLink, voteResponse }) {
@@ -46,7 +47,8 @@ function guardAccount(wc, { locked, strict, external, vote, openVote, openLink, 
       openVote(url);
     } else if ((strict() && !accountURL(url)) || (!redirect && external() && isTwitchURL(url))) {
       event.preventDefault();
-      openLink(openAddress(url));
+      const address = openAddress(url);
+      if (address) openLink(address); // na dúvida (null), não abre
     }
   }
   wc.on('will-navigate', (e, url) => check(e, url, false));
@@ -54,9 +56,10 @@ function guardAccount(wc, { locked, strict, external, vote, openVote, openLink, 
   wc.setWindowOpenHandler(({ url }) => {
     if (!locked()) {
       if (vote(url)) return voteResponse();
-      openLink(openAddress(url));
+      const address = openAddress(url);
+      if (address) openLink(address); // do jogo sai o endereço limpo; na dúvida, não abre
     }
     return { action: 'deny' };
   });
 }
-module.exports = { loginURL, accountURL, carriesHunt, gameStart, guardAccount, openAddress };
+module.exports = { loginURL, accountURL, gameStart, savedAddress, configAddress, guardAccount, openAddress, GAME_HOME };

@@ -13,8 +13,7 @@ const os = require('node:os');
 const { pathToFileURL } = require('node:url');
 const { browserIds, detectBrowsers, webURL, openBrowserLink } = require('./browser-links');
 const { installAccountPermissions, blockAccountDownloads } = require('./permissions');
-const { gameURL } = require('./backup');
-const { accountURL, carriesHunt, gameStart, guardAccount, openAddress } = require('./site-policy');
+const { accountURL, configAddress, gameStart, guardAccount, openAddress, savedAddress } = require('./site-policy');
 const { isVoteURL, createVotePopups } = require('./vote-popups');
 const { recoveryOf } = require('./recovery-card');
 const { createHealth } = require('./account-health');
@@ -254,7 +253,8 @@ if (prefsLoad.outcome !== 'first-run') try {
   if (Array.isArray(saved.zoomFull) && saved.zoomFull.length === 4) {
     loaded.zoomFull = saved.zoomFull.map(z => Number.isFinite(z) ? Math.min(2, Math.max(0.5, z)) : 1);
   }
-  try { if (new URL(saved.url).protocol === 'https:') loaded.url = saved.url; } catch { /* Endereço inválido: fica o padrão. */ }
+  // Endereço salvo passa pela função única: jogo vira https://pokeidle.io limpo; fora do jogo só https; dúvida fica o padrão.
+  { const address = savedAddress(saved.url); if (address) loaded.url = address; }
   if (Array.isArray(saved.zoom) && saved.zoom.length === 4) {
     loaded.zoom = saved.zoom.map(z => Number.isFinite(z) ? Math.min(2, Math.max(0.5, z)) : 1);
   }
@@ -669,9 +669,11 @@ function refreshAccount(id, ignoreCache = false) {
   account.linkStatus = '';
   account.status = ignoreCache ? 'Buscando versão nova…' : 'Recarregando…';
   publish();
-  const current = wc.getURL();
-  // Endereço com ?hunt= manda o jogo trocar de hunt: recarregar por ele repetiria a ordem.
-  if (!current || carriesHunt(current) || (config.estritoSites && !accountURL(current))) loadAccount(account);
+  const current = wc.getURL(), clean = openAddress(current);
+  // Recarregar só repete o endereço que já está limpo (o jogo em https://pokeidle.io, sem consulta nem fragmento,
+  // ou uma página de fora permitida). Jogo por http/www/porta/ponto/maiúsculas/usuário/codificação, qualquer consulta
+  // ou fragmento, ou dúvida: recarrega pelo endereço limpo (gameStart). No modo estrito, fora da lista também.
+  if (!clean || clean !== current || (config.estritoSites && !accountURL(clean))) loadAccount(account);
   else if (ignoreCache) wc.reloadIgnoringCache();
   else wc.reload();
 }
@@ -767,7 +769,7 @@ twitchFarm.configure(config.twitch);
 const twitchRunner = createTwitchRunner({ farm: twitchFarm, hasAuthCookie, openWindow(url, onClosed) {
   const popup = twitchWindow('watch'), wc = popup.webContents;
   popup.once('closed', onClosed);
-  void popup.loadURL(url).catch(() => { if (!popup.isDestroyed()) popup.destroy(); });
+  void popup.loadURL(openAddress(url)).catch(() => { if (!popup.isDestroyed()) popup.destroy(); });
   // Reconfere o destino no próprio documento: ele pode navegar depois da consulta do processo principal.
   const pathLiteral = JSON.stringify(new URL(url).pathname);
   return { url: () => wc.mainFrame.url, read: script => wc.executeJavaScriptInIsolatedWorld(1, [{
@@ -804,7 +806,7 @@ async function twitchCommand(command, value) {
         if (!clearingTwitch && !twitchClosing) void twitchRunner.refreshAuth();
       });
       popup.show();
-      void popup.loadURL('https://www.twitch.tv/login').catch(() => { if (!popup.isDestroyed()) popup.destroy(); });
+      void popup.loadURL(openAddress('https://www.twitch.tv/login')).catch(() => { if (!popup.isDestroyed()) popup.destroy(); });
     } else if (command === 'twitch-logout') {
       clearingTwitch = true;
       try {
@@ -1206,9 +1208,16 @@ async function openAccountLink(id, url) {
   const account = accounts[id];
   if (!account?.view || closing) return;
   try {
-    webURL(url);
-    // Nenhum endereço aberto pelo app leva ordem ao jogo (?hunt= e parecidos): do jogo, só o endereço limpo sai.
-    url = openAddress(url);
+    // Nenhum endereço aberto pelo app leva ordem ao jogo: a função única (game-address.js) decide o que abre.
+    // Do jogo, por qualquer forma (http, www, porta, ponto final, maiúsculas, usuário, codificação), só sai o endereço
+    // limpo https://pokeidle.io; na dúvida, não abre nada.
+    const address = openAddress(url);
+    if (!address) {
+      webURL(url); // mantém a mensagem de sempre para o que não é link web; link web fora do reconhecido é dúvida
+      throw new Error('Endereço não reconhecido; nada foi aberto.');
+    }
+    webURL(address);
+    url = address;
     if (id > 0 && isVoteURL(url, config.estritoSites)) { account.votePopups.open(url); return; }
     if (config.estritoSites && !accountURL(url) && config.browsers[id] === 'internal') {
       account.linkStatus = 'Link bloqueado pelo modo estrito de sites.';
@@ -1216,8 +1225,8 @@ async function openAccountLink(id, url) {
       publish();
       return;
     }
-    if (config.browsers[id] === 'internal') await account.view.webContents.loadURL(url);
-    else await openBrowserLink(url, config.browsers[id], { browsers, openExternal: shell.openExternal });
+    if (config.browsers[id] === 'internal') await account.view.webContents.loadURL(openAddress(url));
+    else await openBrowserLink(openAddress(url), config.browsers[id], { browsers, openExternal: shell.openExternal });
     account.linkStatus = config.browsers[id] === 'internal' ? '' : 'Link enviado ao navegador';
   } catch (error) { account.linkStatus = error.message; }
   publish();
@@ -1975,7 +1984,7 @@ else {
         const url = platform === 'kick' ? `https://kick.com/${name}` : `https://www.twitch.tv/${name}`;
         // "No aplicativo" trocaria o jogo da conta pela live: nesse caso abre no navegador padrão.
         const choice = config.browsers[id] === 'internal' ? 'default' : config.browsers[id];
-        await openBrowserLink(url, choice, { browsers, openExternal: shell.openExternal });
+        await openBrowserLink(openAddress(url), choice, { browsers, openExternal: shell.openExternal });
       }
       else if (command === 'profile-apply' || command === 'profile-undo') {
         if (!allowed('ui', command, value)) throw Error('Perfil inválido');
@@ -2121,7 +2130,7 @@ else {
         if (command === 'kick-install' && !kickBridge.status().listening) throw new Error('Ligue o vigia da Kick primeiro.');
         const url = command === 'kick-install' ? kickBridge.scriptUrl() : VIOLENTMONKEY_URL;
         const firefox = browsers.find(b => b.id === 'firefox' && b.executable);
-        await openBrowserLink(url, firefox ? 'firefox' : 'default', { openExternal: target => shell.openExternal(target), browsers });
+        await openBrowserLink(openAddress(url), firefox ? 'firefox' : 'default', { openExternal: target => shell.openExternal(target), browsers });
       }
       else if (command === 'kick-copy') {
         if (!kickBridge.status().listening) throw new Error('Ligue o vigia da Kick primeiro.');
@@ -2189,10 +2198,9 @@ else {
         }
       }
       else if (command === 'url') {
-        const url = new URL(value);
-        if (url.protocol !== 'https:' || url.username || url.password) throw new Error('Informe um endereço HTTPS válido.');
-        if (config.estritoSites && !gameURL(url.href)) throw Error('O modo estrito exige o site do jogo.');
-        config.url = url.href; save(); accounts.forEach(loadAccount);
+        // Endereço digitado passa pela função única: jogo (por qualquer forma) vira https://pokeidle.io limpo; fora do
+        // jogo continua exigindo https; dúvida é recusada.
+        config.url = configAddress(value, config.estritoSites); save(); accounts.forEach(loadAccount);
       } else {
         const id = value?.id;
         if (!Number.isInteger(id) || id < 0 || id > 3) throw new Error('Conta inválida');

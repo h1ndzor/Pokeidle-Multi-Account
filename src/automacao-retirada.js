@@ -7,6 +7,7 @@
 // recarga por memória, as extensões e a conferência da Torre pelo lembrete. Por isso paraGravar escreve essas quatro como
 // desligadas: abrir por engano uma versão antiga não as religa. Funções puras: nunca alteram o objeto recebido.
 'use strict';
+const { openAddress } = require('./game-address');
 
 // Chaves inteiras do preferences.json que deixaram de existir.
 const RETIRED = Object.freeze(['autoHunt', 'huntAttempts', 'huntV2', 'hunt', 'sniper', 'torreEscolha', 'torreSwap', 'passeAuto',
@@ -22,19 +23,10 @@ const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const plain = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const without = (value, key) => { const { [key]: _gone, ...rest } = value; return rest; };
 
-// ?hunt= no endereço salvo manda o jogo trocar de hunt a cada abertura ou recarga. A ordem se disfarça: nome do
-// parâmetro em maiúsculas (?HUNT=), codificado (?%68unt=), repetido, ou escondida num valor ou no fragmento
-// (#/?hunt=). Nada disso sai do app: na dúvida, o endereço vai limpo (só servidor e caminho).
-const decodes = value => { try { return decodeURIComponent(value ?? ''); } catch { return String(value ?? ''); } };
-const orderText = value => /(?:^|[?&#;])hunt(?:=|&|$|#)/i.test(decodes(value));
-const huntOrder = url => [...url.searchParams.keys()].some(name => /hunt/i.test(decodes(name))) || orderText(url.search) || orderText(url.hash);
-function semHunt(value) {
-  let url; try { url = new URL(value); } catch { return value; }
-  if (!huntOrder(url)) return value;
-  for (const name of [...url.searchParams.keys()]) if (/hunt/i.test(decodes(name))) url.searchParams.delete(name);
-  url.hash = '';
-  return huntOrder(url) ? url.origin + url.pathname : url.href;
-}
+// Endereço salvo passa pela função única (game-address.js): se o destino é o jogo — por qualquer forma, com consulta,
+// fragmento ou ordem disfarçada — vira https://pokeidle.io limpo; o que é de fora ou dúvida fica como está e o
+// carregamento (site-policy.js) decide. Nada disso sai do app como ordem.
+const limpaEndereco = value => openAddress(value) ?? value;
 
 function semAutomacao(saved) {
   if (!plain(saved)) return saved;
@@ -48,7 +40,7 @@ function semAutomacao(saved) {
   if (plain(out.notify)) out.notify = without(out.notify, 'sniper');
   if (plain(out.remote) && plain(out.remote.types)) out.remote = { ...out.remote, types: without(out.remote.types, 'sniper') };
   if (plain(out.shortcuts)) out.shortcuts = without(out.shortcuts, 'ultra');
-  if (typeof out.url === 'string') out.url = semHunt(out.url);
+  if (typeof out.url === 'string') out.url = limpaEndereco(out.url);
   // O perfil "Máximo" só se diferenciava do "Equilibrado" por desligar a recarga por memória, que não existe mais.
   if (out.performanceProfile === 'Máximo') out.performanceProfile = 'Equilibrado';
   return out;

@@ -192,3 +192,33 @@ test('tower() só vale com conexão viva: campo de conexão caída não é evid�
   g.onFrame(frame({ t: 'estado', estado: { torre: { andar: 5, alvo: 10 } } }));
   assert.deepEqual(g.tower(), { andar: 5, alvo: 10 }, 'conexão viva volta a valer');
 });
+
+test('welcome sem estado válido não confirma nada; torre só vale no dia corrente e dentro da janela de leitura', () => {
+  let now = Date.parse('2026-12-05T20:58:00Z'); // 17h58 de Brasília: dia da Torre 2026-12-04
+  const g = createGameState({ now: () => now });
+  g.socketOpened();
+  g.onFrame(frame({ t: 'welcome', estado: { nick: 'Ash', torre: { andar: 3, alvo: 10 } } }));
+  assert.deepEqual(g.tower(), { andar: 3, alvo: 10 });
+  // Sem frame novo, a evidência envelhece e deixa de valer como leitura atual.
+  now += 60001;
+  assert.equal(g.tower(), null, 'leitura velha não vale como atual');
+  // Nova confirmação do campo na mesma conexão vale de novo.
+  g.onFrame(frame({ t: 'estado', estado: { torre: { andar: 3, alvo: 10 } } }));
+  assert.deepEqual(g.tower(), { andar: 3, alvo: 10 });
+  // Virada das 18h: a leitura de antes não marca o dia novo como feito.
+  now += 60000; // 18h00:01 de Brasília de 05/12: dia da Torre 2026-12-05
+  assert.equal(g.tower(), null, 'observação de ontem não vale hoje');
+  g.onFrame(frame({ t: 'estado', estado: { torre: { andar: 4, alvo: 10 } } }));
+  assert.deepEqual(g.tower(), { andar: 4, alvo: 10 }, 'confirmação nova no dia novo vale');
+  // Conexão nova sem confirmação: desconhecida, mesmo com o campo antigo guardado.
+  g.socketOpened();
+  assert.equal(g.tower(), null, 'conexão mudou: sem confirmação nesta conexão');
+  g.onFrame(frame({ t: 'estado', estado: { torre: { andar: 4, alvo: 10 } } }));
+  assert.equal(g.tower(), null, 'delta sem boas-vindas válidas não confirma');
+  g.onFrame(frame({ t: 'welcome', estado: null }));
+  assert.equal(g.tower(), null, 'boas-vindas sem estado válido não confirmam');
+  g.onFrame(frame({ t: 'estado', estado: { torre: { andar: 4, alvo: 10 } } }));
+  assert.equal(g.tower(), null, 'welcomed continua falso até boas-vindas válidas');
+  g.onFrame(frame({ t: 'welcome', estado: { nick: 'Ash', torre: { andar: 5, alvo: 10 } } }));
+  assert.deepEqual(g.tower(), { andar: 5, alvo: 10 }, 'boas-vindas válidas com estado e torre confirmam');
+});

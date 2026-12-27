@@ -170,7 +170,8 @@ test('gameURL só aceita https, sem credenciais, na porta padrão e no servidor 
 
 test('o endereço do jogo sai e volta só quando é do servidor do jogo: fora disso a chave é descartada e contada', () => {
   const refused = ['https://pokeidle.io.evil.com', 'https://evil-pokeidle.io', 'https://evil.com\\.pokeidle.io', 'http://pokeidle.io', 'https://user:senha@pokeidle.io/',
-    'https://user@sub.pokeidle.io/', 'https://sub.pokeidle.io@evil.com/', 'https://pokeidle.io:8443/', 7, null];
+    'https://user@sub.pokeidle.io/', 'https://sub.pokeidle.io@evil.com/', 'https://pokeidle.io:8443/', 'https://pokeidle.io./',
+    'https://pokeidle.io/?hunt=x', 'https://pokeidle.io/?buy=9', 7, null];
   for (const url of refused) {
     const out = exportOf({ url, alerts: false }, options), back = parseBackup(file({ url, alerts: false }));
     assert.deepEqual([out.preferencias, out.descartadas], [{ alerts: false }, 1], 'export ' + url);
@@ -178,8 +179,15 @@ test('o endereço do jogo sai e volta só quando é do servidor do jogo: fora di
     // Importar um backup desses não mexe no endereço que a pessoa já usa.
     assert.deepEqual(mergeInto({ url: 'https://pokeidle.io' }, back.preferencias), { url: 'https://pokeidle.io', alerts: false });
   }
-  for (const url of ['https://pokeidle.io', 'https://beta.pokeidle.io/', 'https://pokeidle.io:443/']) {
-    assert.deepEqual([exportOf({ url }, options).preferencias, exportOf({ url }, options).descartadas, parseBackup(file({ url })).preferencias], [{ url }, 0, { url }]);
+  // A aceitação continua a mesma de antes (não amplia: http, usuário, porta e ponto final seguem recusados), mas o que
+  // sai e volta do jogo fica na forma limpa https://pokeidle.io/, decidida pela função única (game-address.js).
+  const kept = [['https://pokeidle.io', 'https://pokeidle.io'], ['https://pokeidle.io/', 'https://pokeidle.io/'],
+    ['https://pokeidle.io:443/', 'https://pokeidle.io/'], ['https://POKEIDLE.IO/', 'https://pokeidle.io/'],
+    ['https://beta.pokeidle.io/', 'https://pokeidle.io/'], ['https://pokeidle.io/pt-br', 'https://pokeidle.io/'],
+    ['https://pokeidle.io/%3Fhunt%3Dx', 'https://pokeidle.io/']];
+  for (const [url, clean] of kept) {
+    assert.deepEqual([exportOf({ url }, options).preferencias, exportOf({ url }, options).descartadas, parseBackup(file({ url })).preferencias],
+      [{ url: clean }, 0, { url: clean }], url);
   }
 });
 
