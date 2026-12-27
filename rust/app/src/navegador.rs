@@ -155,6 +155,7 @@ pub fn proteger(wv: &Webview, politica: Arc<Mutex<Politica>>, em_curso: Arc<EmCu
           let Some(args) = args else { return Ok(()) };
           args.SetCancel(true)?; // Bloqueado até prova em contrário.
           let uri = texto(|t| args.Uri(t))?;
+          crate::autoteste::diario(format!("Q {uri}"));
           if navegacao::permite_quadro(&p(), &uri) {
             args.SetCancel(false)?;
           } else {
@@ -550,6 +551,10 @@ pub fn responder_a_live(wv: &Webview, pagina: Paginas) -> Result<(), String> {
           let uri = texto(|t| args.Request()?.Uri(t))?;
           let mut mudo = Default::default();
           core.cast::<ICoreWebView2_8>()?.IsMuted(&mut mudo)?;
+          let (mut contexto, mut origem) = (COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default(), COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS::default());
+          let _ = args.ResourceContext(&mut contexto);
+          let _ = args.cast::<ICoreWebView2WebResourceRequestedEventArgs2>().and_then(|a| a.RequestedSourceKind(&mut origem));
+          crate::autoteste::diario(format!("P{}/{} {uri}", contexto.0, origem.0));
           if let Some((codigo, cabecalhos, corpo)) = pagina(&uri, mudo.as_bool()) {
             let corpo = SHCreateMemStream(Some(corpo.as_bytes()));
             args.SetResponse(&ambiente.CreateWebResourceResponse(corpo.as_ref(), codigo, w!("Sintetica"), &HSTRING::from(cabecalhos))?)?;

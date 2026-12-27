@@ -17,7 +17,7 @@ function Anotar($nivel, $titulo, $texto) {
 # O GitHub guarda só 10 anotações de erro por passo: a primeira lista tudo pelo nome, e as outras trazem os detalhes.
 function Anotar-Erros {
   $porNome = @($script:erros | Group-Object nome)
-  $cabe = [Math]::Min(1100, [int](24000 / $porNome.Count / 2))
+  $cabe = [Math]::Min(3500, [int](24000 / $porNome.Count / 2))
   $grupos = @($porNome | ForEach-Object {
       $contas = @($_.Group.conta | Where-Object { $_ } | Select-Object -Unique)
       $onde = if ($contas) { " (contas $($contas -join ', '))" } else { '' }

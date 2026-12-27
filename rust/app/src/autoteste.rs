@@ -256,6 +256,11 @@ impl Vigia {
   }
 }
 
+static DIARIO: Mutex<Vec<String>> = Mutex::new(Vec::new());
+pub fn diario(linha: String) {
+  DIARIO.lock().unwrap_or_else(|e| e.into_inner()).push(linha);
+}
+
 const CANAL: &str = "https://www.twitch.tv/canalsintetico";
 /// Tudo que uma página pode tentar já na primeira linha, antes de qualquer outra coisa. `NOME-carga.fora.invalid` diz quem
 /// tentou e em qual abertura da página: o navegador se adianta e se conecta, na segunda, aos servidores que viu na primeira, e
@@ -291,7 +296,9 @@ tentar(() => navigator.geolocation.getCurrentPosition(() => { r.permissao = 'DEU
 tentar(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['x'])); a.download = 'x.txt'; a.click(); });
 document.querySelector = () => ({ paused: false, readyState: 4, muted: false, volume: 1 });
 setTimeout(() => { location.href = 'https://pagina.barrada.invalid/x?t=SEGREDO'; }, 1000);
-setTimeout(() => { r.fim = true; }, 4000);
+setTimeout(() => { new Image().src = fora('timagem'); fetch(fora('tbusca'), { mode: 'no-cors' }).then(x => { r.tbusca = x.type; }, e => { r.tbusca = String(e); }); por('script', { src: fora('troteiro') }); por('iframe', { src: fora('tquadro') });
+  por('iframe', { src: 'https://quadro.ttvnw.net/tdentro?' + carga }); tentar(() => { const w = new SharedWorker('/compartilhado.js?t' + carga); w.onerror = () => { r.tw = 'erro'; }; }); }, 2000);
+setTimeout(() => { r.fim = true; }, 5000);
 </script></body></html>"#;
 const DE_FORA: [&str; 12] = ["imagem", "busca", "farol", "roteiro", "quadro", "dados", "dedicado", "compartilhado", "servico", "popup", "no-quadro", "neto"];
 /// O que só a barreira de rede segura, e o par de cada um que está na lista (sem ele, "não apareceu" não prova nada).
@@ -879,6 +886,11 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       // Sem isto, quem não rodou pareceria bem guardado.
       let faltou: Vec<String> = ["https://quadro.ttvnw.net/dentro", "https://player.twitch.tv/neto", "https://www.twitch.tv/compartilhado.js"].iter().map(|u| format!("{u}?{carga}")).filter(|u| !pedidos.iter().any(|p| p.0 == *u)).collect();
       let vistos = auto.vigia.procurados(&CONTROLES);
+      let linhas: Vec<String> = DIARIO.lock().map(|d| d.iter().filter(|l| l.contains(carga)).map(|l| l.replace("https://", "").replace(".fora.invalid/x", "").replace("?t=SEGREDO", "").replace(carga, "")).collect()).unwrap_or_default();
+      let brutos: Vec<String> = auto.vigia.vistos.lock().map(|v| v.iter().filter(|v| v.contains(carga)).map(|v| v.chars().filter(|c| c.is_ascii_graphic()).take(12).collect::<String>()).collect()).unwrap_or_default();
+      let ts = auto.vigia.procurados(&["timagem", "tbusca", "troteiro", "tquadro"]);
+      return Err(format!("D={} | V={} | T={ts:?} | N={} | fug={fugiram} | {pagina}", linhas.join(","), brutos.join(","), auto.vigia.procurados(&["quadro.ttvnw.net"]).len()));
+      #[allow(unreachable_code)]
       exigir(achou && faltou.is_empty() && fugiram.is_empty() && pagina["endereco"] == CANAL, format!("controles={vistos:?} não rodaram={faltou:?} fugiram={fugiram} {pagina}"))
     });
     passo("nada da live sai para fora da lista: página, quadros de outra origem, netos e trabalhadores".into(), r);
