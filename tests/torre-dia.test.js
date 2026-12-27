@@ -49,3 +49,30 @@ test('lembrete desligado, conta sem leitura e opções antigas de entrada autom�
   assert.deepEqual(Object.keys(y.dia).sort(), ['dayState', 'forget', 'observe', 'tick'], 'não existe entrar, conferir, trocar nem escolher');
   assert.deepEqual([torre.validHour(0), torre.validHour(23), torre.validHour(24), torre.validHour('16')], [true, true, false, false]);
 });
+
+test('desconexão nunca marca a Torre de um dia novo como feita; o lembrete continua até ver de verdade', () => {
+  const { createGameState } = require('../src/game-watch');
+  const msg = value => JSON.stringify(value);
+  let now = Date.parse('2026-12-05T20:59:00Z'); // 17h59 de Brasília: ainda vale o dia da Torre que começou dia 4
+  const jogo = createGameState({ now: () => now });
+  const days = { 0: '2026-12-04' }, reminders = [];
+  const dia = torre.createTorreDia({ accounts: () => [{ id: 0 }], settings: () => ({ remind: true, remindHour: 16 }), now: () => now,
+    done: { get: id => days[id], set: (id, day) => { days[id] = day; } }, remind: (...a) => reminders.push(a) });
+  jogo.socketOpened();
+  jogo.onFrame(msg({ t: 'welcome', estado: { nick: 'Ash', torre: { andar: 3, alvo: 10 } } }));
+  dia.observe(0, jogo);
+  jogo.socketClosed(); // a conexão caiu antes da virada das 18h
+  now += 80000; // 18h00 e 20 s: o dia da Torre virou (2026-12-05) sem nenhuma leitura nova
+  dia.tick();
+  assert.equal(days[0], '2026-12-04', 'campo de conexão caída não marca o dia novo como feito');
+  assert.equal(dia.dayState(0), 'desconhecida');
+  // Reconectou fora da Torre e chegou a hora do lembrete: continua sem prova do dia novo.
+  jogo.socketOpened();
+  jogo.onFrame(msg({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } }));
+  dia.observe(0, jogo);
+  now = Date.parse('2026-12-06T19:01:00Z'); // 16h01 de Brasília de 06/12: o dia da Torre atual ainda é 05/12
+  dia.tick();
+  assert.equal(days[0], '2026-12-04', 'a desconexão de ontem não vira Torre feita de hoje');
+  assert.equal(dia.dayState(0), 'desconhecida');
+  assert.deepEqual(reminders.map(([ids]) => ids), [[0]], 'o lembrete sai: sem evidência atual, o app não sabe');
+});

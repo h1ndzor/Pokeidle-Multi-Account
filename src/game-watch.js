@@ -316,8 +316,10 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
     },
     vote: () => Boolean(probe?.vote),
     stats: () => ({ ...stats }),
-    // Para a lista de diárias e o lembrete da Torre.
+    // Para a lista de diárias e o lembrete da Torre. Evidência atual: conexão viva com boas-vindas do servidor —
+    // igual às outras leituras. Campo recebido numa conexão que caiu não pode marcar a Torre de um dia novo como feita.
     tower: () => {
+      if (!socketOpen || !welcomed) return null;
       const t = fields?.torre;
       return t && Number.isSafeInteger(Number(t.andar)) ? { andar: Number(t.andar), alvo: Number(t.alvo) || 0 } : null;
     },

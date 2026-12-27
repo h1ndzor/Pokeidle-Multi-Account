@@ -11,7 +11,7 @@ const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 const { RETIRED, DESLIGADO, semAutomacao, paraGravar, jaDesligado } = require('../src/automacao-retirada');
 const { semExtensoes } = require('../src/sem-extensoes');
-const { carriesHunt, gameStart } = require('../src/site-policy');
+const { accountURL, carriesHunt, gameStart, guardAccount, openAddress } = require('../src/site-policy');
 const { PROBE } = require('../src/game-watch');
 const { QUERY } = require('../src/passe');
 
@@ -193,4 +193,63 @@ test('as telas não oferecem função retirada', () => {
   const screens = ['index.html', 'renderer.js', 'setup-view.js', 'mobile-access-view.js', 'commands.js', 'chrome-ui.js', 'tray-menu.js', 'mobile-web/index.html', 'mobile-web/app.js'].map(read).join('\n');
   assert.doesNotMatch(screens, /Rotom Sniper|Cockpit|\/hunt|Auto-?hunt|Pegar sozinho|Entrada diária automática|Troca automática de pokémon|Escolha automática|Agenda semanal|Tentar recuperar|Liberar memória|Permitir ações|Automação do jogo|Hibernada/i);
   assert.match(read('index.html'), /O app só mostra e lembra: quem faz é você, no jogo\./);
+});
+
+test('ordem de caça disfarçada (maiúsculas, nome codificado, repetida, no valor ou no fragmento) não passa', () => {
+  const disguises = ['https://pokeidle.io/?HUNT=rota-9', 'https://pokeidle.io/?Hunt=rota-9', 'https://pokeidle.io/?%68unt=rota-9',
+    'https://pokeidle.io/?a=1&HUNT=rota-9&hunt=b', 'https://pokeidle.io/?hunt', 'https://pokeidle.io/#/?hunt=rota-9',
+    'https://beta.pokeidle.io/?lang=pt#/?hunt=x', 'https://pokeidle.io/entrar?para=%2F%3FHUNT%3Drota-9'];
+  for (const url of disguises) {
+    assert.equal(carriesHunt(url), true, 'detecta: ' + url);
+    const clean = gameStart({ url, estritoSites: false });
+    assert.equal(carriesHunt(clean), false, 'saneia: ' + url + ' -> ' + clean);
+    assert.equal(semAutomacao({ url }).url, clean, 'endereço salvo fica igual ao carregamento: ' + url);
+  }
+  assert.equal(gameStart({ url: 'https://pokeidle.io/?HUNT=rota-9&lang=pt', estritoSites: false }), 'https://pokeidle.io/?lang=pt');
+  assert.equal(gameStart({ url: 'https://pokeidle.io/#/?hunt=rota-9', estritoSites: false }), 'https://pokeidle.io/');
+  assert.equal(gameStart({ url: 'https://pokeidle.io/?a=1&lang=pt', estritoSites: false }), 'https://pokeidle.io/?a=1&lang=pt', 'sem ordem, nada muda');
+});
+
+test('popup da conta vira endereço limpo: o app nega a janela e não repassa ordem nenhuma', () => {
+  const wc = new EventEmitter(), links = [];
+  wc.setWindowOpenHandler = fn => { wc.open = fn; };
+  guardAccount(wc, { locked: () => false, strict: () => false, external: () => false,
+    vote: () => false, openVote: () => {}, voteResponse: () => ({ action: 'allow' }), openLink: url => links.push(url) });
+  for (const url of ['https://pokeidle.io/?hunt=rota-9', 'https://pokeidle.io/?HUNT=rota-9', 'https://pokeidle.io/#/?hunt=rota-9',
+    'https://pokeidle.io/entrar?para=%2F%3FHUNT%3Drota-9', 'https://pokeidle.io/?lang=pt&hunt=x'])
+    assert.equal(wc.open({ url }).action, 'deny');
+  assert.deepEqual(links, ['https://pokeidle.io/', 'https://pokeidle.io/', 'https://pokeidle.io/', 'https://pokeidle.io/entrar', 'https://pokeidle.io/']);
+});
+
+test('abrir link por dentro da conta (popup, botão direito): o jogo recebe o endereço limpo, nunca a ordem', async () => {
+  const start = main.indexOf('async function openAccountLink');
+  const body = main.slice(start, main.indexOf('\n}', start) + 2) + ';openAccountLink(0, url)';
+  const loaded = [], sent = [];
+  const context = (browser, url) => ({ url, gate: { locked: false }, closing: false,
+    accounts: [{ view: { webContents: { loadURL: async u => loaded.push(u) } } }],
+    webURL: require('../src/browser-links').webURL, accountURL, openAddress, isVoteURL: () => false,
+    config: { estritoSites: false, browsers: [browser] }, appLog: { warn() {} }, publish() {},
+    browsers: [], shell: {}, openBrowserLink: async u => sent.push(u) });
+  for (const [url, browser] of [
+    ['https://pokeidle.io/?hunt=rota-9', 'internal'],
+    ['https://pokeidle.io/?hunt=rota-9', 'firefox'],
+    ['https://pokeidle.io/?HUNT=rota-9#/?hunt=x', 'internal'],
+    ['https://pokeidle.io/entrar?para=%2F%3FHUNT%3Drota-9', 'internal']
+  ]) await vm.runInNewContext(body, context(browser, url));
+  assert.deepEqual(loaded, ['https://pokeidle.io/', 'https://pokeidle.io/', 'https://pokeidle.io/entrar'], 'interno carrega limpo (o firefox vai para o navegador)');
+  assert.deepEqual(sent, ['https://pokeidle.io/'], 'externo recebe o endereço limpo');
+});
+
+test('endereço que o app repassa: do jogo sai limpo (só servidor e caminho); login, voto e outros sites ficam como estão', () => {
+  const cases = [
+    ['https://pokeidle.io/?hunt=rota-9', 'https://pokeidle.io/'],
+    ['https://beta.pokeidle.io/torre?hunt=1&x=2#?hunt=3', 'https://beta.pokeidle.io/torre'],
+    ['https://pokeidle.io/?lang=pt', 'https://pokeidle.io/'],
+    ['https://pokeidle.io/entrar?para=https%3A%2F%2Fpokeidle.io%2F%3Fhunt%3Drota-9', 'https://pokeidle.io/entrar'],
+    ['https://idlehub.io/votar/pokeidle-io?jogador=Nick', 'https://idlehub.io/votar/pokeidle-io?jogador=Nick'],
+    ['https://accounts.google.com/o/oauth2/auth?state=xyz', 'https://accounts.google.com/o/oauth2/auth?state=xyz'],
+    ['https://outro.example/pagina?a=1', 'https://outro.example/pagina?a=1'],
+    ['lixo', 'lixo']
+  ];
+  for (const [raw, clean] of cases) assert.equal(openAddress(raw), clean, raw);
 });

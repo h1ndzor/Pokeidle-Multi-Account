@@ -14,7 +14,7 @@ const { pathToFileURL } = require('node:url');
 const { browserIds, detectBrowsers, webURL, openBrowserLink } = require('./browser-links');
 const { installAccountPermissions, blockAccountDownloads } = require('./permissions');
 const { gameURL } = require('./backup');
-const { accountURL, carriesHunt, gameStart, guardAccount } = require('./site-policy');
+const { accountURL, carriesHunt, gameStart, guardAccount, openAddress } = require('./site-policy');
 const { isVoteURL, createVotePopups } = require('./vote-popups');
 const { recoveryOf } = require('./recovery-card');
 const { createHealth } = require('./account-health');
@@ -1207,6 +1207,8 @@ async function openAccountLink(id, url) {
   if (!account?.view || closing) return;
   try {
     webURL(url);
+    // Nenhum endereço aberto pelo app leva ordem ao jogo (?hunt= e parecidos): do jogo, só o endereço limpo sai.
+    url = openAddress(url);
     if (id > 0 && isVoteURL(url, config.estritoSites)) { account.votePopups.open(url); return; }
     if (config.estritoSites && !accountURL(url) && config.browsers[id] === 'internal') {
       account.linkStatus = 'Link bloqueado pelo modo estrito de sites.';

@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { allowed } = require('../src/command-guard');
-const { accountURL, gameStart, guardAccount } = require('../src/site-policy');
+const { accountURL, gameStart, guardAccount, openAddress } = require('../src/site-policy');
 
 test('preferência booleana só pela UI principal desbloqueada', () => {
   for (const v of [false,true,{},1,'true',null,undefined]) {
@@ -59,7 +59,7 @@ test('abertura programática: interno bloqueia sem expor URL; externo usa a esco
     const calls = [], url = 'https://outside.example/x';
     await require('node:vm').runInNewContext(main.slice(start,main.indexOf('\n}',start)+2)+';openAccountLink(0,url)',{
       url, gate:{}, closing:false, accounts:[{view:{webContents:{loadURL:()=>calls.push('load')}}}],
-      webURL:require('../src/browser-links').webURL, accountURL, config:{estritoSites:true,browsers:[browser]},
+      webURL:require('../src/browser-links').webURL, accountURL, openAddress, config:{estritoSites:true,browsers:[browser]},
       appLog:{warn:(_,s)=>calls.push(s)}, publish(){}, browsers:[], shell:{}, openBrowserLink:(_,b)=>calls.push(b)
     });
     assert.deepEqual(calls,[browser === 'internal' ? 'Link bloqueado pelo modo estrito de sites.' : browser]);

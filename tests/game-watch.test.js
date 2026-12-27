@@ -176,3 +176,19 @@ test('entradaEstoque: confirmação recente por campo; delta alheio não ressusc
   g.onFrame(frame({ t: 'welcome', estado: { nick: 'Ash', ...campos } }));
   assert.notEqual(g.entradaEstoque(), null, 'welcome com os campos confirma do zero');
 });
+
+test('tower() só vale com conexão viva: campo de conexão caída não é evidência da Torre', () => {
+  const c = clock(), g = createGameState({ now: c.now });
+  assert.equal(g.tower(), null);
+  g.socketOpened();
+  g.onFrame(frame({ t: 'welcome', estado: { nick: 'Ash', torre: { andar: 3, alvo: 10 } } }));
+  assert.deepEqual(g.tower(), { andar: 3, alvo: 10 });
+  g.socketClosed();
+  assert.equal(g.tower(), null, 'desconectada: o que foi visto antes não marca a Torre');
+  g.socketOpened(); // reconectou, sem boas-vindas novas
+  assert.equal(g.tower(), null);
+  g.onFrame(frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } }));
+  assert.equal(g.tower(), null, 'fora da Torre de verdade');
+  g.onFrame(frame({ t: 'estado', estado: { torre: { andar: 5, alvo: 10 } } }));
+  assert.deepEqual(g.tower(), { andar: 5, alvo: 10 }, 'conexão viva volta a valer');
+});

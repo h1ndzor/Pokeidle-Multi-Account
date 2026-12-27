@@ -22,9 +22,18 @@ const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const plain = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const without = (value, key) => { const { [key]: _gone, ...rest } = value; return rest; };
 
-// ?hunt= no endereço salvo manda o jogo trocar de hunt a cada abertura.
+// ?hunt= no endereço salvo manda o jogo trocar de hunt a cada abertura ou recarga. A ordem se disfarça: nome do
+// parâmetro em maiúsculas (?HUNT=), codificado (?%68unt=), repetido, ou escondida num valor ou no fragmento
+// (#/?hunt=). Nada disso sai do app: na dúvida, o endereço vai limpo (só servidor e caminho).
+const decodes = value => { try { return decodeURIComponent(value ?? ''); } catch { return String(value ?? ''); } };
+const orderText = value => /(?:^|[?&#;])hunt(?:=|&|$|#)/i.test(decodes(value));
+const huntOrder = url => [...url.searchParams.keys()].some(name => /hunt/i.test(decodes(name))) || orderText(url.search) || orderText(url.hash);
 function semHunt(value) {
-  try { const url = new URL(value); if (!url.searchParams.has('hunt')) return value; url.searchParams.delete('hunt'); return url.href; } catch { return value; }
+  let url; try { url = new URL(value); } catch { return value; }
+  if (!huntOrder(url)) return value;
+  for (const name of [...url.searchParams.keys()]) if (/hunt/i.test(decodes(name))) url.searchParams.delete(name);
+  url.hash = '';
+  return huntOrder(url) ? url.origin + url.pathname : url.href;
 }
 
 function semAutomacao(saved) {

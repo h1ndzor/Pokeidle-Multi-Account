@@ -12,11 +12,27 @@ function loginURL(value) {
 }
 const accountURL = url => gameURL(url) || loginURL(url);
 // O jogo troca de hunt sozinho quando o endereço traz ?hunt=: um endereço salvo assim repetiria a ordem a cada abertura ou recarga.
-const carriesHunt = value => { try { const url = new URL(value); return gameURL(url.href) && url.searchParams.has('hunt'); } catch { return false; } };
+// A ordem se disfarça: nome do parâmetro em maiúsculas (?HUNT=), codificado (?%68unt=), repetido, ou escondida dentro
+// de um valor (?para=%2F%3FHunt%3D…) ou do fragmento (#/?hunt=), que o jogo lê do mesmo jeito. Toda forma é ordem.
+const decodes = value => { try { return decodeURIComponent(value ?? ''); } catch { return String(value ?? ''); } };
+const orderText = value => /(?:^|[?&#;])hunt(?:=|&|$|#)/i.test(decodes(value));
+const huntOrder = url => [...url.searchParams.keys()].some(name => /hunt/i.test(decodes(name))) || orderText(url.search) || orderText(url.hash);
+const carriesHunt = value => { try { const url = new URL(value); return gameURL(url.href) && huntOrder(url); } catch { return false; } };
 function gameStart(config) {
   if (config.estritoSites && !gameURL(config.url)) return 'https://pokeidle.io';
-  if (!carriesHunt(config.url)) return config.url;
-  const url = new URL(config.url); url.searchParams.delete('hunt'); return url.href;
+  let url; try { url = new URL(config.url); } catch { return config.url; }
+  if (!gameURL(url.href) || !huntOrder(url)) return config.url;
+  for (const name of [...url.searchParams.keys()]) if (/hunt/i.test(decodes(name))) url.searchParams.delete(name);
+  // Na dúvida (a ordem sobreviveu escondida num valor), abre só o endereço limpo do jogo.
+  url.hash = '';
+  return huntOrder(url) ? url.origin + url.pathname : url.href;
+}
+// Endereço que o app repassa (popup, link, nova janela): se é do jogo, vai limpo — só servidor e caminho. Nenhuma
+// consulta nem fragmento sobrevive, então nenhuma ordem sai do app por dentro. Login, voto e sites de fora ficam como estão.
+function openAddress(value) {
+  let url; try { url = new URL(value); } catch { return value; }
+  if (!gameURL(url.href)) return value;
+  return url.origin + url.pathname;
 }
 
 function guardAccount(wc, { locked, strict, external, vote, openVote, openLink, voteResponse }) {
@@ -30,7 +46,7 @@ function guardAccount(wc, { locked, strict, external, vote, openVote, openLink, 
       openVote(url);
     } else if ((strict() && !accountURL(url)) || (!redirect && external() && isTwitchURL(url))) {
       event.preventDefault();
-      openLink(url);
+      openLink(openAddress(url));
     }
   }
   wc.on('will-navigate', (e, url) => check(e, url, false));
@@ -38,9 +54,9 @@ function guardAccount(wc, { locked, strict, external, vote, openVote, openLink, 
   wc.setWindowOpenHandler(({ url }) => {
     if (!locked()) {
       if (vote(url)) return voteResponse();
-      openLink(url);
+      openLink(openAddress(url));
     }
     return { action: 'deny' };
   });
 }
-module.exports = { loginURL, accountURL, carriesHunt, gameStart, guardAccount };
+module.exports = { loginURL, accountURL, carriesHunt, gameStart, guardAccount, openAddress };
