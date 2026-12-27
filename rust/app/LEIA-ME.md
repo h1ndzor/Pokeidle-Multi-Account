@@ -91,7 +91,7 @@ O link ou token fica guardado cifrado: só o seu usuário, neste computador, con
 
 **Tentar recuperar automaticamente** vem desligado. Ligado, o programa recarrega sozinho a página que falhou, até 3 vezes. Ele não clica em nada dentro do jogo.
 
-### 6. Senha do programa (10 minutos)
+### 6. Senha do programa
 **Use uma senha DE TESTE**, inventada agora, com pelo menos 6 caracteres (por exemplo, `teste-123`). **Não use a senha do jogo, do Windows, do e-mail, nem outra que você já use.** Não me mande a senha.
 
 Fica em **Ajustes > Bloqueio**. As contas continuam jogando com o programa travado.
