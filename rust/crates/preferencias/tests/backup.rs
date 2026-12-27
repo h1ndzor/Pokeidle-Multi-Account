@@ -138,6 +138,49 @@ fn numeros_como_no_node() {
     }
 }
 
+/// O campo fictício `notify.token` e qualquer outro subcampo fora do esquema não saem,
+/// mesmo dentro de objetos e listas aninhados; o arquivo exportado volta a passar na leitura estrita.
+#[test]
+fn exportacao_so_leva_campos_permitidos_em_todos_os_niveis() {
+    let salvo = Js::parse(
+        r#"{
+        "remote":{"secret":"demo0000"},
+        "notify":{"quedas":true,"token":"demo1234"},
+        "appearance":{"palette":"gelo","density":"compact","text":"large","motion":"off","token":"demoAninhado"},
+        "rail":{"collapsed":true,"token":"demoAninhado"},
+        "focusColumn":{"collapsed":false,"token":"demoAninhado"},
+        "memory":{"enabled":false,"limitMb":500,"hours":0,"token":"demoAninhado"},
+        "objectives":{"tasks":[{"id":"tarefa_1","text":"Objetivo de teste","period":"diaria","doneAt":0,"token":"demoAninhado"}],"token":"demoAninhado"},
+        "torreAuto":{"enabled":[false,false,false,false],"alvo":[10,10,10,10],"done":["","","",""],"hour":[18,18,18,18],"remind":[false,false,false,false],"remindHour":[16,16,16,16],"token":"demoAninhado"},
+        "torreSwap":{"enabled":[false,false,false,false],"token":"demoAninhado"},
+        "schedules":[{"enabled":false,"ranges":[],"token":"demoAninhado"},{"enabled":true,"ranges":[{"days":[0,1,2,3,4],"start":"08:00","end":"18:00","token":"demoAninhado"}],"token":"demoAninhado"},{"enabled":false,"ranges":[]},{"enabled":false,"ranges":[]}],
+        "alertRules":[{"enabled":true,"type":"xpH","account":0,"limit":100,"minutes":5,"token":"demoAninhado"}],
+        "kick":{"priorityEnabled":false,"priority":["canal_a"],"token":"demoAninhado"},
+        "periodSummary":{"daily":false,"weekly":false,"hour":22,"token":"demoAninhado"},
+        "accountAlerts":{"windows":[true,true,true,true],"remote":[true,true,true,true],"token":"demoAninhado"},
+        "quietHours":{"enabled":false,"start":"23:00","end":"07:00","token":"demoAninhado"},
+        "shortcuts":{"palette":"Ctrl+K","grid":"Ctrl+Alt+G","columns":"Ctrl+Alt+C","focus":"Ctrl+Alt+F","collapse":"Ctrl+Alt+J","painel":"Ctrl+Alt+H","contas":"Ctrl+Alt+N","atividade":"Ctrl+Alt+A","ajustes":"Ctrl+Alt+T","ultra":"Ctrl+Alt+U","global":"Ctrl+Alt+M","enabled":true,"token":"demoAninhado"}
+    }"#,
+    )
+    .unwrap();
+    let saida = export_of(Some(&salvo), Some(&Js::Str("99.0.0".into())), 0.0);
+    let texto = saida.arquivo.stringify();
+    assert!(!texto.contains("demo"), "{texto}");
+    let prefs = saida.arquivo.get("preferencias").unwrap();
+    assert_eq!(prefs.get("notify").unwrap().stringify(), r#"{"quedas":true}"#);
+    assert_eq!(prefs.get("kick").unwrap().stringify(), r#"{"priorityEnabled":false,"priority":["canal_a"]}"#);
+    let atalho = prefs.get("objectives").unwrap().get("tasks").unwrap().as_arr().unwrap()[0].clone();
+    assert_eq!(atalho.stringify(), r#"{"id":"tarefa_1","text":"Objetivo de teste","period":"diaria","doneAt":0}"#);
+    let faixa = prefs.get("schedules").unwrap().as_arr().unwrap()[1].get("ranges").unwrap().as_arr().unwrap()[0].clone();
+    assert_eq!(faixa.stringify(), r#"{"days":[0,1,2,3,4],"start":"08:00","end":"18:00"}"#);
+    assert_eq!(prefs.get("accountAlerts").unwrap().stringify(), r#"{"windows":[true,true,true,true],"remote":[true,true,true,true]}"#);
+    assert_eq!(prefs.get("quietHours").unwrap().stringify(), r#"{"enabled":false,"start":"23:00","end":"07:00"}"#);
+    // Os três objetos validados por chaves exatas ficam fora inteiros quando ganham campo extra, sem vazar nada.
+    assert!(prefs.get("alertRules").is_none() && prefs.get("periodSummary").is_none() && prefs.get("shortcuts").is_none());
+    let lido = parse_backup(Some(&texto), true);
+    assert!(lido.ok, "{}", lido.erro);
+}
+
 /// Conferência pesada com um arquivo gerado fora do repositório (`BACKUP_CASOS=<arquivo>`).
 #[test]
 fn arquivo_extra() {

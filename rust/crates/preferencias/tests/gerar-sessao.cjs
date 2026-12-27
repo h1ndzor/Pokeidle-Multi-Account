@@ -3,7 +3,15 @@ process.env.TZ = 'America/Sao_Paulo';
 const path = require('node:path');
 const { sorteio, gravar } = require('../../registro/tests/gerar-comum.cjs');
 const criar = require('./gerar-preferencias.cjs');
-const { exportOf } = require('../../../../src/backup');
+const { podarPreferencias } = require('./gerar-export-podar.cjs');
+const backup = require('../../../../src/backup');
+const exportOf = backup.exportOf; // arquivo "bom" de entrada, como o app atual exporta
+// A sessão usa a exportação do Rust: fechada nos objetos aninhados (diferença deliberada do app atual).
+backup.exportOf = (salvo, options) => {
+  const out = exportOf(salvo, options);
+  out.preferencias = podarPreferencias(out.preferencias);
+  return out;
+};
 const { createBackupSession, backupFileName } = require('../../../../src/backup-session');
 
 // Conferência pesada: CASOS=3000 SEMENTE=7 SAIDA=/tmp/x node gerar-sessao.cjs

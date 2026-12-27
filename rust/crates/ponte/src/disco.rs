@@ -1,8 +1,9 @@
 //! Disco de verdade para os crates `preferencias` e `registro`.
+use preferencias::backup_session::DiscoBackup;
 use preferencias::gravacao::{DiscoGravacao, ErroDisco};
 use registro::app_log::{DiscoRegistro, Falha};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
 
 /// Código no formato do Node, que é o que as regras e o registro esperam.
@@ -66,6 +67,20 @@ impl DiscoGravacao for Disco {
     }
     fn remover(&mut self, caminho: &str) -> Result<(), ErroDisco> {
         existe_ou_nao(fs::remove_file(caminho)).map_err(erro)
+    }
+}
+
+impl DiscoBackup for Disco {
+    fn existe(&mut self, caminho: &str) -> bool {
+        Path::new(caminho).exists()
+    }
+    fn ler_ate(&mut self, caminho: &str, limite: u64) -> Result<Vec<u8>, ErroDisco> {
+        let mut dados = Vec::new();
+        File::open(caminho).and_then(|f| f.take(limite + 1).read_to_end(&mut dados)).map_err(erro)?;
+        Ok(dados)
+    }
+    fn ler(&mut self, caminho: &str) -> Result<Vec<u8>, ErroDisco> {
+        fs::read(caminho).map_err(erro)
     }
 }
 

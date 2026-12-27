@@ -578,7 +578,7 @@ kbd { display: inline-block; min-width: 20px; padding: 1px 5px; border: 1px soli
    não ocupam lugar, mas continuam na árvore de acessibilidade: a leitura de tela avisa numa região de status que já existia
    e pode ficar calada numa que nasce no mesmo instante do texto. */
 #backup-panel > .card { grid-column: 1/-1; }
-#backup-confirm-text { margin: 0; } /* Acima do margin-bottom que .card p põe em todo parágrafo. */
+#backup-confirm-text { margin: 0; white-space: pre-line; overflow-wrap: anywhere; } /* Acima do margin-bottom que .card p põe em todo parágrafo. */
 #backup-confirm-text:not(:empty) { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--warn); border-left-width: 4px; border-radius: var(--radius-sm); background: var(--ink-900); color: var(--text); }
 #backup-confirm-buttons { margin-top: 8px; }
 #backup-status:empty { display: block; margin: 0; padding: 0; }

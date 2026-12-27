@@ -180,7 +180,7 @@ impl Nucleo {
                 Efeito::Enviar(d) => self.envio_respondido(d.ficha, RespostaLeitura::Abortado),
                 // Com as contas ainda à vista, mostrar a janela seria mostrá-las.
                 Efeito::MostrarJanela => self.mostrar_depois = true,
-                Efeito::CopiarTexto { .. } | Efeito::AbrirRelatorio | Efeito::AbrirPasta(_) | Efeito::FocarConta(_) | Efeito::FocarTela(_) => {}
+                Efeito::CopiarTexto { .. } | Efeito::AbrirRelatorio | Efeito::AbrirPasta(_) | Efeito::FocarConta(_) | Efeito::FocarTela(_) | Efeito::Reiniciar => {}
                 // Nada das lives lê depois daqui; as janelas delas fecham logo abaixo.
                 Efeito::AbrirLive { .. } | Efeito::LerLive { .. } | Efeito::SaldoLive { .. } | Efeito::RecarregarLive(_) => {}
                 Efeito::PrepararExtensao { qual, .. } => self.extensoes.desistir(qual),
@@ -197,6 +197,7 @@ impl Nucleo {
         self.fechar_relatorio();
         self.pedir(Efeito::LimparSenhas);
         self.esquecer_exportacao();
+        self.esquecer_backup();
         self.pedir(Efeito::FecharDialogos);
         self.pedir(Efeito::RecolherNotificacoes);
         for i in (0..CONTAS).filter(|&i| self.conta_aberta(i)).collect::<Vec<_>>() {

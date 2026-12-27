@@ -304,8 +304,9 @@ fn perfil_ativo(c: &Value) -> Value {
     performance_profiles::active(c).ok().flatten().map_or(Value::Null, Value::String)
 }
 
-/// `preferenceText`: o conteúdo do arquivo. As chaves saem em ordem alfabética.
-pub fn texto(config: &Value) -> String {
+/// O que vai para o arquivo, antes de serializar: perfil ativo, sem `autoHunt` e com a origem do celular resolvida.
+/// Serve também para o `pin` do backup ser aplicado sobre o mesmo objeto que o app atual monta.
+pub fn preparar_para_gravacao(config: &Value) -> Value {
     let mut c = config.clone();
     c["performanceProfile"] = perfil_ativo(config);
     if let Some(o) = c.as_object_mut() {
@@ -317,7 +318,12 @@ pub fn texto(config: &Value) -> String {
             o.remove("mobileAccess");
         }
     }
-    para_js(&c).stringify_indentado()
+    c
+}
+
+/// `preferenceText`: o conteúdo do arquivo. As chaves saem em ordem alfabética.
+pub fn texto(config: &Value) -> String {
+    para_js(&preparar_para_gravacao(config)).stringify_indentado()
 }
 
 /// Mapa vazio, para quem precisa de um objeto novo.

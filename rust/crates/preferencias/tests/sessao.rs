@@ -1,5 +1,6 @@
 mod comum;
 use comum::*;
+use preferencias::backup::{ALLOWED, RESTAURAVEIS};
 use preferencias::backup_session::{backup_file_name, Ambiente, DiscoBackup, Sessao};
 use preferencias::gravacao::{DiscoGravacao, ErroDisco};
 use registro::js::Js;
@@ -78,9 +79,16 @@ impl DiscoBackup for Falso {
     fn existe(&mut self, p: &str) -> bool {
         self.exige("existe", p).is_ok() && self.0.borrow().arquivos.contains_key(p)
     }
-    fn tamanho(&mut self, p: &str) -> Result<u64, ErroDisco> {
+    /// As falhas dos roteiros separam conferir o tamanho e ler, como no app atual.
+    fn ler_ate(&mut self, p: &str, limite: u64) -> Result<Vec<u8>, ErroDisco> {
         self.exige("tamanho", p)?;
-        self.pegar(p).map(|t| t.len() as u64)
+        let mut dados = self.pegar(p)?;
+        if dados.len() as u64 > limite {
+            dados.truncate(limite as usize + 1);
+            return Ok(dados);
+        }
+        self.exige("ler", p)?;
+        Ok(dados)
     }
     fn ler(&mut self, p: &str) -> Result<Vec<u8>, ErroDisco> {
         self.exige("ler", p)?;
@@ -159,7 +167,7 @@ fn conferir(dados: &Js) {
         for (k, v) in campo(roteiro, "inicial").entradas() {
             mundo.0.borrow_mut().arquivos.insert(k.clone(), conteudo(v));
         }
-        let mut sessao = Sessao::new("/dados/preferences.json", mundo.clone(), mundo.clone(), "1.4.0", num(roteiro, "ttl"));
+        let mut sessao = Sessao::new("/dados/preferences.json", mundo.clone(), mundo.clone(), "1.4.0", num(roteiro, "ttl"), &ALLOWED);
         assert_eq!(sessao.before, texto(roteiro, "antes"));
         let mut esperados = retrato(&mundo.0.borrow().arquivos);
         let mut aplicado = "null".to_string();
@@ -226,7 +234,7 @@ fn utf8_invalido_recusado() {
     let lixo = b"{\"names\":[\"\xff\"]}".to_vec();
     mundo.0.borrow_mut().arquivos.insert("/dados/preferences.json".into(), lixo.clone());
     mundo.0.borrow_mut().arquivos.insert("/x/b.json".into(), b"{\"app\":\"\xff\"}".to_vec());
-    let mut sessao = Sessao::new("/dados/preferences.json", mundo.clone(), mundo.clone(), "", 1000.0);
+    let mut sessao = Sessao::new("/dados/preferences.json", mundo.clone(), mundo.clone(), "", 1000.0, &ALLOWED);
     assert!(sessao.export_to("/x/saida.json").is_err());
     assert!(!sessao.preview_from("/x/b.json").ok);
     assert_eq!(mundo.0.borrow().arquivos["/dados/preferences.json"], lixo);
@@ -254,7 +262,7 @@ fn local_muito_fundo_recusa_sem_derrubar() {
             "/tmp/backup.json".into(),
             br#"{"app":"pokeidle-multi","formato":1,"preferencias":{}}"#.to_vec(),
         );
-        let mut sessao = Sessao::new(ARQ, mundo.clone(), mundo.clone(), "1.4.0", 1000.0);
+        let mut sessao = Sessao::new(ARQ, mundo.clone(), mundo.clone(), "1.4.0", 1000.0, &ALLOWED);
         let antes = retrato(&mundo.0.borrow().arquivos);
 
         let previa = sessao.preview_from("/tmp/backup.json");
@@ -273,4 +281,26 @@ fn local_muito_fundo_recusa_sem_derrubar() {
         assert_eq!(de_volta, local, "{nome}: preferências locais foram alteradas");
         assert!(sessao.applied().is_none(), "{nome}: aplicado não devia ficar setado");
     }
+}
+
+/// Os roteiros acima usam a lista toda, para comparar com o app atual. Com a lista do app em Rust, o que está fora dela não
+/// é guardado na prévia, não é gravado e não entra no `pin` das gravações seguintes.
+#[test]
+fn so_a_lista_do_app_passa_da_previa() {
+    assert!(RESTAURAVEIS.iter().all(|k| ALLOWED.contains(k)));
+    let mundo = Falso(Rc::new(RefCell::new(Mundo::default())));
+    let atuais = br#"{"alerts":true,"trayMode":false,"zoom":[1,1,1,1]}"#.to_vec();
+    mundo.0.borrow_mut().arquivos.insert("/dados/preferences.json".into(), atuais);
+    let arquivo = br#"{"app":"pokeidle-multi","formato":1,"preferencias":{"alerts":false,"trayMode":true,"zoom":[2,1,1,1]}}"#.to_vec();
+    mundo.0.borrow_mut().arquivos.insert("/x/b.json".into(), arquivo);
+    let mut sessao = Sessao::new("/dados/preferences.json", mundo.clone(), mundo.clone(), "", 1000.0, &RESTAURAVEIS);
+    let p = sessao.preview_from("/x/b.json");
+    assert_eq!((p.ok, p.quantas, p.trazidas, p.mantidas), (true, 1, vec!["Zoom"], vec!["Alertas", "Bandeja"]));
+    let memoria = Js::parse(r#"{"alerts":true,"trayMode":false,"zoom":[1,1,1,1]}"#).unwrap();
+    sessao.apply(Some(&memoria)).unwrap();
+    let salvo = Js::parse(&String::from_utf8(mundo.0.borrow().arquivos["/dados/preferences.json"].clone()).unwrap()).unwrap();
+    assert_eq!(salvo.stringify(), r#"{"alerts":true,"trayMode":false,"zoom":[2,1,1,1]}"#);
+    assert_eq!(sessao.applied().unwrap().stringify(), r#"{"zoom":[2,1,1,1]}"#);
+    assert_eq!(sessao.pin(&memoria).stringify(), r#"{"alerts":true,"trayMode":false,"zoom":[2,1,1,1]}"#);
+    assert!(mundo.0.borrow().logs.iter().any(|l| l.stringify().contains("1 preferência. Ficam como estão: 2.")));
 }

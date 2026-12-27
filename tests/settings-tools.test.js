@@ -68,6 +68,21 @@ test('importar: cancelado não é erro; recusado mostra o motivo; aceito vira a 
   assert.deepEqual(backupMessage('preview', refused('Comando inválido')), { text: 'Comando inválido', error: true });
 });
 
+test('importar no app em Rust: a pergunta diz pelo nome o que vem do backup e o que fica como está', () => {
+  const preview = (trazidas, mantidas, extra) => answer({ ok: true, quantas: trazidas.length, descartadas: 0, erro: '', trazidas, mantidas, ...extra });
+  assert.deepEqual(backupMessage('preview', preview(['Aparência', 'Zoom'], ['Alertas', 'Bandeja'])), {
+    text: 'Vem do backup: Aparência, Zoom.\nFica como está neste computador, mesmo estando no arquivo: Alertas, Bandeja.\nConfirmar? Vale depois de reiniciar o app.', error: false, confirm: true });
+  assert.equal(backupMessage('preview', preview(['Zoom'], [], { descartadas: 1 })).text,
+    'Vem do backup: Zoom.\n1 valor do arquivo foi ignorado por segurança.\nConfirmar? Vale depois de reiniciar o app.');
+  // Nada para trazer: não há o que confirmar.
+  assert.deepEqual(backupMessage('preview', preview([], ['Alertas'])), {
+    text: 'Este arquivo não tem nada que o app traga de volta. Nada foi mudado.\nFica como está neste computador, mesmo estando no arquivo: Alertas.', error: false });
+  // Listas que não batem com a contagem, pela metade ou de outro tipo: sem pergunta.
+  for (const extra of [{ quantas: 2 }, { mantidas: undefined }, { trazidas: undefined }, { trazidas: [''] }, { trazidas: [1] }, { mantidas: 'Alertas' }]) {
+    assert.deepEqual(backupMessage('preview', preview(['Zoom'], ['Alertas'], extra)), { text: FAILED, error: true });
+  }
+});
+
 test('aplicar e reiniciar: aplicado pede o reinício; erro mostra a mensagem; reiniciar sem erro não tem o que mostrar', () => {
   assert.deepEqual(backupMessage('apply', answer({ ok: true, reiniciar: true })), { text: 'Backup aplicado. Reinicie o app para ele valer.', error: false, applied: true });
   const noPreview = 'Faça a prévia do backup de novo antes de aplicar: ela vale por 2 minutos e serve uma vez só.';

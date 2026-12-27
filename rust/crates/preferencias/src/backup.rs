@@ -19,6 +19,12 @@ pub const ALLOWED: [&str; 41] = [
     "quietHours", "privateAlerts", "miniReport",
 ];
 
+/// O que restaurar pode mudar no app em Rust: só aparência, nomes, cores e disposição. Lista fechada: o que não está aqui
+/// (inclusive uma chave que entre no formato depois) fica como está no computador. Só acrescente o que não liga nem desliga
+/// conta, som, envio, aviso, regra, automação, proteção, privacidade, bandeja ou início, nem muda o endereço aberto.
+pub const RESTAURAVEIS: [&str; 10] =
+    ["appearance", "rail", "focusColumn", "viewMode", "names", "colors", "zoom", "order", "zoomFull", "miniReport"];
+
 /// A chave está na lista permitida?
 pub fn permitida(chave: &str) -> bool {
     ALLOWED.contains(&chave)
@@ -26,6 +32,30 @@ pub fn permitida(chave: &str) -> bool {
 
 fn proibida(chave: &str) -> bool {
     matches!(chave, "__proto__" | "constructor" | "prototype")
+}
+
+/// Campos que podem sair de cada objeto aninhado. Caminho em falta aqui é objeto fechado:
+/// nada dele sai na exportação.
+fn campos_aninhados(caminho: &str) -> Option<&'static [&'static str]> {
+    let campos: &'static [&'static str] = match caminho {
+        "appearance" => &["palette", "density", "text", "motion"],
+        "rail" | "focusColumn" => &["collapsed"],
+        "notify" => &NOTIFY,
+        "memory" => &["enabled", "limitMb", "hours"],
+        "objectives" => &["tasks"],
+        "objectives.tasks" => &["id", "text", "period", "doneAt"],
+        "torreAuto" => &["enabled", "alvo", "done", "hour", "remind", "remindHour"],
+        "torreSwap" => &["enabled"],
+        "schedules" => &["enabled", "ranges"],
+        "schedules.ranges" => &["days", "start", "end"],
+        "periodSummary" => &["daily", "weekly", "hour"],
+        "alertRules" => &["enabled", "type", "account", "limit", "minutes"],
+        "shortcuts" => &ATALHOS_CHAVES,
+        "accountAlerts" => &["windows", "remote"],
+        "quietHours" => &["enabled", "start", "end"],
+        _ => return None,
+    };
+    Some(campos)
 }
 
 #[derive(Default)]
@@ -63,8 +93,9 @@ fn caminho_curto(valor: &str) -> bool {
         && partes[1..].iter().all(|p| comprimento(p) <= 16)
 }
 
-/// Cópia limpa de um valor; `None` é o descarte.
-fn limpar(valor: &Js, nivel: usize, caminho: &str, estado: &mut Estado) -> Option<Js> {
+/// Cópia limpa de um valor; `None` é o descarte. Com `podar`, objeto aninhado só leva os campos
+/// da lista fechada do seu caminho (sem contar como descarte, como as chaves de fora já fazem na exportação).
+fn limpar(valor: &Js, nivel: usize, caminho: &str, estado: &mut Estado, podar: bool) -> Option<Js> {
     match valor {
         Js::Null | Js::Bool(_) => Some(valor.clone()),
         Js::Num(n) if n.is_finite() => Some(valor.clone()),
@@ -96,7 +127,7 @@ fn limpar(valor: &Js, nivel: usize, caminho: &str, estado: &mut Estado) -> Optio
                 .iter()
                 .map(|item| {
                     let antes = estado.descartadas;
-                    let copia = limpar(item, nivel + 1, caminho, estado);
+                    let copia = limpar(item, nivel + 1, caminho, estado, podar);
                     match copia {
                         Some(c) if estado.descartadas == antes => c,
                         _ => Js::Null,
@@ -106,14 +137,25 @@ fn limpar(valor: &Js, nivel: usize, caminho: &str, estado: &mut Estado) -> Optio
         )),
         Js::Obj(campos) => {
             let mut saida = Vec::new();
+            let permitidos = if podar { Some(campos_aninhados(caminho)) } else { None };
             for (chave, v) in campos {
                 if proibida(chave) {
                     estado.marcar(chave);
                     estado.descartar();
                     continue;
                 }
-                if let Some(item) = limpar(v, nivel + 1, &format!("{caminho}.{chave}"), estado) {
-                    saida.push((chave.clone(), item));
+                let aceita = match permitidos {
+                    Some(Some(lista)) => lista.contains(&chave.as_str()),
+                    Some(None) => false,
+                    None => true,
+                };
+                // O valor fora da lista fechada continua sendo conferido só para a contagem de
+                // descartados (senha/token escondido não muda a contagem), mas não sai.
+                let item = limpar(v, nivel + 1, &format!("{caminho}.{chave}"), estado, podar);
+                if aceita {
+                    if let Some(item) = item {
+                        saida.push((chave.clone(), item));
+                    }
                 }
             }
             Some(Js::Obj(saida))
@@ -160,8 +202,9 @@ fn prioridade_valida(lista: &[Js]) -> bool {
     valid_priority(&serde_json::Value::Array(valores))
 }
 
-/// Copia da fonte só as chaves da lista, já limpas.
-fn escolher(fonte: Option<&Js>, estado: &mut Estado, contar: bool) -> Js {
+/// Copia da fonte só as chaves da lista, já limpas. `podar` fecha os objetos aninhados na
+/// lista de campos permitidos (a exportação usa; a leitura estrita confere as chaves antes).
+fn escolher(fonte: Option<&Js>, estado: &mut Estado, contar: bool, podar: bool) -> Js {
     let mut saida = Js::Obj(Vec::new());
     let Some(fonte @ Js::Obj(_)) = fonte else { return saida };
     for chave in ALLOWED {
@@ -211,7 +254,7 @@ fn escolher(fonte: Option<&Js>, estado: &mut Estado, contar: bool) -> Js {
             _ => {}
         }
         let fundas = estado.fundas;
-        let item = limpar(valor, 1, chave, estado);
+        let item = limpar(valor, 1, chave, estado, podar);
         if chave == "schedules" && !matches!(&item, Some(Js::Arr(a)) if a.len() == 4 && a.iter().all(valid_schedule)) {
             estado.descartar();
             continue;
@@ -252,7 +295,13 @@ pub struct Exportacao {
 /// `"data-inválida"`.
 pub fn export_of(salvo: Option<&Js>, versao: Option<&Js>, agora: f64) -> Exportacao {
     let mut estado = Estado::default();
-    let preferencias = escolher(salvo, &mut estado, false);
+    // O valor de tipo ou faixa errados não sai: a leitura estrita recusaria o arquivo inteiro por causa dele.
+    let mut preferencias = Js::Obj(Vec::new());
+    for (chave, valor) in escolher(salvo, &mut estado, false, true).entradas() {
+        if conferir(chave, valor).is_ok() {
+            preferencias.set(chave, valor.clone());
+        }
+    }
     let versao = match versao {
         None | Some(Js::Null) => String::new(),
         Some(v) => texto(v),
@@ -315,7 +364,7 @@ pub fn parse_backup(entrada: Option<&str>, estrito: bool) -> Leitura {
         return Leitura::falha("O backup não tem a lista de preferências no formato esperado.");
     };
     let mut estado = Estado::default();
-    let preferencias = escolher(Some(cru), &mut estado, true);
+    let preferencias = escolher(Some(cru), &mut estado, true, false);
     if let Some(chave) = &estado.insegura {
         return Leitura::falha(format!("Backup recusado: ele traz a chave proibida \"{chave}\"."));
     }
@@ -331,7 +380,8 @@ pub fn parse_backup(entrada: Option<&str>, estrito: bool) -> Leitura {
     Leitura { ok: true, preferencias, descartadas: estado.descartadas, erro: String::new() }
 }
 
-fn rotulo(chave: &str) -> &'static str {
+/// O nome da configuração para a pessoa.
+pub fn rotulo(chave: &str) -> &'static str {
     match chave {
         "appearance" => "Aparência",
         "rail" => "Barra lateral",
@@ -645,7 +695,7 @@ pub fn merge_into(salvo: Option<&Js>, preferencias: Option<&Js>) -> Js {
         Some(v @ Js::Obj(_)) => v.clone(),
         _ => Js::Obj(Vec::new()),
     };
-    let mut entrando = escolher(preferencias, &mut Estado::default(), false);
+    let mut entrando = escolher(preferencias, &mut Estado::default(), false, false);
     if let Some(Js::Arr(nomes)) = entrando.get("names") {
         let resolvidos = nomes
             .iter()

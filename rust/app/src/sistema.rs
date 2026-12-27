@@ -33,7 +33,10 @@ use windows::Win32::System::Threading::{
 use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetLastInputInfo, IsWindowEnabled, LASTINPUTINFO};
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
-use windows::Win32::UI::Shell::{FileOpenDialog, FileSaveDialog, IFileDialog, ShellExecuteW, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
+use windows::Win32::UI::Shell::{
+  FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog, ShellExecuteW, FOLDERID_Downloads, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM,
+  FOS_PICKFOLDERS, KNOWN_FOLDER_FLAG, SHGetKnownFolderPath, SIGDN_FILESYSPATH,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
   CallNextHookEx, DestroyWindow, FindWindowExW, GetAncestor, GetPropW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, MessageBoxW, PostMessageW, SetPropW, SetWindowsHookExW, ShowWindow, WindowFromPoint,
   GA_PARENT, HCBT_DESTROYWND, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, SW_HIDE, SW_SHOWNA, SW_SHOWNORMAL, WH_CBT, WM_CLOSE, WM_COMMAND,
@@ -352,6 +355,9 @@ impl Mundo for MundoReal {
   fn definir_inicio_com_windows(&self, ligado: bool) -> Result<(), String> {
     if self.inicio_windows { definir_inicio_com_windows(ligado) } else { Err("início com o Windows indisponível".into()) }
   }
+  fn pasta_downloads(&self) -> Option<String> {
+    pasta_downloads()
+  }
 }
 
 /// A proteção de dados do Windows (DPAPI): só este usuário, neste computador, abre de volta. O motivo de uma falha não sai.
@@ -523,6 +529,20 @@ pub fn escolher_pasta(dona: Dona, titulo: &str) -> Result<Option<String>, String
   escolher(dona, titulo, None).map(|e| e.caminho).map_err(|e| format!("A janela de escolher a pasta falhou (código {:#010x}).", e.code().0))
 }
 
+/// Janela de abrir do Windows (um arquivo). Bloqueia até a pessoa responder: chamar numa thread só para isto.
+pub fn abrir_arquivo(dona: Dona, d: &Dialogo) -> Result<Escolha, String> {
+  abrir_dialogo(dona, d).map_err(|e| format!("a janela de abrir falhou, código {:#010x}", e.code().0))
+}
+
+/// Pasta de Downloads do usuário, para o nome sugerido do backup. None: o Windows não disse.
+pub fn pasta_downloads() -> Option<String> {
+  // SAFETY: o ponteiro devolvido é liberado aqui mesmo depois de copiado o texto; o identificador é uma constante.
+  let caminho = unsafe { SHGetKnownFolderPath(&FOLDERID_Downloads, KNOWN_FOLDER_FLAG(0), None) }.ok()?;
+  let texto = unsafe { caminho.to_string() }.ok();
+  unsafe { CoTaskMemFree(Some(caminho.as_ptr().cast())) };
+  texto.filter(|t| !t.is_empty())
+}
+
 /// Com `salvar`, onde gravar um arquivo; sem, qual pasta usar.
 fn escolher(dona: Dona, titulo: &str, salvar: Option<&Dialogo>) -> windows::core::Result<Escolha> {
   let (filtro, extensao, sugerido) = salvar.map_or(("", "", ""), |d| (d.filtro_nome, d.extensoes[0], d.caminho_padrao.as_str()));
@@ -548,6 +568,34 @@ fn escolher(dona: Dona, titulo: &str, salvar: Option<&Dialogo>) -> windows::core
       r => r?,
     }
     let caminho = janela.GetResult()?.GetDisplayName(SIGDN_FILESYSPATH)?;
+    let texto = caminho.to_string();
+    CoTaskMemFree(Some(caminho.as_ptr().cast()));
+    Ok(Escolha { cancelado: false, caminho: Some(texto?) })
+  }
+}
+
+fn abrir_dialogo(dona: Dona, d: &Dialogo) -> windows::core::Result<Escolha> {
+  let extensao = HSTRING::from(d.extensoes[0]);
+  let (nome, padrao) = (HSTRING::from(d.filtro_nome), HSTRING::from(format!("*.{}", d.extensoes[0])));
+  let tipos = [COMDLG_FILTERSPEC { pszName: PCWSTR(nome.as_ptr()), pszSpec: PCWSTR(padrao.as_ptr()) }];
+  let _com = Com::iniciar()?;
+  // SAFETY: a thread é só desta função, e os textos vivem até o fim dela.
+  unsafe {
+    let janela: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER)?;
+    janela.SetTitle(&HSTRING::from(d.titulo))?;
+    if !d.caminho_padrao.is_empty() {
+      janela.SetFileName(&HSTRING::from(&d.caminho_padrao))?;
+    }
+    janela.SetFileTypes(&tipos)?;
+    janela.SetDefaultExtension(&extensao)?;
+    janela.SetOptions(janela.GetOptions()? | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST)?;
+    match janela.Show(dona.janela()) {
+      Err(e) if e.code() == ERROR_CANCELLED.to_hresult() => return Ok(Escolha { cancelado: true, caminho: None }),
+      r => r?,
+    }
+    let itens = janela.GetResults()?;
+    let item = itens.GetItemAt(0)?;
+    let caminho = item.GetDisplayName(SIGDN_FILESYSPATH)?;
     let texto = caminho.to_string();
     CoTaskMemFree(Some(caminho.as_ptr().cast()));
     Ok(Escolha { cancelado: false, caminho: Some(texto?) })

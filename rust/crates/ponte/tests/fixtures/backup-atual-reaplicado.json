@@ -1,0 +1,67 @@
+{
+  "app": "pokeidle-multi",
+  "formato": 1,
+  "versao": "0.1.0",
+  "criadoEm": "2025-12-24T18:13:20.000Z",
+  "preferencias": {
+    "appearance": {
+      "palette": "brasa",
+      "density": "compact",
+      "text": "large",
+      "motion": "off"
+    },
+    "rail": {
+      "collapsed": true
+    },
+    "focusColumn": {
+      "collapsed": false
+    },
+    "viewMode": "colunas",
+    "alerts": true,
+    "names": [
+      "Backup Um",
+      "Backup Dois",
+      "Backup Três",
+      "Backup Quatro"
+    ],
+    "colors": [
+      "#111111",
+      "#222222",
+      "#333333",
+      "#444444"
+    ],
+    "zoom": [
+      1.25,
+      1,
+      0.75,
+      1.5
+    ],
+    "economy": false,
+    "trayMode": true,
+    "startWithWindows": false,
+    "order": [
+      3,
+      2,
+      1,
+      0
+    ],
+    "url": "https://pokeidle.io",
+    "kick": {
+      "priority": [],
+      "priorityEnabled": false
+    },
+    "periodSummary": {
+      "daily": true,
+      "hour": 21,
+      "weekly": true
+    },
+    "zoomFull": [
+      1.5,
+      1,
+      1,
+      2
+    ],
+    "keepAwake": false,
+    "miniReport": true
+  }
+}

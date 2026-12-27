@@ -3,6 +3,7 @@
 const path = require('node:path');
 const { sorteio, gravar } = require('../../registro/tests/gerar-comum.cjs');
 const criar = require('./gerar-preferencias.cjs');
+const { podarPreferencias } = require('./gerar-export-podar.cjs');
 const { exportOf, parseBackup, validatePreferences, mergeInto, gameURL } = require('../../../../src/backup');
 
 const r = sorteio(Number(process.env.SEMENTE || 1224));
@@ -14,6 +15,7 @@ const exportar = [];
 const misturar = [];
 const exporta = (salvo, versao, agora) => {
   const out = exportOf(salvo, { version: versao, now: agora === null ? NaN : agora });
+  out.preferencias = podarPreferencias(out.preferencias);
   exportar.push({ salvo, ...(versao === undefined ? {} : { versao }), agora, saida: JSON.stringify(out), bonito: exportar.length < 20 ? JSON.stringify(out, null, 2) : undefined, descartadas: out.descartadas });
 };
 for (const salvo of [null, 'lixo', 7, [], {}, [1, 2]]) exporta(salvo, '1.0.0', 0);

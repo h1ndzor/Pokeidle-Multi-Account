@@ -24,7 +24,10 @@ use crate::telas::Tela;
 use crate::trava::Trava;
 use crate::uso::{Medidor, Processos};
 pub use dados::history_command::{Dialogo, Escolha};
+use preferencias::backup::RESTAURAVEIS;
+use preferencias::backup_session::{backup_file_name, Ambiente as AmbienteDoBackup, Sessao, TTL_MS};
 use preferencias::bloqueio::Bloqueio;
+use preferencias::gravacao::temporary_path;
 use registro::app_log::{local_stamp, Opcoes, Registro};
 use registro::js::{comprimento, trim, Js};
 use regras::account_health::Saude;
@@ -98,6 +101,10 @@ pub enum Efeito {
     Responder { espera: u64, resposta: Result<Value, String> },
     /// Abrir a janela de salvar e chamar [`Nucleo::exportar`] com o mesmo número. A tela só recebe a resposta depois disso.
     EscolherArquivo { operacao: u64, dialogo: Dialogo },
+    /// Abrir a janela de salvar (exportar) ou de abrir (conferir) do backup e chamar [`Nucleo::backup_escolheu`].
+    EscolherArquivoBackup { operacao: u64, abrir: bool, dialogo: Dialogo },
+    /// Reiniciar o app para valer o backup aplicado (`app.relaunch()` do app atual).
+    Reiniciar,
     /// Impedir a suspensão do sistema (`powerSaveBlocker` de `prevent-app-suspension` no app atual).
     ManterAcordado(bool),
     /// Criar ou tirar o ícone da bandeja (`trayControl.sync` no app atual).
@@ -189,6 +196,39 @@ pub trait Mundo: Send {
     fn definir_inicio_com_windows(&self, _ligado: bool) -> Result<(), String> {
         Err("início com o Windows indisponível".into())
     }
+    /// Pasta de Downloads do Windows, para o diálogo de salvar o backup. None: o diálogo recebe só o nome do arquivo.
+    fn pasta_downloads(&self) -> Option<String> {
+        None
+    }
+}
+
+#[derive(Default)]
+struct AmbienteBackup {
+    agora: f64,
+    sorteios: VecDeque<String>,
+    logs: Vec<(bool, String)>,
+}
+
+impl AmbienteDoBackup for AmbienteBackup {
+    fn agora(&mut self) -> f64 {
+        self.agora
+    }
+    fn temporario(&mut self, destino: &str) -> String {
+        let sorteio = self.sorteios.pop_front().unwrap_or_else(|| "0".repeat(12));
+        temporary_path(destino, std::process::id(), &sorteio)
+    }
+    fn info(&mut self, mensagem: &str) {
+        self.logs.push((false, mensagem.to_string()));
+    }
+    fn error(&mut self, mensagem: &str) {
+        self.logs.push((true, mensagem.to_string()));
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EsperaBackup {
+    Exportar,
+    Previa,
 }
 
 #[derive(Default)]
@@ -268,6 +308,12 @@ pub struct Nucleo {
     medida_falhou: bool,
     /// A janela de salvar está aberta: o número da operação e se o modo privado valia ao abri-la.
     exportando: Option<(u64, bool)>,
+    /// Sessão do backup: prévia validada, cópia antes de aplicar e `pin` para as gravações seguintes.
+    backup: Sessao<Disco, AmbienteBackup>,
+    /// Operação de backup esperando a janela do Windows.
+    backup_espera: Option<(u64, EsperaBackup)>,
+    /// O reinício para valer o backup já foi pedido.
+    reiniciando_para_backup: bool,
     preferencias: Preferencias,
     registro: Registro<Disco>,
     pub(crate) avisos: Avisos,
@@ -361,6 +407,7 @@ impl Nucleo {
         let registro = Registro::abrir(pasta.join("logs"), Disco, Opcoes::default());
         let aberta = Preferencias::abrir(pasta, &carimbo, agora);
         let (extensoes, recusadas) = Extensoes::abrir(pasta, mundo.contar_nomes(), mundo.extensoes_nas_contas());
+        let arquivo_backup = aberta.preferencias.caminho().to_string_lossy().into_owned();
         let mut n = Nucleo {
             assistente: !sim(&aberta.config["setupDone"]),
             config: aberta.config,
@@ -392,6 +439,9 @@ impl Nucleo {
             pedi_medida: None,
             medida_falhou: false,
             exportando: None,
+            backup: Sessao::new(&arquivo_backup, Disco, AmbienteBackup::default(), versao, TTL_MS, &RESTAURAVEIS),
+            backup_espera: None,
+            reiniciando_para_backup: false,
             preferencias: aberta.preferencias,
             registro,
             avisos: Avisos::default(),
@@ -568,7 +618,10 @@ impl Nucleo {
 
     fn salvar(&mut self) -> Result<(), String> {
         let sorteio = self.mundo.sorteio(6);
-        let r = self.preferencias.salvar(&self.config, &sorteio);
+        // `preferenceText` do app atual: o que vai para o arquivo, com o `pin` do backup por cima.
+        let base = config::preparar_para_gravacao(&self.config);
+        let texto = self.backup.pin(&crate::js::para_js(&base)).stringify_indentado();
+        let r = self.preferencias.salvar_texto(&texto, &sorteio);
         if let Err(e) = &r {
             self.anotar("erro", "preferencias", &e.clone());
         }
@@ -1133,6 +1186,134 @@ impl Nucleo {
     /// O que a pessoa escolher na janela de salvar aberta não vale mais.
     pub(crate) fn esquecer_exportacao(&mut self) {
         self.exportando = None;
+    }
+
+    /// O que a pessoa escolher na janela do backup aberta não vale mais.
+    pub(crate) fn esquecer_backup(&mut self) {
+        self.backup_espera = None;
+        self.reiniciando_para_backup = false; // O pedido que não saiu foi cancelado: depois da senha dá para pedir de novo.
+    }
+
+    fn preparar_ambiente_backup(&mut self, agora: f64) {
+        // O máximo de temporários numa operação é dois (cópia de segurança e preferências).
+        let sorteios: Vec<String> = (0..4).map(|_| self.mundo.sorteio(6)).collect();
+        let ambiente = &mut self.backup.ambiente;
+        ambiente.agora = agora;
+        ambiente.sorteios.clear();
+        ambiente.sorteios.extend(sorteios);
+        ambiente.logs.clear();
+    }
+
+    fn drenar_logs_backup(&mut self) {
+        for (erro, mensagem) in std::mem::take(&mut self.backup.ambiente.logs) {
+            self.anotar(if erro { "erro" } else { "info" }, "backup", &mensagem);
+        }
+    }
+
+    /// `backup-export`, `backup-preview`, `backup-apply` e `backup-restart`.
+    fn do_backup(&mut self, nome: &str) -> Result<Value, String> {
+        match nome {
+            "backup-export" | "backup-preview" => {
+                if self.backup_espera.is_some() {
+                    return invalido("A janela do backup já está aberta.");
+                }
+                let (abrir, dialogo, espera) = if nome == "backup-export" {
+                    let (agora, fuso) = (self.mundo.agora(), self.mundo.fuso());
+                    let arquivo = backup_file_name(agora, fuso);
+                    let caminho_padrao = match self.mundo.pasta_downloads().filter(|p| !p.is_empty()) {
+                        Some(pasta) => Path::new(&pasta).join(&arquivo).to_string_lossy().into_owned(),
+                        None => arquivo,
+                    };
+                    (
+                        false,
+                        Dialogo {
+                            titulo: "Salvar backup das configurações",
+                            caminho_padrao,
+                            filtro_nome: "Backup do PokeIdle Multi",
+                            extensoes: ["json"],
+                        },
+                        EsperaBackup::Exportar,
+                    )
+                } else {
+                    (
+                        true,
+                        Dialogo {
+                            titulo: "Abrir backup das configurações",
+                            caminho_padrao: String::new(),
+                            filtro_nome: "Backup do PokeIdle Multi",
+                            extensoes: ["json"],
+                        },
+                        EsperaBackup::Previa,
+                    )
+                };
+                self.fichas += 1;
+                self.backup_espera = Some((self.fichas, espera));
+                self.pedir(Efeito::EscolherArquivoBackup { operacao: self.fichas, abrir, dialogo });
+                Ok(Value::Null)
+            }
+            "backup-apply" => {
+                self.preparar_ambiente_backup(self.mundo.agora());
+                // Ainda sem arquivo (primeira abertura): grava o que está valendo antes, para o arquivo novo não nascer só com
+                // o que veio do backup e mudar o resto ao reabrir (o assistente inicial contaria como concluído).
+                if self.backup.previa_valida() && !self.preferencias.caminho().exists() {
+                    self.salvar()?;
+                }
+                let atual = crate::js::para_js(&self.config);
+                let r = self.backup.apply(Some(&atual));
+                self.drenar_logs_backup();
+                match r {
+                    Ok(()) => {
+                        self.pedir(Efeito::Publicar);
+                        Ok(json!({ "ok": true, "reiniciar": true }))
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+            "backup-restart" => {
+                if self.reiniciando_para_backup {
+                    return Ok(Value::Null);
+                }
+                self.reiniciando_para_backup = true;
+                self.anotar("info", "backup", "Reinício para valer o backup aplicado");
+                self.pedir(Efeito::Reiniciar);
+                Ok(Value::Null)
+            }
+            _ => invalido(INVALIDO),
+        }
+    }
+
+    /// Resposta da janela do backup: exporta, confere o arquivo ou devolve a recusa. A de uma operação de antes do
+    /// bloqueio não vale, e nada é gravado se o app travou nesse meio-tempo.
+    pub fn backup_escolheu(&mut self, operacao: u64, escolha: Result<Escolha, String>) -> Result<Value, String> {
+        if self.bloqueado() {
+            return Err(BLOQUEADO.into());
+        }
+        let Some((_, tipo)) = self.backup_espera.take_if(|(aberta, _)| *aberta == operacao) else {
+            return invalido(BLOQUEADO);
+        };
+        let escolha = escolha?;
+        let cancelado = escolha.cancelado;
+        let Some(caminho) = escolha.caminho.filter(|c| !c.is_empty() && !cancelado) else {
+            let (mensagem, resposta) = match tipo {
+                EsperaBackup::Exportar => ("Exportação cancelada", json!("cancelado")),
+                EsperaBackup::Previa => ("Prévia cancelada", json!({ "ok": false, "quantas": 0, "descartadas": 0, "erro": "cancelado" })),
+            };
+            self.anotar("info", "backup", mensagem);
+            return Ok(resposta);
+        };
+        self.preparar_ambiente_backup(self.mundo.agora());
+        let resposta = match tipo {
+            EsperaBackup::Exportar => match self.backup.export_to(&caminho) {
+                Ok(_) => Ok(json!(caminho)),
+                Err(e) => Err(e),
+            },
+            EsperaBackup::Previa => {
+                let p = self.backup.preview_from(&caminho);
+                Ok(json!({ "ok": p.ok, "quantas": p.quantas, "descartadas": p.descartadas, "erro": p.erro, "trazidas": p.trazidas, "mantidas": p.mantidas }))
+            }
+        };
+        self.drenar_logs_backup();
+        resposta
     }
 
     // ---- relatório flutuante ----
@@ -1718,6 +1899,12 @@ impl Nucleo {
                 let geracao = self.trava.geracao();
                 self.pedir(Efeito::CopiarTexto { espera, texto, geracao });
                 return Ok(Value::Null);
+            }
+            "backup-export" | "backup-preview" | "backup-apply" | "backup-restart" => {
+                if !permitido("ui") {
+                    return invalido(INVALIDO);
+                }
+                return self.do_backup(nome);
             }
             nome if nome.starts_with("sniper-") || nome.starts_with("hunt-") => return self.da_extensao(nome, valor),
             nome if nome.starts_with("lives-app-") => {
