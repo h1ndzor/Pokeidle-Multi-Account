@@ -233,13 +233,14 @@ pub fn proteger(wv: &Webview, politica: Arc<Mutex<Politica>>, em_curso: Arc<EmCu
             (false, true) => Carga::Cancelada,
             (false, false) => Carga::Falhou,
           };
-          if let (true, Some(core)) = (atual, core) {
-            o(Fato::Terminou { carga, endereco: texto(|t| core.Source(t)).unwrap_or_default() });
-          }
           if ok.as_bool() || http >= 400 {
             o(Fato::Abriu { http });
           } else if motivo != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
             o(Fato::Falhou { codigo: motivo.0 }); // Cancelada é a que uma trava barrou ou que outra substituiu.
+          }
+          // Por último: nas lives, é o que pode fechar a janela, e o motivo já foi dito.
+          if let (true, Some(core)) = (atual, core) {
+            o(Fato::Terminou { carga, endereco: texto(|t| core.Source(t)).unwrap_or_default() });
           }
           Ok(())
         })),
