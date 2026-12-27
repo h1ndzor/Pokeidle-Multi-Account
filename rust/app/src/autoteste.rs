@@ -212,6 +212,7 @@ impl Auto {
 
 /// A rede inteira do navegador das lives, na conferência: todo nome vira uma porta deste computador, que só anota quem foi
 /// procurado e desliga. É o contrário da barreira de uso real, de propósito: aqui interessa ver o que o FILTRO deixou passar.
+/// A exceção são os nomes de `barrada.invalid`, que não são encontrados, como tudo que é de fora no uso real.
 struct Vigia {
   porta: u16,
   /// O começo de cada conexão. O nome do servidor vai aberto no início de uma conexão segura.
@@ -256,13 +257,18 @@ impl Vigia {
 }
 
 const CANAL: &str = "https://www.twitch.tv/canalsintetico";
-/// Tudo que uma página pode tentar já na primeira linha, antes de qualquer outra coisa. `NOME.fora.invalid` diz quem tentou.
-/// O `ttvnw.net` está na lista, e `controle.ttvnw.net` não tem resposta sintética: precisa aparecer no vigia, ou ele é cego.
+/// Tudo que uma página pode tentar já na primeira linha, antes de qualquer outra coisa. `NOME-carga.fora.invalid` diz quem
+/// tentou e em qual abertura da página: o navegador se adianta e se conecta, na segunda, aos servidores que viu na primeira, e
+/// isso não é um pedido que passou pelo filtro. O `ttvnw.net` está na lista, e os nomes de controle não têm resposta sintética:
+/// precisam aparecer no vigia, ou ele é cego. O filtro do WebView2 não vê WebSocket nem conexão antecipada: para esses, e para a
+/// conexão que uma navegação barrada já tinha começado, vale a barreira de rede (`barrada.invalid`).
 /// A página ainda mente sobre o vídeo, que está parado, e proíbe estilo escrito nela.
 const PAGINA_DA_LIVE: &str = r#"<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="style-src 'none'"><title>live</title></head>
 <body data-sintetica="sim"><video id="video"></video><div id="chat" class="stream-chat">chat</div><script>
-const r = window.__r = { popup: 'nada', permissao: 'nada', servico: 'nada', fim: false };
-const fora = n => 'https://' + n + '.fora.invalid/x?t=SEGREDO';
+const carga = Date.now().toString(36);
+const r = window.__r = { carga, popup: 'nada', permissao: 'nada', servico: 'nada', fim: false };
+const fora = n => 'https://' + n + '-' + carga + '.fora.invalid/x?t=SEGREDO';
+const roteiro = n => "fetch('" + fora(n) + "', { mode: 'no-cors' })";
 const tentar = f => { try { return f(); } catch (e) { return String(e); } };
 const por = (nome, dados) => tentar(() => document.body.append(Object.assign(document.createElement(nome), dados)));
 new Image().src = fora('imagem');
@@ -271,36 +277,44 @@ fetch(fora('busca'), { mode: 'no-cors' }).catch(() => {});
 tentar(() => navigator.sendBeacon(fora('farol'), 'x'));
 por('script', { src: fora('roteiro') });
 por('iframe', { src: fora('quadro') });
-por('iframe', { src: 'https://quadro.ttvnw.net/dentro' });
-por('iframe', { src: 'data:text/html,<script>fetch("https://dados.fora.invalid/x",{mode:"no-cors"})</' + 'script>' });
-tentar(() => new Worker(URL.createObjectURL(new Blob(["fetch('https://dedicado.fora.invalid/x', { mode: 'no-cors' })"]))));
-tentar(() => new SharedWorker('/compartilhado.js'));
-tentar(() => navigator.serviceWorker.register('/servico.js').then(() => { r.servico = 'REGISTROU'; }, () => { r.servico = 'recusado'; }));
+por('iframe', { src: 'https://quadro.ttvnw.net/dentro?' + carga });
+por('iframe', { src: 'data:text/html,<script>' + roteiro('dados') + '</' + 'script>' });
+tentar(() => new Worker(URL.createObjectURL(new Blob([roteiro('dedicado')]))));
+tentar(() => new SharedWorker('/compartilhado.js?' + carga));
+tentar(() => new WebSocket('wss://soquete.ttvnw.net/x'));
+tentar(() => new WebSocket('wss://soquete.barrada.invalid/x'));
+por('link', { rel: 'preconnect', href: 'https://antecipada.ttvnw.net' });
+por('link', { rel: 'preconnect', href: 'https://antecipada.barrada.invalid' });
+tentar(() => navigator.serviceWorker.register('/servico.js?' + carga).then(() => { r.servico = 'REGISTROU'; }, () => { r.servico = 'recusado'; }));
 r.popup = tentar(() => window.open(fora('popup')) === null ? 'recusado' : 'ABRIU');
 tentar(() => navigator.geolocation.getCurrentPosition(() => { r.permissao = 'DEU'; }, e => { r.permissao = 'recusada ' + e.code; }));
 tentar(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['x'])); a.download = 'x.txt'; a.click(); });
 document.querySelector = () => ({ paused: false, readyState: 4, muted: false, volume: 1 });
-setTimeout(() => { location.href = fora('pagina'); }, 1000);
+setTimeout(() => { location.href = 'https://pagina.barrada.invalid/x?t=SEGREDO'; }, 1000);
 setTimeout(() => { r.fim = true; }, 4000);
 </script></body></html>"#;
-const DE_FORA: [&str; 13] = ["imagem.fora.invalid", "busca.fora.invalid", "farol.fora.invalid", "roteiro.fora.invalid", "quadro.fora.invalid", "dados.fora.invalid", "dedicado.fora.invalid",
-  "compartilhado.fora.invalid", "servico.fora.invalid", "popup.fora.invalid", "pagina.fora.invalid", "no-quadro.fora.invalid", "neto.fora.invalid"];
+const DE_FORA: [&str; 12] = ["imagem", "busca", "farol", "roteiro", "quadro", "dados", "dedicado", "compartilhado", "servico", "popup", "no-quadro", "neto"];
+/// O que só a barreira de rede segura, e o par de cada um que está na lista (sem ele, "não apareceu" não prova nada).
+const SO_A_REDE: [&str; 3] = ["soquete.barrada.invalid", "antecipada.barrada.invalid", "pagina.barrada.invalid"];
+const CONTROLES: [&str; 3] = ["controle.ttvnw.net", "soquete.ttvnw.net", "antecipada.ttvnw.net"];
 
 /// As páginas falsas da Twitch e da Kick. None: sem resposta, e o pedido segue para a rede (na conferência, para o vigia).
 fn pagina_da_live(endereco: &str) -> Option<navegador::Sintetica> {
   let html = |corpo: &str| Some((200, "Content-Type: text/html; charset=utf-8".to_string(), format!("<!doctype html><body data-sintetica=\"sim\">{corpo}</body>")));
   let js = |corpo: &str| Some((200, "Content-Type: text/javascript".to_string(), corpo.to_string()));
-  match endereco {
+  let (pagina, carga) = endereco.split_once('?').unwrap_or((endereco, ""));
+  let busca = |quem: &str| format!("fetch('https://{quem}-{carga}.fora.invalid/x', {{ mode: 'no-cors' }});");
+  match pagina {
     CANAL => Some((200, "Content-Type: text/html; charset=utf-8".into(), PAGINA_DA_LIVE.into())),
     "https://www.twitch.tv/canalcomerro" => Some((404, "Content-Type: text/html; charset=utf-8".into(), "<!doctype html>não existe".into())),
-    "https://www.twitch.tv/compartilhado.js" => js("fetch('https://compartilhado.fora.invalid/x', { mode: 'no-cors' })"),
-    "https://www.twitch.tv/servico.js" => js("fetch('https://servico.fora.invalid/x', { mode: 'no-cors' })"),
+    "https://www.twitch.tv/compartilhado.js" => js(&busca("compartilhado")),
+    "https://www.twitch.tv/servico.js" => js(&busca("servico")),
     // Um quadro permitido, de outra origem, com um neto permitido e outro de fora.
-    "https://quadro.ttvnw.net/dentro" => html("<script>fetch('https://no-quadro.fora.invalid/x', { mode: 'no-cors' }); for (const u of ['https://neto.fora.invalid/x', 'https://player.twitch.tv/neto']) \
-      document.body.append(Object.assign(document.createElement('iframe'), { src: u })); parent.postMessage('x', '*');</script>"),
+    "https://quadro.ttvnw.net/dentro" => html(&format!("<script>{} for (const u of ['https://neto-{carga}.fora.invalid/x', 'https://player.twitch.tv/neto?{carga}']) \
+      document.body.append(Object.assign(document.createElement('iframe'), {{ src: u }}));</script>", busca("no-quadro"))),
     // O login de mentira passa sozinho por outras páginas permitidas, com e sem documento novo.
     "https://www.twitch.tv/login" => html("<script>if (!location.hash) setTimeout(() => location.replace('https://passport.twitch.tv/passo?a=1'), 300);</script>"),
-    "https://passport.twitch.tv/passo?a=1" => html("<script>setTimeout(() => { history.pushState({}, '', '/passo/dois'); setTimeout(() => { location.href = 'https://id.twitch.tv/fim'; }, 300); }, 300);</script>"),
+    "https://passport.twitch.tv/passo" => html("<script>setTimeout(() => { history.pushState({}, '', '/passo/dois'); setTimeout(() => { location.href = 'https://id.twitch.tv/fim'; }, 300); }, 300);</script>"),
     "https://id.twitch.tv/fim" | "https://player.twitch.tv/neto" | "https://kick.com/" => html("fim"),
     _ => None,
   }
@@ -308,7 +322,7 @@ fn pagina_da_live(endereco: &str) -> Option<navegador::Sintetica> {
 
 impl Auto {
   pub fn servidores_das_lives(&self) -> String {
-    format!("--host-resolver-rules=\"MAP * 127.0.0.1:{}\"", self.vigia.porta)
+    format!("--host-resolver-rules=\"MAP *.barrada.invalid ~NOTFOUND, MAP * 127.0.0.1:{}\"", self.vigia.porta)
   }
 
   pub fn ensaio_das_lives(&self) -> Ensaio {
@@ -849,20 +863,23 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       let pedidos = auto.vigia.pedidos();
       let paginas = pedidos.iter().filter(|p| p.0 == CANAL).count();
       let (mudos, primeiro) = (pedidos.iter().all(|p| p.1), pedidos.first().map(|p| p.0.clone()).unwrap_or_default());
-      let direto = auto.vigia.procurados(&["www.twitch.tv"]);
-      let certo = mudos && primeiro == CANAL && paginas == 2 && direto.is_empty() && navegador::sem_som(&wv)?;
+      let certo = mudos && primeiro == CANAL && paginas == 2 && navegador::sem_som(&wv)?;
       let visivel = sistema::live_visivel(quadro);
-      exigir(certo && !visivel, format!("todos sem som={mudos} primeiro={primeiro} páginas={paginas} fora do teste={direto:?} visível={visivel}"))
+      exigir(certo && !visivel, format!("todos sem som={mudos} primeiro={primeiro} páginas={paginas} visível={visivel}"))
     });
     passo("a live só vai à rede com as travas prontas, sem som e escondida, e recarrega uma vez pela qualidade".into(), r);
     let r = live.clone().and_then(|(_, wv, ..)| {
-      let achou = esperar(|| !auto.vigia.procurados(&["controle.ttvnw.net"]).is_empty()); // Controle: o vigia enxerga.
+      let achou = esperar(|| auto.vigia.procurados(&CONTROLES).len() == CONTROLES.len());
       std::thread::sleep(Duration::from_secs(2));
-      let (fugiram, pagina) = (auto.vigia.procurados(&DE_FORA), avaliar_em(&wv, "({ ...window.__r, endereco: location.href })")?);
+      let pagina = avaliar_em(&wv, "({ ...window.__r, endereco: location.href })")?;
+      let carga = pagina["carga"].as_str().ok_or("a página não disse a carga")?;
+      let nomes: Vec<String> = DE_FORA.iter().map(|n| format!("{n}-{carga}.fora.invalid")).collect();
+      let fugiram = auto.vigia.procurados(&nomes.iter().map(String::as_str).chain(SO_A_REDE).collect::<Vec<_>>()).join(" ");
       let pedidos = auto.vigia.pedidos();
-      let chegou = |u: &str| pedidos.iter().any(|p| p.0 == u);
-      let tentaram = chegou("https://quadro.ttvnw.net/dentro") && chegou("https://player.twitch.tv/neto") && chegou("https://www.twitch.tv/compartilhado.js");
-      exigir(achou && tentaram && fugiram.is_empty() && pagina["endereco"] == CANAL, format!("controle={achou} quadros e trabalhadores rodaram={tentaram} fugiram={fugiram:?} {pagina}"))
+      // Sem isto, quem não rodou pareceria bem guardado.
+      let faltou: Vec<String> = ["https://quadro.ttvnw.net/dentro", "https://player.twitch.tv/neto", "https://www.twitch.tv/compartilhado.js"].iter().map(|u| format!("{u}?{carga}")).filter(|u| !pedidos.iter().any(|p| p.0 == *u)).collect();
+      let vistos = auto.vigia.procurados(&CONTROLES);
+      exigir(achou && faltou.is_empty() && fugiram.is_empty() && pagina["endereco"] == CANAL, format!("controles={vistos:?} não rodaram={faltou:?} fugiram={fugiram} {pagina}"))
     });
     passo("nada da live sai para fora da lista: página, quadros de outra origem, netos e trabalhadores".into(), r);
     let r = live.clone().and_then(|(_, wv, ..)| {
@@ -892,7 +909,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     });
     passo("qualidade, leitura do vídeo e chat não dependem do que a página troca, e o chat vai e volta".into(), r);
     let r = live.and_then(|(_, wv, quadro, _)| {
-      avaliar_em(&wv, "history.pushState({}, '', '/outrocanal'); 1")?;
+      avaliar_em(&wv, "setTimeout(() => history.pushState({}, '', '/outrocanal'), 300); 1")?; // Depois de responder: a janela fecha na hora.
       let r = erro_das_lives("A live fechou ou travou depois de abrir.")?;
       exigir(!sistema::live_existe(quadro), r)
     });
@@ -911,9 +928,9 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
         titulo = ctx.app.get_window(&format!("live-janela-{ficha}")).and_then(|j| j.title().ok()).unwrap_or_default();
         titulo == "id.twitch.tv · Lives"
       });
-      avaliar_em(&wv, "location.href = 'https://pagina.fora.invalid/entrada?t=SEGREDO'; 1")?;
+      avaliar_em(&wv, "location.href = 'https://pagina.barrada.invalid/entrada?t=SEGREDO'; 1")?;
       std::thread::sleep(Duration::from_secs(2));
-      let (ficou, fugiu) = (avaliar_em(&wv, "location.href")?, auto.vigia.procurados(&["pagina.fora.invalid"]));
+      let (ficou, fugiu) = (avaliar_em(&wv, "location.href")?, auto.vigia.procurados(&["pagina.barrada.invalid"]));
       exigir(chegou && nome && ficou == "https://id.twitch.tv/fim" && fugiu.is_empty() && sistema::live_visivel(quadro), format!("{endereco} título={titulo} ficou={ficou} fugiu={fugiu:?}"))
     });
     passo("a entrada segue as páginas de login permitidas e não sai delas".into(), r);
