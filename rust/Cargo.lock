@@ -481,6 +481,7 @@ dependencies = [
  "regras",
  "remoto",
  "serde_json",
+ "suporte",
  "updates",
  "util",
 ]

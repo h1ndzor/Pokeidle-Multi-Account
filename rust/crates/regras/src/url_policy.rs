@@ -5,6 +5,10 @@ use serde_json::Value;
 
 const GAME_HOST: &str = "pokeidle.io";
 
+/// Os servidores em que a pessoa digita a senha dentro de uma conta do jogo.
+pub const PROVEDORES_DE_LOGIN: &[&str] =
+    &["accounts.google.com", "discord.com", "kick.com", "www.twitch.tv", "twitch.tv", "passport.twitch.tv", "id.twitch.tv"];
+
 fn is_game_host(host: &str) -> bool {
     host == GAME_HOST || host.ends_with(&format!(".{GAME_HOST}"))
 }
@@ -41,16 +45,7 @@ pub fn web_url(value: &str) -> Result<JsUrl, ()> {
 pub fn login_url(value: &Value) -> bool {
     let Some(s) = value.as_str() else { return false };
     let Ok(url) = web_url(s) else { return false };
-    const PROVIDERS: &[&str] = &[
-        "accounts.google.com",
-        "discord.com",
-        "kick.com",
-        "www.twitch.tv",
-        "twitch.tv",
-        "passport.twitch.tv",
-        "id.twitch.tv",
-    ];
-    url.protocol == "https:" && url.port.is_empty() && PROVIDERS.contains(&url.hostname.as_str())
+    url.protocol == "https:" && url.port.is_empty() && PROVEDORES_DE_LOGIN.contains(&url.hostname.as_str())
 }
 
 /// accountURL: endereço do jogo ou de login.

@@ -4,6 +4,7 @@
 //! O valor guardado no arquivo não muda. A exceção é a agenda, que já se grava pela tela: ela aparece como está guardada.
 use crate::avisador::TIPOS_QUE_FALTAM;
 use crate::catalogo::NAO_DISPONIVEL;
+use crate::extensoes::Qual;
 use crate::js::{numero, sim};
 use crate::nucleo::{Conta, Nucleo, CONTAS};
 use crate::relatorio;
@@ -45,11 +46,6 @@ fn pulso(c: &Conta, jogo: &Value) -> &'static str {
 }
 
 impl Nucleo {
-    fn extensao(&self, qual: &str) -> Value {
-        json!({ "installed": false, "version": "", "cockpit": false, "busy": false, "message": NAO_DISPONIVEL,
-            "autoUpdate": self.config[qual]["autoUpdate"], "enabled": self.config[qual]["enabled"], "loaded": [false, false, false, false] })
-    }
-
     fn kick(&self) -> Value {
         let k = &self.config["kick"];
         let ajustes = Ajustes { enabled: false, auto_switch: false, auto_reload: false, priority_enabled: false, priority: json!([]), daily_reward: false };
@@ -91,7 +87,7 @@ impl Nucleo {
             "recovery": self.caidas[i].as_ref().map(|(motivo, desde)| json!({ "reason": motivo, "since": numero(*desde) })),
             "health": saude(c), "enabled": c.aberta, "muted": f["muted"][i], "zoom": numero(self.zoom_de(i)),
             "zoomMode": if self.selecionada.is_none() { "grid" } else { "ampliada" }, "status": c.situacao, "linkStatus": c.aviso, "browser": "default",
-            "sniper": { "enabled": f["sniper"]["enabled"][i], "loaded": false }, "hunt": { "enabled": f["hunt"]["enabled"][i], "loaded": false },
+            "sniper": self.extensoes.na_conta(Qual::Sniper, i, f), "hunt": self.extensoes.na_conta(Qual::Hunt, i, f),
             "autoHunt": { "enabled": false }, "autoHuntV2": null, "ultra": "unknown", "passe": "unknown", "passeAuto": false, "passeRemind": false,
             "daily": { "vote": self.voto(i), "votedAt": f["votedAt"][i], "passe": "desconhecido", "torre": "desconhecida" }, "game": self.jogo(i),
             "torreAuto": { "enabled": false, "alvo": f["torreAuto"]["alvo"][i], "hour": f["torreAuto"]["hour"][i], "remind": false,
@@ -138,7 +134,7 @@ impl Nucleo {
             "releaseNotes": novidades_na_tela(versao, &self.novidades), "twitch": TwitchFarm::novo().state().valor(), "livesApp": self.lives.state(), "kick": self.kick(),
             "reportOpen": self.relatorio.is_some(), "miniReport": c["miniReport"], "order": self.ordem(), "viewMode": c["viewMode"], "accountCount": self.quantas(), "alerts": c["alerts"],
             "autoRecover": c["autoRecover"], "economy": c["economy"], "trayMode": c["trayMode"], "startWithWindows": c["startWithWindows"], "startWithWindowsSupported": self.mundo.inicio_windows_suportado(),
-            "lightMode": c["lightMode"], "lightPinned": c["lightPinned"], "keepAwake": self.acordado(), "sniper": self.extensao("sniper"), "hunt": self.extensao("hunt"),
+            "lightMode": c["lightMode"], "lightPinned": c["lightPinned"], "keepAwake": self.acordado(), "sniper": self.extensoes.estado(Qual::Sniper, c), "hunt": self.extensoes.estado(Qual::Hunt, c),
             "ultra": { "total": 0, "on": 0, "saved": 0, "busy": false }, "passe": { "total": 0, "ready": 0, "busy": false },
             "notify": avisos(&c["notify"]), "quietHours": silencio, "privateAlerts": c["privateAlerts"], "hiddenEconomy": c["hiddenEconomy"],
             "objectives": objectives::view_of(&c["objectives"]["tasks"], &objectives::autos_of(&diarias.into()).into(), agora),

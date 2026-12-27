@@ -10,13 +10,14 @@ use ponte::navegacao::{self, EmCurso, Politica};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::webview::PlatformWebview;
 use tauri::Webview;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
-  take_pwstr, CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler, ExecuteScriptCompletedHandler, FocusChangedEventHandler, GetProcessExtendedInfosCompletedHandler, ClearBrowsingDataCompletedHandler, LaunchingExternalUriSchemeEventHandler,
-  NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
+  take_pwstr, BrowserExtensionEnableCompletedHandler, CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler, ExecuteScriptCompletedHandler, FocusChangedEventHandler, GetProcessExtendedInfosCompletedHandler, ClearBrowsingDataCompletedHandler, LaunchingExternalUriSchemeEventHandler,
+  NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler, ProfileAddBrowserExtensionCompletedHandler,
+  ProfileGetBrowserExtensionsCompletedHandler,
   ScreenCaptureStartingEventHandler, ServerCertificateErrorDetectedEventHandler, SourceChangedEventHandler, WebResourceRequestedEventHandler,
 };
 use windows::core::{w, Error, Interface, Result as Com, HRESULT, HSTRING, PWSTR};
@@ -467,6 +468,127 @@ pub fn processo_do_navegador(wv: &Webview) -> Result<u32, String> {
     let _ = tx.send(Ok(pid));
     Ok(())
   })
+}
+
+// ---- extensões das contas (etapa 5) ----
+
+/// Para tudo que uma conta precisa trocar de uma vez, como os 8 s do app atual.
+const PRAZO_DAS_EXTENSOES: Duration = Duration::from_secs(8);
+
+type Extensao = ICoreWebView2BrowserExtension;
+
+/// Uma extensão instalada no perfil de uma página.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Instalada {
+  pub id: String,
+  pub nome: String,
+  pub ligada: bool,
+}
+
+fn perfil(pw: &PlatformWebview) -> Com<ICoreWebView2Profile7> {
+  unsafe { nucleo(pw)?.cast::<ICoreWebView2_13>()?.Profile()?.cast() }
+}
+
+fn ligada(e: &Extensao) -> Com<bool> {
+  let mut sim = Default::default();
+  unsafe { e.IsEnabled(&mut sim)? };
+  Ok(sim.as_bool())
+}
+
+fn listar(pw: &PlatformWebview, depois: impl FnOnce(Com<Vec<Extensao>>) + 'static) -> Com<()> {
+  let fim = ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(move |r, lista| {
+    let ler = || -> Com<Vec<Extensao>> {
+      r?;
+      let (lista, mut n) = (lista.ok_or(Error::from_hresult(HRESULT(0x80004005u32 as i32)))?, 0u32);
+      unsafe { lista.Count(&mut n)? };
+      (0..n).map(|i| unsafe { lista.GetValueAtIndex(i) }).collect()
+    };
+    depois(ler());
+    Ok(())
+  }));
+  unsafe { perfil(pw)?.GetBrowserExtensions(&fim) }
+}
+
+/// Liga ou desliga e pergunta de volta ao WebView2 se foi mesmo.
+fn mudar(e: &Extensao, ligar: bool, depois: impl FnOnce(Com<()>) + 'static) -> Com<()> {
+  if ligada(e)? == ligar {
+    depois(Ok(()));
+    return Ok(());
+  }
+  let dela = e.clone();
+  let fim = BrowserExtensionEnableCompletedHandler::create(Box::new(move |r| {
+    let foi = r.and_then(|_| ligada(&dela)).and_then(|l| if l == ligar { Ok(()) } else { Err(Error::from_hresult(HRESULT(0x80004005u32 as i32))) });
+    depois(foi);
+    Ok(())
+  }));
+  unsafe { e.Enable(ligar, &fim) }
+}
+
+/// Desliga, sem desinstalar: desinstalar apagaria as regras que a pessoa criou nela.
+fn desligar_todas(wv: &Webview, prazo: Duration) -> Result<(), String> {
+  pedir_em(wv, prazo, |pw, tx| {
+    listar(pw, move |r| {
+      let lista = match r {
+        Ok(l) if !l.is_empty() => l,
+        r => return drop(tx.send(r.map(drop).map_err(erro))),
+      };
+      // A primeira falha já responde; sem falha, responde a última que terminar.
+      let faltam = std::rc::Rc::new(std::cell::Cell::new(lista.len()));
+      for e in &lista {
+        let (tx2, faltam) = (tx.clone(), faltam.clone());
+        let r = mudar(e, false, move |r| {
+          faltam.set(faltam.get() - 1);
+          if r.is_err() || faltam.get() == 0 {
+            let _ = tx2.send(r.map_err(erro));
+          }
+        });
+        if let Err(e) = r {
+          let _ = tx.send(Err(erro(e)));
+        }
+      }
+    })
+  })
+}
+
+/// Instala a pasta no perfil, ou lê de novo a que já estava instalada, e a deixa ligada.
+fn ligar_extensao(wv: &Webview, pasta: &str, prazo: Duration) -> Result<(), String> {
+  let pasta = HSTRING::from(pasta);
+  pedir_em(wv, prazo, move |pw, tx| {
+    let fim = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(move |r, e: Option<Extensao>| {
+      let tx2 = tx.clone();
+      let r = r.and_then(|_| mudar(&e.ok_or(Error::from_hresult(HRESULT(0x80004005u32 as i32)))?, true, move |r| drop(tx2.send(r.map_err(erro)))));
+      if let Err(e) = r {
+        let _ = tx.send(Err(erro(e)));
+      }
+      Ok(())
+    }));
+    unsafe { perfil(pw)?.AddBrowserExtension(&pasta, &fim) }
+  })
+}
+
+fn extensoes_em(wv: &Webview, prazo: Duration) -> Result<Vec<Instalada>, String> {
+  pedir_em(wv, prazo, |pw, tx| {
+    listar(pw, move |r| {
+      let ler = |e: &Extensao| Ok(Instalada { id: texto(|t| unsafe { e.Id(t) })?, nome: texto(|t| unsafe { e.Name(t) })?, ligada: ligada(e)? });
+      let _ = tx.send(r.and_then(|l| l.iter().map(ler).collect()).map_err(erro));
+    })
+  })
+}
+
+/// As extensões do perfil desta página, ligadas ou não. Só para a conferência automática.
+pub fn extensoes(wv: &Webview) -> Result<Vec<Instalada>, String> {
+  extensoes_em(wv, PRAZO)
+}
+
+/// Deixa ligadas no perfil desta conta só as extensões destas pastas. `Err`: não se sabe o que ficou. Dentro do `Ok`, uma
+/// resposta por pasta. Nunca chamar com uma página das lives nem com uma tela.
+pub fn acertar_extensoes(wv: &Webview, pastas: &[String]) -> Result<Vec<Result<(), String>>, String> {
+  let fim = Instant::now() + PRAZO_DAS_EXTENSOES;
+  let falta = || fim.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
+  desligar_todas(wv, falta())?;
+  let r: Vec<_> = pastas.iter().map(|p| ligar_extensao(wv, p, falta())).collect();
+  let (ha, devia) = (extensoes_em(wv, falta())?.iter().filter(|e| e.ligada).count(), r.iter().filter(|r| r.is_ok()).count());
+  if ha == devia { Ok(r) } else { Err(format!("{ha} ligadas, e deviam ser {devia}")) }
 }
 
 // ---- só para a conferência automática (autoteste.rs) ----

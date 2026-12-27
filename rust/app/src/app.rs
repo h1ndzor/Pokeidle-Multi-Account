@@ -10,6 +10,7 @@ use ponte::bandeja::{self, AcaoDaBandeja};
 use ponte::catalogo::NAO_DISPONIVEL;
 use ponte::celular::RespostaLeitura;
 use ponte::desenho::{Area, JanelaSalva};
+use ponte::extensoes::{self, Origem, Pronta, Qual};
 use ponte::js::sim;
 use ponte::live::{self, Aberta, Carga, Licenca, Passo, Quadro, Quadros, Saindo};
 use ponte::monitores::{self, Monitores};
@@ -70,7 +71,9 @@ type MedidaLives = (Vec<u32>, Vec<(u64, Option<u32>)>);
 /// vencem como os outros.
 const DEMORADOS: [&str; 2] = ["history-export", "recovery-browser"];
 /// Pedidos que esperam o Windows ou a internet: o núcleo diz quando responder (`Efeito::Responder`).
-const ESPERAM: [&str; 6] = ["notify-test", "remote-test", "remote-discover", "period-test", "problem-report-copy", "lives-app-logout"];
+const ESPERAM: [&str; 14] = ["notify-test", "remote-test", "remote-discover", "period-test", "problem-report-copy", "lives-app-logout",
+  // Copiar uma extensão, ou trocá-la nas 4 contas, pode passar do prazo comum.
+  "sniper-import", "sniper-folder", "sniper-enabled", "sniper-remove", "hunt-import", "hunt-folder", "hunt-enabled", "hunt-remove"];
 /// Perfil do WebView2 só das Lives: cookies e armazenamento separados das contas do jogo.
 const PERFIL_LIVES: u8 = 5;
 /// As janelas de limpeza usam fichas acima desta, para não se confundirem com as do núcleo.
@@ -93,6 +96,8 @@ pub enum Pedido {
   Enviado(u64, RespostaLeitura),
   /// O Windows aceitou, ou não, o texto para a área de transferência.
   Copiou(u64, Result<(), String>),
+  /// A cópia de uma extensão ficou pronta, falhou, ou a pessoa desistiu de escolher a pasta (`Ok(None)`).
+  ExtensaoPreparada(u64, Result<Option<Box<Pronta>>, String>),
   /// A janela do relatório mudou de tamanho ou lugar.
   RelatorioMudou,
   /// A pessoa fechou o relatório pelo X.
@@ -231,6 +236,8 @@ pub struct Contexto {
   /// A última medida do navegador das lives, e quando chegou.
   medida_lives: Mutex<Option<(Instant, MedidaLives)>>,
   ensaio: Option<Ensaio>,
+  /// Só na conferência automática: onde procurar os navegadores instalados, no lugar das pastas da pessoa.
+  navegadores: Option<PathBuf>,
   inicio: Instant,
 }
 
@@ -380,8 +387,31 @@ impl Contexto {
     self.adiada.lock().ok().and_then(|mut a| a.take())
   }
 
+  /// Escolhe a pasta, se for o caso, e copia a extensão, fora da fila: o app continua funcionando.
+  fn preparar_extensao(&self, operacao: u64, qual: Qual, escolher: bool) {
+    let (dona, trava, base, navegadores) = (self.dona(), self.trava.clone(), self.base.clone(), self.navegadores.clone());
+    let fila = self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    std::thread::spawn(move || {
+      let env = |nome: &str| match &navegadores {
+        Some(p) => Some(p.join(nome).to_string_lossy().into_owned()),
+        None => std::env::var(nome).ok(),
+      };
+      let titulo = format!("Pasta da extensão {} (com manifest.json)", qual.titulo());
+      let origem = if escolher {
+        // Travado, ou com a janela fechada pelo bloqueio, é como desistir.
+        let escolha = trava.prometer().and_then(|p| sistema::cumprir(&p, || sistema::escolher_pasta(dona, &titulo)));
+        escolha.unwrap_or(Ok(None)).map(|p| p.map(Origem::Pasta))
+      } else {
+        Ok(Some(Origem::Navegador))
+      };
+      let r = origem.and_then(|o| o.map(|o| extensoes::preparar(&base, qual, o, &env, sistema::nomes_do_arquivo).map(Box::new)).transpose());
+      let _ = fila.send(Pedido::ExtensaoPreparada(operacao, r));
+    });
+  }
+
   /// Executa o que o núcleo decidiu. Só a thread de trabalho chama.
   fn aplicar(&self) {
+    let mut de_novo = false;
     let (efeitos, travado) = {
       let mut n = self.nucleo();
       (n.tomar_efeitos(), n.bloqueado())
@@ -499,7 +529,26 @@ impl Contexto {
         Efeito::RecarregarLive(janela) => self.na_live(janela, |l, agora| l.aberta.recarregar(agora)),
         Efeito::PerguntarSaidaLives { espera } => self.perguntar_saida_lives(espera),
         Efeito::LimparLives => self.limpar_lives(),
+        Efeito::PrepararExtensao { operacao, qual, escolher } => self.preparar_extensao(operacao, qual, escolher),
+        // Cada um destes decide o passo seguinte: a tela só recebe a resposta com todos feitos.
+        Efeito::AcertarExtensoes { conta, pastas, recarregar } => {
+          let (quais, pastas): (Vec<_>, Vec<_>) = pastas.into_iter().unzip();
+          let r = navegador::acertar_extensoes(&self.contas[conta].webview, &pastas);
+          self.nucleo().extensoes_acertadas(conta, &quais, recarregar, r);
+          de_novo = true;
+        }
+        Efeito::TrocarExtensao(qual) => {
+          self.nucleo().trocar_extensao(qual);
+          de_novo = true;
+        }
+        Efeito::ApagarExtensao(qual) => {
+          self.nucleo().apagar_extensao(qual);
+          de_novo = true;
+        }
       }
+    }
+    if de_novo {
+      self.aplicar();
     }
   }
 
@@ -1188,6 +1237,10 @@ impl Contexto {
           *guardada = Some((Instant::now(), m));
         }
       }
+      Pedido::ExtensaoPreparada(operacao, r) => {
+        self.nucleo().extensao_preparada(operacao, r);
+        self.aplicar();
+      }
       Pedido::RelatorioMudou => self.relatorio_mudou(),
       Pedido::FecharRelatorio => {
         self.relatorio_mudou();
@@ -1327,6 +1380,9 @@ impl Molde<'_> {
       .data_directory(self.base.join(self.pasta))
       .profile_identifier(id)
       .devtools(false)
+      // Só no navegador das contas e das telas; o das lives nem aceita extensão. Ligar aqui não instala nenhuma: quem faz isso
+      // é navegador::acertar_extensoes, e só com as contas.
+      .browser_extensions_enabled(self.pasta == PASTA)
       .background_color(FUNDO)
       // O Tauri não recebe o que for arrastado. Quem recusa é o WebView2, em navegador::proteger (AllowExternalDrop).
       .disable_drag_drop_handler()
@@ -1450,6 +1506,7 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'sta
     limpezas: AtomicU64::default(),
     medida_lives: Mutex::default(),
     ensaio: None,
+    navegadores: None,
     inicio: Instant::now(),
   })
 }
@@ -1649,6 +1706,7 @@ pub fn rodar() {
   let _ = std::fs::remove_file(base.join(MARCA));
   if let Some(a) = &auto {
     a.anotar_queda();
+    a.estragar_extensao(&base);
   }
 
   let (pedidos, fila) = mpsc::channel();
@@ -1715,6 +1773,7 @@ pub fn rodar() {
       let ctx = match abrir(app, &base, &argumentos, para_fora, &do_setup, pode_iniciar) {
         Ok(mut c) => {
           if let Some(a) = &auto {
+            c.navegadores = Some(a.navegadores());
             (c.argumentos_lives, c.ensaio) = (argumentos_das_lives(&a.servidores_das_lives()), Some(a.ensaio_das_lives()));
           }
           Arc::new(c)

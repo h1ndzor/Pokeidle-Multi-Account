@@ -2,6 +2,7 @@
 #![allow(dead_code)] // Cada arquivo de teste usa uma parte.
 use ponte::avisador::Notificacao;
 use ponte::celular::{Despacho, RespostaLeitura};
+use ponte::extensoes::{self, ContarNomes};
 use ponte::nucleo::{Efeito, Mundo, Nucleo};
 use ponte::telas::Tela;
 use serde_json::{json, Value};
@@ -11,6 +12,8 @@ use std::sync::Arc;
 
 /// 24/12/2025, 15:13 em Brasília.
 pub const INICIO: u64 = 1_766_600_000_000;
+
+pub const CONTAR: ContarNomes = if cfg!(windows) { |_| Some(1) } else { extensoes::nomes_do_arquivo };
 
 #[derive(Clone)]
 pub struct Falso {
@@ -24,6 +27,10 @@ pub struct Falso {
     pub ocioso: Arc<AtomicU64>,
 }
 impl Mundo for Falso {
+    /// No Windows quem conta os nomes é o programa, que não está aqui.
+    fn contar_nomes(&self) -> ContarNomes {
+        CONTAR
+    }
     fn agora(&self) -> f64 {
         self.relogio.load(Ordering::SeqCst) as f64
     }

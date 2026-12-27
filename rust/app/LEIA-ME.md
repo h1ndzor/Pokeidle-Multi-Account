@@ -1,4 +1,4 @@
-# PokeIdle Multi em Rust, etapas 1 a 3, boa parte da 4 e a primeira parte das lives (para o Yuri testar)
+# PokeIdle Multi em Rust, etapas 1 a 3, boa parte da 4 e o começo das extensões e das lives (para o Yuri testar)
 
 Este é o começo do novo PokeIdle Multi. Ele **ainda não substitui** o programa que você usa. O teste responde oito perguntas:
 
@@ -139,6 +139,23 @@ Fica em **Ajustes > Farming > Lives no app (experimental)**. A ideia: assistir �
 
 O **Monitorar a memória** recarrega sozinho uma live pesada (mais de 500 MB no processo dela) e avisa se o uso de RAM do PC passar de 85%. O **Ocultar o chat** e o **Poupar dados** são tentativas: se um dos dois não fizer efeito num site, me diga em qual.
 
+### 7c. Extensões: Rotom Sniper e /hunt (novo)
+
+Clique em **Automação**, no trilho da esquerda: são as páginas **Rotom Sniper** e **/hunt**. As duas começam **desligadas**. Até aqui o teste foi só com extensões de mentira: com as de verdade, você é o primeiro. **O Sniper compra sozinho quando tem regras.** Comece pela /hunt, e use o Sniper primeiro numa conta com pouco ouro.
+
+1. Com a extensão instalada no seu navegador, clique em **Importar do navegador**. Aparece a versão? As contas continuam todas desmarcadas?
+2. Marque **uma** conta. Ela recarrega e a nota embaixo vira "carregada". A extensão aparece no jogo, só nessa conta?
+3. Feche e abra o programa. Ela volta sozinha nessa conta?
+4. Desmarque a conta. A extensão some do jogo?
+
+**Apareceu "Recusada"?** A extensão pede acesso a páginas de login ou a algo fora do jogo, e o programa não a aceita. Não é erro seu: copie a frase inteira para mim.
+
+**Apareceu "Não carreguei"?** Algum arquivo dela mudou depois de importado. Se não foi você, me conte antes de importar de novo.
+
+Este programa confere os arquivos e carrega a extensão. Ele não clica nem compra: quem age no jogo é ela. Conferir os arquivos também não prova que a extensão é segura: importe só a que você já usa.
+
+O **cockpit** do Sniper, copiar regras entre contas e atualizar sozinho ainda não existem aqui. Como as regras do app atual não vêm para este programa, sem o cockpit talvez não dê para criar regras novas: me conte se os controles aparecem dentro do jogo. **Remover** apaga a cópia do programa; não sabemos ainda se as regras voltam ao importar de novo.
+
 ### 8. Opções do Windows (novas)
 
 Estas cinco opções ficam em **Ajustes > Desempenho**. As regras e a tela foram conferidas; num Windows de verdade, com você usando, é a primeira vez.
@@ -155,9 +172,9 @@ Se o Windows recusar uma destas opções (impedir a suspensão ou criar o ícone
 ## O que ainda não existe
 
 Isto **não é defeito**. O lugar aparece apagado ou com o aviso "Ainda não disponível nesta versão em Rust":
-- **Toda automação do jogo**: ULTRA, Passe, caça e Torre. No jogo, o programa não clica, não compra, não vota e não troca de caça.
+- **Toda automação do jogo**: ULTRA, Passe, caça e Torre. No jogo, o programa não clica, não compra, não vota e não troca de caça. Uma extensão que você ligar pode fazer isso por conta dela.
 - Avisos do Rotom Sniper, da Kick, do Passe e da Torre automática. Eles aparecem apagados em Alertas, ou só chegam junto com essas partes.
-- Extensões, como o Rotom Sniper e a /hunt.
+- Das extensões: o cockpit do Rotom Sniper, copiar regras entre contas e atualizar sozinho.
 - Acesso pelo celular, backup e atualização automática. Com o programa fechado, nenhum aviso sai.
 - Nas lives no app (experimental), pegar o baú e o Daily da Kick, e trocar os pontos do canal por bônus do jogo. A parte do Twitch farming e a ponte da Kick do app atual também não existem aqui.
 - As partes que faltam da etapa 4: a opção **Liberar memória recarregando a conta** (os perfis e as prévias não a mencionam), o backup de preferências, abrir o jogo no navegador por conta e o modo estrito de sites configurável. O que esta versão já tem está no roteiro acima.
@@ -180,6 +197,7 @@ Outras diferenças:
 - O que estranhou nas telas. Foto ajuda, mas confira antes se ela não mostra e-mail ou outro dado seu.
 - Os números de memória: o do rodapé e os dois do Gerenciador de Tarefas. O do rodapé fica perto do Gerenciador?
 - A senha: em qual passo apareceu uma conta, se apareceu, e se alguma vez a senha de teste certa não abriu.
+- As extensões: importou? Rodou só na conta marcada? Alguma mensagem "Recusada" ou "Não carreguei"?
 - As opções do Windows: alguma não fez o que dizia? O ícone da bandeja apareceu? O app abriu sozinho depois de reiniciar o Windows?
 
 **Nunca mande a pasta de dados, nem parte dela.** A pasta **PokeIdleMultiRust** guarda os seus logins: quem tiver uma cópia pode conseguir entrar nas suas contas.

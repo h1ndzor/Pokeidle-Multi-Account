@@ -7,6 +7,7 @@ use crate::bloqueio::{self, CofreDoApp, BLOQUEADO};
 use crate::catalogo::{self, NAO_DISPONIVEL};
 use crate::config;
 use crate::disco::Disco;
+use crate::extensoes::{self, ContarNomes, Extensoes, Qual};
 use crate::guardados::Guardados;
 use crate::js::{conta, numero, sim};
 use crate::leitura::{self, Leitura, Lida};
@@ -128,6 +129,16 @@ pub enum Efeito {
     /// Perguntar na janela do Windows se sai da Twitch e da Kick; a resposta volta em confirmou_saida_lives.
     /// A tela que pediu só recebe a resposta depois disso.
     PerguntarSaidaLives { espera: u64 },
+    /// Fora da fila do app: escolher a pasta (com `escolher`), rodar [`extensoes::preparar`] e chamar
+    /// [`Nucleo::extensao_preparada`], sempre.
+    PrepararExtensao { operacao: u64, qual: Qual, escolher: bool },
+    /// Deixar ligadas no perfil da conta SÓ as extensões destas pastas e chamar [`Nucleo::extensoes_acertadas`], antes do efeito
+    /// seguinte. Só existe para as contas do jogo.
+    AcertarExtensoes { conta: usize, pastas: Vec<(Qual, String)>, recarregar: bool },
+    /// As contas soltaram a versão antiga: chamar [`Nucleo::trocar_extensao`].
+    TrocarExtensao(Qual),
+    /// As contas a soltaram: chamar [`Nucleo::apagar_extensao`].
+    ApagarExtensao(Qual),
     /// Apagar os dados de login das Lives (perfil separado do das contas) e chamar lives_limpo: com sucesso, só depois de o
     /// Windows confirmar que nenhuma janela delas existe e que os dados saíram.
     LimparLives,
@@ -161,6 +172,10 @@ pub trait Mundo: Send {
     /// O início com o Windows existe neste programa? (Só no app instalado, não na conferência automática.)
     fn inicio_windows_suportado(&self) -> bool {
         false
+    }
+    /// Quantos nomes um arquivo tem no disco. O programa pergunta ao Windows.
+    fn contar_nomes(&self) -> ContarNomes {
+        extensoes::nomes_do_arquivo
     }
     /// Registra ou tira o programa do início do Windows. O app real usa o registro do usuário; os testes guardam o pedido.
     fn definir_inicio_com_windows(&self, _ligado: bool) -> Result<(), String> {
@@ -247,7 +262,8 @@ pub struct Nucleo {
     exportando: Option<(u64, bool)>,
     preferencias: Preferencias,
     registro: Registro<Disco>,
-    avisos: Avisos,
+    pub(crate) avisos: Avisos,
+    pub(crate) extensoes: Extensoes,
     pub(crate) avisador: Avisador,
     pub(crate) celular: Celular,
     /// Retrato das preferências antes de um perfil aplicado (`profileUndo`).
@@ -259,7 +275,7 @@ pub struct Nucleo {
     /// RAM total que o Windows informou, em bytes.
     ram_total: Option<f64>,
     /// O que o Windows recusou desde o último pedido de uma tela, no texto que a pessoa vai ler.
-    recusa_do_windows: Option<String>,
+    pub(crate) recusa_do_windows: Option<String>,
     pub(crate) bloqueio: Bloqueio<CofreDoApp>,
     pub(crate) trava: Arc<Trava>,
     /// O último toque conhecido no mouse ou no teclado, e quando isso foi conferido, no relógio que não volta.
@@ -336,6 +352,7 @@ impl Nucleo {
         let carimbo = local_stamp(agora, mundo.fuso());
         let registro = Registro::abrir(pasta.join("logs"), Disco, Opcoes::default());
         let aberta = Preferencias::abrir(pasta, &carimbo, agora);
+        let (extensoes, recusadas) = Extensoes::abrir(pasta, mundo.contar_nomes());
         let mut n = Nucleo {
             assistente: !sim(&aberta.config["setupDone"]),
             config: aberta.config,
@@ -370,6 +387,7 @@ impl Nucleo {
             preferencias: aberta.preferencias,
             registro,
             avisos: Avisos::default(),
+            extensoes,
             avisador: Avisador::novo(agora),
             celular: Celular::novo(),
             bloqueio: bloqueio::abrir(pasta),
@@ -408,6 +426,7 @@ impl Nucleo {
             n.anotar("erro", "preferencias", &aviso);
         }
         n.anotar_bloqueio();
+        n.avisar_extensoes(recusadas);
         n.preparar_celular();
         for i in 0..CONTAS {
             let ligada = sim(&n.config["enabled"][i]);
@@ -750,6 +769,7 @@ impl Nucleo {
     pub fn conta_pronta(&mut self, i: usize) {
         if self.contas[i].aberta {
             self.pedir(Efeito::Som { conta: i, mudo: self.bloqueado() || sim(&self.config["muted"][i]) });
+            self.acertar_conta(i, None, false); // Antes de o jogo abrir: o que elas põem na página só entra em página nova.
             self.pedir(Efeito::Abrir(i));
         }
     }
@@ -765,6 +785,7 @@ impl Nucleo {
         self.contas[i].situacao = "Não abri o jogo: as proteções não ligaram.".into();
         self.avisos.sem_protecao(i);
         self.esquecer_avisos(i);
+        self.acertar_conta(i, None, false);
         self.pedir(Efeito::Publicar);
     }
 
@@ -1305,7 +1326,7 @@ impl Nucleo {
         Ok(())
     }
 
-    fn recarregar(&mut self, i: usize, sem_cache: bool) {
+    pub(crate) fn recarregar(&mut self, i: usize, sem_cache: bool) {
         self.contas[i].aviso.clear();
         self.contas[i].situacao = if sem_cache { "Buscando versão nova…" } else { "Recarregando…" }.into();
         self.cuidar(i, |s, ctx| s.manual(ctx));
@@ -1682,6 +1703,7 @@ impl Nucleo {
                 self.pedir(Efeito::CopiarTexto { espera, texto, geracao });
                 return Ok(Value::Null);
             }
+            nome if nome.starts_with("sniper-") || nome.starts_with("hunt-") => return self.da_extensao(nome, valor),
             nome if nome.starts_with("lives-app-") => {
                 // O formato já foi conferido por `command_guard` com a política das lives (`validCommand`).
                 if !command_guard::allowed("ui", &nome.into(), valor, false) {
@@ -1833,6 +1855,7 @@ impl Nucleo {
                 self.conta_pronta(i);
             } else {
                 self.pedir(Efeito::Fechar(i));
+                self.acertar_conta(i, None, false); // Conta desligada não fica com extensão rodando por trás.
             }
             self.esquecer_avisos(i);
         }

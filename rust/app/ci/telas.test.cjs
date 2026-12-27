@@ -116,7 +116,7 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
     for (const id of ids) {
       await principal.click(`[data-panel="${id}"]`);
       const r = await principal.evaluate(id => {
-        const painel = document.getElementById(id), nota = painel.querySelector('[data-sem-rust]');
+        const painel = document.getElementById(id), nota = painel.querySelector('[data-sem-rust][role=note]');
         const livre = [...painel.querySelectorAll('button, input, select')].filter(e => !e.closest('[inert]') && !e.disabled && e.getClientRects().length).map(e => e.id || e.textContent.trim() || e.type);
         return { visivel: painel.getClientRects().length > 0, nota: Boolean(nota?.getClientRects().length), inteiro: nota?.textContent.startsWith('Ainda não disponível nesta versão'), livre };
       }, id);
@@ -381,6 +381,42 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
 
   // O baú e o Daily clicariam na página da live: as opções ficam paradas. O saldo, que só lê, não.
   assert.deepEqual(await principal.evaluate(() => ['livesAppAutoBau', 'livesAppDailyKick', 'livesAppMostrarPontos'].map(i => Boolean(document.getElementById(i).closest('[inert]')))), [true, true, false]);
+
+  // Extensões: importar de um Chrome de mentira, ligar numa conta, ver a recusa do Windows e remover, pelos painéis reais.
+  await pedir('tela-trilho', 'open-section', 'dailies'); await quieto(principal);
+  for (const [chave, nome, id] of [['sniper', 'Rotom Sniper', 'olccbpdjdkbfgondiiaicmlifhbcggmk'], ['hunt', '/hunt for PokeIdle', 'abcdefghijklmnopabcdefghijklmnop']]) {
+    const s = parte => `#${chave}-${parte}`;
+    const pasta = path.join(dados, 'navegadores/LOCALAPPDATA/Google/Chrome/User Data/Default/Extensions', id, '1.2.3_0');
+    await principal.click(`[data-panel="${chave}-panel"]`); await quieto(principal);
+    assert.equal(await principal.evaluate(i => Boolean(document.getElementById(i).closest('[inert]')), chave + '-auto'), true, 'atualizar sozinho ainda não existe');
+    await principal.click(s('import')); await apareceu(s('status'), '^Não encontrei');
+    fs.mkdirSync(pasta, { recursive: true });
+    fs.writeFileSync(path.join(pasta, 'x.js'), '');
+    fs.writeFileSync(path.join(pasta, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: nome, version: '1.2.3', content_scripts: [{ matches: ['https://pokeidle.io/*'], js: ['x.js'] }] }));
+    await principal.click(s('import')); await apareceu(s('version'), '^v1\\.2\\.3$');
+    const caixas = principal.locator(`${s('accounts')} input`), notas = () => principal.locator(`${s('accounts')} small`).allTextContents();
+    assert.deepEqual(await caixas.evaluateAll(l => l.map(c => c.checked)), [false, false, false, false], 'importar não liga nada');
+    // A tela de src/ só tira o erro anterior do painel no desenho seguinte: aqui vale o que o Rust respondeu.
+    assert.match(await principal.evaluate(c => window.poke.command('state').then(e => e[c].message), chave), /Falta ligar/);
+    await caixas.nth(1).check(); await quieto(principal);
+    assert.deepEqual((await notas()).map(t => t === 'carregado' || t === 'carregada'), [false, true, false, false]);
+    assert.deepEqual(salvo()[chave].enabled, [false, true, false, false]);
+    await foto(principal, '14-extensao-' + chave);
+    await mandar({ recusar: 'código 0x1' });
+    await caixas.nth(2).click(); await apareceu(s('status'), 'não carregou \\(código 0x1\\)');
+    await mandar({ recusar: null });
+    await caixas.nth(2).uncheck(); await quieto(principal);
+    if (chave === 'sniper') {
+      assert.deepEqual(await principal.evaluate(() => ['#sniper-open', '#sniper-panel-open'].map(b => document.querySelector(b)).map(b => [b.hidden, b.getAttribute('aria-disabled')])), [[false, 'true'], [false, 'true']]);
+      await faixa(principal).waitFor({ state: 'detached' });
+      await principal.click('#sniper-panel-open', { force: true });
+      assert.equal(await faixa(principal).isVisible(), true, 'o cockpit explica que ainda não existe');
+    }
+    await principal.click(s('remove')); await quieto(principal);
+    assert.equal(await texto(principal, s('version')), 'v1.2.3', 'o primeiro clique só pede confirmação');
+    await principal.click(s('remove')); await apareceu(s('version'), '^não importad');
+    assert.equal(await principal.locator(s('remove')).isVisible(), false);
+  }
 
   // Senha: guardar, travar, errar, abrir e remover, pelas telas reais.
   const porta = paginas['tela-bloqueio'], arquivoDaSenha = path.join(dados, 'password-lock.json');

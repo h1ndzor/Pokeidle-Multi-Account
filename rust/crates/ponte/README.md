@@ -5,7 +5,8 @@ Junta os crates e atende às telas de `src/*.html`. Não abre janela, página ne
 | Módulo | O que faz | Origem |
 | --- | --- | --- |
 | `telas` | As 10 telas da janela e o relatório, o nome de cada webview e o único endereço que cada uma pode ter | conferência de origem do `main.js` |
-| `catalogo` | Os 131 pedidos: 75 funcionam, 56 respondem "ainda não disponível" | `main.js`, `command-guard.js` |
+| `catalogo` | Os 131 pedidos: 89 funcionam, 42 respondem "ainda não disponível" | `main.js`, `command-guard.js` |
+| `extensoes` | Importar, conferir, ligar por conta e remover o Rotom Sniper e a /hunt. Única parte que mexe nos arquivos delas | `rotom-sniper.js` (`createRotomSniper`), com `suporte` |
 | `nucleo` | Atende os pedidos e guarda o estado | `ipcMain.handle('command')` |
 | `leitura` | Mensagens do jogo e consulta a cada 20 s, por conta. Só lê | a parte de leitura de `createMonitor` (`monitor.js`) |
 | `guardados` | Histórico por dia e contadores de raros no disco | `flushRare`, `history-command.js` |

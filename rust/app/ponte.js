@@ -58,7 +58,7 @@
   }
 
   // Botões sempre à vista de coisas que ainda não existem: clicar explica, em vez de não fazer nada.
-  const BOTOES = '#ultra, #passe';
+  const BOTOES = '#ultra, #passe, button.sniper, #sniper-panel-open, #sniper-accounts button';
   function marcarBotoes() {
     for (const b of document.querySelectorAll(BOTOES)) {
       if (!b.dataset.semRust) {
@@ -71,7 +71,7 @@
       }
       b.setAttribute('aria-disabled', 'true');
       b.title = NAO;
-      b.setAttribute('aria-label', b.textContent.trim() + ': ' + NAO);
+      b.setAttribute('aria-label', (b.textContent.trim() || 'Abrir o Rotom Sniper') + ': ' + NAO);
       b.style.opacity = '.5';
     }
   }
@@ -80,8 +80,8 @@
   const PAINEIS = {
     'objectives-panel': ['Os seus objetivos funcionam. O voto é lido do jogo; Passe e Torre automáticos ainda não estão disponíveis em Rust.', []],
     'identity-panel': ['A agenda só guarda os horários por enquanto. Ainda não disponível em Rust: voltar à última hunt e atalhos de teclado dentro da página do jogo.', ['#auto-hunt-accounts < .card']],
-    'account-panel': ['Funcionam: nome, cor, lugar, ligar, som, modo leve, estoque e avisos. O resto ainda não está disponível em Rust.',
-      ['#pa-torre-swap < .card', '#pa-passe-auto < .card', '#pa-sniper < .card', '#pa-hunt2']],
+    'account-panel': ['Funcionam: nome, cor, lugar, ligar, som, modo leve, estoque, avisos e as extensões. O resto ainda não está disponível em Rust.',
+      ['#pa-torre-swap < .card', '#pa-passe-auto < .card', '#pa-hunt2']],
     'health-panel': ['Os avisos do Windows e do celular funcionam. Os do Rotom Sniper, da Kick, do Passe e da Torre automática ainda não estão disponíveis em Rust.',
       ['#notify-options [data-key=sniper] < label', '#notify-options [data-key=kick] < label', '#remote-types [data-key=sniper] < label', '#remote-types [data-key=kick] < label', '#remote-types [data-key=torre-dia] < label']],
     'appearance-panel': ['Os atalhos funcionam com o foco nas telas do app. O atalho global ainda não está disponível em Rust.', ['#shortcut-global < label']],
@@ -93,8 +93,11 @@
     'dailies-panel': [NAO], 'twitch-panel': [NAO],
     'lives-app-panel': ['As lives oficiais da Twitch e da Kick abrem em janelas escondidas e mudas deste programa (dá para fechar o navegador). Entrar, abrir, fechar, recarregar, sair e mostrar o saldo funcionam. Pegar o baú e o Daily da Kick está indisponível em Rust: ainda não dá para garantir que o botão clicado seja o grátis, e um engano gastaria seus pontos. Nada clica na página das lives.',
       ['#livesAppAutoBau < label', '#livesAppDailyKick < label']],
-    'kick-panel': [NAO], 'lives-panel': [NAO], 'sniper-panel': [NAO],
-    'hunt-panel': [NAO], 'torre-panel': [NAO], 'passe-panel': [NAO], 'links-panel': [NAO], 'app-updates': [NAO], 'backup-panel': [NAO], 'mobile-panel': [NAO]
+    'kick-panel': [NAO], 'lives-panel': [NAO],
+    'sniper-panel': ['Funcionam: importar, escolher a pasta, ligar por conta e remover. O app confere os arquivos antes de cada carga e não clica nem compra nada: quem age no jogo é a extensão. Ainda não disponível em Rust: o cockpit, copiar regras e atualizar sozinho. Remover e importar de novo ainda não foi testado com as suas regras de verdade.',
+      ['#sniper-auto < label']],
+    'hunt-panel': ['Funcionam: importar, escolher a pasta, ligar por conta e remover. O app confere os arquivos antes de cada carga. Ainda não disponível em Rust: atualizar sozinho.', ['#hunt-auto < label']],
+    'torre-panel': [NAO], 'passe-panel': [NAO], 'links-panel': [NAO], 'app-updates': [NAO], 'backup-panel': [NAO], 'mobile-panel': [NAO]
   };
   function parar(el) { el.inert = true; el.style.opacity = '.45'; }
   function achar(regra) {
@@ -134,6 +137,11 @@
         if (el) el.textContent = texto; else erros.push('memória sem ' + seletor);
       }
     }
+
+    // O painel promete guardar as regras ao remover e fala do cockpit: nenhum dos dois foi provado ou existe aqui.
+    const doSniper = document.querySelector('#sniper-accounts ~ small');
+    if (doSniper) doSniper.textContent = 'Importar, ligar, desligar ou remover recarrega as contas afetadas.';
+    else erros.push('sniper sem texto');
 
     // O cartão da agenda descreve contas que ligam e desligam por horário. Aqui os horários só são guardados.
     const agenda = document.getElementById('schedule-list'), cartao = agenda?.closest('.card');

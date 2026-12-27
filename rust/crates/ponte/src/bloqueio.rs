@@ -183,6 +183,7 @@ impl Nucleo {
                 Efeito::CopiarTexto { .. } | Efeito::AbrirRelatorio | Efeito::AbrirPasta(_) | Efeito::FocarConta(_) | Efeito::FocarTela(_) => {}
                 // Nada das lives lê depois daqui; as janelas delas fecham logo abaixo.
                 Efeito::AbrirLive { .. } | Efeito::LerLive { .. } | Efeito::SaldoLive { .. } | Efeito::RecarregarLive(_) => {}
+                Efeito::PrepararExtensao { qual, .. } => self.extensoes.desistir(qual),
                 outro => self.efeitos.push(outro),
             }
         }

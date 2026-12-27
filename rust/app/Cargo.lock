@@ -2346,6 +2346,7 @@ dependencies = [
  "regras",
  "remoto",
  "serde_json",
+ "suporte",
  "updates",
  "util",
 ]
@@ -2546,6 +2547,7 @@ version = "0.1.0"
 dependencies = [
  "p256",
  "rand",
+ "registro",
  "serde_json",
  "sha2",
  "subtle",
@@ -3002,6 +3004,17 @@ name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
+
+[[package]]
+name = "suporte"
+version = "0.1.0"
+dependencies = [
+ "registro",
+ "regras",
+ "remoto",
+ "serde_json",
+ "util",
+]
 
 [[package]]
 name = "swift-rs"
