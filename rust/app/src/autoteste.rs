@@ -1260,15 +1260,17 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       let no_login = rastro(&conta4.webview, "sniper");
       avaliar(conta4, "location.href = 'https://pokeidle.io/'; 1")?;
       let (_, wv, quadro) = abrir_entrada(ctx, principal, "kick")?;
-      // O navegador das lives foi criado sem suporte a extensões: a lista vem vazia ou é recusada.
+      // O navegador das lives foi criado sem suporte a extensões: nem de propósito ele aceita uma.
       let (lista, na_entrada) = (navegador::extensoes(&wv), rastro(&wv, "sniper"));
+      let forcada = navegador::acertar_extensoes(&wv, &[ctx.base.join(r"extensoes\rotom-sniper").to_string_lossy().into_owned()]);
+      let recusou = forcada.as_ref().map_or(true, |r| r[0].is_err());
       pedir_lives(principal, "lives-app-config", json!({ "acceptedRisk": false, "enabled": false, "quality160": false, "max": 1 }))?;
       let fechou = ctx.lives().is_empty() || {
         ctx.app.get_window(&format!("live-janela-{}", quadro.ficha)).map(|j| j.close());
         esperar(|| ctx.lives().is_empty())
       };
       let sem = lista.as_ref().map_or(true, |l| l.is_empty());
-      exigir(no_login[0] == "" && na_entrada[0] == "" && sem && fechou, format!("login={no_login} entrada={na_entrada} {lista:?} fechou={fechou}"))
+      exigir(no_login[0] == "" && na_entrada[0] == "" && sem && recusou && fechou, format!("login={no_login} entrada={na_entrada} {lista:?} forçada={forcada:?} fechou={fechou}"))
     });
     passo("a extensão não entra na página de login nem no navegador das lives".into(), r);
     let instalada = ctx.base.join(r"extensoes\rotom-sniper");

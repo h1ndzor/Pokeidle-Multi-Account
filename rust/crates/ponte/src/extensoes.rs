@@ -58,6 +58,13 @@ impl Qual {
     }
 }
 
+/// Este nome, que o navegador diz, é de uma das duas? Todo perfil do WebView2 já traz extensões internas da Microsoft (o leitor
+/// de PDF e a área de transferência, na versão 158), que ele não deixa desligar: o app não mexe nelas.
+pub fn e_nossa(nome: &str) -> bool {
+    let manifesto = Js::obj([("name", Js::Str(nome.into()))]);
+    Qual::TODAS.iter().any(|q| (q.alvo().nome)(&manifesto))
+}
+
 // ---- disco ----
 
 /// Quantos nomes o arquivo tem no disco (hardlinks). None: não deu para saber, e o arquivo é recusado.
@@ -717,6 +724,12 @@ impl Nucleo {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn as_internas_do_navegador_nao_sao_nossas() {
+        assert!(["Rotom Sniper", "Rotom Sniper - Assistente PokéIdle", "/hunt for PokeIdle"].iter().all(|n| e_nossa(n)));
+        assert!(!["Microsoft Clipboard Extension", "Microsoft Edge PDF Viewer", "Rotom", ""].iter().any(|n| e_nossa(n)));
+    }
 
     #[test]
     fn padrao_de_site_que_cobre_login_ou_arquivos() {

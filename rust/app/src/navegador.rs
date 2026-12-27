@@ -4,6 +4,7 @@
 //!
 //! As travas vão direto no WebView2, além do on_navigation do Tauri: lá, um endereço que o Tauri não
 //! consegue ler é LIBERADO (tauri-runtime-wry, `unwrap_or(true)`). Aqui o padrão é bloquear.
+use ponte::extensoes::e_nossa;
 use ponte::live::Carga;
 use ponte::leitura::{como_consultar, Consulta, AVISOS_DE_REDE};
 use ponte::navegacao::{self, EmCurso, Politica};
@@ -509,7 +510,12 @@ fn listar(pw: &PlatformWebview, depois: impl FnOnce(Com<Vec<Extensao>>) + 'stati
   unsafe { perfil(pw)?.GetBrowserExtensions(&fim) }
 }
 
-/// Liga ou desliga e pergunta de volta ao WebView2 se foi mesmo.
+fn nome_da_extensao(e: &Extensao) -> Com<String> {
+  texto(|t| unsafe { e.Name(t) })
+}
+
+/// Liga ou desliga. Quem confirma de verdade é a lista pedida de novo no fim de acertar_extensoes: medido na CI, o mesmo
+/// objeto pode dizer que mudou e a lista seguinte mostrar que não.
 fn mudar(e: &Extensao, ligar: bool, depois: impl FnOnce(Com<()>) + 'static) -> Com<()> {
   if ligada(e)? == ligar {
     depois(Ok(()));
@@ -524,12 +530,14 @@ fn mudar(e: &Extensao, ligar: bool, depois: impl FnOnce(Com<()>) + 'static) -> C
   unsafe { e.Enable(ligar, &fim) }
 }
 
-/// Desliga, sem desinstalar: desinstalar apagaria as regras que a pessoa criou nela.
+/// Desliga as nossas, sem desinstalar: a documentação não garante que as regras da pessoa sobrevivam a uma desinstalação.
 fn desligar_todas(wv: &Webview, prazo: Duration) -> Result<(), String> {
   pedir_em(wv, prazo, |pw, tx| {
     listar(pw, move |r| {
-      let lista = match r {
-        Ok(l) if !l.is_empty() => l,
+      // As internas do navegador ficam como estão. Uma sem nome legível não dá para reconhecer: é erro.
+      let nossas = r.and_then(|l| l.into_iter().map(|e| Ok((e_nossa(&nome_da_extensao(&e)?), e))).collect::<Com<Vec<_>>>());
+      let lista: Vec<Extensao> = match nossas {
+        Ok(l) if l.iter().any(|(nossa, _)| *nossa) => l.into_iter().filter(|(nossa, _)| *nossa).map(|(_, e)| e).collect(),
         r => return drop(tx.send(r.map(drop).map_err(erro))),
       };
       // A primeira falha já responde; sem falha, responde a última que terminar.
@@ -569,15 +577,15 @@ fn ligar_extensao(wv: &Webview, pasta: &str, prazo: Duration) -> Result<(), Stri
 fn extensoes_em(wv: &Webview, prazo: Duration) -> Result<Vec<Instalada>, String> {
   pedir_em(wv, prazo, |pw, tx| {
     listar(pw, move |r| {
-      let ler = |e: &Extensao| Ok(Instalada { id: texto(|t| unsafe { e.Id(t) })?, nome: texto(|t| unsafe { e.Name(t) })?, ligada: ligada(e)? });
+      let ler = |e: &Extensao| Ok(Instalada { id: texto(|t| unsafe { e.Id(t) })?, nome: nome_da_extensao(e)?, ligada: ligada(e)? });
       let _ = tx.send(r.and_then(|l| l.iter().map(ler).collect()).map_err(erro));
     })
   })
 }
 
-/// As extensões do perfil desta página, ligadas ou não. Só para a conferência automática.
+/// As nossas no perfil desta página, ligadas ou não. Só para a conferência automática.
 pub fn extensoes(wv: &Webview) -> Result<Vec<Instalada>, String> {
-  extensoes_em(wv, PRAZO)
+  Ok(extensoes_em(wv, PRAZO)?.into_iter().filter(|e| e_nossa(&e.nome)).collect())
 }
 
 /// Deixa ligadas no perfil desta conta só as extensões destas pastas. `Err`: não se sabe o que ficou. Dentro do `Ok`, uma
@@ -587,7 +595,7 @@ pub fn acertar_extensoes(wv: &Webview, pastas: &[String]) -> Result<Vec<Result<(
   let falta = || fim.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
   desligar_todas(wv, falta())?;
   let r: Vec<_> = pastas.iter().map(|p| ligar_extensao(wv, p, falta())).collect();
-  let (ha, devia) = (extensoes_em(wv, falta())?.iter().filter(|e| e.ligada).count(), r.iter().filter(|r| r.is_ok()).count());
+  let (ha, devia) = (extensoes_em(wv, falta())?.iter().filter(|e| e.ligada && e_nossa(&e.nome)).count(), r.iter().filter(|r| r.is_ok()).count());
   if ha == devia { Ok(r) } else { Err(format!("{ha} ligadas, e deviam ser {devia}")) }
 }
 
