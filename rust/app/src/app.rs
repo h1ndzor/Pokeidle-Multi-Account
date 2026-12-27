@@ -1412,7 +1412,7 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'sta
     relatorios_presos: Mutex::default(),
     lives: Mutex::default(),
     saindo: Saindo::default(),
-    argumentos_lives: argumentos_das_lives(&navegacao::regra_de_servidores()),
+    argumentos_lives: argumentos_das_lives(&navegacao::regra_de_servidores(None)),
     limpezas: AtomicU64::default(),
     medida_lives: Mutex::default(),
     ensaio: None,

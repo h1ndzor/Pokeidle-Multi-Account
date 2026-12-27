@@ -90,14 +90,17 @@ pub fn permite_pedido(politica: &Politica, tipo: Pedido, da_pagina: bool, poupar
     !(poupar_dados && tipo == Pedido::Imagem) && permite_recurso(politica, endereco)
 }
 
-/// A barreira de rede das lives, no navegador só delas: fora destes servidores nenhuma conexão é aberta, venha o pedido de onde
+/// A barreira de rede das lives, no navegador só delas: fora destes servidores nenhum nome é encontrado, venha o pedido de onde
 /// vier. É ela que segura o que o filtro do WebView2 não avisa: os pedidos das primeiras linhas da página (medido na CI),
-/// WebSocket, conexão antecipada e redirecionamento de sub-recurso. A primeira opção vale para a busca de nomes; a segunda, também
-/// atrás de um proxy, onde quem busca o nome é ele.
-pub fn regra_de_servidores() -> String {
-    let livres: String = lives_policy::servidores().iter().map(|s| format!(", EXCLUDE {s}")).collect();
-    let regra = format!("MAP * ~NOTFOUND{livres}");
-    format!("--host-resolver-rules=\"{regra}\" --host-rules=\"{regra}\"")
+/// WebSocket, conexão antecipada e redirecionamento de sub-recurso. Atrás de um proxy, nem o nome dele é encontrado: nada sai,
+/// e as lives não abrem. `desvio`: só na conferência automática, a porta deste computador que faz o papel dos servidores.
+pub fn regra_de_servidores(desvio: Option<u16>) -> String {
+    let servidores = lives_policy::servidores();
+    let regra = match desvio {
+        None => format!("MAP * ~NOTFOUND{}", servidores.iter().map(|s| format!(", EXCLUDE {s}")).collect::<String>()),
+        Some(porta) => format!("{}MAP * ~NOTFOUND", servidores.iter().map(|s| format!("MAP {s} 127.0.0.1:{porta}, ")).collect::<String>()),
+    };
+    format!("--host-resolver-rules=\"{regra}\"")
 }
 
 /// A navegação da página principal que começou e ainda não terminou, pelo número que o navegador dá a ela. Enquanto existe,
@@ -321,11 +324,13 @@ mod testes {
 
     #[test]
     fn a_rede_das_lives_so_conhece_os_servidores_da_lista() {
-        let r = regra_de_servidores();
-        let regra = r.strip_prefix("--host-resolver-rules=\"").unwrap().split_once('"').unwrap().0;
-        assert_eq!(r, format!("--host-resolver-rules=\"{regra}\" --host-rules=\"{regra}\""));
-        assert!(regra.starts_with("MAP * ~NOTFOUND, EXCLUDE www.twitch.tv, ") && regra.ends_with(", EXCLUDE *.playback.live-video.net"), "{r}");
-        assert_eq!(regra.matches("EXCLUDE").count(), lives_policy::servidores().len());
+        let r = regra_de_servidores(None);
+        assert!(r.starts_with("--host-resolver-rules=\"MAP * ~NOTFOUND, EXCLUDE www.twitch.tv, ") && r.ends_with(", EXCLUDE *.playback.live-video.net\""), "{r}");
+        assert_eq!((r.matches("EXCLUDE").count(), r.matches('"').count()), (lives_policy::servidores().len(), 2));
+        // A da conferência parte da mesma lista, e o resto também não é encontrado.
+        let c = regra_de_servidores(Some(9));
+        assert!(c.starts_with("--host-resolver-rules=\"MAP www.twitch.tv 127.0.0.1:9, ") && c.ends_with(", MAP * ~NOTFOUND\""), "{c}");
+        assert_eq!(c.matches("127.0.0.1:9").count(), lives_policy::servidores().len());
     }
 
     #[test]
