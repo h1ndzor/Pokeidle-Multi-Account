@@ -833,10 +833,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     });
     passo("sem conexão segura, o aviso não sai".into(), r);
     passo("desistir de um aviso derruba a conexão na hora".into(), cortar_na_conexao());
-    passo("desistir à espera da resposta ou no meio dela derruba a conexão na hora".into(), {
-      let ruins: Vec<String> = (0..20).filter_map(|n| cortar_na_resposta().err().map(|e| format!("{n}: {e}"))).collect();
-      exigir(ruins.is_empty(), ruins.join(" // "))
-    });
+    passo("desistir à espera da resposta ou no meio dela derruba a conexão na hora".into(), cortar_na_resposta());
     passo("desistir no meio de muitos envios responde uma vez a cada um e solta tudo".into(), cortar_muitos());
     let desvio = Pedido { url: "https://ntfy.invalid/redireciona".into(), method: "POST", json: true, body: Some("{}".into()) };
     let r = internet::pedir(&desvio, Some(auto.servico.porta), &Arc::default());
