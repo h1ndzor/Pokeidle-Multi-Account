@@ -123,11 +123,11 @@ Os números servem para comparar por alto. Diferença pequena não quer dizer na
 Fica em **Ajustes > Farming > Lives no app (experimental)**. A ideia: assistir às lives oficiais do PokeIdle **sem abrir o navegador**, em janelas escondidas e sem som. Use uma conta da Twitch/Kick de teste primeiro. Nada aqui clica na página: baú, saldo e Daily ficam desligados, e o painel diz isso.
 
 1. Marque **Entendo o risco** e ligue **Lives no app**. Escolha quantas lives por plataforma (Twitch 0–2, Kick 0–4) e o **160p**, se quiser.
-2. **Entrar na Twitch** (ou na Kick) abre uma janela de entrada. O login fica num perfil separado das contas do jogo. Feche a janela de entrada quando quiser.
+2. **Entrar na Twitch** (ou na Kick) abre uma janela de entrada. O login fica num perfil separado das contas do jogo. Se o site passar por outras páginas de login dele, a janela continua aberta. Se ela fechar sozinha no meio do login, me diga em que ponto. Feche-a quando quiser; abra e feche umas duas vezes.
 3. Com uma live oficial do jogo no ar numa conta, clique em **Abrir lives oficiais agora**. **Nenhuma janela pode aparecer na sua tela** — a live toca escondida e sem som. Na lista "Lives abertas", o estado muda entre "verificando", "tocando" e "pausado".
-4. **Fechar** e **Recarregar** na linha da live funcionam? Recarregar uma live que acabou diz "A live não está mais ativa.".
+4. **Fechar** e **Recarregar** na linha da live funcionam? Recarregar uma live que acabou diz "A live não está mais ativa.". Se a live não abrir, copie para mim a mensagem do painel: o programa agora prefere não abrir a abrir pela metade.
 5. Trave o programa com a senha (passo 6): as janelas das lives fecham juntas e nenhuma aparece. Destrave e veja o estado.
-6. **Sair da Twitch e da Kick** pede confirmação e apaga os logins das Lives (as contas do jogo não são tocadas).
+6. **Sair da Twitch e da Kick** pede confirmação, fecha as janelas e apaga os logins das Lives (as contas do jogo não são tocadas). Se aparecer que não foi possível limpar, os logins podem continuar lá: tente de novo.
 7. Em **Ajustes > Registro de erros**, confira se nenhum cookie, token ou login apareceu no registro.
 
 O **Monitorar a memória** recarrega sozinho uma live pesada (mais de 500 MB no processo dela) e avisa se o uso de RAM do PC passar de 85%. O **Ocultar o chat** e o **Poupar dados** são tentativas: se um dos dois não fizer efeito num site, me diga em qual.
