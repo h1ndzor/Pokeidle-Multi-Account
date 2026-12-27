@@ -1,5 +1,6 @@
 //! Backup das configurações pelos pedidos das telas (`backup-export`, `backup-preview`, `backup-apply`, `backup-restart`).
 //! A regra de backup é a do crate `preferencias`; aqui se prova a cola com o disco, a sessão, o bloqueio e o reinício.
+#![recursion_limit = "512"]
 mod apoio;
 use apoio::App;
 use ponte::nucleo::{Efeito, Escolha};
@@ -94,14 +95,30 @@ fn ida_e_volta_com_arquivo_gerado_pelo_app_atual() {
     assert_eq!(salvo["window"]["maximized"], json!(true));
     assert_eq!(salvo["seenVersion"], json!("1.4.0-beta.0"));
     assert!(salvo.get("twitch").is_some());
+    // O que o backup não pode ligar sozinho fica desligado: recuperação automática, manter acordado,
+    // recarga por memória e tipos de aviso que já estavam desligados neste computador.
+    assert_eq!(salvo["autoRecover"], json!(false));
+    assert_eq!(salvo["keepAwake"], json!(false));
+    assert_eq!(salvo["memory"]["enabled"], json!(false));
+    assert_eq!(salvo["notify"]["lives"], json!(false));
+    assert_eq!(salvo["notify"]["estoque"], json!(false));
     // Depois de reabrir, a tela e o arquivo continuam com o backup.
     a.reabrir();
     assert_eq!(a.n.estado()["accounts"][0]["name"], json!("Backup Um"));
     assert_eq!(a.salvo()["alerts"], json!(false));
-    // A exportação do Rust depois de aplicar é igual à do app atual sobre o mesmo estado.
+    // A exportação do Rust depois de aplicar é igual à do app atual sobre o mesmo estado, salvo as
+    // diferenças de proteção que o app atual ainda não faz (anotadas abaixo).
     let reaplicado = a.pasta.join("reaplicado.json");
     assert_eq!(exportar_para(&mut a, &reaplicado), Ok(json!(reaplicado.to_string_lossy().into_owned())));
-    assert_eq!(std::fs::read_to_string(&reaplicado).unwrap(), REAPLICADO);
+    let reexportado: Value = serde_json::from_str(&std::fs::read_to_string(&reaplicado).unwrap()).unwrap();
+    let mut esperado: Value = serde_json::from_str(REAPLICADO).unwrap();
+    let p = &mut esperado["preferencias"];
+    p["autoRecover"] = json!(false);
+    p["keepAwake"] = json!(false);
+    p["memory"]["enabled"] = json!(false);
+    p["notify"]["lives"] = json!(false);
+    p["notify"]["estoque"] = json!(false);
+    assert_eq!(reexportado, esperado);
     // O reinício pedido é único e fica registrado.
     assert_eq!(a.sem_valor("backup-restart"), Ok(Value::Null));
     let reiniciar = a.tirar(|e| if matches!(e, Efeito::Reiniciar) { Some(()) } else { None });
@@ -148,6 +165,30 @@ fn exportacao_sugere_nome_no_downloads_e_cancelar_nao_grava() {
     assert!(exportar_para(&mut a, &proprio).unwrap_err().contains("Escolha outro nome"));
     assert_eq!(std::fs::read(&proprio).unwrap(), antes);
     assert!(a.registro().contains("Exportação recusada"));
+}
+
+/// A reprodução do achado 3 pela tela: o arquivo local bruto traz `notify.token` e outros
+/// subcampos inventados; a exportação só leva os campos do formato, e o resultado reimporta.
+#[test]
+fn exportacao_pela_tela_nao_leva_campos_aninhados_fora_da_lista() {
+    let mut a = App::novo(json!({ "setupDone": true }));
+    let bruto = json!({
+        "notify": { "quedas": true, "token": "demo1234" },
+        "appearance": { "palette": "gelo", "token": "demoAninhado" },
+        "objectives": { "tasks": [{ "id": "tarefa_1", "text": "Objetivo", "period": "diaria", "doneAt": 0, "token": "demoAninhado" }] },
+        "remote": { "channel": "ntfy", "secret": "demo0000" }
+    });
+    std::fs::write(a.pasta.join("preferences.json"), bruto.to_string()).unwrap();
+    let destino = a.pasta.join("backup-da-tela.json");
+    assert_eq!(exportar_para(&mut a, &destino), Ok(json!(destino.to_string_lossy().into_owned())));
+    let texto = std::fs::read_to_string(&destino).unwrap();
+    assert!(!texto.contains("demo"), "{texto}");
+    let lido: Value = serde_json::from_str(&texto).unwrap();
+    assert_eq!(lido["preferencias"]["notify"], json!({ "quedas": true }));
+    assert_eq!(lido["preferencias"]["appearance"], json!({ "palette": "gelo" }));
+    assert!(lido["preferencias"].get("remote").is_none());
+    let p = prever(&mut a, &destino).unwrap();
+    assert_eq!(p["ok"], json!(true), "{p}");
 }
 
 #[test]
@@ -343,4 +384,245 @@ fn gravar_depois_de_aplicar_nao_desfaz_o_backup() {
     ui(&mut a, "tray-mode", json!(true)).unwrap();
     let s = a.salvo();
     assert_eq!((&s["names"][0], &s["alerts"], &s["trayMode"]), (&json!("Importado 1"), &json!(false), &json!(true)));
+}
+
+const AVISOS: [&str; 12] = ["quedas", "lenta", "shiny", "p5", "drop", "sniper", "reminders", "lives", "liveEnded", "estoque", "kick", "objetivos"];
+
+fn atuais_para_restauracao() -> Value {
+    json!({
+        "setupDone": true,
+        "remote": { "channel": "ntfy", "secret": "ficticio-segredo-local", "chat": "", "types": { "quedas": true } },
+        "alerts": false,
+        "notify": { "quedas": false, "lenta": false, "shiny": false, "p5": false, "drop": false, "sniper": false,
+            "reminders": false, "lives": false, "liveEnded": false, "estoque": false, "kick": false, "objetivos": false },
+        "accountAlerts": { "windows": [false, false, false, false], "remote": [false, false, false, false] },
+        "alertRules": [],
+        "periodSummary": { "daily": false, "weekly": false, "hour": 20 },
+        "autoRecover": false,
+        "privateAlerts": true,
+        "quietHours": { "enabled": true, "start": "23:00", "end": "07:00" },
+        "memory": { "enabled": false, "limitMb": 500, "hours": 0 },
+        "keepAwake": false,
+        "passeRemind": [false, false, false, false],
+        "torreAuto": { "enabled": [false, false, false, false], "alvo": [10, 10, 10, 10], "done": ["", "", "", ""],
+            "hour": [18, 18, 18, 18], "remind": [false, false, false, false], "remindHour": [16, 16, 16, 16] },
+        "enabled": [false, false, false, false],
+        "startWithWindows": false,
+        "autoHunt": [false, false, false, false],
+        "passeAuto": [false, false, false, false],
+        "torreSwap": { "enabled": [false, false, false, false] }
+    })
+}
+
+/// A reprodução do achado 1: canal local já configurado e histórico; o backup manda ligar resumos,
+/// recuperação automática e desligar a privacidade. Nada disso pode valer depois de restaurar.
+#[test]
+fn restauracao_nao_liga_avisos_nem_recuperacao_e_preserva_privacidade() {
+    let mut a = App::novo(atuais_para_restauracao());
+    let backup = json!({
+        "app": "pokeidle-multi", "formato": 1,
+        "preferencias": {
+            "alerts": true,
+            "notify": { "quedas": true, "lenta": true, "shiny": true, "p5": true, "drop": true, "sniper": true,
+                "reminders": true, "lives": true, "liveEnded": true, "estoque": true, "kick": true, "objetivos": true },
+            "accountAlerts": { "windows": [true, true, true, true], "remote": [true, true, true, true] },
+            "alertRules": [{ "enabled": true, "type": "xpH", "account": 0, "limit": 100, "minutes": 5 }],
+            "periodSummary": { "daily": true, "weekly": true, "hour": 18 },
+            "autoRecover": true,
+            "privateAlerts": false,
+            "quietHours": { "enabled": false, "start": "01:00", "end": "02:00" },
+            "memory": { "enabled": true, "limitMb": 800, "hours": 4 },
+            "keepAwake": true,
+            "passeRemind": [true, true, true, true],
+            "torreAuto": { "enabled": [true, true, true, true], "alvo": [20, 30, 50, 100], "done": ["", "", "", ""],
+                "hour": [18, 18, 18, 18], "remind": [true, true, true, true], "remindHour": [16, 16, 16, 16] },
+            "torreSwap": { "enabled": [true, true, true, true] },
+            "autoHunt": [true, true, true, true],
+            "passeAuto": [true, true, true, true],
+            "startWithWindows": true,
+            "shortcuts": { "palette": "Ctrl+K", "grid": "Ctrl+Alt+G", "columns": "Ctrl+Alt+C", "focus": "Ctrl+Alt+F",
+                "collapse": "Ctrl+Alt+J", "painel": "Ctrl+Alt+H", "contas": "Ctrl+Alt+N", "atividade": "Ctrl+Alt+A",
+                "ajustes": "Ctrl+Alt+T", "ultra": "Ctrl+Alt+U", "global": "Ctrl+Alt+M", "enabled": true },
+            "enabled": [true, true, true, true]
+        }
+    });
+    let arquivo = a.pasta.join("reproducao-achado-1.json");
+    std::fs::write(&arquivo, backup.to_string()).unwrap();
+    let p = prever(&mut a, &arquivo).unwrap();
+    assert_eq!(p["ok"], json!(true), "{p}");
+    assert_eq!(aplicar(&mut a), Ok(json!({ "ok": true, "reiniciar": true })));
+    let s = a.salvo();
+    assert_eq!(s["remote"]["channel"], json!("ntfy"), "canal local continua o mesmo");
+    assert_eq!(s["remote"]["secret"], json!("ficticio-segredo-local"), "segredo local não é tocado");
+    assert_eq!(s["alerts"], json!(false));
+    assert_eq!(s["notify"].as_object().unwrap().len(), 12);
+    for tipo in AVISOS {
+        assert_eq!(s["notify"][tipo], json!(false), "aviso {tipo}");
+    }
+    assert_eq!(s["accountAlerts"], json!({ "windows": [false, false, false, false], "remote": [false, false, false, false] }));
+    assert_eq!(s["alertRules"][0]["enabled"], json!(false));
+    assert_eq!(s["periodSummary"], json!({ "daily": false, "weekly": false, "hour": 18 }));
+    assert_eq!(s["autoRecover"], json!(false));
+    assert_eq!(s["privateAlerts"], json!(true), "a privacidade local não é desligada");
+    assert_eq!(s["quietHours"], json!({ "enabled": true, "start": "23:00", "end": "07:00" }), "o não incomodar local fica");
+    assert_eq!(s["memory"]["enabled"], json!(false));
+    assert_eq!(s["keepAwake"], json!(false));
+    assert_eq!(s["passeRemind"], json!([false, false, false, false]));
+    assert_eq!(s["torreAuto"]["enabled"], json!([false, false, false, false]));
+    assert_eq!(s["torreAuto"]["remind"], json!([false, false, false, false]));
+    assert_eq!(s["torreSwap"]["enabled"], json!([false, false, false, false]));
+    assert_eq!(s["autoHunt"], json!([false, false, false, false]));
+    assert_eq!(s["passeAuto"], json!([false, false, false, false]));
+    assert_eq!(s["startWithWindows"], json!(false));
+    assert_eq!(s["shortcuts"]["enabled"], json!(false));
+    assert_eq!(s["enabled"], json!([false, false, false, false]));
+    // Reabrir não ressuscita nada do arquivo.
+    a.reabrir();
+    let e = a.n.estado();
+    assert_eq!(e["alerts"], json!(false));
+    assert_eq!(e["autoRecover"], json!(false));
+    assert_eq!(e["privateAlerts"], json!(true));
+    assert_eq!(e["periodSummary"], json!({ "daily": false, "weekly": false, "hour": 18 }));
+    assert_eq!(e["memory"]["enabled"], json!(false));
+    for tipo in AVISOS {
+        assert_eq!(e["notify"][tipo], json!(false), "aviso {tipo} depois de reabrir");
+    }
+    for (i, conta) in e["accounts"].as_array().unwrap().iter().enumerate() {
+        assert_eq!(conta["manualEnabled"], json!(false), "conta {i}");
+    }
+}
+
+/// Percorre TODAS as chaves do formato: cada uma recebe um valor que a ligaria ou reduziria a proteção
+/// e o resultado é conferido contra a regra (ação/aviso nunca liga; privacidade/proteção nunca desliga;
+/// o que é só preferência volta como no arquivo).
+#[test]
+fn restauracao_percorre_todas_as_chaves_do_formato() {
+    let atual = json!({
+        "setupDone": true,
+        "remote": { "channel": "off" },
+        "alerts": false,
+        "notify": { "quedas": false, "lenta": false, "shiny": false, "p5": false, "drop": false, "sniper": false,
+            "reminders": false, "lives": false, "liveEnded": false, "estoque": false, "kick": false, "objetivos": false },
+        "accountAlerts": { "windows": [false, false, false, false], "remote": [false, false, false, false] },
+        "alertRules": [],
+        "periodSummary": { "daily": false, "weekly": false, "hour": 20 },
+        "autoRecover": false,
+        "privateAlerts": true,
+        "quietHours": { "enabled": true, "start": "23:00", "end": "07:00" },
+        "memory": { "enabled": false, "limitMb": 500, "hours": 0 },
+        "keepAwake": false,
+        "passeRemind": [false, false, false, false],
+        "torreAuto": { "enabled": [false, false, false, false], "alvo": [10, 10, 10, 10], "done": ["", "", "", ""],
+            "hour": [18, 18, 18, 18], "remind": [false, false, false, false], "remindHour": [16, 16, 16, 16] },
+        "enabled": [false, false, false, false],
+        "startWithWindows": false,
+        "autoHunt": [false, false, false, false],
+        "passeAuto": [false, false, false, false],
+        "torreSwap": { "enabled": [false, false, false, false] },
+        "schedules": [
+            { "enabled": true, "ranges": [{ "days": [0, 1, 2, 3, 4], "start": "08:00", "end": "18:00" }] },
+            { "enabled": false, "ranges": [] }, { "enabled": false, "ranges": [] }, { "enabled": false, "ranges": [] }
+        ],
+        "kick": { "priorityEnabled": false, "priority": [], "enabled": false, "token": "ficticio-local" }
+    });
+    let backup = json!({
+        "app": "pokeidle-multi", "formato": 1,
+        "preferencias": {
+            "appearance": { "palette": "brasa", "density": "compact", "text": "large", "motion": "off" },
+            "rail": { "collapsed": true },
+            "focusColumn": { "collapsed": false },
+            "performanceProfile": "Noite",
+            "viewMode": "colunas",
+            "accountCount": 3,
+            "alerts": true,
+            "notify": { "quedas": true, "lenta": true, "shiny": true, "p5": true, "drop": true, "sniper": true,
+                "reminders": true, "lives": true, "liveEnded": true, "estoque": true, "kick": true, "objetivos": true },
+            "names": ["Backup 1", "Backup 2", "Backup 3", "Backup 4"],
+            "colors": ["#111111", "#222222", "#333333", "#444444"],
+            "zoom": [1.5, 1, 0.75, 1.25],
+            "muted": [true, false, true, false],
+            "browsers": ["internal", "chrome", "edge", "firefox"],
+            "lightMode": true,
+            "lightPinned": [true, false, true, false],
+            "economy": true,
+            "memory": { "enabled": true, "limitMb": 800, "hours": 4 },
+            "trayMode": true,
+            "startWithWindows": true,
+            "objectives": { "tasks": [{ "id": "tarefa_1", "text": "Objetivo de teste", "period": "diaria", "doneAt": 0 }] },
+            "order": [3, 2, 1, 0],
+            "autoHunt": [true, true, true, true],
+            "torreAuto": { "enabled": [true, true, true, true], "alvo": [20, 30, 50, 100], "done": ["", "", "", ""],
+                "hour": [18, 18, 18, 18], "remind": [true, true, true, true], "remindHour": [16, 16, 16, 16] },
+            "torreSwap": { "enabled": [true, true, true, true] },
+            "passeAuto": [true, true, true, true],
+            "passeRemind": [true, true, true, true],
+            "url": "https://beta.pokeidle.io/jogo",
+            "schedules": [
+                { "enabled": false, "ranges": [] }, { "enabled": false, "ranges": [] },
+                { "enabled": false, "ranges": [] }, { "enabled": false, "ranges": [] }
+            ],
+            "kick": { "priorityEnabled": true, "priority": ["canal_a", "canal-b"] },
+            "periodSummary": { "daily": true, "weekly": false, "hour": 18 },
+            "alertRules": [{ "enabled": true, "type": "xpH", "account": 0, "limit": 100, "minutes": 5 }],
+            "updateChannel": "beta",
+            "shortcuts": { "palette": "Ctrl+K", "grid": "Ctrl+Alt+G", "columns": "Ctrl+Alt+C", "focus": "Ctrl+Alt+F",
+                "collapse": "Ctrl+Alt+J", "painel": "Ctrl+Alt+H", "contas": "Ctrl+Alt+N", "atividade": "Ctrl+Alt+A",
+                "ajustes": "Ctrl+Alt+T", "ultra": "Ctrl+Alt+U", "global": "Ctrl+Alt+M", "enabled": true },
+            "autoRecover": true,
+            "enabled": [true, true, true, true],
+            "zoomFull": [1.5, 1, 1, 2],
+            "keepAwake": true,
+            "accountAlerts": { "windows": [true, true, true, true], "remote": [true, true, true, true] },
+            "quietHours": { "enabled": false, "start": "01:00", "end": "02:00" },
+            "privateAlerts": false,
+            "miniReport": true
+        }
+    });
+    let chaves: Vec<&str> = backup["preferencias"].as_object().unwrap().keys().map(String::as_str).collect();
+    let mut faltam: Vec<&str> = preferencias::backup::ALLOWED.iter().copied().filter(|k| !chaves.contains(k)).collect();
+    faltam.sort_unstable();
+    assert!(faltam.is_empty(), "o caso não cobre todas as chaves do formato: {faltam:?}");
+    assert_eq!(chaves.len(), preferencias::backup::ALLOWED.len(), "chave fora de ALLOWED no caso");
+
+    let mut esperado = backup["preferencias"].clone();
+    esperado["alerts"] = json!(false);
+    for tipo in AVISOS {
+        esperado["notify"][tipo] = json!(false);
+    }
+    esperado["accountAlerts"] = json!({ "windows": [false, false, false, false], "remote": [false, false, false, false] });
+    esperado["alertRules"][0]["enabled"] = json!(false);
+    esperado["periodSummary"]["daily"] = json!(false);
+    esperado["periodSummary"]["weekly"] = json!(false);
+    esperado["autoRecover"] = json!(false);
+    esperado["privateAlerts"] = json!(true);
+    esperado["quietHours"] = json!({ "enabled": true, "start": "23:00", "end": "07:00" });
+    esperado["memory"]["enabled"] = json!(false);
+    esperado["keepAwake"] = json!(false);
+    esperado["passeRemind"] = json!([false, false, false, false]);
+    esperado["torreAuto"]["enabled"] = json!([false, false, false, false]);
+    esperado["torreAuto"]["remind"] = json!([false, false, false, false]);
+    esperado["torreSwap"]["enabled"] = json!([false, false, false, false]);
+    esperado["autoHunt"] = json!([false, false, false, false]);
+    esperado["passeAuto"] = json!([false, false, false, false]);
+    esperado["startWithWindows"] = json!(false);
+    esperado["shortcuts"]["enabled"] = json!(false);
+    esperado["enabled"] = json!([false, false, false, false]);
+    // Agenda: a que já estava ligada localmente não é afrouxada nem desligada pelo arquivo.
+    esperado["schedules"][0] = atual["schedules"][0].clone();
+    // A prioridade da Kick combina com o que já estava local (inclusive o token, que não sai do computador).
+    esperado["kick"] = json!({ "priorityEnabled": true, "priority": ["canal_a", "canal-b"], "enabled": false, "token": "ficticio-local" });
+
+    let mut a = App::novo(atual);
+    let arquivo = a.pasta.join("todas-as-chaves.json");
+    std::fs::write(&arquivo, backup.to_string()).unwrap();
+    let p = prever(&mut a, &arquivo).unwrap();
+    assert_eq!(p["ok"], json!(true), "{p}");
+    assert_eq!(aplicar(&mut a), Ok(json!({ "ok": true, "reiniciar": true })));
+    let s = a.salvo();
+    for chave in preferencias::backup::ALLOWED {
+        assert_eq!(s.get(chave), esperado.get(chave), "chave {chave}");
+    }
+    // O que não está no formato continua local.
+    assert_eq!(s["remote"]["channel"], json!("off"));
+    assert_eq!(s["kick"]["token"], json!("ficticio-local"));
 }

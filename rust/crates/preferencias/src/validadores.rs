@@ -118,6 +118,11 @@ const ATALHOS: [(&str, &str); 11] = [
     ("global", "Ctrl+Alt+M"),
 ];
 
+/// As chaves aceitas em `shortcuts`: as onze combinações e a marca de ligado.
+pub const ATALHOS_CHAVES: [&str; 12] = [
+    "palette", "grid", "columns", "focus", "collapse", "painel", "contas", "atividade", "ajustes", "ultra", "global", "enabled",
+];
+
 fn normalizar_atalho(s: &str) -> Option<String> {
     if comprimento(s) > 22 {
         return None;
