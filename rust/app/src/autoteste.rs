@@ -495,7 +495,11 @@ fn abrir_oficial(ctx: &Contexto, principal: &Vista, canal: &str) -> Result<Value
 fn abrir_entrada(ctx: &Contexto, principal: &Vista, plataforma: &str) -> Result<(u64, Webview, Quadro), String> {
   ligar_lives(principal, false)?;
   let r = pedir_lives(principal, "lives-app-login", plataforma.into())?;
-  let (ficha, wv, quadro, _) = janela_da_live(ctx).ok_or_else(|| format!("a entrada não abriu: {r}"))?;
+  let (ficha, wv, quadro, _) = janela_da_live(ctx).ok_or_else(|| {
+    let registro = avaliar(principal, "poke.command('log-read')").ok().and_then(|t| t.as_str().map(String::from)).unwrap_or_default();
+    let linhas: Vec<&str> = registro.lines().filter(|l| l.contains("lives")).collect();
+    format!("a entrada não abriu: {} {:?}", r["error"], &linhas[linhas.len().saturating_sub(4)..])
+  })?;
   let abriu = esperar(|| avaliar_em(&wv, "document.body?.dataset.sintetica === 'sim'") == Ok(true.into()));
   exigir(abriu && ctx.janela.app_handle().get_window(&format!("live-janela-{ficha}")).is_some_and(|j| j.is_visible().unwrap_or(false)), "a entrada não apareceu com a página")?;
   Ok((ficha, wv, quadro))
@@ -945,7 +949,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       exigir(chegou && nome && ficou == "https://id.twitch.tv/fim" && fugiu.is_empty() && sistema::live_visivel(quadro), format!("{endereco} título={titulo} ficou={ficou} fugiu={fugiu:?}"))
     });
     passo("a entrada segue as páginas de login permitidas e não sai delas".into(), r);
-    let r = (0..5).try_fold(Vec::new(), |mut quadros, n| {
+    let r = (0..12).try_fold(Vec::new(), |mut quadros, n| {
       let (ficha, _, quadro) = abrir_entrada(ctx, principal, if n % 2 == 0 { "kick" } else { "twitch" })?;
       quadros.push(quadro);
       ctx.app.get_window(&format!("live-janela-{ficha}")).ok_or("sem janela")?.close().map_err(|e| e.to_string())?; // Como a pessoa, no X.

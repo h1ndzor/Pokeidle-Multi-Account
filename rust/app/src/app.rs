@@ -1206,6 +1206,16 @@ impl Contexto {
         self.aplicar();
       }
       Pedido::Live(ficha, fato) => {
+        // Para saber por que uma live não abriu. Só números: o endereço de um login pode ter segredo.
+        let motivo = match &fato {
+          Fato::Falhou { codigo } => Some(format!("a página não abriu, erro {codigo} do WebView2")),
+          Fato::Abriu { http } if *http >= 400 => Some(format!("o site respondeu com erro HTTP {http}")),
+          Fato::Processo { tipo, motivo, codigo } if ponte::processo::queda(*tipo) != Queda::SoRegistro => Some(ponte::processo::detalhe(*tipo, *motivo, *codigo)),
+          _ => None,
+        };
+        if let Some(m) = motivo.filter(|_| self.lives().contains_key(&ficha)) {
+          self.nucleo().anotar("aviso", "lives", &format!("Janela das lives: {m}"));
+        }
         self.na_live(ficha, |l, agora| match fato {
           Fato::Comecou => {
             l.aberta.comecou();
