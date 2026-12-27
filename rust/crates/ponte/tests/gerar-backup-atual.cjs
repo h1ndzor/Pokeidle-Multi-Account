@@ -1,6 +1,6 @@
 // Gera tests/fixtures/backup-atual.json e backup-atual-reaplicado.json com o código do app atual (src/backup.js):
 // o arquivo que o app atual exporta e o que ele exportaria depois de o novo app Rust aplicar esse backup sobre as
-// preferências locais. Dados inventados.
+// preferências locais (o app em Rust só traz as chaves de RESTAURAVEIS). Dados inventados.
 const fs = require('node:fs');
 const path = require('node:path');
 const { exportOf, parseBackup, mergeInto } = require('../../../../src/backup');
@@ -97,6 +97,9 @@ const pasta = path.join(__dirname, 'fixtures');
 const arquivo = JSON.stringify(exportOf(A, { version: VERSION, now: NOW }), null, 2);
 const lido = parseBackup(arquivo, { strict: true });
 if (!lido.ok) throw new Error('fixture inválida: ' + lido.erro);
+// Igual a RESTAURAVEIS (crates/preferencias/src/backup.rs).
+const RESTAURAVEIS = ['appearance', 'rail', 'focusColumn', 'viewMode', 'names', 'colors', 'zoom', 'order', 'zoomFull', 'miniReport'];
+lido.preferencias = Object.fromEntries(Object.entries(lido.preferencias).filter(([chave]) => RESTAURAVEIS.includes(chave)));
 const reaplicado = JSON.stringify(exportOf(mergeInto(ordenar(B), lido.preferencias), { version: VERSION, now: NOW }), null, 2);
 fs.writeFileSync(path.join(pasta, 'backup-atual.json'), arquivo);
 fs.writeFileSync(path.join(pasta, 'backup-atual-reaplicado.json'), reaplicado);

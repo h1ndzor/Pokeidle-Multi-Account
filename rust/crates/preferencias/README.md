@@ -33,8 +33,9 @@ inventados. Conferência pesada (fora do repositório): os geradores de `backup`
 
 - `pin` com memória que não é objeto devolve a própria memória (no JS, uma lista viraria objeto).
 - A prévia não sorteia token: o original o guarda e nunca o confere.
-- `Sessao::ajustar_previa` deixa o app ajustar o que já foi conferido antes de aplicar (a `ponte` desliga o que o backup não pode ligar sozinho e preserva privacidade/proteção); a regra de backup não muda.
-- **Exportação fecha os objetos aninhados:** `export_of` só leva os campos da lista de permissão de cada objeto (`appearance`, `notify`, `objectives.tasks`, `schedules.ranges`, `alertRules`, `shortcuts`, `accountAlerts`, `quietHours`, `torreAuto` etc.); o app atual ainda copia subcampos desconhecidos, como um `notify.token`. A leitura estrita já recusava esses subcampos; agora eles também não saem. A fixture `backup.json` foi gerada com esse filtro no `gerar-backup.cjs`.
+- `Sessao::new` exige a lista de chaves que aplicar pode mudar, e a prévia já descarta o resto: o app usa `RESTAURAVEIS`; os roteiros comparados com o app atual usam `ALLOWED`.
+- `DiscoBackup::ler_ate` lê o arquivo escolhido de uma abertura só, até 256 KB + 1 byte. O app atual confere o tamanho e depois lê tudo.
+- **Exportação fecha os objetos aninhados:** `export_of` só leva os campos da lista de permissão de cada objeto (`appearance`, `notify`, `objectives.tasks`, `schedules.ranges`, `alertRules`, `shortcuts`, `accountAlerts`, `quietHours`, `torreAuto` etc.); o app atual ainda copia subcampos desconhecidos, como um `notify.token`. A leitura estrita já recusava esses subcampos; agora eles também não saem. Uma chave com valor que a leitura estrita recusaria também não sai, para o arquivo exportado sempre reimportar. As fixtures `backup.json` e `sessao.json` são geradas com esse filtro (`gerar-export-podar.cjs`).
 - Objetos hostis (`Proxy`, getters, funções) não existem em JSON.
 
 ## O que este crate NÃO faz

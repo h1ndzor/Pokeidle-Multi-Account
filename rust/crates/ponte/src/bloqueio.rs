@@ -180,7 +180,7 @@ impl Nucleo {
                 Efeito::Enviar(d) => self.envio_respondido(d.ficha, RespostaLeitura::Abortado),
                 // Com as contas ainda à vista, mostrar a janela seria mostrá-las.
                 Efeito::MostrarJanela => self.mostrar_depois = true,
-                Efeito::CopiarTexto { .. } | Efeito::AbrirRelatorio | Efeito::AbrirPasta(_) | Efeito::FocarConta(_) | Efeito::FocarTela(_) => {}
+                Efeito::CopiarTexto { .. } | Efeito::AbrirRelatorio | Efeito::AbrirPasta(_) | Efeito::FocarConta(_) | Efeito::FocarTela(_) | Efeito::Reiniciar => {}
                 // Nada das lives lê depois daqui; as janelas delas fecham logo abaixo.
                 Efeito::AbrirLive { .. } | Efeito::LerLive { .. } | Efeito::SaldoLive { .. } | Efeito::RecarregarLive(_) => {}
                 outro => self.efeitos.push(outro),

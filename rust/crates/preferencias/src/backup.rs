@@ -19,6 +19,12 @@ pub const ALLOWED: [&str; 41] = [
     "quietHours", "privateAlerts", "miniReport",
 ];
 
+/// O que restaurar pode mudar no app em Rust: só aparência, nomes, cores e disposição. Lista fechada: o que não está aqui
+/// (inclusive uma chave que entre no formato depois) fica como está no computador. Só acrescente o que não liga nem desliga
+/// conta, som, envio, aviso, regra, automação, proteção, privacidade, bandeja ou início, nem muda o endereço aberto.
+pub const RESTAURAVEIS: [&str; 10] =
+    ["appearance", "rail", "focusColumn", "viewMode", "names", "colors", "zoom", "order", "zoomFull", "miniReport"];
+
 /// A chave está na lista permitida?
 pub fn permitida(chave: &str) -> bool {
     ALLOWED.contains(&chave)
@@ -248,7 +254,7 @@ fn escolher(fonte: Option<&Js>, estado: &mut Estado, contar: bool, podar: bool) 
             _ => {}
         }
         let fundas = estado.fundas;
-                let item = limpar(valor, 1, chave, estado, podar);
+        let item = limpar(valor, 1, chave, estado, podar);
         if chave == "schedules" && !matches!(&item, Some(Js::Arr(a)) if a.len() == 4 && a.iter().all(valid_schedule)) {
             estado.descartar();
             continue;
@@ -289,7 +295,13 @@ pub struct Exportacao {
 /// `"data-inválida"`.
 pub fn export_of(salvo: Option<&Js>, versao: Option<&Js>, agora: f64) -> Exportacao {
     let mut estado = Estado::default();
-    let preferencias = escolher(salvo, &mut estado, false, true);
+    // O valor de tipo ou faixa errados não sai: a leitura estrita recusaria o arquivo inteiro por causa dele.
+    let mut preferencias = Js::Obj(Vec::new());
+    for (chave, valor) in escolher(salvo, &mut estado, false, true).entradas() {
+        if conferir(chave, valor).is_ok() {
+            preferencias.set(chave, valor.clone());
+        }
+    }
     let versao = match versao {
         None | Some(Js::Null) => String::new(),
         Some(v) => texto(v),
@@ -368,7 +380,8 @@ pub fn parse_backup(entrada: Option<&str>, estrito: bool) -> Leitura {
     Leitura { ok: true, preferencias, descartadas: estado.descartadas, erro: String::new() }
 }
 
-fn rotulo(chave: &str) -> &'static str {
+/// O nome da configuração para a pessoa.
+pub fn rotulo(chave: &str) -> &'static str {
     match chave {
         "appearance" => "Aparência",
         "rail" => "Barra lateral",

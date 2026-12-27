@@ -1,5 +1,5 @@
 //! Porta de `src/backup-session.js`: a ponte entre a tela e o `preferences.json`.
-use crate::backup::{export_of, merge_into, parse_backup, MAX_BYTES};
+use crate::backup::{export_of, merge_into, parse_backup, rotulo, MAX_BYTES};
 use crate::gravacao::{write_restricted, DiscoGravacao, ErroDisco};
 use registro::js::{cortar, Js};
 use registro::tempo;
@@ -12,7 +12,9 @@ const SEM_PREVIA: &str = "Faça a prévia do backup de novo antes de aplicar: el
 /// Disco da sessão de backup.
 pub trait DiscoBackup: DiscoGravacao {
     fn existe(&mut self, caminho: &str) -> bool;
-    fn tamanho(&mut self, caminho: &str) -> Result<u64, ErroDisco>;
+    /// Lê no máximo `limite` + 1 bytes, de uma abertura só: um byte a mais já diz que o arquivo passa do limite, mesmo que
+    /// ele cresça ou seja trocado durante a leitura.
+    fn ler_ate(&mut self, caminho: &str, limite: u64) -> Result<Vec<u8>, ErroDisco>;
     fn ler(&mut self, caminho: &str) -> Result<Vec<u8>, ErroDisco>;
 }
 
@@ -26,12 +28,17 @@ pub trait Ambiente {
 }
 
 /// Resposta de `previewFrom`.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Previa {
     pub ok: bool,
+    /// Quantas preferências do arquivo aplicar vai trazer.
     pub quantas: usize,
     pub descartadas: usize,
     pub erro: String,
+    /// Os nomes, para a pessoa, do que será trazido.
+    pub trazidas: Vec<&'static str>,
+    /// Os nomes do que o arquivo traz, mas fica como está neste computador.
+    pub mantidas: Vec<&'static str>,
 }
 
 struct Pendente {
@@ -99,6 +106,8 @@ pub struct Sessao<D: DiscoBackup, A: Ambiente> {
     pub before: String,
     versao: String,
     ttl: f64,
+    /// As únicas chaves que aplicar pode mudar.
+    restauraveis: &'static [&'static str],
     pendente: Option<Pendente>,
     aplicado: Option<Aplicado>,
 }
@@ -110,7 +119,9 @@ enum Falha {
 }
 
 impl<D: DiscoBackup, A: Ambiente> Sessao<D, A> {
-    pub fn new(arquivo: &str, disco: D, ambiente: A, versao: &str, ttl: f64) -> Self {
+    /// `restauraveis`: as únicas chaves que aplicar pode mudar. É obrigatório dizer, e o filtro é feito na prévia: o que
+    /// está fora da lista nem chega a ficar guardado para aplicar.
+    pub fn new(arquivo: &str, disco: D, ambiente: A, versao: &str, ttl: f64, restauraveis: &'static [&'static str]) -> Self {
         Sessao {
             disco,
             ambiente,
@@ -118,6 +129,7 @@ impl<D: DiscoBackup, A: Ambiente> Sessao<D, A> {
             before: caminho_antes(arquivo),
             versao: versao.to_string(),
             ttl,
+            restauraveis,
             pendente: None,
             aplicado: None,
         }
@@ -182,12 +194,11 @@ impl<D: DiscoBackup, A: Ambiente> Sessao<D, A> {
     }
 
     pub fn preview_from(&mut self, origem: &str) -> Previa {
-        let rotulo = cortar(nome_base(origem), 120);
-        // O tamanho é conferido antes de ler tudo; o parse_backup confere de novo.
-        let lido = match self.disco.tamanho(origem) {
+        let nome = cortar(nome_base(origem), 120);
+        let lido = match self.disco.ler_ate(origem, MAX_BYTES) {
             Err(_) => Err(ILEGIVEL.to_string()),
-            Ok(t) if t > MAX_BYTES => Err(GRANDE.to_string()),
-            Ok(_) => match self.disco.ler(origem).ok().and_then(|b| String::from_utf8(b).ok()) {
+            Ok(bytes) if bytes.len() as u64 > MAX_BYTES => Err(GRANDE.to_string()),
+            Ok(bytes) => match String::from_utf8(bytes).ok() {
                 None => Err(ILEGIVEL.to_string()),
                 Some(texto) => {
                     let lido = parse_backup(Some(&texto), true);
@@ -199,16 +210,29 @@ impl<D: DiscoBackup, A: Ambiente> Sessao<D, A> {
         self.pendente = None;
         match lido {
             Err(erro) => {
-                self.ambiente.error(&format!("Backup recusado ({rotulo}): {erro}"));
-                Previa { ok: false, quantas: 0, descartadas: 0, erro }
+                self.ambiente.error(&format!("Backup recusado ({nome}): {erro}"));
+                Previa { erro, ..Previa::default() }
             }
             Ok(lido) => {
                 let expira = self.ambiente.agora() + self.ttl;
-                let quantas = lido.preferencias.entradas().len();
-                self.pendente = Some(Pendente { expira, preferencias: lido.preferencias });
-                let extra = if lido.descartadas > 0 { format!(" Descartados: {}.", lido.descartadas) } else { String::new() };
-                self.ambiente.info(&format!("Prévia do backup {rotulo}: {}.{extra}", varias(quantas, "preferência")));
-                Previa { ok: true, quantas, descartadas: lido.descartadas, erro: String::new() }
+                let mut preferencias = Js::Obj(Vec::new());
+                let (mut trazidas, mut mantidas) = (Vec::new(), Vec::new());
+                for (chave, valor) in lido.preferencias.entradas() {
+                    if self.restauraveis.contains(&chave.as_str()) {
+                        preferencias.set(chave, valor.clone());
+                        trazidas.push(rotulo(chave));
+                    } else {
+                        mantidas.push(rotulo(chave));
+                    }
+                }
+                let quantas = trazidas.len();
+                self.pendente = Some(Pendente { expira, preferencias });
+                let mut extra = if lido.descartadas > 0 { format!(" Descartados: {}.", lido.descartadas) } else { String::new() };
+                if !mantidas.is_empty() {
+                    extra += &format!(" Ficam como estão: {}.", mantidas.len());
+                }
+                self.ambiente.info(&format!("Prévia do backup {nome}: {}.{extra}", varias(quantas, "preferência")));
+                Previa { ok: true, quantas, descartadas: lido.descartadas, erro: String::new(), trazidas, mantidas }
             }
         }
     }
@@ -236,15 +260,21 @@ impl<D: DiscoBackup, A: Ambiente> Sessao<D, A> {
         Ok(gravado)
     }
 
-    /// `apply(memory)`: `Ok` significa gravado, vale quando o app reiniciar.
-    pub fn apply(&mut self, memoria: Option<&Js>) -> Result<(), String> {
+    /// Há uma prévia aceita e ainda dentro do prazo? A vencida sai da memória.
+    pub fn previa_valida(&mut self) -> bool {
         let valida = match &self.pendente {
             Some(p) => self.ambiente.agora() < p.expira,
             None => false,
         };
         if !valida {
-            self.pendente = None; // A vencida sai da memória.
+            self.pendente = None;
         }
+        valida
+    }
+
+    /// `apply(memory)`: `Ok` significa gravado, vale quando o app reiniciar.
+    pub fn apply(&mut self, memoria: Option<&Js>) -> Result<(), String> {
+        self.previa_valida();
         let Some(previa) = self.pendente.as_ref().map(|p| p.preferencias.clone()) else {
             self.ambiente.error("Backup não aplicado: não há prévia válida (não feita, vencida ou já usada).");
             return Err(SEM_PREVIA.into());
@@ -288,14 +318,6 @@ impl<D: DiscoBackup, A: Ambiente> Sessao<D, A> {
         );
         self.ambiente.info(&mensagem);
         Ok(())
-    }
-
-    /// Deixa quem usa a sessão ajustar as preferências conferidas antes de aplicar (política do app, fora da regra
-    /// de backup). O prazo e a contagem da prévia não mudam; sem prévia pendente, não faz nada.
-    pub fn ajustar_previa(&mut self, f: impl FnOnce(&mut Js)) {
-        if let Some(pendente) = &mut self.pendente {
-            f(&mut pendente.preferencias);
-        }
     }
 
     /// O que gravar depois de um backup aplicado. `memoria` que não é objeto volta como veio.

@@ -16,24 +16,8 @@
     "focusColumn": {
       "collapsed": false
     },
-    "performanceProfile": "Economia",
     "viewMode": "colunas",
-    "accountCount": 4,
-    "alerts": false,
-    "notify": {
-      "quedas": false,
-      "lenta": true,
-      "shiny": true,
-      "p5": false,
-      "drop": true,
-      "sniper": true,
-      "reminders": false,
-      "lives": true,
-      "liveEnded": false,
-      "estoque": true,
-      "kick": false,
-      "objetivos": true
-    },
+    "alerts": true,
     "names": [
       "Backup Um",
       "Backup Dois",
@@ -52,194 +36,32 @@
       0.75,
       1.5
     ],
-    "muted": [
-      true,
-      false,
-      true,
-      false
-    ],
-    "browsers": [
-      "default",
-      "chrome",
-      "edge",
-      "firefox"
-    ],
-    "lightMode": true,
-    "lightPinned": [
-      true,
-      false,
-      true,
-      false
-    ],
-    "economy": true,
-    "memory": {
-      "enabled": true,
-      "limitMb": 800,
-      "hours": 4
-    },
+    "economy": false,
     "trayMode": true,
     "startWithWindows": false,
-    "objectives": {
-      "tasks": [
-        {
-          "id": "tarefa_1",
-          "text": "Objetivo de teste",
-          "period": "diaria",
-          "doneAt": 0
-        }
-      ]
-    },
     "order": [
       3,
       2,
       1,
       0
     ],
-    "autoHunt": [
-      false,
-      false,
-      false,
-      false
-    ],
-    "torreAuto": {
-      "enabled": [
-        false,
-        false,
-        false,
-        false
-      ],
-      "alvo": [
-        20,
-        30,
-        50,
-        100
-      ],
-      "done": [
-        "",
-        "",
-        "",
-        ""
-      ],
-      "hour": [
-        18,
-        18,
-        18,
-        18
-      ],
-      "remind": [
-        true,
-        true,
-        true,
-        true
-      ],
-      "remindHour": [
-        16,
-        16,
-        16,
-        16
-      ]
-    },
-    "torreSwap": {
-      "enabled": [
-        false,
-        false,
-        false,
-        false
-      ]
-    },
-    "passeAuto": [
-      false,
-      false,
-      false,
-      false
-    ],
-    "passeRemind": [
-      true,
-      true,
-      false,
-      false
-    ],
-    "url": "https://beta.pokeidle.io/jogo",
-    "schedules": [
-      {
-        "enabled": false,
-        "ranges": []
-      },
-      {
-        "enabled": false,
-        "ranges": []
-      },
-      {
-        "enabled": false,
-        "ranges": []
-      },
-      {
-        "enabled": false,
-        "ranges": []
-      }
-    ],
+    "url": "https://pokeidle.io",
     "kick": {
-      "priority": [
-        "canal_a",
-        "canal-b"
-      ],
-      "priorityEnabled": true
+      "priority": [],
+      "priorityEnabled": false
     },
     "periodSummary": {
       "daily": true,
       "hour": 21,
       "weekly": true
     },
-    "alertRules": [],
-    "updateChannel": "beta",
-    "shortcuts": {
-      "palette": "Ctrl+K",
-      "grid": "Ctrl+Alt+G",
-      "columns": "Ctrl+Alt+C",
-      "focus": "Ctrl+Alt+F",
-      "collapse": "Ctrl+Alt+J",
-      "painel": "Ctrl+Alt+H",
-      "contas": "Ctrl+Alt+N",
-      "atividade": "Ctrl+Alt+A",
-      "ajustes": "Ctrl+Alt+T",
-      "ultra": "Ctrl+Alt+U",
-      "global": "Ctrl+Alt+M",
-      "enabled": false
-    },
-    "autoRecover": true,
-    "enabled": [
-      true,
-      true,
-      false,
-      true
-    ],
     "zoomFull": [
       1.5,
       1,
       1,
       2
     ],
-    "keepAwake": true,
-    "accountAlerts": {
-      "windows": [
-        true,
-        false,
-        true,
-        false
-      ],
-      "remote": [
-        false,
-        true,
-        false,
-        true
-      ]
-    },
-    "quietHours": {
-      "enabled": true,
-      "start": "23:00",
-      "end": "07:00"
-    },
-    "privateAlerts": true,
+    "keepAwake": false,
     "miniReport": true
   }
 }

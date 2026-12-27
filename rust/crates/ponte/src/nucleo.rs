@@ -23,6 +23,7 @@ use crate::telas::Tela;
 use crate::trava::Trava;
 use crate::uso::{Medidor, Processos};
 pub use dados::history_command::{Dialogo, Escolha};
+use preferencias::backup::RESTAURAVEIS;
 use preferencias::backup_session::{backup_file_name, Ambiente as AmbienteDoBackup, Sessao, TTL_MS};
 use preferencias::bloqueio::Bloqueio;
 use preferencias::gravacao::temporary_path;
@@ -205,212 +206,6 @@ impl AmbienteDoBackup for AmbienteBackup {
 enum EsperaBackup {
     Exportar,
     Previa,
-}
-
-fn quarteto_falso() -> Js {
-    Js::Arr(vec![Js::Bool(false); 4])
-}
-
-const AVISOS_DO_FORMATO: [&str; 12] = [
-    "quedas", "lenta", "shiny", "p5", "drop", "sniper", "reminders", "lives", "liveEnded", "estoque", "kick", "objetivos",
-];
-
-fn quatro_atuais(v: Option<&Js>) -> [bool; 4] {
-    let mut r = [false; 4];
-    if let Some(itens) = v.and_then(Js::as_arr) {
-        for (i, item) in itens.iter().take(4).enumerate() {
-            r[i] = item.as_bool() == Some(true);
-        }
-    }
-    r
-}
-
-fn quatro_de(a: [bool; 4]) -> Js {
-    Js::Arr(a.into_iter().map(Js::Bool).collect())
-}
-
-/// Nunca liga o que estava desligado: só continua ligado se já estava e o arquivo também manda ligar.
-fn quatro_nao_liga(v: &Js, atual: [bool; 4]) -> Js {
-    let mut r = [false; 4];
-    if let Some(itens) = v.as_arr() {
-        for (i, item) in itens.iter().take(4).enumerate() {
-            r[i] = atual[i] && item.as_bool() == Some(true);
-        }
-    }
-    quatro_de(r)
-}
-
-fn ligado(v: Option<&Js>) -> bool {
-    v.and_then(Js::as_bool) == Some(true)
-}
-
-/// O que um backup nunca pode ligar sozinho no app: início com o Windows, automações, atalhos, recarga automática,
-/// recuperação automática, resumos e avisos automáticos. O que é privacidade ou proteção (modo privacidade, não
-/// incomodar, agenda ligada) nunca é desligado; na dúvida, fica o valor mais protegido. O que não vem no arquivo
-/// fica como estava nas preferências atuais (`atual`).
-fn desarmar_restauracao(preferencias: &mut Js, atual: &Js) {
-    if preferencias.get("startWithWindows").is_some() {
-        preferencias.set("startWithWindows", Js::Bool(false));
-    }
-    for chave in ["autoHunt", "passeAuto"] {
-        if preferencias.get(chave).is_some() {
-            preferencias.set(chave, quarteto_falso());
-        }
-    }
-    if let Some(Js::Obj(_)) = preferencias.get("shortcuts") {
-        let mut atalhos = preferencias.get("shortcuts").cloned().unwrap_or_else(|| Js::Obj(Vec::new()));
-        atalhos.set("enabled", Js::Bool(false));
-        preferencias.set("shortcuts", atalhos);
-    }
-    if let Some(Js::Obj(_)) = preferencias.get("torreAuto") {
-        let mut objeto = preferencias.get("torreAuto").cloned().unwrap_or_else(|| Js::Obj(Vec::new()));
-        let atual_t = atual.get("torreAuto");
-        // O merge troca o objeto inteiro: o que o arquivo omitir não pode voltar ao padrão (que liga lembretes).
-        for campo in ["alvo", "done", "hour", "remindHour"] {
-            if objeto.get(campo).is_none() {
-                if let Some(v) = atual_t.and_then(|t| t.get(campo)) {
-                    objeto.set(campo, v.clone());
-                }
-            }
-        }
-        objeto.set("enabled", quarteto_falso());
-        let atual_remind = quatro_atuais(atual_t.and_then(|t| t.get("remind")));
-        let remind = match objeto.get("remind") {
-            Some(v) => quatro_nao_liga(v, atual_remind),
-            None => quatro_de(atual_remind),
-        };
-        objeto.set("remind", remind);
-        preferencias.set("torreAuto", objeto);
-    }
-    if let Some(Js::Obj(_)) = preferencias.get("torreSwap") {
-        let mut objeto = preferencias.get("torreSwap").cloned().unwrap_or_else(|| Js::Obj(Vec::new()));
-        objeto.set("enabled", quarteto_falso());
-        preferencias.set("torreSwap", objeto);
-    }
-    for chave in ["alerts", "autoRecover", "keepAwake"] {
-        if preferencias.get(chave).is_some() {
-            let antes = ligado(atual.get(chave));
-            let arquivo = ligado(preferencias.get(chave));
-            preferencias.set(chave, Js::Bool(antes && arquivo));
-        }
-    }
-    if preferencias.get("privateAlerts").is_some() {
-        let antes = ligado(atual.get("privateAlerts"));
-        let arquivo = ligado(preferencias.get("privateAlerts"));
-        preferencias.set("privateAlerts", Js::Bool(antes || arquivo));
-    }
-    if let Some(Js::Obj(_)) = preferencias.get("notify") {
-        let backup = preferencias.get("notify").cloned().unwrap_or_else(|| Js::Obj(Vec::new()));
-        let atual_n = atual.get("notify");
-        let mut novo = Vec::new();
-        for tipo in AVISOS_DO_FORMATO {
-            let antes = ligado(atual_n.and_then(|n| n.get(tipo)));
-            let arquivo = match backup.get(tipo) {
-                Some(v) => ligado(Some(v)),
-                None => antes,
-            };
-            novo.push((tipo.to_string(), Js::Bool(antes && arquivo)));
-        }
-        preferencias.set("notify", Js::Obj(novo));
-    }
-    if let Some(Js::Obj(_)) = preferencias.get("accountAlerts") {
-        let backup = preferencias.get("accountAlerts").cloned().unwrap_or_else(|| Js::Obj(Vec::new()));
-        let atual_a = atual.get("accountAlerts");
-        let mut novo = Vec::new();
-        for campo in ["windows", "remote"] {
-            let antes = quatro_atuais(atual_a.and_then(|a| a.get(campo)));
-            let valor = match backup.get(campo) {
-                Some(v) => quatro_nao_liga(v, antes),
-                None => quatro_de(antes),
-            };
-            novo.push((campo.to_string(), valor));
-        }
-        preferencias.set("accountAlerts", Js::Obj(novo));
-    }
-    if let Some(Js::Arr(regras)) = preferencias.get("alertRules").cloned() {
-        let atuais = atual.get("alertRules").and_then(Js::as_arr).unwrap_or(&[]);
-        let novas = regras
-            .into_iter()
-            .map(|mut regra| {
-                let arquivo = ligado(regra.get("enabled"));
-                // Uma regra nova (ou alterada) nunca chega ligada; a que já estava ligada igual continua.
-                let ja_ligada = atuais.iter().any(|a| {
-                    ligado(a.get("enabled"))
-                        && ["type", "account", "limit", "minutes"].iter().all(|c| a.get(*c) == regra.get(*c))
-                });
-                regra.set("enabled", Js::Bool(arquivo && ja_ligada));
-                regra
-            })
-            .collect();
-        preferencias.set("alertRules", Js::Arr(novas));
-    }
-    if let Some(Js::Obj(_)) = preferencias.get("periodSummary") {
-        let mut objeto = preferencias.get("periodSummary").cloned().unwrap_or_else(|| Js::Obj(Vec::new()));
-        let atual_p = atual.get("periodSummary");
-        for campo in ["daily", "weekly"] {
-            let antes = ligado(atual_p.and_then(|p| p.get(campo)));
-            let arquivo = match objeto.get(campo) {
-                Some(v) => ligado(Some(v)),
-                None => antes,
-            };
-            objeto.set(campo, Js::Bool(antes && arquivo));
-        }
-        if objeto.get("hour").is_none() {
-            if let Some(h) = atual_p.and_then(|p| p.get("hour")) {
-                objeto.set("hour", h.clone());
-            }
-        }
-        preferencias.set("periodSummary", objeto);
-    }
-    if let Some(Js::Obj(_)) = preferencias.get("quietHours") {
-        let atual_ativa = ligado(atual.get("quietHours").and_then(|q| q.get("enabled")));
-        if atual_ativa {
-            if let Some(q) = atual.get("quietHours") {
-                preferencias.set("quietHours", q.clone());
-            }
-        }
-    }
-    if let Some(Js::Obj(_)) = preferencias.get("memory") {
-        let mut objeto = preferencias.get("memory").cloned().unwrap_or_else(|| Js::Obj(Vec::new()));
-        let atual_m = atual.get("memory");
-        for campo in ["limitMb", "hours"] {
-            if objeto.get(campo).is_none() {
-                if let Some(v) = atual_m.and_then(|m| m.get(campo)) {
-                    objeto.set(campo, v.clone());
-                }
-            }
-        }
-        let antes = ligado(atual_m.and_then(|m| m.get("enabled")));
-        let arquivo = match objeto.get("enabled") {
-            Some(v) => ligado(Some(v)),
-            None => antes,
-        };
-        objeto.set("enabled", Js::Bool(antes && arquivo));
-        preferencias.set("memory", objeto);
-    }
-    for chave in ["enabled", "passeRemind"] {
-        if let Some(v) = preferencias.get(chave).cloned() {
-            let antes = quatro_atuais(atual.get(chave));
-            preferencias.set(chave, quatro_nao_liga(&v, antes));
-        }
-    }
-    if let Some(Js::Arr(faixas)) = preferencias.get("schedules").cloned() {
-        let atuais = atual.get("schedules").and_then(Js::as_arr).unwrap_or(&[]);
-        let novas = faixas
-            .iter()
-            .enumerate()
-            .map(|(i, faixa)| {
-                // Agenda ligada é proteção local: o arquivo não a desliga nem a afrouxa.
-                let atual_ligada = ligado(atuais.get(i).and_then(|a| a.get("enabled")));
-                if atual_ligada {
-                    atuais[i].clone()
-                } else {
-                    faixa.clone()
-                }
-            })
-            .collect();
-        preferencias.set("schedules", Js::Arr(novas));
-    }
 }
 
 #[derive(Default)]
@@ -619,7 +414,7 @@ impl Nucleo {
             pedi_medida: None,
             medida_falhou: false,
             exportando: None,
-            backup: Sessao::new(&arquivo_backup, Disco, AmbienteBackup::default(), versao, TTL_MS),
+            backup: Sessao::new(&arquivo_backup, Disco, AmbienteBackup::default(), versao, TTL_MS, &RESTAURAVEIS),
             backup_espera: None,
             reiniciando_para_backup: false,
             preferencias: aberta.preferencias,
@@ -1359,6 +1154,7 @@ impl Nucleo {
     /// O que a pessoa escolher na janela do backup aberta não vale mais.
     pub(crate) fn esquecer_backup(&mut self) {
         self.backup_espera = None;
+        self.reiniciando_para_backup = false; // O pedido que não saiu foi cancelado: depois da senha dá para pedir de novo.
     }
 
     fn preparar_ambiente_backup(&mut self, agora: f64) {
@@ -1420,8 +1216,12 @@ impl Nucleo {
             }
             "backup-apply" => {
                 self.preparar_ambiente_backup(self.mundo.agora());
+                // Ainda sem arquivo (primeira abertura): grava o que está valendo antes, para o arquivo novo não nascer só com
+                // o que veio do backup e mudar o resto ao reabrir (o assistente inicial contaria como concluído).
+                if self.backup.previa_valida() && !self.preferencias.caminho().exists() {
+                    self.salvar()?;
+                }
                 let atual = crate::js::para_js(&self.config);
-                self.backup.ajustar_previa(|preferencias| desarmar_restauracao(preferencias, &atual));
                 let r = self.backup.apply(Some(&atual));
                 self.drenar_logs_backup();
                 match r {
@@ -1472,7 +1272,7 @@ impl Nucleo {
             },
             EsperaBackup::Previa => {
                 let p = self.backup.preview_from(&caminho);
-                Ok(json!({ "ok": p.ok, "quantas": p.quantas, "descartadas": p.descartadas, "erro": p.erro }))
+                Ok(json!({ "ok": p.ok, "quantas": p.quantas, "descartadas": p.descartadas, "erro": p.erro, "trazidas": p.trazidas, "mantidas": p.mantidas }))
             }
         };
         self.drenar_logs_backup();

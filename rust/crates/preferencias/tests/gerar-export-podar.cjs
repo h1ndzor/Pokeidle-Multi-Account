@@ -1,6 +1,8 @@
 // Diferença deliberada do Rust em relação ao app atual: a exportação fecha também os objetos
 // aninhados na lista de campos permitidos do formato (o app atual ainda leva, por exemplo,
-// um `notify.token`). Replica a poda do `limpar` do crate `preferencias`.
+// um `notify.token`) e deixa de fora a chave com valor que a leitura estrita recusaria (o app atual exporta
+// um arquivo que ele mesmo não importa). Replica a poda do `limpar` e o filtro do `export_of` do crate `preferencias`.
+const { validatePreferences } = require('../../../../src/backup');
 const CAMPOS = {
   appearance: ['palette', 'density', 'text', 'motion'],
   rail: ['collapsed'], focusColumn: ['collapsed'],
@@ -31,7 +33,8 @@ const podarPreferencias = prefs => {
   const saida = {};
   for (const chave of Object.keys(prefs)) {
     const valor = prefs[chave];
-    saida[chave] = chave === 'kick' || !valor || typeof valor !== 'object' ? valor : podar(valor, chave);
+    const podado = chave === 'kick' || !valor || typeof valor !== 'object' ? valor : podar(valor, chave);
+    if (validatePreferences({ [chave]: podado }) === '') saida[chave] = podado;
   }
   return saida;
 };

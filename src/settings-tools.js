@@ -38,6 +38,16 @@
   const many = (count, one, more) => count + ' ' + (count === 1 ? one : more);
   // Último trecho do caminho, com a barra do Windows ou a do Unix; o que não é caminho com nome fica vazio.
   function fileNameOf(value) { return typeof value === 'string' ? value.split(/[\\/]/).pop().trim() : ''; }
+  // Nomes de configurações para mostrar: só textos com conteúdo.
+  const isNames = value => Array.isArray(value) && value.every(name => phrase(name) !== '');
+  // Prévia do app em Rust, que só traz de volta aparência, nomes e disposição: diz pelo nome o que vem do arquivo e o que
+  // fica como está neste computador. O app atual não manda as listas e continua com a pergunta por contagem.
+  function backupChoice({ quantas, descartadas, trazidas, mantidas }) {
+    const stays = mantidas.length ? '\nFica como está neste computador, mesmo estando no arquivo: ' + mantidas.join(', ') + '.' : '';
+    if (!quantas) return { text: 'Este arquivo não tem nada que o app traga de volta. Nada foi mudado.' + stays, error: false };
+    const ignored = descartadas ? '\n' + many(descartadas, 'valor do arquivo foi ignorado', 'valores do arquivo foram ignorados') + ' por segurança.' : '';
+    return { text: 'Vem do backup: ' + trazidas.join(', ') + '.' + stays + ignored + '\nConfirmar? Vale depois de reiniciar o app.', error: false, confirm: true };
+  }
   // Mensagem de uma etapa do backup. `outcome` é o que o comando devolveu ({ ok: true, value }) ou o erro dele
   // ({ ok: false, error }), com a mensagem em português que o processo principal escreveu. A resposta da prévia aceita
   // traz `confirm`; a de aplicar, `applied`. Reiniciar sem erro não tem o que mostrar (devolve null).
@@ -52,6 +62,9 @@
     if (step === 'preview') {
       if (value?.ok !== true) return value?.erro === 'cancelado' ? { text: 'Importação cancelada.', error: false } : failed;
       if (!isCount(value.quantas) || !isCount(value.descartadas)) return failed;
+      if (value.trazidas !== undefined || value.mantidas !== undefined) {
+        return isNames(value.trazidas) && isNames(value.mantidas) && value.trazidas.length === value.quantas ? backupChoice(value) : failed;
+      }
       const kept = many(value.quantas, 'configuração', 'configurações'), ignored = many(value.descartadas, 'ignorada', 'ignoradas');
       return { text: `Importar ${kept} (${ignored})? O app vai reiniciar para valer.`, error: false, confirm: true };
     }

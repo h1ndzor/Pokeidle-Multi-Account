@@ -3,7 +3,7 @@ use preferencias::backup_session::DiscoBackup;
 use preferencias::gravacao::{DiscoGravacao, ErroDisco};
 use registro::app_log::{DiscoRegistro, Falha};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, ErrorKind, Write};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
 
 /// Código no formato do Node, que é o que as regras e o registro esperam.
@@ -74,8 +74,10 @@ impl DiscoBackup for Disco {
     fn existe(&mut self, caminho: &str) -> bool {
         Path::new(caminho).exists()
     }
-    fn tamanho(&mut self, caminho: &str) -> Result<u64, ErroDisco> {
-        fs::metadata(caminho).map(|m| m.len()).map_err(erro)
+    fn ler_ate(&mut self, caminho: &str, limite: u64) -> Result<Vec<u8>, ErroDisco> {
+        let mut dados = Vec::new();
+        File::open(caminho).and_then(|f| f.take(limite + 1).read_to_end(&mut dados)).map_err(erro)?;
+        Ok(dados)
     }
     fn ler(&mut self, caminho: &str) -> Result<Vec<u8>, ErroDisco> {
         fs::read(caminho).map_err(erro)

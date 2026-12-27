@@ -48,10 +48,15 @@ test('o COM só é ligado pela guarda, que o desliga', () => {
   assert.match(bloco('impl Com {'), /CoInitializeEx\(.*\.ok\(\)\?;/);
   assert.match(bloco('impl Drop for Com {'), /CoUninitialize\(\)/);
   // "let _ =" soltaria a guarda na mesma linha, antes do uso.
-  for (const [funcao, uso] of [['fn escolher(', 'CoCreateInstance('], ['pub fn abrir_no_navegador(', 'ShellExecuteW(']]) {
-    const [antes, depois] = bloco(funcao).split(uso);
-    assert.ok(/\n  let _com = Com::iniciar\(\)/.test(antes) && depois, funcao);
-    assert.equal(vezes(uso), 1, 'todo uso passa por ' + funcao);
+  // Cada função da lista usa uma vez só, depois da própria guarda, e fora delas ninguém usa.
+  const usos = { 'CoCreateInstance(': ['fn escolher(', 'fn abrir_dialogo('], 'ShellExecuteW(': ['pub fn abrir_no_navegador('] };
+  for (const [uso, funcoes] of Object.entries(usos)) {
+    for (const funcao of funcoes) {
+      const partes = bloco(funcao).split(uso);
+      assert.equal(partes.length, 2, `${funcao} usa ${uso} uma vez`);
+      assert.match(partes[0], /\n  let _com = Com::iniciar\(\)/, funcao);
+    }
+    assert.equal(vezes(uso), funcoes.length, `todo uso de ${uso} passa por ${funcoes.join(' ou ')}`);
   }
 });
 

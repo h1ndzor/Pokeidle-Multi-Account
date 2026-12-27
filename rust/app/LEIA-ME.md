@@ -157,9 +157,9 @@ Se o Windows recusar uma destas opções (impedir a suspensão ou criar o ícone
 O backup fica em **Ajustes > Backup** e usa o mesmo arquivo do app atual.
 
 1. **Exportar:** escolha onde salvar (o nome sugerido vai para Downloads) e confira depois se o arquivo foi criado. Senhas, tokens, links de aviso e logins não entram no arquivo.
-2. **Importar:** escolha um arquivo de backup, confira a contagem mostrada e clique em **Confirmar** em até 2 minutos. O app guarda as preferências atuais em `preferences.antes-do-backup.json` e grava o backup por cima; se algo falhar, nada muda.
+2. **Importar:** escolha um arquivo de backup. O app mostra os nomes do que vem do arquivo e do que fica como está. Clique em **Confirmar** em até 2 minutos. O app guarda as preferências atuais em `preferences.antes-do-backup.json` antes de gravar; se algo falhar, nada muda.
 3. **Reiniciar agora:** aparece depois de aplicar. O app fecha as contas, espera os cookies irem para o disco e abre de novo com o backup.
-4. Ao restaurar, nada que aja ou envie sozinho é ligado: automações, extensões, lives, início com o Windows, atalhos, recuperação automática, resumos e avisos automáticos continuam desligados; o que já estava ligado só continua se o arquivo também mandar ligar. Modo privacidade, não incomodar e agenda ligados não são desligados. Um arquivo grande demais, quebrado, de versão mais nova ou com campo desconhecido é recusado sem mudar nada.
+4. **O que volta:** aparência, barra lateral, coluna do foco, modo de visão, nomes, cores e ordem das contas, zoom, zoom ampliado e relatório mini. **O que não volta, de propósito:** todo o resto, como contas ligadas, número de contas, som, avisos, agendas, objetivos, atalhos, endereço do jogo, desempenho, privacidade, bandeja e início com o Windows. Isso fica exatamente como está neste computador, ligado ou desligado. No app atual, o mesmo arquivo traz tudo de volta. Um arquivo grande demais, quebrado, de versão mais nova ou com campo desconhecido é recusado sem mudar nada.
 5. Com a senha do app ligada, os quatro botões são recusados e nada é gravado.
 
 ## O que ainda não existe
