@@ -21,6 +21,9 @@ jobs:
         os: [windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    env:
+      # Sem incremental na CI: só ocupa espaço no cache e não ajuda em execução única.
+      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,6 +33,17 @@ jobs:
         run: |
           rustup toolchain install 1.101.0 --profile minimal --no-self-update
           rustup default 1.101.0
+
+      - name: Cache do Cargo (registro e dependências)
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ runner.os }}-cargo-nucleo-v1-${{ hashFiles('rust/Cargo.lock', 'rust/app/rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-nucleo-v1-
 
       - name: cargo test
         working-directory: rust
