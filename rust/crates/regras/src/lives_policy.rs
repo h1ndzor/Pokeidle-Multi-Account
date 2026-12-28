@@ -90,6 +90,17 @@ pub fn valid_command(command: &str, value: Option<&Value>) -> bool {
             bools_ok && limite("maxTwitch", 2) && limite("maxKick", 4)
         }
         "lives-app-logout" | "lives-app-open" => value.is_none(),
+        "lives-app-swap" => matches!(value.and_then(|v| v.as_str()), Some("auto") | Some("notify")),
+        "lives-app-favorite" => {
+            let Some(v) = value else { return false };
+            let Some(mapa) = v.as_object() else { return false };
+            if mapa.len() != 3 { return false; }
+            let Some(favorito) = mapa.get("favorite") else { return false };
+            if !favorito.is_boolean() { return false; }
+            let plataforma = mapa.get("platform").and_then(|p| p.as_str()).unwrap_or("");
+            let canal = channel(plataforma, mapa.get("channel").unwrap_or(&Value::Null));
+            !canal.is_empty()
+        }
         "lives-app-login" => {
             matches!(value.and_then(|v| v.as_str()), Some("twitch") | Some("kick"))
         }

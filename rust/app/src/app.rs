@@ -564,6 +564,7 @@ impl Contexto {
           l.aberta.opcoes(&config, agora)
         }),
         Efeito::LerLive { janela, pedido } => self.na_live(janela, |l, agora| l.aberta.ler(pedido, agora)),
+        Efeito::SeguirLive { janela, pedido } => self.na_live(janela, |l, agora| l.aberta.seguir(pedido, agora)),
         Efeito::SaldoLive { janela, pedido, ate } => self.na_live(janela, |l, agora| l.aberta.saldo(pedido, ate, agora)),
         Efeito::RecarregarLive(janela) => self.na_live(janela, |l, agora| l.aberta.recarregar(agora)),
         Efeito::PerguntarSaidaLives { espera } => self.perguntar_saida_lives(espera),
@@ -703,6 +704,10 @@ impl Contexto {
         }
         Passo::Premiou { pedido, resposta } => {
           self.nucleo().lives_premiou(pedido, resposta);
+          Ok(())
+        }
+        Passo::Seguiu { pedido, resposta } => {
+          self.nucleo().lives_seguiu(pedido, resposta);
           Ok(())
         }
         Passo::Pronta => {
@@ -1206,6 +1211,7 @@ impl Contexto {
         match retorno {
           Retorno::Mostrada { espera, resultado } => self.nucleo().notificacao_mostrada(espera, resultado),
           Retorno::Clicada(conta) => self.nucleo().notificacao_clicada(conta),
+          Retorno::Acao(argumento) => self.nucleo().notificacao_acao(&argumento),
           Retorno::NaoRecolheu(motivo) => self.nucleo().notificacoes_ficaram(&motivo),
         }
         self.aplicar();

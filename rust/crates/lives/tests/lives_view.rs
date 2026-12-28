@@ -9,6 +9,7 @@ fn script(s: Script) -> Value {
     match s {
         Script::Qualidade { ligada } => json!(["qualidade", ligada]),
         Script::Estado => json!(["estado"]),
+        Script::Seguir => json!(["seguir"]),
         Script::Recompensa(ScriptRecompensa::Saldo { .. }) => json!(["recompensa", "mostrarPontos", null]),
         Script::Recompensa(ScriptRecompensa::Bau { .. }) => json!(["recompensa", "autoBau", null]),
         Script::Recompensa(ScriptRecompensa::Daily { follow }) => json!(["recompensa", "dailyKick", follow]),

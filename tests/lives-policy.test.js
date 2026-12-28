@@ -33,6 +33,16 @@ test('IPC só da UI desbloqueada; formatos exatos, sem aceitar endereços nem ge
   assert.equal(allowed('ui', 'lives-app-config', { ...config, get enabled() { throw Error(); } }), false);
   assert.equal(allowed('ui','lives-app-other'), false);
   assert.equal(allowed('ui','lives-app-close',{ ...tw, channel:'../login' }), false);
+  for (const modo of ['auto', 'notify']) assert.equal(allowed('ui', 'lives-app-swap', modo), true);
+  for (const ruim of ['', 'sim', 'AUTO', true, null, undefined, {}]) assert.equal(allowed('ui', 'lives-app-swap', ruim), false);
+  const fav = { platform: 'twitch', channel: 'CanalBom', favorite: true };
+  assert.equal(allowed('ui', 'lives-app-favorite', fav), true);
+  assert.equal(allowed('ui', 'lives-app-favorite', { ...fav, favorite: false }), true);
+  for (const ruim of [{ ...fav, favorite: 'sim' }, { ...fav, extra: 1 }, { platform: 'twitch', channel: 'ab', favorite: true },
+    { platform: 'kick', channel: 'bom c', favorite: true }, { platform: 'youtube', channel: 'CanalBom', favorite: true },
+    { ...fav, favorite: undefined }, null, undefined, true]) assert.equal(allowed('ui', 'lives-app-favorite', ruim), false);
+  assert.equal(allowed('rail', 'lives-app-favorite', fav), false);
+  assert.equal(allowed('ui', 'lives-app-favorite', fav, true), false);
 });
 
 test('canais e slugs seguem os limites da Twitch e da prioridade Kick', () => {

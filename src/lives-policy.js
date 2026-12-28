@@ -47,6 +47,10 @@ function validCommand(command, value) {
     case 'lives-app-logout':
     case 'lives-app-open': return value === undefined;
     case 'lives-app-login': return value === 'twitch' || value === 'kick';
+    case 'lives-app-swap': return value === 'auto' || value === 'notify';
+    case 'lives-app-favorite':
+      return !!value && typeof value === 'object' && !Array.isArray(value) && Reflect.ownKeys(value).length === 3
+        && typeof field(value, 'favorite') === 'boolean' && !!channel(field(value, 'platform'), field(value, 'channel'));
     case 'lives-app-close':
     case 'lives-app-reload':
       return !!channel(field(value, 'platform'), field(value, 'channel')) && Reflect.ownKeys(value).length === 2;

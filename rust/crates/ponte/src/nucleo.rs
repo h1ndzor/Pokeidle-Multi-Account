@@ -1,6 +1,6 @@
 //! Estado do app e atendimento dos pedidos das telas (`ipcMain.handle('command')` de `src/main.js`).
 //! O que mexe em janela ou página sai como [`Efeito`], para `rust/app` executar na ordem.
-use crate::avisador::{Avisador, Notificacao, SEM_REDE};
+use crate::avisador::{AcaoNotificacao, Avisador, Notificacao, SEM_REDE};
 use crate::avisos::{venceu, Avisos};
 use crate::celular::{Celular, Despacho};
 use crate::bloqueio::{self, CofreDoApp, BLOQUEADO};
@@ -11,9 +11,11 @@ use crate::extensoes::{self, ContarNomes, Extensoes, Qual};
 use crate::guardados::Guardados;
 use crate::js::{conta, numero, sim};
 use crate::leitura::{self, Leitura, Lida};
+use crate::lives_app::{AjustesLives, ModoTroca, Pendente, TipoPendente};
 use lives::lives_memory::{AmbienteMemoria, Lancou, Metrica};
 use lives::lives_recompensas::Acao;
 use lives::lives_runner::{Abertura, Ambiente, Ficha, Janela, LivesRunner, INTERVALO_MS};
+use lives::lives_troca::{self, Seguindo, TROCA_MS};
 pub use lives::lives_runner::Fechamento;
 use crate::navegacao;
 use crate::preferencias_app::Preferencias;
@@ -31,9 +33,9 @@ use preferencias::gravacao::temporary_path;
 use registro::app_log::{local_stamp, Opcoes, Registro};
 use registro::js::{comprimento, trim, Js};
 use regras::account_health::Saude;
-use regras::{command_guard, objectives, url_policy};
+use regras::{command_guard, lives_policy, objectives, url_policy};
 use serde_json::{json, Value};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use updates::release_notes::{self, Linha};
@@ -129,6 +131,8 @@ pub enum Efeito {
     OpcoesLive { janela: Janela, config: Value },
     /// Ler o estado do player na página da live e chamar lives_leu com a resposta (None: não respondeu).
     LerLive { janela: Janela, pedido: u64 },
+    /// Ler o botão Seguir e a lista lateral da página da live e chamar lives_seguiu. Só lê; sem resposta, desconhecido.
+    SeguirLive { janela: Janela, pedido: u64 },
     /// Ler o saldo, sem clicar, e chamar lives_premiou com a resposta. Passado `ate` (ms desde 1970), a página não lê mais.
     SaldoLive { janela: Janela, pedido: u64, ate: f64 },
     /// Recarregar a página da live, a pedido do vigia de memória. A janela segue aberta.
@@ -346,6 +350,8 @@ pub struct Nucleo {
     energia_presa: Option<f64>,
     /// As janelas escondidas das lives oficiais (etapa 6). O saldo delas vem desligado; nada aqui clica na página.
     pub(crate) lives: LivesRunner,
+    /// Favoritos, leitura do botão Seguir, ordem, alvo das janelas e modo de troca.
+    pub(crate) lives_ajustes: AjustesLives,
     /// Janelas de live que o app confirmou prontas (página aberta e qualidade aplicada).
     lives_prontas: Vec<Janela>,
     /// Processo de renderização de cada janela de live, da última medida.
@@ -463,6 +469,7 @@ impl Nucleo {
             mostrar_depois: false,
             energia_presa: None,
             lives: LivesRunner::novo(),
+            lives_ajustes: AjustesLives::default(),
             lives_prontas: Vec::new(),
             lives_pids: HashMap::new(),
             lives_metricas: Vec::new(),
@@ -1918,13 +1925,43 @@ impl Nucleo {
                     self.pedir(Efeito::PerguntarSaidaLives { espera });
                     return Ok(Value::Null);
                 }
+                if matches!(nome, "lives-app-swap" | "lives-app-favorite") && self.lives.state()["logoutStatus"] == "clearing" {
+                    return Ok(self.estado());
+                }
+                if nome == "lives-app-swap" {
+                    let Some(modo) = valor.and_then(|v| v.as_str()).and_then(ModoTroca::de_nome) else { return invalido(INVALIDO) };
+                    self.lives_ajustes.troca = modo;
+                    if modo == ModoTroca::Auto {
+                        self.lives_ajustes.pendente.clear();
+                    }
+                    self.pedir(Efeito::Publicar);
+                    return Ok(self.estado());
+                }
+                if nome == "lives-app-favorite" {
+                    let Some(v) = valor else { return invalido(INVALIDO) };
+                    let plataforma = v["platform"].as_str().unwrap_or("").to_string();
+                    let canal = lives_policy::channel(&plataforma, &v["channel"]);
+                    let Some(favorito) = v["favorite"].as_bool().filter(|_| !canal.is_empty()) else { return invalido(INVALIDO) };
+                    let chave = format!("{plataforma}:{canal}");
+                    if favorito {
+                        self.lives_ajustes.favoritos.insert(chave);
+                    } else {
+                        self.lives_ajustes.favoritos.remove(&chave);
+                    }
+                    self.lives_guardar_pontos();
+                    self.lives_reconciliar(self.mundo.agora());
+                    self.pedir(Efeito::Publicar);
+                    return Ok(self.estado());
+                }
                 // Sem a página real não há como garantir que o botão achado é o grátis, e um engano gasta pontos.
                 if valor.is_some_and(|v| [Acao::AutoBau, Acao::DailyKick].iter().any(|a| v[a.nome()] == true)) {
                     return invalido(NAO_DISPONIVEL);
                 }
+                self.lives_guardar_pontos();
                 self.com_runner(|runner, amb| {
                     let _ = runner.command(&nome, valor, amb);
                 });
+                self.lives_depois_do_comando(&nome);
             }
             _ => return invalido(INVALIDO),
         }
@@ -2179,6 +2216,7 @@ struct HospedeiroLives<'a> {
     total: Option<f64>,
     relogio: &'a mut bool,
     travado: bool,
+    ajustes: &'a AjustesLives,
 }
 
 impl AmbienteMemoria for HospedeiroLives<'_> {
@@ -2300,6 +2338,11 @@ impl Ambiente for HospedeiroLives<'_> {
         }
     }
 
+    /// A ordem do app em Rust: seguidas primeiro (saldo conhecido, depois audiência), depois as demais.
+    fn escolher(&mut self, config: &Value, linhas: &[Value], ativos: &[Value]) -> Vec<Value> {
+        lives_troca::selecionar(config, linhas, ativos, &self.ajustes.favoritos, &self.ajustes.seguindo, &self.ajustes.pontos)
+    }
+
     /// A confirmação da pessoa já chegou por [`Nucleo::confirmou_saida_lives`].
     fn confirmar_saida(&mut self) -> bool {
         true
@@ -2328,6 +2371,7 @@ impl Nucleo {
             total,
             relogio: &mut self.lives_relogio,
             travado,
+            ajustes: &self.lives_ajustes,
         }
     }
 
@@ -2344,18 +2388,72 @@ impl Nucleo {
         self.lives_relogio = false;
         self.lives_ultimo_tick = None;
         self.lives_prontas.clear();
+        self.lives_ajustes.parar();
     }
 
     /// Um tick do relógio das lives: a cada 5 s, na batida do app.
     fn lives_tick(&mut self) {
+        let antes = self.lives_chaves_ativas();
         self.com_runner(|runner, amb| runner.tick(amb));
+        let agora = self.mundo.agora();
+        self.lives_guardar_pontos();
+        let depois = self.lives_chaves_ativas();
+        for chave in antes.iter().filter(|k| !depois.contains(k)) {
+            self.lives_marcar_queda(chave, agora);
+        }
+        self.lives_reconciliar(agora);
     }
 
     /// A janela confirmou: a live está pronta (página certa e qualidade aplicada).
     pub fn lives_pronta(&mut self, janela: Janela) {
-        if !self.lives_prontas.contains(&janela) {
-            self.lives_prontas.push(janela);
+        if self.lives_prontas.contains(&janela) {
+            return;
         }
+        self.lives_prontas.push(janela);
+        if self.bloqueado() {
+            return;
+        }
+        // Uma leitura só do que a página já mostra; sem resposta, o canal fica "desconhecido".
+        let Some(chave) = self.lives.chave_da_janela(janela) else { return };
+        let pedido = self.lives_ajustes.novo_pedido();
+        self.lives_ajustes.seguidas.insert(pedido, chave);
+        self.pedir(Efeito::SeguirLive { janela, pedido });
+    }
+
+    /// Resposta da leitura do botão Seguir e da lista lateral; None é a página que não respondeu.
+    pub fn lives_seguiu(&mut self, pedido: u64, resposta: Option<Value>) {
+        let Some(chave) = self.lives_ajustes.seguidas.remove(&pedido) else { return };
+        if self.lives_ajustes.seguindo_visto.get(&chave).is_some_and(|ultimo| *ultimo > pedido) {
+            return;
+        }
+        self.lives_ajustes.seguindo_visto.insert(chave.clone(), pedido);
+        let plataforma = chave.split_once(':').map(|(p, _)| p.to_string()).unwrap_or_default();
+        let mut estado = Seguindo::Desconhecido;
+        let mut nomes: Vec<String> = Vec::new();
+        if let Some(v) = resposta.as_ref().filter(|v| v.is_object()) {
+            estado = match v["button"].as_str() {
+                Some("seguindo") => Seguindo::Sim,
+                Some("nao") => Seguindo::Nao,
+                _ => Seguindo::Desconhecido,
+            };
+            if let Some(lista) = v["lista"].as_array() {
+                for item in lista.iter().take(200) {
+                    let canal = lives_policy::channel(&plataforma, item);
+                    if !canal.is_empty() {
+                        nomes.push(format!("{plataforma}:{canal}"));
+                    }
+                }
+            }
+        }
+        if estado == Seguindo::Desconhecido && nomes.contains(&chave) {
+            estado = Seguindo::Sim;
+        }
+        self.lives_ajustes.seguindo.insert(chave, estado);
+        for nome in nomes {
+            self.lives_ajustes.seguindo.insert(nome, Seguindo::Sim);
+        }
+        self.lives_reconciliar(self.mundo.agora());
+        self.pedir(Efeito::Publicar);
     }
 
     /// Resposta da leitura do player; None é a página que não respondeu.
@@ -2367,12 +2465,42 @@ impl Nucleo {
     /// Resposta da leitura do saldo; None é a página que não respondeu.
     pub fn lives_premiou(&mut self, pedido: u64, resposta: Option<Value>) {
         self.com_runner(|runner, amb| runner.recompensa_chegou(pedido, resposta.as_ref(), amb));
+        self.lives_guardar_pontos();
     }
 
     /// A janela de uma live fechou sozinha (ou não abriu): o runner decide o aviso e a reabertura.
     pub fn lives_fechou(&mut self, ficha: Ficha, f: Fechamento) {
+        let antes = self.lives_chaves_ativas();
+        let agora = self.mundo.agora();
         self.lives_prontas.retain(|j| *j != ficha);
         self.com_runner(|runner, amb| runner.janela_fechou(ficha, f, amb));
+        self.lives_guardar_pontos();
+        if f.failed || f.ready {
+            let depois = self.lives_chaves_ativas();
+            for chave in antes.iter().filter(|k| !depois.contains(k)) {
+                self.lives_marcar_queda(chave, agora);
+            }
+        }
+        self.lives_reconciliar(agora);
+    }
+
+    /// A pessoa clicou num botão de notificação. Só aceita as ações do próprio app.
+    pub fn notificacao_acao(&mut self, argumento: &str) {
+        let Some(AcaoNotificacao::TrocarLive { plataforma }) = AcaoNotificacao::de_argumento(argumento) else { return };
+        if self.bloqueado() {
+            return;
+        }
+        self.lives_guardar_pontos();
+        let estado = self.lives.state();
+        if estado["enabled"] != true {
+            return;
+        }
+        let linhas = self.lives_oficiais();
+        let ativos: Vec<Value> = estado["lives"].as_array().cloned().unwrap_or_default();
+        let ajustes = self.lives_ajustes.clone();
+        let agora = self.mundo.agora();
+        self.lives_trocar_agora(&plataforma, &estado, &linhas, &ativos, &ajustes, agora);
+        self.pedir(Efeito::Publicar);
     }
 
     /// Fim da limpeza dos dados de login das Lives.
@@ -2390,11 +2518,239 @@ impl Nucleo {
             // Saiu de vez? Então a tela espera o fim da limpeza. Recusado ou já saindo: responde agora.
             if self.efeitos.iter().any(|e| matches!(e, Efeito::LimparLives)) {
                 self.lives_saida_espera = Some(espera);
+                self.lives_ajustes.sair_das_plataformas();
             } else {
                 self.responder(espera, Ok(()));
             }
             return;
         }
         self.responder(espera, Ok(()));
+    }
+
+    /// O estado que a tela recebe: o do runner mais o que é do app em Rust (favoritos, leitura, modo).
+    pub(crate) fn lives_estado(&self) -> Value {
+        let mut s = self.lives.state();
+        s["swap"] = json!(self.lives_ajustes.troca.nome());
+        s["favorites"] = json!(self.lives_ajustes.favoritos.iter().cloned().collect::<Vec<_>>());
+        if let Some(lista) = s["lives"].as_array_mut() {
+            for live in lista.iter_mut() {
+                let chave = lives_policy::key(live);
+                let favorito = self.lives_ajustes.favoritos.contains(&chave);
+                let lido = self.lives_ajustes.seguindo.get(&chave).copied().unwrap_or_default();
+                live["favorito"] = json!(favorito);
+                live["seguindo"] = json!(lido.nome());
+                live["seguido"] = json!(self.lives_ajustes.seguido(&chave));
+            }
+        }
+        s
+    }
+
+    fn lives_marcar_queda(&mut self, chave: &str, agora: f64) {
+        self.lives_ajustes.recentes.insert(chave.to_string(), agora);
+        if let Some((p, c)) = chave.split_once(':') {
+            self.lives_ajustes.ultima_queda.insert(p.to_string(), c.to_string());
+        }
+    }
+
+    fn lives_chaves_ativas(&self) -> Vec<String> {
+        self.lives.state()["lives"].as_array().map(|l| l.iter().map(lives_policy::key).collect()).unwrap_or_default()
+    }
+
+    fn lives_guardar_pontos(&mut self) {
+        let estado = self.lives.state();
+        let Some(lista) = estado["lives"].as_array() else { return };
+        for live in lista {
+            let Some(pontos) = live["pontos"].as_i64().filter(|p| *p >= 0) else { continue };
+            self.lives_ajustes.pontos.insert(lives_policy::key(live), pontos);
+        }
+    }
+
+    fn lives_oficiais(&mut self) -> Vec<Value> {
+        let mut linhas = Vec::new();
+        self.com_runner(|_, amb| linhas = amb.oficiais());
+        linhas
+    }
+
+    fn lives_contagem(estado: &Value) -> BTreeMap<String, usize> {
+        let mut contagem = BTreeMap::new();
+        if let Some(lista) = estado["lives"].as_array() {
+            for live in lista {
+                *contagem.entry(live["platform"].as_str().unwrap_or("").to_string()).or_insert(0) += 1;
+            }
+        }
+        contagem
+    }
+
+    /// Depois de um pedido das lives: o que a pessoa abriu ou fechou vira o alvo; desligado, tudo para.
+    fn lives_depois_do_comando(&mut self, nome: &str) {
+        self.lives_guardar_pontos();
+        let estado = self.lives.state();
+        if estado["enabled"] != true {
+            self.lives_ajustes.alvo.clear();
+            self.lives_ajustes.pendente.clear();
+            self.lives_ajustes.recentes.clear();
+            self.lives_ajustes.ultima_troca.clear();
+            return;
+        }
+        if matches!(nome, "lives-app-config" | "lives-app-open" | "lives-app-close" | "lives-app-reload") {
+            self.lives_ajustes.alvo = Self::lives_contagem(&estado);
+            self.lives_ajustes.pendente.clear();
+            self.lives_ajustes.ultima_queda.clear();
+        }
+    }
+
+    fn lives_expirar_recentes(&mut self, agora: f64) {
+        self.lives_ajustes.recentes.retain(|_, t| agora < *t || agora - *t < TROCA_MS);
+    }
+
+    fn lives_ativos_para(plataforma: &str, ativos: &[Value], linhas: &[Value]) -> Vec<Value> {
+        ativos
+            .iter()
+            .filter(|l| l["platform"].as_str() == Some(plataforma))
+            .map(|l| {
+                let chave = lives_policy::key(l);
+                let vistas = linhas.iter().find(|r| lives_policy::key(r) == chave).and_then(|r| r["viewers"].as_f64()).unwrap_or(0.0);
+                json!({ "platform": plataforma, "channel": l["channel"], "viewers": vistas })
+            })
+            .collect()
+    }
+
+    fn lives_abrir(&mut self, live: &Value) {
+        let alvo = json!({ "platform": live["platform"], "channel": live["channel"] });
+        self.com_runner(|runner, amb| {
+            runner.limpar_erro();
+            runner.iniciar_live(&alvo, amb);
+        });
+    }
+
+    /// Fecha a live que cede lugar e abre a nova; registra a troca que conta para o limite de 10 min.
+    fn lives_trocar(&mut self, plataforma: &str, saindo: &Value, entrando: &Value, agora: f64) -> bool {
+        let chave = lives_policy::key(saindo);
+        let mut fechou = false;
+        self.com_runner(|runner, amb| {
+            fechou = runner.fechar_chave(&chave, amb);
+        });
+        if !fechou {
+            return false;
+        }
+        self.lives_abrir(entrando);
+        self.lives_ajustes.ultima_troca.insert(plataforma.to_string(), agora);
+        self.lives_ajustes.pendente.remove(plataforma);
+        true
+    }
+
+    /// Confere as duas regras: vaga aberta por queda/falha e não seguida que cede a uma seguida.
+    fn lives_reconciliar(&mut self, agora: f64) {
+        self.lives_guardar_pontos();
+        let estado = self.lives.state();
+        if estado["enabled"] != true {
+            return;
+        }
+        let linhas = self.lives_oficiais();
+        let ativos: Vec<Value> = estado["lives"].as_array().cloned().unwrap_or_default();
+        let ajustes = self.lives_ajustes.clone();
+        for plataforma in ["twitch", "kick"] {
+            self.lives_reconciliar_plataforma(plataforma, &estado, &linhas, &ativos, &ajustes, agora);
+        }
+    }
+
+    fn lives_reconciliar_plataforma(&mut self, plataforma: &str, estado: &Value, linhas: &[Value], ativos_todos: &[Value], ajustes: &AjustesLives, agora: f64) {
+        self.lives_expirar_recentes(agora);
+        let config = lives_policy::normalize_config(estado);
+        let teto = if plataforma == "twitch" { config["maxTwitch"].as_i64().unwrap_or(0) } else { config["maxKick"].as_i64().unwrap_or(0) } as usize;
+        let alvo = self.lives_ajustes.alvo.get(plataforma).copied().unwrap_or(0).min(teto);
+        if alvo == 0 {
+            return;
+        }
+        let ativos = Self::lives_ativos_para(plataforma, ativos_todos, linhas);
+        let ativos_chaves: BTreeSet<String> = ativos_todos.iter().map(lives_policy::key).collect();
+        let excluir: BTreeSet<String> = self.lives_ajustes.recentes.keys().cloned().collect();
+        let nome = if plataforma == "twitch" { "Twitch" } else { "Kick" };
+        if ativos.len() < alvo {
+            let candidato = lives_troca::melhor_livre(linhas, plataforma, &ativos_chaves, &excluir, &ajustes.favoritos, &ajustes.seguindo, &ajustes.pontos);
+            let Some(candidato) = candidato else {
+                self.lives_ajustes.pendente.remove(plataforma);
+                return;
+            };
+            let canal = candidato["channel"].as_str().unwrap_or("").to_string();
+            let chave = lives_policy::key(&candidato);
+            let caiu = self.lives_ajustes.ultima_queda.get(plataforma).cloned();
+            let qual = match &caiu {
+                Some(c) => format!("a live {c} caiu ou encerrou"),
+                None => "a live anterior caiu ou encerrou".to_string(),
+            };
+            if self.lives_ajustes.troca == ModoTroca::Auto {
+                self.lives_abrir(&candidato);
+                self.lives_ajustes.pendente.remove(plataforma);
+                self.lives_ajustes.ultima_queda.remove(plataforma);
+                self.avisar_troca_lives(&format!("Live {nome}: {qual}. Abri {canal}."), None);
+            } else {
+                let pendente = Pendente { tipo: TipoPendente::Queda, saindo: None, entrando: chave };
+                if self.lives_ajustes.pendente.get(plataforma) != Some(&pendente) {
+                    self.lives_ajustes.pendente.insert(plataforma.to_string(), pendente);
+                    self.avisar_troca_lives(
+                        &format!("Live {nome}: {qual}. Próxima: {canal}. Clique em Trocar para abrir."),
+                        Some(AcaoNotificacao::TrocarLive { plataforma: plataforma.to_string() }),
+                    );
+                }
+            }
+            return;
+        }
+        // Sem vaga: só uma NÃO seguida cede a uma seguida que entrou; uma seguida funcionando não é trocada.
+        let Some(pior) = lives_troca::pior_nao_seguido(&ativos, plataforma, &ajustes.favoritos, &ajustes.seguindo) else { return };
+        let Some(candidato) = lives_troca::melhor_seguido_livre(linhas, plataforma, &ativos_chaves, &excluir, &ajustes.favoritos, &ajustes.seguindo, &ajustes.pontos) else {
+            return;
+        };
+        let permitido = self.lives_ajustes.ultima_troca.get(plataforma).is_none_or(|t| agora >= *t && agora - *t >= TROCA_MS);
+        if !permitido {
+            return;
+        }
+        let (sai, entra) = (pior["channel"].as_str().unwrap_or("").to_string(), candidato["channel"].as_str().unwrap_or("").to_string());
+        if self.lives_ajustes.troca == ModoTroca::Auto {
+            if self.lives_trocar(plataforma, &pior, &candidato, agora) {
+                self.avisar_troca_lives(&format!("Live {nome}: {entra} (seguida) entrou no ar. Troquei {sai} por {entra}."), None);
+            }
+        } else {
+            let pendente = Pendente { tipo: TipoPendente::Seguida, saindo: Some(lives_policy::key(&pior)), entrando: lives_policy::key(&candidato) };
+            if self.lives_ajustes.pendente.get(plataforma) != Some(&pendente) {
+                self.lives_ajustes.pendente.insert(plataforma.to_string(), pendente);
+                self.avisar_troca_lives(
+                    &format!("Live {nome}: {entra} (seguida) entrou no ar. Trocar {sai} por {entra}?"),
+                    Some(AcaoNotificacao::TrocarLive { plataforma: plataforma.to_string() }),
+                );
+            }
+        }
+    }
+
+    /// O botão "Trocar": faz agora a troca daquela plataforma, mesmo no modo "só avisar".
+    fn lives_trocar_agora(&mut self, plataforma: &str, estado: &Value, linhas: &[Value], ativos_todos: &[Value], ajustes: &AjustesLives, agora: f64) {
+        self.lives_expirar_recentes(agora);
+        let config = lives_policy::normalize_config(estado);
+        let teto = if plataforma == "twitch" { config["maxTwitch"].as_i64().unwrap_or(0) } else { config["maxKick"].as_i64().unwrap_or(0) } as usize;
+        let alvo = self.lives_ajustes.alvo.get(plataforma).copied().unwrap_or(0).min(teto);
+        if alvo == 0 {
+            return;
+        }
+        let ativos = Self::lives_ativos_para(plataforma, ativos_todos, linhas);
+        let ativos_chaves: BTreeSet<String> = ativos_todos.iter().map(lives_policy::key).collect();
+        let excluir: BTreeSet<String> = self.lives_ajustes.recentes.keys().cloned().collect();
+        if ativos.len() < alvo {
+            if let Some(candidato) = lives_troca::melhor_livre(linhas, plataforma, &ativos_chaves, &excluir, &ajustes.favoritos, &ajustes.seguindo, &ajustes.pontos) {
+                self.lives_abrir(&candidato);
+                self.lives_ajustes.pendente.remove(plataforma);
+                self.lives_ajustes.ultima_queda.remove(plataforma);
+            }
+            return;
+        }
+        let Some(pior) = lives_troca::pior_nao_seguido(&ativos, plataforma, &ajustes.favoritos, &ajustes.seguindo) else { return };
+        let Some(candidato) = lives_troca::melhor_seguido_livre(linhas, plataforma, &ativos_chaves, &excluir, &ajustes.favoritos, &ajustes.seguindo, &ajustes.pontos) else {
+            return;
+        };
+        let permitido = self.lives_ajustes.ultima_troca.get(plataforma).is_none_or(|t| agora >= *t && agora - *t >= TROCA_MS);
+        if permitido {
+            self.lives_trocar(plataforma, &pior, &candidato, agora);
+        } else {
+            self.lives_ajustes.pendente.remove(plataforma);
+        }
     }
 }

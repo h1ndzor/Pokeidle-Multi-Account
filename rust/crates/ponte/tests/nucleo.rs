@@ -85,6 +85,8 @@ fn contrato(caminho: &str, js: &Value, rust: &Value, erros: &mut Vec<String>) {
             for (k, v) in b {
                 match a.get(k) {
                     Some(x) => contrato(&format!("{caminho}.{k}"), x, v, erros),
+                    // O app em Rust acrescenta no livesApp o modo de troca e os favoritos manuais.
+                    None if caminho == ".livesApp" && matches!(k.as_str(), "swap" | "favorites") => {}
                     None => erros.push(format!("sobra {caminho}.{k}")),
                 }
             }
@@ -120,7 +122,7 @@ fn catalogo_cobre_o_main_js_e_o_plano() {
     let mut unicos = todos.clone();
     unicos.sort();
     unicos.dedup();
-    assert_eq!((unicos.len(), todos.len()), (131, 131));
+    assert_eq!((unicos.len(), todos.len()), (133, 133));
     for t in &todos {
         assert!(plano.contains(&format!("`{t}`")), "{t} não está no plano");
     }

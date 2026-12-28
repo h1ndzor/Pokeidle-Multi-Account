@@ -39,6 +39,31 @@ const TIPOS: [&str; 12] = ["quedas", "lenta", "shiny", "p5", "drop", "sniper", "
 /// Tipos de partes do app que ainda não existem em Rust: a tela os mostra desligados, e o valor do arquivo fica.
 pub(crate) const TIPOS_QUE_FALTAM: [&str; 3] = ["sniper", "kick", "torre-dia"];
 
+/// Botão de uma notificação. O argumento viaja no XML e volta pelo evento de ativação do Windows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AcaoNotificacao {
+    /// Trocar a live da plataforma pela próxima da ordem.
+    TrocarLive { plataforma: String },
+}
+
+impl AcaoNotificacao {
+    pub fn rotulo(&self) -> &'static str {
+        "Trocar"
+    }
+    pub fn argumento(&self) -> String {
+        match self {
+            AcaoNotificacao::TrocarLive { plataforma } => format!("lives-trocar:{plataforma}"),
+        }
+    }
+    /// Só aceita os argumentos que este programa gera; qualquer outro texto é ignorado.
+    pub fn de_argumento(texto: &str) -> Option<AcaoNotificacao> {
+        match texto.strip_prefix("lives-trocar:") {
+            Some(p @ ("twitch" | "kick")) => Some(AcaoNotificacao::TrocarLive { plataforma: p.into() }),
+            _ => None,
+        }
+    }
+}
+
 /// Uma notificação do Windows. O clique mostra a janela e, se houver, a conta.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Notificacao {
@@ -50,6 +75,8 @@ pub struct Notificacao {
     /// O bloqueio em que ela nasceu (`crate::trava`): depois do seguinte, não é mais entregue. None: não diz nada das
     /// contas, e sai também com o app travado.
     pub geracao: Option<u64>,
+    /// Botão opcional; o clique nele chega por [`crate::trava::Retorno::Acao`].
+    pub acao: Option<AcaoNotificacao>,
 }
 
 impl Notificacao {
@@ -68,7 +95,11 @@ impl Notificacao {
             s
         };
         let (titulo, texto) = (limpo(&self.titulo, 120), limpo(&self.texto, 800));
-        format!("<toast><visual><binding template=\"ToastGeneric\"><text>{titulo}</text><text>{texto}</text></binding></visual></toast>")
+        let acoes = match &self.acao {
+            Some(a) => format!("<actions><action content=\"{}\" arguments=\"{}\"/></actions>", limpo(a.rotulo(), 20), limpo(&a.argumento(), 60)),
+            None => String::new(),
+        };
+        format!("<toast><visual><binding template=\"ToastGeneric\"><text>{titulo}</text><text>{texto}</text></binding></visual>{acoes}</toast>")
     }
 }
 
@@ -280,11 +311,24 @@ impl Nucleo {
             return;
         }
         if self.bloqueado() {
-            return self.pedir(Efeito::Notificar(Notificacao { titulo: APP.into(), texto: SEM_DETALHES.into(), conta: None, espera: None, geracao: None }));
+            return self.pedir(Efeito::Notificar(Notificacao { titulo: APP.into(), texto: SEM_DETALHES.into(), conta: None, espera: None, geracao: None, acao: None }));
         }
         let saida = quiet_hours::outing(&self.config["privateAlerts"], &titulo.into(), &texto.into());
         let campo = |k: &str| saida[k].as_str().unwrap_or_default().to_string();
-        self.pedir(Efeito::Notificar(Notificacao { titulo: campo("title"), texto: campo("text"), conta, espera: None, geracao: Some(self.trava.geracao()) }));
+        self.pedir(Efeito::Notificar(Notificacao { titulo: campo("title"), texto: campo("text"), conta, espera: None, geracao: Some(self.trava.geracao()), acao: None }));
+    }
+
+    /// Aviso das lives no app na troca de canal: entra na Atividade e vira notificação do Windows.
+    /// Respeita o silêncio, a privacidade e o interruptor geral de avisos; o botão "Trocar" vai junto no XML.
+    pub(crate) fn avisar_troca_lives(&mut self, texto: &str, acao: Option<AcaoNotificacao>) {
+        let silenciado = self.em_silencio("lives");
+        self.guardar_aviso(None, "lives", texto, silenciado);
+        if silenciado || self.bloqueado() || !nao_desligado(&self.config["alerts"]) {
+            return;
+        }
+        let saida = quiet_hours::outing(&self.config["privateAlerts"], &Value::from(APP), &Value::from(texto));
+        let campo = |k: &str| saida[k].as_str().unwrap_or_default().to_string();
+        self.pedir(Efeito::Notificar(Notificacao { titulo: campo("title"), texto: campo("text"), conta: None, espera: None, geracao: Some(self.trava.geracao()), acao }));
     }
 
     /// `push`: Atividade e notificação, até 4 linhas por conta a cada 4 s.
@@ -762,7 +806,7 @@ impl Nucleo {
             "notify-test" if valor.is_none() => {
                 let espera = Some(self.adiar());
                 // Teste pedido pela pessoa: funciona mesmo com os avisos desligados.
-                self.pedir(Efeito::Notificar(Notificacao { titulo: APP.into(), texto: "Teste: as notificações do Windows estão funcionando.".into(), conta: None, espera, geracao: Some(self.trava.geracao()) }));
+                self.pedir(Efeito::Notificar(Notificacao { titulo: APP.into(), texto: "Teste: as notificações do Windows estão funcionando.".into(), conta: None, espera, geracao: Some(self.trava.geracao()), acao: None }));
             }
             _ => return Err("Comando inválido".into()),
         }

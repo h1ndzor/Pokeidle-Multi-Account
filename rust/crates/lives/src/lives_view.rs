@@ -22,6 +22,8 @@ pub enum Script {
     Qualidade { ligada: bool },
     /// `playerStatus()`.
     Estado,
+    /// Leitura do botão Seguir e da lista lateral (só lê o que a página já mostra; sem clique nem credencial).
+    Seguir,
     Recompensa(ScriptRecompensa),
 }
 
@@ -56,6 +58,8 @@ enum Tipo {
     Qualidade,
     Recarga,
     Pedido,
+    /// Sonda sem prazo de vida da janela: sem resposta, o canal fica "desconhecido" e a live continua.
+    Sonda,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,7 +204,7 @@ impl Janela {
         self.viva = false;
         saida.push(Comando::Fechou(self.fim));
         for (op, tipo) in std::mem::take(&mut self.pendentes) {
-            if tipo == Tipo::Pedido {
+            if matches!(tipo, Tipo::Pedido | Tipo::Sonda) {
                 saida.push(Comando::Resposta { op, valor: Err(()) });
             }
         }
@@ -242,9 +246,14 @@ impl Janela {
         saida
     }
 
-    /// O temporizador de uma `op` com prazo disparou.
+    /// O temporizador de uma `op` com prazo disparou. A sonda de seguir não derruba a live: só responde vazio.
     pub fn venceu(&mut self, op: u64) -> Vec<Comando> {
-        if self.pendentes.iter().any(|p| p.0 == op) { self.travar() } else { Vec::new() }
+        let Some(i) = self.pendentes.iter().position(|p| p.0 == op) else { return Vec::new() };
+        if self.pendentes[i].1 == Tipo::Sonda {
+            self.pendentes.remove(i);
+            return vec![Comando::Resposta { op, valor: Err(()) }];
+        }
+        self.travar()
     }
 
     /// Fim de [`Comando::Carregar`] ou [`Comando::Executar`]. Atrasada ou repetida, é ignorada.
@@ -253,7 +262,7 @@ impl Janela {
         let (_, tipo) = self.pendentes.remove(i);
         let mut saida = Vec::new();
         match (tipo, valor) {
-            (Tipo::Pedido, valor) => saida.push(Comando::Resposta { op, valor }),
+            (Tipo::Pedido | Tipo::Sonda, valor) => saida.push(Comando::Resposta { op, valor }),
             (_, Err(())) => return self.falhar(),
             (Tipo::Carga, Ok(_)) if self.login => {}
             (Tipo::Carga, Ok(_)) => {
@@ -393,5 +402,15 @@ impl Janela {
         let mut saida = Vec::new();
         let op = self.executar(Tipo::Pedido, Script::Estado, &mut saida)?;
         Ok((Leitura::Pedida(op), saida))
+    }
+
+    /// Lê o botão Seguir e a lista lateral da página logada. Só leitura; sem resposta, nada muda.
+    pub fn seguir(&mut self) -> Result<(u64, Vec<Comando>), &'static str> {
+        if self.login || !self.fim.ready {
+            return Err(INDISPONIVEL);
+        }
+        let mut saida = Vec::new();
+        let op = self.executar(Tipo::Sonda, Script::Seguir, &mut saida)?;
+        Ok((op, saida))
     }
 }

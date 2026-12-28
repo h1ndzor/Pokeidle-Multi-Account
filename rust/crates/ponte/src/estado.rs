@@ -131,7 +131,7 @@ impl Nucleo {
             "rail": c["rail"], "sectionRequest": self.pedido_secao.as_ref().map(|p| json!({ "section": p.secao, "serial": p.serie })),
             "about": { "appVersion": versao, "electron": "não usado", "chrome": versao_limpa(&self.motor), "node": "não usado" }, "appVersion": versao,
             // As lives no app têm estado próprio nesta versão: o que aparece é o que está rodando.
-            "releaseNotes": novidades_na_tela(versao, &self.novidades), "twitch": TwitchFarm::novo().state().valor(), "livesApp": self.lives.state(), "kick": self.kick(),
+            "releaseNotes": novidades_na_tela(versao, &self.novidades), "twitch": TwitchFarm::novo().state().valor(), "livesApp": self.lives_estado(), "kick": self.kick(),
             "reportOpen": self.relatorio.is_some(), "miniReport": c["miniReport"], "order": self.ordem(), "viewMode": c["viewMode"], "accountCount": self.quantas(), "alerts": c["alerts"],
             "autoRecover": c["autoRecover"], "economy": c["economy"], "trayMode": c["trayMode"], "startWithWindows": c["startWithWindows"], "startWithWindowsSupported": self.mundo.inicio_windows_suportado(),
             "lightMode": c["lightMode"], "lightPinned": c["lightPinned"], "keepAwake": self.acordado(), "sniper": self.extensoes.estado(Qual::Sniper, c), "hunt": self.extensoes.estado(Qual::Hunt, c),

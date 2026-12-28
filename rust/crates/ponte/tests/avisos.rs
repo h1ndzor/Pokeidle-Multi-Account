@@ -1,7 +1,7 @@
 //! Avisos do Windows e da Atividade: o que sai, o que fica em silêncio, o que a pessoa escolhe e o que nunca acontece.
 mod apoio;
 use apoio::{pagina, App};
-use ponte::avisador::Notificacao;
+use ponte::avisador::{AcaoNotificacao, Notificacao};
 use ponte::nucleo::Efeito;
 use ponte::telas::Tela;
 use serde_json::{json, Value};
@@ -329,7 +329,7 @@ fn objetivos_pendentes_avisam_na_ultima_hora() {
 /// O nome vem da pessoa e do jogo: não pode virar marcação na notificação, nem quebrar o texto.
 #[test]
 fn texto_da_notificacao_nao_vira_marcacao() {
-    let n = Notificacao { titulo: "<b>&\u{0}Ana\u{7}".into(), texto: "\"x\"\n</text><action/>\u{ffff}Çã 🗳".into(), conta: None, espera: None, geracao: None };
+    let n = Notificacao { titulo: "<b>&\u{0}Ana\u{7}".into(), texto: "\"x\"\n</text><action/>\u{ffff}Çã 🗳".into(), conta: None, espera: None, geracao: None, acao: None };
     assert_eq!(n.xml(), "<toast><visual><binding template=\"ToastGeneric\"><text>&lt;b&gt;&amp;Ana</text><text>\"x\"\n&lt;/text&gt;&lt;action/&gt;Çã 🗳</text></binding></visual></toast>");
     let longa = Notificacao { texto: "&".repeat(100_000), ..n };
     assert!(longa.xml().len() < 5_000, "o Windows recusa acima de 5 KB: {}", longa.xml().len());
@@ -530,4 +530,24 @@ fn notificacao_que_falha_depois_de_aceita_nao_enche_o_registro() {
     a.mundo.relogio.fetch_add(3_600_000, Ordering::SeqCst);
     aviso(&mut a, "código 0x1");
     assert_eq!(linhas(&mut a), 3, "uma hora depois, continua falhando: vale lembrar");
+}
+
+/// O botão "Trocar" das lives vai no XML e só aceita o argumento que o próprio programa gerou.
+#[test]
+fn notificacao_com_botao_trocar_tem_acao_no_xml_e_argumento_fechado() {
+    let n = Notificacao {
+        titulo: "PokeIdle Multi".into(), texto: "Live Twitch: canala caiu ou encerrou. Próxima: canalb.".into(),
+        conta: None, espera: None, geracao: None, acao: Some(AcaoNotificacao::TrocarLive { plataforma: "kick".into() }),
+    };
+    let xml = n.xml();
+    assert!(xml.starts_with("<toast><visual>") && xml.ends_with("</actions></toast>"), "{xml}");
+    assert!(xml.contains("<action content=\"Trocar\" arguments=\"lives-trocar:kick\"/>"), "{xml}");
+    assert_eq!(AcaoNotificacao::de_argumento("lives-trocar:twitch"), Some(AcaoNotificacao::TrocarLive { plataforma: "twitch".into() }));
+    assert_eq!(AcaoNotificacao::de_argumento("lives-trocar:kick"), Some(AcaoNotificacao::TrocarLive { plataforma: "kick".into() }));
+    for ruim in ["", "default", "lives-trocar:", "lives-trocar:youtube", "lives-trocar:twitch:extra", "lives-trocar:TWITCH", "outra"] {
+        assert_eq!(AcaoNotificacao::de_argumento(ruim), None, "{ruim}");
+    }
+    // Sem ação, o XML é exatamente o de antes (sem <actions>).
+    let sem = Notificacao { acao: None, ..n };
+    assert!(!sem.xml().contains("<actions"));
 }

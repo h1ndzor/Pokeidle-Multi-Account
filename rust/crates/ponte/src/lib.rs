@@ -18,6 +18,7 @@ mod guardados;
 pub mod js;
 pub mod leitura;
 pub mod live;
+pub mod lives_app;
 pub mod monitores;
 pub mod navegacao;
 pub mod nucleo;

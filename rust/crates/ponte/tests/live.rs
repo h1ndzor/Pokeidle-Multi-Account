@@ -352,3 +352,36 @@ fn sair_so_confirma_com_tudo_fechado_e_apagado() {
     assert_eq!(sair(|| 0, || false, limpar(Err("recusou".into()))), Err("recusou".into()));
     assert_eq!(*limpou.borrow(), 2);
 }
+
+/// A leitura do botão Seguir roda na página pronta, só lê o que já está nela, e sem resposta a live continua.
+#[test]
+fn a_leitura_do_botao_seguir_so_le_e_nao_derruba_a_live() {
+    let mut a = pronta(json!({}));
+    let passos = a.seguir(7, 0.0);
+    let (op, texto) = script(&passos, "followState");
+    assert!(texto.starts_with(&format!("if (location.href !== \"{CANAL}\") throw Error(); ")));
+    for proibido in ["localStorage", "sessionStorage", "document.cookie", "fetch(", "XMLHttpRequest", ".click(", "addEventListener", "sendBeacon"] {
+        assert!(!texto.contains(proibido), "a sonda não pode usar {proibido}");
+    }
+    let resposta = r#"{"result":{"type":"object","value":{"button":"seguindo","lista":["alfa"]}}}"#;
+    assert_eq!(
+        a.respondeu(op, Some(resposta), 0.0),
+        [Passo::Seguiu { pedido: 7, resposta: Some(json!({ "button": "seguindo", "lista": ["alfa"] })) }]
+    );
+    // Sem resposta (ou com erro) vira "desconhecido", sem fechar a janela.
+    for (pedido, resposta) in [(8u64, None), (9, Some(ERRO)), (10, Some("null"))] {
+        let passos = a.seguir(pedido, 0.0);
+        let (op, _) = script(&passos, "followState");
+        let certos: Vec<Passo> = a.respondeu(op, resposta, 0.0).into_iter().filter(|p| matches!(p, Passo::Seguiu { .. })).collect();
+        assert_eq!(certos, [Passo::Seguiu { pedido, resposta: None }], "{resposta:?}");
+        assert!(a.pronta(), "a live continua pronta");
+    }
+    // O prazo da sonda não derruba a live: só devolve o pedido sem resposta.
+    let passos = a.seguir(11, 0.0);
+    let _ = script(&passos, "followState");
+    let vencidos: Vec<Passo> = a.venceu(10_000.0).into_iter().filter(|p| matches!(p, Passo::Seguiu { .. })).collect();
+    assert_eq!(vencidos, [Passo::Seguiu { pedido: 11, resposta: None }]);
+    assert!(a.pronta() && a.venceu(20_000.0).is_empty(), "nada fecha por causa da sonda de seguir");
+    // Resposta repetida ou de pedido que já venceu é ignorada.
+    assert_eq!(a.respondeu(op, Some(resposta), 0.0), []);
+}

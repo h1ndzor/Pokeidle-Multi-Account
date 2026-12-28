@@ -106,11 +106,15 @@ test('estado da tela traduz status, números, horário e protege campos inespera
   assert.equal(view.canUse, true);
   assert.equal(view.memoryWarning, true);
   assert.equal(view.error, 'Aumente o limite de uma plataforma com live ativa.');
+  assert.equal(view.swap, null);
+  assert.equal(view.favorites, null);
   assert.deepEqual(view.lives, [
     { platform: 'twitch', channel: 'abc', status: 'mudo-no-player', pontos: 1234, bauPronto: true,
-      ultimoResgate: when, erro: '', seletorNaoEncontrado: false },
+      ultimoResgate: when, erro: '', seletorNaoEncontrado: false,
+      favorito: false, seguindo: 'desconhecido', seguido: false },
     { platform: 'kick', channel: 'xyz', status: 'tocando', pontos: null, bauPronto: false,
-      ultimoResgate: null, erro: 'Daily Kick: ação pausada após 3 falhas.', seletorNaoEncontrado: false }]);
+      ultimoResgate: null, erro: 'Daily Kick: ação pausada após 3 falhas.', seletorNaoEncontrado: false,
+      favorito: false, seguindo: 'desconhecido', seguido: false }]);
   assert.doesNotMatch(JSON.stringify(view), /segredo/);
   assert.deepEqual(viewOf({ acceptedRisk: false, enabled: true }).lives, []);
   assert.equal(viewOf({ acceptedRisk: true, enabled: true, memoryWarning: 'sim' }).memoryWarning, false);
@@ -210,12 +214,17 @@ test('a lista mostra os dados de cada live e os botões mandam o comando da live
   assert.deepEqual(missing.map(node => node.hidden), [true, false], 'só a live sem botão mostra o estado');
   assert.ok(elements().filter(node => node.className === 'lives-app-live-error').every(node => node.attrs.role === 'status'));
   const buttons = elements().filter(node => node.tag === 'button');
-  assert.deepEqual(buttons.map(button => button.textContent), ['Fechar', 'Recarregar', 'Fechar', 'Recarregar']);
-  assert.equal(buttons[0].attrs['aria-label'], 'Fechar live: Twitch · abc');
-  assert.equal(buttons[3].attrs['aria-label'], 'Recarregar live: Kick · xyz');
-  buttons[1].onclick(); buttons[2].onclick();
-  assert.deepEqual(calls, [['lives-app-reload', { platform: 'twitch', channel: 'abc' }],
+  assert.deepEqual(buttons.map(button => button.textContent), ['Marcar favorito', 'Fechar', 'Recarregar', 'Marcar favorito', 'Fechar', 'Recarregar']);
+  assert.equal(buttons[0].attrs['aria-label'], 'Marcar favorito: Twitch · abc');
+  assert.equal(buttons[1].attrs['aria-label'], 'Fechar live: Twitch · abc');
+  assert.equal(buttons[5].attrs['aria-label'], 'Recarregar live: Kick · xyz');
+  buttons[0].onclick(); buttons[2].onclick(); buttons[4].onclick();
+  assert.deepEqual(calls, [['lives-app-favorite', { platform: 'twitch', channel: 'abc', favorite: true }],
+    ['lives-app-reload', { platform: 'twitch', channel: 'abc' }],
     ['lives-app-close', { platform: 'kick', channel: 'xyz' }]]);
+  // O texto de seguimento mostra o que se sabe, sem transformar desconhecido em "não segue".
+  const follows = elements().filter(node => node.className === 'lives-app-follow').map(node => node.textContent);
+  assert.deepEqual(follows, ['desconhecido (não confirmado)', 'desconhecido (não confirmado)']);
   assert.equal(document.activeElement, null, 'desenhar não mexe no foco');
 });
 
@@ -236,12 +245,12 @@ test('quando outra live entra, o foco volta ao botão equivalente da live que es
   const { document, list, view, elements } = fakeLivesList();
   view.render(list, [liveUi(), liveUi({ channel: 'segunda' })]);
   const before = elements().filter(node => node.tag === 'button');
-  before[3].focus(); // Recarregar da segunda live
-  assert.equal(document.activeElement, before[3]);
+  before[5].focus(); // Recarregar da segunda live
+  assert.equal(document.activeElement, before[5]);
   view.render(list, [liveUi({ channel: 'nova' }), liveUi(), liveUi({ channel: 'segunda' })]);
   const after = elements().filter(node => node.tag === 'button');
   assert.notEqual(after[0], before[0], 'as linhas foram recriadas');
-  assert.equal(document.activeElement, after[5], 'o foco foi para o Recarregar da mesma live');
+  assert.equal(document.activeElement, after[8], 'o foco foi para o Recarregar da mesma live');
   assert.equal(document.activeElement.textContent, 'Recarregar');
   assert.equal(document.activeElement.attrs['aria-label'], 'Recarregar live: Twitch · segunda');
 });
@@ -259,4 +268,40 @@ test('se a live focada fechar, o foco vai para a lista; foco fora da lista não 
   outside.focus();
   view.render(list, [liveUi({ channel: 'terceira' }), liveUi({ channel: 'segunda' })]);
   assert.equal(document.activeElement, outside);
+});
+
+test('estado de seguir: leitura da página, favorito manual e desconhecido', () => {
+  const { viewOf: view, followText } = require('../src/lives-app-view');
+  const base = { acceptedRisk: true, enabled: true, swap: 'auto', favorites: ['twitch:abc'] };
+  const um = extra => view({ ...base, lives: [{ platform: 'twitch', channel: 'abc', status: 'tocando', ...extra }] });
+  const [a] = um({ favorito: true, seguindo: 'desconhecido' }).lives;
+  assert.deepEqual([a.favorito, a.seguindo, a.seguido], [true, 'desconhecido', true]);
+  assert.equal(followText(a), 'seguida (favorito)');
+  const [b] = view({ ...base, favorites: [], lives: [{ platform: 'twitch', channel: 'abc', seguindo: 'sim' }] }).lives;
+  assert.deepEqual([b.favorito, b.seguindo, b.seguido], [false, 'sim', true]);
+  assert.equal(followText(b), 'seguindo (página)');
+  const [c] = view({ ...base, favorites: [], lives: [{ platform: 'twitch', channel: 'abc', seguindo: 'nao' }] }).lives;
+  assert.equal(followText(c), 'não segue (página)');
+  const [d] = view({ ...base, favorites: [], lives: [{ platform: 'twitch', channel: 'abc', seguindo: 'outro' }] }).lives;
+  assert.deepEqual([d.seguindo, d.seguido], ['desconhecido', false]);
+  assert.equal(followText(d), 'desconhecido (não confirmado)');
+  // Sem os campos novos (app Electron), o cartão de troca não aparece: swap fica nulo.
+  assert.equal(view({ acceptedRisk: true, enabled: true }).swap, null);
+  assert.equal(view({ acceptedRisk: true, enabled: true, swap: 'notify' }).swap, 'notify');
+});
+
+test('o botão de favorito alterna e usa o estado atual da live, e o seletor manda o modo de troca', () => {
+  const { document, list, calls, view, elements } = fakeLivesList();
+  view.render(list, [liveUi({ favorito: true, seguindo: 'desconhecido', seguido: true })]);
+  const fav = elements().find(node => node.tag === 'button');
+  assert.equal(fav.textContent, 'Desmarcar favorito');
+  fav.onclick();
+  assert.deepEqual(calls.pop(), ['lives-app-favorite', { platform: 'twitch', channel: 'abc', favorite: false }]);
+  view.render(list, [liveUi({ favorito: false, seguindo: 'sim', seguido: true })]);
+  assert.equal(fav.textContent, 'Marcar favorito');
+  fav.onclick();
+  assert.deepEqual(calls.pop(), ['lives-app-favorite', { platform: 'twitch', channel: 'abc', favorite: true }]);
+  assert.match(renderer, /livesAppSwap\.onchange = \(\) => command\('lives-app-swap', livesAppSwap\.value\)/);
+  assert.match(html, /id="livesAppSwap"[^>]*>.*value="auto"[^>]*>.*value="notify"/);
+  assert.match(html, /id="livesAppSwap"[^>]*\bdisabled\b/);
 });

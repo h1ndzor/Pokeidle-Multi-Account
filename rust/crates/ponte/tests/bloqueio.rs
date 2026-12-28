@@ -276,7 +276,7 @@ fn travado_os_avisos_saem_sem_detalhe_e_o_celular_espera() {
     }
     a.passar(60_000);
     let avisos = a.notificacoes();
-    let sem_detalhe = Notificacao { titulo: "PokeIdle Multi".into(), texto: "Há uma atualização de atividade no aplicativo.".into(), conta: None, espera: None, geracao: None };
+    let sem_detalhe = Notificacao { titulo: "PokeIdle Multi".into(), texto: "Há uma atualização de atividade no aplicativo.".into(), conta: None, espera: None, geracao: None, acao: None };
     assert!(!avisos.is_empty() && avisos.iter().all(|n| *n == sem_detalhe), "{avisos:?}");
     assert!(a.envios().is_empty());
 

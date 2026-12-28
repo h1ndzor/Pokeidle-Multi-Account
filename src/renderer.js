@@ -646,8 +646,9 @@ const livesAppSaveData = livesAppControl('livesAppSaveData'), livesAppHideChat =
 const livesAppMemoryGuard = livesAppControl('livesAppMemoryGuard');
 const livesAppAutoBau = livesAppControl('livesAppAutoBau'), livesAppMostrarPontos = livesAppControl('livesAppMostrarPontos');
 const livesAppDailyKick = livesAppControl('livesAppDailyKick');
+const livesAppSwap = livesAppControl('livesAppSwap');
 const livesAppSettings = [livesAppMaxTwitch, livesAppMaxKick, livesAppQuality160, livesAppSaveData, livesAppHideChat,
-  livesAppMemoryGuard, livesAppAutoBau, livesAppMostrarPontos, livesAppDailyKick];
+  livesAppMemoryGuard, livesAppAutoBau, livesAppMostrarPontos, livesAppDailyKick, livesAppSwap];
 let livesAppState = window.PokeLivesApp.configFrom();
 const livesAppList = window.PokeLivesApp.createLivesListView({ document, command });
 function livesAppConfig(patch) {
@@ -663,6 +664,7 @@ for (const [input, field] of [[livesAppQuality160, 'quality160'], [livesAppSaveD
   [livesAppMostrarPontos, 'mostrarPontos'], [livesAppDailyKick, 'dailyKick']]) {
   input.onchange = () => livesAppConfig({ [field]: input.checked });
 }
+livesAppSwap.onchange = () => command('lives-app-swap', livesAppSwap.value);
 livesAppControl('livesAppLoginTwitch').onclick = () => command('lives-app-login', 'twitch');
 livesAppControl('livesAppLoginKick').onclick = () => command('lives-app-login', 'kick');
 livesAppControl('livesAppOpen').onclick = () => command('lives-app-open');
@@ -683,6 +685,9 @@ function renderLivesApp(state) {
   check(livesAppHideChat, view.hideChat); check(livesAppMemoryGuard, view.memoryGuard);
   check(livesAppAutoBau, view.autoBau); check(livesAppMostrarPontos, view.mostrarPontos);
   check(livesAppDailyKick, view.dailyKick);
+  // O app atual (Electron) não tem modo de troca nem favoritos: o cartão novo só aparece quando o Rust responde esses campos.
+  livesAppControl('livesAppPrefs').hidden = view.swap === null;
+  if (view.swap !== null) selectValue(livesAppSwap, view.swap);
   livesAppControl('livesAppLoginTwitch').disabled = !view.enabled;
   livesAppControl('livesAppLoginKick').disabled = !view.enabled;
   livesAppControl('livesAppOpen').disabled = !view.enabled;

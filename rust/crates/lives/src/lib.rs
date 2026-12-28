@@ -11,3 +11,4 @@ pub mod lives_runner;
 pub mod lives_view;
 pub mod kick_watch;
 pub mod kick_bridge;
+pub mod lives_troca;

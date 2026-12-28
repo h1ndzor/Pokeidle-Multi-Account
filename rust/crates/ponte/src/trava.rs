@@ -157,6 +157,8 @@ pub enum Ordem {
 pub enum Retorno {
     Mostrada { espera: Option<u64>, resultado: Result<(), String> },
     Clicada(Option<usize>),
+    /// A pessoa clicou num botão da notificação; o texto é o argumento que o programa pôs no XML.
+    Acao(String),
     /// Os avisos de antes do bloqueio continuam na central. Novas tentativas seguem sozinhas; só a primeira falha é contada.
     NaoRecolheu(String),
 }

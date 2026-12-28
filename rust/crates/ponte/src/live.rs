@@ -35,6 +35,9 @@ const QUALIDADE: &str = r#"function qualityPreference(enabled) {
 /// O saldo. As funções que leem são as do app atual (há um teste que compara). Nada clica.
 const RECOMPENSAS: &str = include_str!("recompensas.js");
 
+/// Leitura do botão Seguir e da lista lateral. Só lê a página; os seletores não foram conferidos em site real.
+const SEGUIR: &str = include_str!("seguir.js");
+
 /// Como acabou a navegação atual da página principal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Carga {
@@ -61,6 +64,8 @@ pub enum Passo {
     Leu { pedido: u64, resposta: Option<String> },
     /// Fim de uma leitura do saldo; None: a página não respondeu.
     Premiou { pedido: u64, resposta: Option<Value> },
+    /// Fim da leitura do botão Seguir e da lista lateral; None: a página não respondeu (fica "desconhecido").
+    Seguiu { pedido: u64, resposta: Option<Value> },
     Destruir,
     /// Depois disto nada mais acontece com esta janela.
     Fechou(Fechamento),
@@ -113,6 +118,8 @@ pub struct Aberta {
     /// Leituras do player: a operação e o número do pedido do núcleo.
     leituras: Vec<(u64, u64)>,
     saldos: Vec<Saldo>,
+    /// Leituras do botão Seguir: a operação e o número do pedido do núcleo.
+    seguidas: Vec<(u64, u64)>,
     avisou_pronta: bool,
 }
 
@@ -120,7 +127,7 @@ impl Aberta {
     /// O destino é conferido aqui: canal ou plataforma que não valem não viram janela.
     pub fn nova(alvo: &Value, quality160: bool, opcoes: Option<&Value>, agora: f64) -> Result<(Aberta, Vec<Passo>), String> {
         let (janela, comandos) = Janela::abrir(alvo, quality160, opcoes)?;
-        let mut a = Aberta { janela, carga: None, carregando: false, prazos: Vec::new(), estilos: Vec::new(), leituras: Vec::new(), saldos: Vec::new(), avisou_pronta: false };
+        let mut a = Aberta { janela, carga: None, carregando: false, prazos: Vec::new(), estilos: Vec::new(), leituras: Vec::new(), saldos: Vec::new(), seguidas: Vec::new(), avisou_pronta: false };
         let passos = a.traduzir(comandos, agora);
         Ok((a, passos))
     }
@@ -150,6 +157,7 @@ impl Aberta {
                     let (script, licenca) = match script {
                         Script::Qualidade { ligada } => (format!("({QUALIDADE})({ligada})"), None),
                         Script::Estado => (format!("({ESTADO_DO_PLAYER})()"), None),
+                        Script::Seguir => (format!("({SEGUIR})()"), None),
                         Script::Recompensa(ScriptRecompensa::Saldo { kick }) => {
                             // Sem pedido conhecido não há o que rodar: a operação vence e a janela fecha.
                             let Some(s) = self.saldos.iter().find(|s| s.op == op) else { continue };
@@ -182,6 +190,11 @@ impl Aberta {
                 Comando::Resposta { op, valor } => {
                     if let Some(i) = self.saldos.iter().position(|s| s.op == op) {
                         passos.push(Passo::Premiou { pedido: self.saldos.remove(i).pedido, resposta: valor.ok().flatten() });
+                        continue;
+                    }
+                    if let Some(i) = self.seguidas.iter().position(|(o, _)| *o == op) {
+                        let (_, pedido) = self.seguidas.remove(i);
+                        passos.push(Passo::Seguiu { pedido, resposta: valor.ok().flatten() });
                         continue;
                     }
                     let Some(i) = self.leituras.iter().position(|l| l.0 == op) else { continue };
@@ -263,7 +276,7 @@ impl Aberta {
 
     /// Leitura do player ou do saldo: a resposta não é a da qualidade.
     fn e_pedido(&self, op: u64) -> bool {
-        self.leituras.iter().any(|l| l.0 == op) || self.saldos.iter().any(|s| s.op == op)
+        self.leituras.iter().any(|l| l.0 == op) || self.saldos.iter().any(|s| s.op == op) || self.seguidas.iter().any(|(o, _)| *o == op)
     }
 
     /// Traduz e avisa se a live ficou pronta agora.
@@ -300,6 +313,20 @@ impl Aberta {
                 self.traduzir(c, agora)
             }
             Err(_) => vec![Passo::Leu { pedido, resposta: None }],
+        }
+    }
+
+    /// Lê o botão Seguir e a lista lateral da página pronta. Sem resposta, fica "desconhecido" e a live continua.
+    pub fn seguir(&mut self, pedido: u64, agora: f64) -> Vec<Passo> {
+        if self.carregando {
+            return vec![Passo::Seguiu { pedido, resposta: None }];
+        }
+        match self.janela.seguir() {
+            Ok((op, c)) => {
+                self.seguidas.push((op, pedido));
+                self.traduzir(c, agora)
+            }
+            Err(_) => vec![Passo::Seguiu { pedido, resposta: None }],
         }
     }
 

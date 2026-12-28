@@ -11,7 +11,7 @@ use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::{DateTime, IReference, PropertyValue, TypedEventHandler};
 use windows::Win32::Foundation::ERROR_NOT_FOUND;
 use windows::Win32::System::Registry::{RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
-use windows::UI::Notifications::{NotificationSetting, ToastNotification, ToastNotificationManager, ToastNotifier};
+use windows::UI::Notifications::{NotificationSetting, ToastActivatedEventArgs, ToastNotification, ToastNotificationManager, ToastNotifier};
 
 /// Como no app atual: depois disto ela sai também da central de notificações.
 const DURA: Duration = Duration::from_secs(600);
@@ -112,8 +112,18 @@ fn montar(n: &Notificacao, ouvir: impl Fn(Retorno) + Clone + Send + 'static) -> 
   let vence = DateTime { UniversalTime: ATE_1970 + (vence.as_nanos() / 100) as i64 };
   t.SetExpirationTime(&PropertyValue::CreateDateTime(vence)?.cast::<IReference<DateTime>>()?)?;
   let (conta, clicou) = (n.conta, ouvir.clone());
-  t.Activated(&TypedEventHandler::new(move |_, _| {
-    clicou(Retorno::Clicada(conta));
+  t.Activated(&TypedEventHandler::new(move |_, args: windows::core::Ref<windows::core::IInspectable>| {
+    let argumento = args
+      .as_ref()
+      .and_then(|a| a.cast::<ToastActivatedEventArgs>().ok())
+      .and_then(|a| a.Arguments().ok())
+      .map(|s| s.to_string())
+      .unwrap_or_default();
+    if argumento.is_empty() || argumento == "default" {
+      clicou(Retorno::Clicada(conta));
+    } else {
+      clicou(Retorno::Acao(argumento));
+    }
     Ok(())
   }))?;
   t.Failed(&TypedEventHandler::new(move |_, falha: windows::core::Ref<windows::UI::Notifications::ToastFailedEventArgs>| {

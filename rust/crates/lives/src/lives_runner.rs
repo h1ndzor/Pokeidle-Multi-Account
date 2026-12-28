@@ -46,6 +46,11 @@ pub trait Ambiente: AmbienteMemoria {
     fn registrar(&mut self, mensagem: &str);
     /// `changed()`.
     fn mudou(&mut self, runner: &LivesRunner);
+    /// Quais lives abrir agora. O padrão é o `select` do app atual (audiência); o app em Rust
+    /// sobrescreve para pôr os canais seguidos na frente. Recebe a configuração já normalizada.
+    fn escolher(&mut self, config: &Value, linhas: &[Value], ativos: &[Value]) -> Vec<Value> {
+        select(config, &Value::Array(linhas.to_vec()), &Value::Array(ativos.to_vec()))
+    }
     fn confirmar_saida(&mut self) -> bool;
     /// `clear()`: o fim chega por [`LivesRunner::saida_concluida`].
     fn limpar(&mut self) -> Result<(), Lancou>;
@@ -372,6 +377,28 @@ impl LivesRunner {
         }
     }
 
+    /// Chave (`plataforma:canal`) da janela aberta, para o app ligar a leitura do botão Seguir.
+    pub fn chave_da_janela(&self, janela: Janela) -> Option<String> {
+        self.ativas.iter().find(|e| e.janela == Some(janela) || e.ficha == janela).map(|e| e.id.clone())
+    }
+
+    /// Fecha uma live aberta pela chave. `false` quando ela já não estava aberta.
+    pub fn fechar_chave(&mut self, id: &str, amb: &mut dyn Ambiente) -> bool {
+        let Some(ficha) = self.ativas.iter().find(|e| e.id == id).map(|e| e.ficha) else { return false };
+        self.fechar(ficha, amb);
+        true
+    }
+
+    /// Abre uma live já escolhida (troca de canal), sem escolher de novo.
+    pub fn iniciar_live(&mut self, live: &Value, amb: &mut dyn Ambiente) {
+        self.iniciar(live.clone(), false, false, amb);
+    }
+
+    /// Limpa o erro na tela depois de uma troca que deu certo.
+    pub fn limpar_erro(&mut self) {
+        self.erro.clear();
+    }
+
     fn nova_ficha(&mut self) -> Ficha {
         self.fichas += 1;
         self.fichas
@@ -528,7 +555,7 @@ impl LivesRunner {
             let linhas = amb.oficiais();
             self.podar(&linhas, amb);
             let vazia = linhas.is_empty();
-            let escolhas = select(&self.config, &Value::Array(linhas), &Value::Array(self.lives()));
+            let escolhas = amb.escolher(&self.config, &linhas, &self.lives());
             if escolhas.is_empty() && self.ativas.is_empty() {
                 self.erro = if vazia { "Nenhuma live oficial ativa no momento." } else { "Aumente o limite de uma plataforma com live ativa." }.into();
             }
