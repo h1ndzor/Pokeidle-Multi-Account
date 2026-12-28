@@ -118,7 +118,7 @@ const ATALHOS: [(&str, &str); 11] = [
     ("global", "Ctrl+Alt+M"),
 ];
 
-/// As chaves aceitas em `shortcuts`: as onze combinações e a marca de ligado.
+/// As chaves aceitas em `shortcuts`: as onze combinações antigas, a marca de ligado e (sem `ultra`) a lista nova.
 pub const ATALHOS_CHAVES: [&str; 12] = [
     "palette", "grid", "columns", "focus", "collapse", "painel", "contas", "atividade", "ajustes", "ultra", "global", "enabled",
 ];
@@ -151,16 +151,22 @@ fn normalizar_atalho(s: &str) -> Option<String> {
 /// `shortcuts.valid`.
 pub fn valid_shortcuts(v: Option<&Js>) -> bool {
     let Some(p) = v else { return false };
-    if !p.is_obj() || p.entradas().len() != ATALHOS.len() + 1 || p.get("enabled").and_then(Js::as_bool).is_none() {
+    if !p.is_obj() {
+        return false;
+    }
+    // O atalho do ULTRA saiu na versão limpa: a lista nova tem 10 teclas e a antiga 11. As duas são aceitas.
+    let antiga = p.get("ultra").is_some();
+    let chaves: Vec<(&str, &str)> = ATALHOS.iter().copied().filter(|(id, _)| antiga || *id != "ultra").collect();
+    if p.entradas().len() != chaves.len() + 1 || p.get("enabled").and_then(Js::as_bool).is_none() {
         return false;
     }
     let mut usados: Vec<&str> = Vec::new();
-    ATALHOS.iter().all(|(id, padrao)| {
+    chaves.iter().all(|(id, padrao)| {
         let Some(Js::Str(c)) = p.get(id) else { return false };
         if c.is_empty() || normalizar_atalho(c).as_deref() != Some(c) || usados.contains(&c.as_str()) {
             return false;
         }
-        if c != padrao && ATALHOS.iter().any(|(_, d)| d == c) {
+        if c != padrao && chaves.iter().any(|(_, d)| d == c) {
             return false;
         }
         usados.push(c);

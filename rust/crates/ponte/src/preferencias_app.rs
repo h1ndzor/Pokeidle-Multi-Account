@@ -41,6 +41,7 @@ impl Preferencias {
             None => config::padrao(abertura.exists),
         };
         config::desligar_recarga_por_memoria(&mut config);
+        config::desligar_recuperacao_automatica(&mut config);
         let aviso = (abertura.decisao.outcome == "suspended").then(|| {
             p.guarda.suspend(abertura.decisao.reason);
             let mut texto = match &motivo {
@@ -127,6 +128,7 @@ impl Preferencias {
         let copia = self.copiar(&cru)?;
         let mut novo = config::padrao(false);
         config::desligar_recarga_por_memoria(&mut novo);
+        config::desligar_recuperacao_automatica(&mut novo);
         let r = match std::fs::read(&copia) {
             Ok(c) if c == cru => self.gravar(&config::texto(&novo), sorteio),
             _ => Err("a cópia não confere com o original".into()),

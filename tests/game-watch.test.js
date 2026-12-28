@@ -100,7 +100,8 @@ test('consulta à página só lê sessão, voto e telas de aviso: não instala o
     '#app': { classList: classes() },
     '#sessao-tomada': { classList: classes('hidden') },
     '#alerta-conta': { classList: classes(), querySelector: () => ({ textContent: '  Conta suspensa  ' }) },
-    '#btn-votar.tem-voto': {}
+    '#btn-votar.tem-voto': {},
+    '.menu-topo button[data-modal="passe"]': { classList: classes('tem-premio') }
   };
   const store = { nick: '"Ash"', 'sessao-hunt:ash': JSON.stringify({ xpTreinador: 10 }), 'chave-sessao': 'segredo' };
   const window = { addEventListener: forbidden('addEventListener'), postMessage: forbidden('postMessage') };
@@ -113,6 +114,7 @@ test('consulta à página só lê sessão, voto e telas de aviso: não instala o
   assert.equal(first.taken, false);
   assert.equal(first.alert, 'Conta suspensa');
   assert.equal(first.vote, true);
+  assert.equal(first.passe, 'pronto');
   assert.equal(first.nick, 'Ash');
   assert.deepEqual(JSON.parse(JSON.stringify(first.session)), { xpTreinador: 10 });
   assert.ok(!JSON.stringify(first).includes('segredo'), 'não lê a chave da sessão');
@@ -120,7 +122,7 @@ test('consulta à página só lê sessão, voto e telas de aviso: não instala o
   vm.runInContext(PROBE, context);
   assert.deepEqual(touched, []);
   assert.deepEqual(Object.keys(window), names, 'nada fica guardado na página');
-  assert.deepEqual(Object.keys(first).sort(), ['alert', 'inGame', 'nick', 'session', 'taken', 'vote']);
+  assert.deepEqual(Object.keys(first).sort(), ['alert', 'inGame', 'nick', 'passe', 'session', 'taken', 'vote']);
 });
 
 test('ritmo de abates: avisa da conta sem abates na hunt e compara os últimos 15 min com a hora anterior', () => {

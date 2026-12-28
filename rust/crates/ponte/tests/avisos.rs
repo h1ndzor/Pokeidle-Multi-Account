@@ -165,44 +165,27 @@ fn valores_ruins_e_falha_de_disco_nao_mudam_nada() {
     assert_eq!(a.n.estado(), antes);
 }
 
-/// A recuperação só recarrega a página que falhou, só com a opção ligada, e no máximo 3 vezes.
+/// A recuperação automática saiu das telas: um `true` antigo no arquivo ou num pedido antigo não recarrega nada sozinho.
 #[test]
-fn recuperar_sozinho_e_opcao_e_para_na_terceira() {
-    let mut a = App::novo(json!({}));
+fn recuperacao_automatica_antiga_fica_desligada() {
+    let mut a = App::novo(json!({ "autoRecover": true }));
     a.n.pagina_falhou(1, 12);
     a.passar(300_000);
-    assert!(a.recargas().is_empty(), "desligada de fábrica");
+    assert!(a.recargas().is_empty(), "autoRecover antigo no arquivo não religa");
     assert_eq!(a.avisos(), [aviso("Conta 2 precisa de atenção", "A página não abriu", Some(1))]);
 
+    // Pedido antigo com autoRecover=true continua aceito, mas a opção fica desligada e é gravada assim.
     a.ui("health-options", json!({ "alerts": true, "autoRecover": true })).unwrap();
-    let mut quando = Vec::new();
-    for s in 1..=300 {
-        a.passar(1_000);
-        for conta in a.recargas() {
-            assert_eq!(conta, 1);
-            quando.push(s);
-            a.n.pagina_comecou(1);
-            a.n.pagina_falhou(1, 12);
-        }
-    }
-    assert_eq!(quando, [15, 45, 105]);
-    assert!(a.avisos().is_empty(), "a mesma queda avisa uma vez só");
-    // Página boa por 1 minuto encerra o caso; a próxima falha conta do zero.
+    assert_eq!(a.salvo()["autoRecover"], json!(false));
     a.n.pagina_abriu(1, 200);
     a.passar(61_000);
     a.n.pagina_falhou(1, 12);
-    assert_eq!(a.avisos().len(), 1);
-    a.passar(15_000);
-    assert_eq!(a.recargas(), [1]);
-    // Desligar a conta ou a opção cancela o que estava marcado.
-    a.ui("enabled", json!({ "id": 1, "enabled": false })).unwrap();
-    a.n.pagina_falhou(0, 12);
-    a.ui("health-options", json!({ "alerts": true, "autoRecover": false })).unwrap();
     a.passar(300_000);
-    assert!(a.recargas().is_empty());
+    assert!(a.recargas().is_empty(), "sem controle visível, nada recarrega sozinho");
+    assert_eq!(a.avisos(), [aviso("Conta 2 precisa de atenção", "A página não abriu", Some(1))], "o aviso de problema continua saindo");
 }
 
-/// Desligar a conta encerra o que era da página antiga: nem aviso atrasado, nem recarga da página nova na hora errada.
+/// Desligar a conta encerra o que era da página antiga: nem aviso atrasado, nem recarga da página nova.
 #[test]
 fn conta_desligada_nao_avisa_nem_recarrega_depois() {
     let mut a = App::novo(json!({ "autoRecover": true }));
@@ -215,10 +198,8 @@ fn conta_desligada_nao_avisa_nem_recarrega_depois() {
     a.passar(10_000);
     assert!(a.avisos().is_empty(), "o lote era da página antiga");
     a.n.pagina_falhou(1, 12);
-    a.passar(14_000);
-    assert!(a.recargas().is_empty(), "a espera de 15 s é da falha nova");
-    a.passar(1_000);
-    assert_eq!(a.recargas(), [1]);
+    a.passar(300_000);
+    assert!(a.recargas().is_empty(), "a recuperação automática antiga não recarrega");
 }
 
 #[test]
@@ -350,7 +331,7 @@ fn com_problema(a: &App, i: usize) -> Value {
 }
 
 /// M1 da pré-revisão de 26/12. A página de erro do navegador também responde à consulta, e diz "fora do jogo": isso não
-/// prova que o jogo voltou. Vale para a que não abriu, a que o servidor recusou e a que caiu.
+/// prova que o jogo voltou. Vale para a que não abriu, a que o servidor recusou e a que caiu. Nada recarrega sozinho.
 #[test]
 fn pagina_de_erro_nao_vira_pagina_boa_quando_a_rede_volta() {
     let falhas: [(&str, fn(&mut App)); 3] = [
@@ -359,7 +340,7 @@ fn pagina_de_erro_nao_vira_pagina_boa_quando_a_rede_volta() {
         ("caiu", |a| a.n.pagina_caiu(0)),
     ];
     for (nome, falhar) in falhas {
-        let mut a = App::novo(json!({ "autoRecover": true }));
+        let mut a = App::novo(json!({}));
         a.passar(16_000);
         a.mundo.online.store(false, Ordering::SeqCst);
         a.n.pagina_comecou(0);
@@ -370,9 +351,8 @@ fn pagina_de_erro_nao_vira_pagina_boa_quando_a_rede_volta() {
         a.ler(0, Some(json!({ "inGame": false })));
         assert_eq!(com_problema(&a, 0), true, "{nome}: o cartão Recarregar fica");
         assert_eq!((com_problema(&a, 1), com_problema(&a, 2)), (json!(false), json!(false)), "{nome}: as páginas boas voltam sozinhas");
-        let quando = recargas_em(&mut a, 300);
-        assert_eq!(quando.len(), 3, "{nome}: {quando:?}");
-        // Abriu de novo: o caso acabou, e a próxima queda da rede volta a sair sozinha, até na tela de login.
+        assert!(recargas_em(&mut a, 300).is_empty(), "{nome}: nada recarrega sozinho");
+        // Abriu de novo: o caso acabou, e a próxima queda da rede aparece de novo, até na tela de login.
         a.n.pagina_abriu(0, 200);
         assert_eq!(com_problema(&a, 0), false, "{nome}");
         a.mundo.online.store(false, Ordering::SeqCst);
@@ -414,7 +394,7 @@ fn pagina_que_travou_e_voltou_nao_recarrega() {
         assert_eq!(com_problema(a, 0), true);
         consultas(a)
     };
-    let mut a = App::novo(json!({ "autoRecover": true }));
+    let mut a = App::novo(json!({}));
     let pedidas = travar(&mut a);
     assert!(pedidas.len() == 1 && pedidas[0].0 == 0, "pergunta na hora, e só a ela: {pedidas:?}");
     // O navegador repete o aviso enquanto a página está travada: a pergunta pendente serve, sem empilhar outras.
@@ -425,13 +405,13 @@ fn pagina_que_travou_e_voltou_nao_recarrega() {
     assert_eq!(com_problema(&a, 0), false);
     assert!(recargas_em(&mut a, 300).is_empty(), "o jogo já funcionava");
 
-    // Continua travada: recarrega aos 15 s, como antes.
-    let mut a = App::novo(json!({ "autoRecover": true }));
+    // Continua travada: o cartão fica, e nada recarrega sozinho.
+    let mut a = App::novo(json!({}));
     travar(&mut a);
-    assert_eq!(recargas_em(&mut a, 20), [15]);
+    assert!(recargas_em(&mut a, 120).is_empty());
 
     // A consulta dos 20 s já estava no ar quando travou: a resposta dela basta.
-    let mut a = App::novo(json!({ "autoRecover": true }));
+    let mut a = App::novo(json!({}));
     a.passar(21_000);
     let no_ar = consultas(&mut a).into_iter().find(|c| c.0 == 0).unwrap();
     a.n.processo_falhou(0, 2, None, None);
@@ -472,8 +452,8 @@ fn resposta_do_app_no_login_nao_destrava_a_pagina() {
     assert!(recargas_em(&mut a, 10).is_empty());
     assert_eq!(responder_pelo_app(&mut a), 1, "a consulta periódica cai dentro do intervalo");
     assert_eq!(com_problema(&a, 0), true, "a segunda resposta também é do app");
-    assert_eq!(recargas_em(&mut a, 6), [5], "travada de verdade, ainda é recuperada aos 15 s");
-    // A página que a recarga abriu encerra o caso.
+    assert!(recargas_em(&mut a, 30).is_empty(), "travada sem recuperação automática não recarrega");
+    // A página abriu de novo e encerra o caso.
     a.n.pagina_comecou(0);
     a.n.pagina_abriu(0, 200);
     assert_eq!(com_problema(&a, 0), false);

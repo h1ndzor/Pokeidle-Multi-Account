@@ -108,6 +108,10 @@ pub struct Leitura {
     /// O botão de votar na consulta anterior desta mesma página, com o jogo aberto.
     voto: Option<bool>,
     votou: bool,
+    /// Selo do botão do Passe na última consulta (`'pronto' | 'nada' | 'fora'`). None: ainda não lido.
+    passe: Option<&'static str>,
+    /// Chegou algum quadro do jogo desde que a conta abriu (o `games.has` do app atual).
+    jogo_visto: bool,
     /// Chegou alguma leitura desde que a conta abriu.
     leu: bool,
     /// O jogo estava aberto na última consulta.
@@ -189,6 +193,7 @@ impl Leitura {
                 if self.conexao.as_deref() == Some(id) {
                     let eventos = self.jogo.on_frame(quadro, agora, mono);
                     self.leu = true;
+                    self.jogo_visto = true;
                     let texto = |e: &Value, k: &str| e[k].as_str().unwrap_or_default().to_string();
                     return eventos.iter().map(|e| aconteceu(&texto(e, "type"), texto(e, "text"))).collect();
                 }
@@ -257,6 +262,16 @@ impl Leitura {
         self.jogo.set_probe(&r, agora);
         self.leu = true;
         self.no_jogo = r["inGame"] == true;
+        if r["inGame"] == false {
+            self.passe = Some("fora");
+        } else {
+            self.passe = match r["passe"].as_str() {
+                Some("pronto") => Some("pronto"),
+                Some("nada") => Some("nada"),
+                Some("fora") => Some("fora"),
+                _ => self.passe,
+            };
+        }
         // Só vale com o jogo na tela antes e depois: sair para o login também faz o botão sumir, e isso não é um voto.
         let voto = (r["inGame"] == true).then(|| self.jogo.vote());
         self.votou |= (self.voto, voto) == (Some(true), Some(false));
@@ -276,6 +291,21 @@ impl Leitura {
     /// O jogo estava na tela na última consulta.
     pub fn no_jogo(&self) -> bool {
         self.no_jogo
+    }
+
+    /// Selo do Passe lido na última consulta: `'pronto'`, `'nada'` ou `'fora'`. None: ainda não lido.
+    pub fn passe(&self) -> Option<&'static str> {
+        self.passe
+    }
+
+    /// Algum quadro do jogo já chegou para esta conta (o `games.has` do app atual).
+    pub fn jogo_visto(&self) -> bool {
+        self.jogo_visto
+    }
+
+    /// A conta está na Torre agora, pela condição do app atual (conexão viva, leitura atual e do mesmo dia da Torre).
+    pub fn na_torre(&self, agora: f64) -> bool {
+        !self.jogo.tower_confirmada(agora).is_null()
     }
 
     /// O que as regras de aviso da pessoa olham depois de uma consulta: as taxas, ou que não há leitura do jogo.

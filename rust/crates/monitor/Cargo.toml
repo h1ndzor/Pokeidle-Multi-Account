@@ -7,3 +7,5 @@ publish.workspace = true
 [dependencies]
 # `float_roundtrip` faz o serde_json ler decimais como o `JSON.parse` (sem dependência nova).
 serde_json = { workspace = true, features = ["float_roundtrip"] }
+# Relógio do jogo (dia da Torre em Brasília), o mesmo portado em `util`.
+util = { path = "../util" }

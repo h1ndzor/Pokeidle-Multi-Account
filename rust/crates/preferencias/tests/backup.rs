@@ -193,3 +193,33 @@ fn arquivo_extra() {
         enderecos_nunca_mais_frouxos(&d);
     }
 }
+
+/// Revisão de 28/12: o backup da versão limpa (atalhos sem ULTRA) também é aceito, e o antigo com ULTRA continua.
+/// A prévia usa `parse_backup` em modo estrito, então os dois formatos passam por aqui.
+#[test]
+fn atalhos_da_versao_limpa_sem_ultra_sao_aceitos_como_os_antigos() {
+    let sem_ultra = r#"{"palette":"Ctrl+K","grid":"Ctrl+Alt+G","columns":"Ctrl+Alt+C","focus":"Ctrl+Alt+F","collapse":"Ctrl+Alt+J","painel":"Ctrl+Alt+H","contas":"Ctrl+Alt+N","atividade":"Ctrl+Alt+A","ajustes":"Ctrl+Alt+T","global":"Ctrl+Alt+M","enabled":false}"#;
+    let com_ultra = r#"{"palette":"Ctrl+K","grid":"Ctrl+Alt+G","columns":"Ctrl+Alt+C","focus":"Ctrl+Alt+F","collapse":"Ctrl+Alt+J","painel":"Ctrl+Alt+H","contas":"Ctrl+Alt+N","atividade":"Ctrl+Alt+A","ajustes":"Ctrl+Alt+T","ultra":"Ctrl+Alt+U","global":"Ctrl+Alt+M","enabled":false}"#;
+    let backup = |pref: &str| format!("{{\"app\":\"pokeidle-multi\",\"formato\":1,\"preferencias\":{pref}}}");
+    for (nome, atalhos, aceito) in [
+        ("limpo sem ultra", sem_ultra, true),
+        ("antigo com ultra", com_ultra, true),
+        // A lista nova sem uma tecla de verdade (faltando `global`) continua recusada.
+        ("incompleto", r#"{"palette":"Ctrl+K","grid":"Ctrl+Alt+G","columns":"Ctrl+Alt+C","focus":"Ctrl+Alt+F","collapse":"Ctrl+Alt+J","painel":"Ctrl+Alt+H","contas":"Ctrl+Alt+N","atividade":"Ctrl+Alt+A","ajustes":"Ctrl+Alt+T","enabled":false}"#, false),
+    ] {
+        let texto = backup(&format!("{{\"shortcuts\":{atalhos}}}"));
+        let lido = parse_backup(Some(&texto), true);
+        assert_eq!(lido.ok, aceito, "{nome}: {}", lido.erro);
+        assert_eq!(validate_preferences(&Js::obj([("shortcuts", Js::parse(atalhos).unwrap())])).is_empty(), aceito, "{nome}");
+    }
+    // Backup completo da versão limpa, com o lembrete da Torre em `torreDia` (chave legada para o Rust): aceito.
+    let limpo = backup(&format!(
+        "{{\"names\":[\"Ana\",\"Bia\",\"Caio\",\"Davi\"],\"shortcuts\":{sem_ultra},\"torreDia\":{{\"done\":[\"\",\"\",\"\",\"\"],\"remind\":[true,true,true,true],\"remindHour\":[16,16,16,16]}},\"passeRemind\":[true,true,true,true]}}"
+    ));
+    let lido = parse_backup(Some(&limpo), true);
+    assert!(lido.ok, "{}", lido.erro);
+    let saida = lido.preferencias.stringify();
+    assert!(saida.contains("\"names\":[\"Ana\",\"Bia\",\"Caio\",\"Davi\"]"), "{saida}");
+    assert!(saida.contains("\"shortcuts\":"), "{saida}");
+    assert!(!saida.contains("ultra"), "{saida}");
+}

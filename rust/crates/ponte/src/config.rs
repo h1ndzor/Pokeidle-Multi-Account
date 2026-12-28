@@ -72,6 +72,12 @@ pub fn desligar_recarga_por_memoria(c: &mut Value) {
     c["performanceProfile"] = performance_profiles::active_sem_memoria(c).ok().flatten().map_or(Value::Null, Value::String);
 }
 
+/// A recuperação automática de página saiu das telas (e do app atual): sem controle visível para desligar, um `true`
+/// antigo no arquivo não pode recarregar sozinho. Fica sempre desligada; a próxima gravação já escreve `false`.
+pub fn desligar_recuperacao_automatica(c: &mut Value) {
+    c["autoRecover"] = false.into();
+}
+
 /// Lista com exatamente quatro itens; qualquer outra coisa não entra.
 fn quatro(v: &Value) -> Option<&Vec<Value>> {
     v.as_array().filter(|a| a.len() == 4)

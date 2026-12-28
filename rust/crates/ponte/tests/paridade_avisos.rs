@@ -88,8 +88,16 @@ fn mesmos_avisos_do_app_atual() {
     assert_eq!(f["inicio"], INICIO);
     let (mut saiu, mut mandou) = (0, 0);
     for r in f["roteiros"].as_array().unwrap() {
+        // A fixture foi gravada antes dos lembretes por conta da Torre e do Passe (o gerador nem roda mais neste HEAD);
+        // eles têm provas próprias em `lembretes.rs`. Aqui ficam desligados para comparar o resto dos avisos.
+        let mut config = r["config"].clone();
+        if let Some(o) = config.as_object_mut() {
+            o.remove("torreAuto");
+            o.insert("torreDia".into(), json!({ "remind": [false, false, false, false] }));
+            o.insert("passeRemind".into(), json!([false, false, false, false]));
+        }
         let mut x = Roteiro {
-            app: App::novo(r["config"].clone()),
+            app: App::novo(config),
             paginas: std::array::from_fn(|_| Some(apoio::pagina(json!({})))),
             servico: RespostaLeitura::Http { status: 200, corpo: Vec::new() },
             notificacoes: Vec::new(),

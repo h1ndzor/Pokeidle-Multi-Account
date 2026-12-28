@@ -3,7 +3,7 @@
 //! Aqui nada clica, gasta ou troca de caça. A única ação é recarregar a página que FALHOU, e só com a opção da pessoa.
 use crate::bloqueio::BLOQUEADO;
 use crate::guardados::Prefs;
-use crate::js::{conta, sim};
+use crate::js::{conta, inteiro, sim};
 use crate::leitura::{self, de_dados, para_dados, Acontecimento, Leitura, Lida, RESUMO_DO_ESTOQUE};
 use crate::nucleo::{Efeito, Nucleo, CONTAS};
 use dados::estoque_monitor::Resumo;
@@ -17,6 +17,7 @@ use regras::command_guard;
 use regras::objective_alerts::AlertasObjetivos;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
+use util::game_clock::{day_key, hour_of, next_torre_reset, torre_day_key};
 use util::quiet_hours;
 
 /// Eventos de uma conta em sequência viram uma notificação só.
@@ -27,6 +28,11 @@ const VEZ_MS: f64 = 20_000.0;
 const REDE_MS: f64 = 15_000.0;
 const DIA_MS: f64 = 86_400_000.0;
 const FALHA_REPETIDA_MS: f64 = 3_600_000.0;
+const HORA_MS: i64 = 3_600_000;
+const DIA_I64_MS: i64 = 24 * HORA_MS;
+const TORRE_RESET_HORA: i64 = 18;
+const TORRE_LEMBRETE_PADRAO: i64 = 16;
+const PASSE_LEMBRETE_HORA: f64 = 21.0;
 /// Avisos guardados na lista de Atividade.
 const RECENTES: usize = 150;
 const APP: &str = "PokeIdle Multi";
@@ -141,6 +147,10 @@ pub(crate) struct Avisador {
     lives: Option<BTreeSet<String>>,
     /// Conexão do jogo → lives que ela via no ar.
     lives_por_conexao: BTreeMap<(usize, u64, String), BTreeSet<String>>,
+    /// Dia da Torre em que cada conta já foi lembrada (o `reminded` de `torre-dia.js`).
+    torre_avisada: [Option<String>; CONTAS],
+    /// Dia do Passe em que o lembrete das 21h já foi conferido (o `remindedDay` de `passe.js`).
+    passe_avisado: Option<String>,
     temporizadores: Vec<Temporizador>,
     serie: u64,
     /// O pedido que está sendo atendido só terá resposta depois.
@@ -186,6 +196,8 @@ impl Avisador {
             ja_houve_rede: false,
             lives: None,
             lives_por_conexao: BTreeMap::new(),
+            torre_avisada: Default::default(),
+            passe_avisado: None,
             temporizadores: Vec::new(),
             serie: 0,
             adiada: None,
@@ -574,7 +586,9 @@ impl Nucleo {
         let mut ctx = CtxDaSaude {
             agora: self.mundo.agora() as i64,
             alertas: nao_desligado(&self.config["alerts"]),
-            auto_recuperar: sim(&self.config["autoRecover"]),
+            // A recuperação automática saiu das telas (e do app atual): um `true` antigo não pode recarregar páginas sem
+            // controle visível para desligar.
+            auto_recuperar: false,
             online: self.mundo.online(),
             serie: self.avisador.serie,
             linhas: Vec::new(),
@@ -636,6 +650,72 @@ impl Nucleo {
         }
     }
 
+    /// Marca a Torre de hoje como feita quando o jogo confirmou, nesta conexão, que a conta está na Torre.
+    pub(crate) fn marcar_torre_feita(&mut self, i: usize, agora: f64) {
+        let Ok(dia) = torre_day_key(agora as i64) else { return };
+        if i >= self.quantas() || !self.contas[i].aberta || !self.contas[i].leitura.na_torre(agora) {
+            return;
+        }
+        if self.config["torreAuto"]["done"][i].as_str() == Some(dia.as_str()) {
+            return;
+        }
+        // O app atual guarda e tenta salvar; falha de disco não desfaz o que já foi visto na sessão.
+        self.mudar_mesmo_sem_gravar(|c| c["torreAuto"]["done"][i] = dia.into());
+    }
+
+    /// `torreDia.tick()`: um lembrete por conta e por dia da Torre, no horário escolhido.
+    fn lembrar_torre(&mut self, dia: &str, since: i64) {
+        let mut pendentes: Vec<usize> = Vec::new();
+        for i in 0..self.quantas() {
+            if !self.contas[i].aberta || !self.contas[i].leitura.jogo_visto() {
+                continue;
+            }
+            let lembrar = self.config["torreAuto"]["remind"][i] != Value::Bool(false);
+            let hora = inteiro(&self.config["torreAuto"]["remindHour"][i], 0, 23).unwrap_or(TORRE_LEMBRETE_PADRAO) as i64;
+            let depois_da_renovacao = ((hora - TORRE_RESET_HORA + 24) % 24) * HORA_MS;
+            if !lembrar || self.avisador.torre_avisada[i].as_deref() == Some(dia) || since < depois_da_renovacao {
+                continue;
+            }
+            self.avisador.torre_avisada[i] = Some(dia.to_string());
+            if self.config["torreAuto"]["done"][i].as_str() != Some(dia) {
+                pendentes.push(i);
+            }
+        }
+        if pendentes.is_empty() {
+            return;
+        }
+        let nomes: Vec<&str> = pendentes.iter().map(|&i| self.config["names"][i].as_str().unwrap_or_default()).collect();
+        let texto = format!("🗼 O app não viu a Torre de hoje ser feita (renova às 18:00): {}", nomes.join(", "));
+        let conta = (pendentes.len() == 1).then_some(pendentes[0]);
+        self.avisar(conta, "reminders", &texto);
+        self.pedir(Efeito::Publicar);
+    }
+
+    /// `passe.checkReminder()`: às 21h de Brasília, uma vez por dia, as contas com o prêmio do Passe ainda não pego.
+    fn lembrar_passe(&mut self, dia: &str, hora: f64) {
+        if hora < PASSE_LEMBRETE_HORA || self.avisador.passe_avisado.as_deref() == Some(dia) {
+            return;
+        }
+        let abertas: Vec<usize> = (0..CONTAS).filter(|&i| self.contas[i].aberta).collect();
+        if abertas.iter().any(|&i| self.contas[i].leitura.passe().is_none()) {
+            return; // Espera saber de todas as contas abertas, como o app atual.
+        }
+        self.avisador.passe_avisado = Some(dia.to_string());
+        let pendentes: Vec<usize> = abertas
+            .iter()
+            .copied()
+            .filter(|&i| self.contas[i].leitura.passe() == Some("pronto") && self.config["passeRemind"][i] != Value::Bool(false))
+            .collect();
+        if pendentes.is_empty() {
+            return;
+        }
+        let nomes: Vec<&str> = pendentes.iter().map(|&i| self.config["names"][i].as_str().unwrap_or_default()).collect();
+        let texto = format!("🎟 Passe de hoje ainda não pego (o dia vira à meia-noite e a trilha volta ao Dia 1): {}", nomes.join(", "));
+        let conta = (pendentes.len() == 1).then_some(pendentes[0]);
+        self.avisar(conta, "reminders", &texto);
+        self.pedir(Efeito::Publicar);
+    }
+
     /// O que tem hora marcada. Chamado por [`Nucleo::bater`], cerca de uma vez por segundo.
     pub(crate) fn bater_avisos(&mut self) {
         let (agora, mono) = (self.mundo.agora(), self.mundo.mono());
@@ -667,6 +747,21 @@ impl Nucleo {
             self.pedir(Efeito::Publicar);
         } else if self.avisador.diario - agora > DIA_MS + 1_000.0 {
             self.avisador.diario = next_daily(18.0, agora); // O relógio do computador foi atrasado.
+        }
+        // Lembretes por conta da Torre e do Passe (só notificação, sem tocar no jogo). Relógio em ms inteiros, como o
+        // `Date.now()` do app atual.
+        if agora.is_finite() {
+            let ms = agora as i64;
+            if let (Ok(dia), Some(reset)) = (torre_day_key(ms), next_torre_reset(ms)) {
+                for i in 0..self.quantas() {
+                    self.marcar_torre_feita(i, agora);
+                }
+                let since = ms - (reset - DIA_I64_MS);
+                self.lembrar_torre(&dia, since);
+            }
+            if let (Ok(dia), Some(hora)) = (day_key(ms), hour_of(ms)) {
+                self.lembrar_passe(&dia, hora);
+            }
         }
         if mono - *self.avisador.vez.get_or_insert(mono) >= VEZ_MS {
             self.avisador.vez = Some(mono);
@@ -750,12 +845,11 @@ impl Nucleo {
                 if !v["alerts"].is_boolean() || (v.get("autoRecover").is_some() && !v["autoRecover"].is_boolean()) {
                     return Err(OPCOES_INVALIDAS.into());
                 }
-                // A tela limpa manda só `alerts`. Um pedido antigo com `autoRecover` continua valendo.
+                // A recuperação automática antiga não tem controle visível e saiu do app atual: fica sempre desligada,
+                // mesmo num pedido antigo com `autoRecover`.
                 self.mudar(|c| {
                     c["alerts"] = v["alerts"].clone();
-                    if let Some(auto) = v.get("autoRecover") {
-                        c["autoRecover"] = auto.clone();
-                    }
+                    c["autoRecover"] = false.into();
                 })?;
                 for i in (0..CONTAS).filter(|&i| self.contas[i].aberta).collect::<Vec<_>>() {
                     self.cuidar(i, |s, ctx| s.configurar(ctx));

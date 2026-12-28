@@ -6,6 +6,7 @@
 //! `descartes()` e `gravacoes()`.
 use crate::js::*;
 use serde_json::{json, Map, Value};
+use util::game_clock::torre_day_key;
 
 pub const FRESH_MS: f64 = 60000.0;
 const PACE_KEEP_MS: f64 = 80.0 * 60000.0;
@@ -167,6 +168,9 @@ pub struct EstadoJogo {
     type_chart: Option<Value>,
     amplification: f64,
     tower_rotation: Option<f64>,
+    /// Quando o campo `torre` foi confirmado e em qual conexão (`torreAt`/`torreConnection` do JS).
+    torre_at: f64,
+    torre_conexao: Option<u64>,
     sessao_estoque: Option<u64>,
     estado_lido_em: f64,
     estoque_campos_em: [f64; 3],
@@ -209,6 +213,8 @@ impl EstadoJogo {
             type_chart: None,
             amplification: 1.5,
             tower_rotation: None,
+            torre_at: 0.0,
+            torre_conexao: None,
             sessao_estoque: None,
             estado_lido_em: 0.0,
             estoque_campos_em: [0.0; 3],
@@ -498,6 +504,16 @@ impl EstadoJogo {
         if restart {
             self.estoque_campos_em = [0.0; 3];
         }
+        // A Torre só foi confirmada quando o campo vem no quadro, nesta conexão. Delta sem "torre" não renova nem apaga o
+        // carimbo (a idade vale em tower()); sessão nova sem "torre" apaga. Conexão que troca zera nos eventos de socket.
+        if restart {
+            self.torre_at = 0.0;
+            self.torre_conexao = None;
+        }
+        if rest.contains_key("torre") {
+            self.torre_at = agora;
+            self.torre_conexao = self.connection;
+        }
         for (idx, campo) in ["balls", "items", "automation"].iter().enumerate() {
             if let Some(v) = rest.get(*campo) {
                 if !v.is_null() {
@@ -753,6 +769,8 @@ impl EstadoJogo {
         self.calibration = None;
         self.handshake = None;
         self.socket_open = true;
+        self.torre_at = 0.0;
+        self.torre_conexao = None;
     }
 
     pub fn socket_closed(&mut self, agora: f64) {
@@ -762,6 +780,8 @@ impl EstadoJogo {
         self.handshake = None;
         self.socket_open = false;
         self.socket_closed_at = agora;
+        self.torre_at = 0.0;
+        self.torre_conexao = None;
     }
 
     pub fn reset(&mut self, agora: f64) {
@@ -782,6 +802,8 @@ impl EstadoJogo {
         self.place_since = agora;
         self.pace_samples.clear();
         self.precisa_ressincronizar = false;
+        self.torre_at = 0.0;
+        self.torre_conexao = None;
     }
 
     pub fn connection_id(&self) -> Value {
@@ -1720,6 +1742,25 @@ impl EstadoJogo {
         Value::Object(saida)
     }
 
+    /// Para a lista de diárias e o lembrete da Torre. Evidência atual e válida: conexão viva, boas-vindas válidas do
+    /// servidor, campo "torre" confirmado nesta conexão, dentro da janela de leitura e no mesmo dia da Torre (renova às
+    /// 18h de Brasília). Campo de conexão que caiu, de delta antigo ou de antes da renovação não marca dia novo como feito.
+    pub fn tower_confirmada(&self, agora: f64) -> Value {
+        if !self.socket_open || !self.welcomed || self.torre_at == 0.0 || self.torre_conexao != self.connection {
+            return Value::Null;
+        }
+        let age = agora - self.torre_at;
+        let mesmo_dia = match (torre_day_key(self.torre_at as i64), torre_day_key(agora as i64)) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        };
+        if age < 0.0 || age > FRESH_MS || !mesmo_dia {
+            return Value::Null;
+        }
+        self.tower()
+    }
+
+    /// Compatibilidade com o fixture congelado (o `tower()` da porta original, sem a validação de frescor).
     pub fn tower(&self) -> Value {
         let Some(t) = self.campo("torre") else {
             return Value::Null;

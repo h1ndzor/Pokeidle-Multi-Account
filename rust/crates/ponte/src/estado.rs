@@ -77,7 +77,7 @@ impl Nucleo {
         v
     }
 
-    /// Voto do dia: 24 h desde o último. O Passe e a Torre dependem das automações da etapa 7.
+    /// Voto do dia: 24 h desde o último.
     fn voto(&self, i: usize) -> &'static str {
         let c = &self.contas[i];
         let passou = self.mundo.agora() - self.config["votedAt"][i].as_f64().filter(|t| *t > 0.0).unwrap_or(f64::NEG_INFINITY);
@@ -88,15 +88,37 @@ impl Nucleo {
         }
     }
 
+    /// Torre de hoje, como o `torreDia.dayState`: andamento (vista agora), feita (dia guardado) ou desconhecida.
+    fn torre_do_dia(&self, i: usize, agora: f64) -> &'static str {
+        let c = &self.contas[i];
+        if c.aberta && c.leitura.na_torre(agora) {
+            return "andamento";
+        }
+        let hoje = util::game_clock::torre_day_key(agora as i64).ok();
+        let feito = self.config["torreAuto"]["done"][i].as_str() == hoje.as_deref() && hoje.is_some();
+        if feito { "feita" } else { "desconhecida" }
+    }
+
+    /// Selo do Passe na tela: o mesmo `dailyOf` do app atual.
+    fn passe_do_dia(&self, i: usize) -> &'static str {
+        match self.contas[i].leitura.passe() {
+            Some("pronto") => "pendente",
+            Some("nada") => "feito",
+            Some("fora") => "fora",
+            _ => "desconhecido",
+        }
+    }
+
     fn conta_na_tela(&self, i: usize) -> Value {
         let (c, f) = (&self.contas[i], &self.config);
+        let agora = self.mundo.agora();
         let mut v = json!({
             "id": i, "manualEnabled": f["enabled"][i], "name": f["names"][i], "color": f["colors"][i],
             "recovery": self.caidas[i].as_ref().map(|(motivo, desde)| json!({ "reason": motivo, "since": numero(*desde) })),
             "health": saude(c), "enabled": c.aberta, "muted": f["muted"][i], "zoom": numero(self.zoom_de(i)),
             "zoomMode": if self.selecionada.is_none() { "grid" } else { "ampliada" }, "status": c.situacao, "linkStatus": c.aviso, "browser": "default",
-            "passe": "unknown", "passeRemind": sim(&f["passeRemind"][i]),
-            "daily": { "vote": self.voto(i), "votedAt": f["votedAt"][i], "passe": "desconhecido", "torre": "desconhecida" }, "game": self.jogo(i),
+            "passe": c.leitura.passe().unwrap_or("unknown"), "passeRemind": sim(&f["passeRemind"][i]),
+            "daily": { "vote": self.voto(i), "votedAt": f["votedAt"][i], "passe": self.passe_do_dia(i), "torre": self.torre_do_dia(i, agora) }, "game": self.jogo(i),
             "torreLembrete": { "remind": sim(&f["torreAuto"]["remind"][i]), "remindHour": f["torreAuto"]["remindHour"][i] },
             "alerts": { "windows": f["accountAlerts"]["windows"][i], "remote": f["accountAlerts"]["remote"][i] },
         });
@@ -122,7 +144,8 @@ impl Nucleo {
             v
         };
         let diarias: Vec<Value> = (0..CONTAS)
-            .map(|i| json!({ "enabled": self.contas[i].aberta, "inMode": i < self.quantas(), "daily": { "vote": self.voto(i), "passe": "desconhecido", "torre": "desconhecida" } }))
+            .map(|i| json!({ "enabled": self.contas[i].aberta, "inMode": i < self.quantas(),
+                "daily": { "vote": self.voto(i), "passe": self.passe_do_dia(i), "torre": self.torre_do_dia(i, agora) } }))
             .collect();
         json!({
             "mobileAccess": { "available": false, "enabled": false }, "estritoSites": true, "setupOpen": self.assistente, "shortcuts": sem_ultra(&c["shortcuts"]),

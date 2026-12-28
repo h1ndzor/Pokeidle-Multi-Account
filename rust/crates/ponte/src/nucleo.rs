@@ -901,6 +901,8 @@ impl Nucleo {
             for tipo in self.contas[i].leitura.tomar_gravacoes() {
                 self.guardados.registrar(i, tipo, agora, self.mundo.fuso());
             }
+            // Como o `observe` do app atual: cada quadro do jogo confere se a conta está na Torre hoje.
+            self.marcar_torre_feita(i, agora);
             self.acontecimentos(i, novos);
         }
     }

@@ -89,7 +89,7 @@ Em **Ajustes > Alertas**. Os avisos do Windows já vêm ligados.
 
 O link ou token fica guardado cifrado: só o seu usuário, neste computador, consegue abrir. **Não mande esse link nem o token para ninguém**, nem em foto. Quem tiver um deles pode mandar mensagens no seu canal.
 
-**Tentar recuperar automaticamente** vem desligado. Ligado, o programa recarrega sozinho a página que falhou, até 3 vezes. Ele não clica em nada dentro do jogo.
+**A recuperação automática antiga foi desligada:** sem controle nas telas, um valor antigo ligado no arquivo não recarrega nada. Uma página que falhar só recarrega quando você clicar em **Recarregar**.
 
 ### 6. Senha do programa
 **Use uma senha DE TESTE**, inventada agora, com pelo menos 6 caracteres (por exemplo, `teste-123`). **Não use a senha do jogo, do Windows, do e-mail, nem outra que você já use.** Não me mande a senha.
@@ -163,7 +163,7 @@ Nesta versão **não existem** Rotom Sniper, /hunt, ULTRA, Passe automático, To
 - As pastas `extensoes` que uma versão antiga deixou na pasta de dados ficam paradas, sem serem lidas. Não há como importar nem ligar extensão.
 - Preferências e backups antigos com essas chaves continuam abrindo sem erro e não religam nada.
 - Os painéis do vigia da Kick/Twitch no navegador (Firefox) e o painel de acesso pelo celular ficam escondidos: o trilho **Farming** abre **Lives no app**.
-- O que ficou no lugar: leitura do jogo, avisos, lembretes da Torre e do Passe, saldo das lives (só leitura) e o botão **Marcar favorito** nas lives abertas. O baú e o Daily da Kick continuam apagados, para depois.
+- O que ficou no lugar: leitura do jogo, avisos, lembretes da Torre (no horário escolhido, se o app não viu a conta na Torre hoje) e do Passe (às 21h, pelo selo do botão), saldo das lives (só leitura) e o botão **Marcar favorito** nas lives abertas. Os lembretes só notificam, uma vez por dia e por conta; o app não entra na Torre nem pega o Passe. O baú e o Daily da Kick continuam apagados, para depois.
 
 ### 8. Opções do Windows (novas)
 

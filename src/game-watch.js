@@ -352,11 +352,16 @@ const PROBE = `(() => {
     if (nick) session = JSON.parse(localStorage.getItem('sessao-hunt:' + String(nick).toLowerCase()) || 'null');
   } catch {}
   const alertBox = visible('#alerta-conta') ? document.querySelector('#alerta-conta') : null;
+  const appBox = document.querySelector('#app');
+  const inGame = Boolean(appBox) && !appBox.classList.contains('hidden');
+  const passeBtn = document.querySelector('.menu-topo button[data-modal="passe"]') || document.querySelector('#btn-passe');
+  const passe = !passeBtn || !inGame ? 'fora' : passeBtn.classList.contains('tem-premio') ? 'pronto' : 'nada';
   return {
-    inGame: Boolean(document.querySelector('#app')) && !document.querySelector('#app').classList.contains('hidden'),
+    inGame,
     taken: visible('#sessao-tomada'),
     alert: alertBox ? (alertBox.querySelector('h2, .modal-topo')?.textContent || 'aviso da conta').trim().slice(0, 80) : null,
     vote: Boolean(document.querySelector('#btn-votar.tem-voto')),
+    passe,
     nick: nick ? String(nick).slice(0, 24) : null,
     session
   };

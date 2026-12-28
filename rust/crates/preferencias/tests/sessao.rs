@@ -335,3 +335,19 @@ fn previa_sem_nada_restauravel_nao_deixa_pendente() {
     let memoria = Js::parse(r#"{"alerts":true}"#).unwrap();
     assert_eq!(sessao.pin(&memoria).stringify(), r#"{"alerts":true}"#);
 }
+
+/// Revisão de 28/12: a prévia aceita o backup da versão limpa (atalhos sem ULTRA) e o antigo (com ULTRA).
+#[test]
+fn previa_aceita_backup_da_versao_limpa_sem_ultra_e_o_antigo() {
+    let sem = br#"{"app":"pokeidle-multi","formato":1,"preferencias":{"names":["Ana","Bia","Caio","Davi"],"shortcuts":{"palette":"Ctrl+K","grid":"Ctrl+Alt+G","columns":"Ctrl+Alt+C","focus":"Ctrl+Alt+F","collapse":"Ctrl+Alt+J","painel":"Ctrl+Alt+H","contas":"Ctrl+Alt+N","atividade":"Ctrl+Alt+A","ajustes":"Ctrl+Alt+T","global":"Ctrl+Alt+M","enabled":false},"torreDia":{"done":["","","",""],"remind":[true,true,true,true],"remindHour":[16,16,16,16]},"passeRemind":[true,true,true,true]}}"#.to_vec();
+    let com = br#"{"app":"pokeidle-multi","formato":1,"preferencias":{"names":["Ana","Bia","Caio","Davi"],"shortcuts":{"palette":"Ctrl+K","grid":"Ctrl+Alt+G","columns":"Ctrl+Alt+C","focus":"Ctrl+Alt+F","collapse":"Ctrl+Alt+J","painel":"Ctrl+Alt+H","contas":"Ctrl+Alt+N","atividade":"Ctrl+Alt+A","ajustes":"Ctrl+Alt+T","ultra":"Ctrl+Alt+U","global":"Ctrl+Alt+M","enabled":false}}}"#.to_vec();
+    for (nome, arquivo) in [("limpo sem ultra", sem), ("antigo com ultra", com)] {
+        let mundo = Falso(Rc::new(RefCell::new(Mundo::default())));
+        mundo.0.borrow_mut().arquivos.insert("/dados/preferences.json".into(), br#"{"setupDone":true}"#.to_vec());
+        mundo.0.borrow_mut().arquivos.insert("/x/b.json".into(), arquivo);
+        let mut sessao = Sessao::new("/dados/preferences.json", mundo.clone(), mundo.clone(), "", 1000.0, &RESTAURAVEIS);
+        let p = sessao.preview_from("/x/b.json");
+        assert!(p.ok && p.erro.is_empty(), "{nome}: {}", p.erro);
+        assert_eq!(p.trazidas, vec!["Nomes das contas"], "{nome}");
+    }
+}
