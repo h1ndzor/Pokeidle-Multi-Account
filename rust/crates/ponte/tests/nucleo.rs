@@ -123,7 +123,10 @@ fn catalogo_cobre_o_main_js_e_o_plano() {
     let mut unicos = todos.clone();
     unicos.sort();
     unicos.dedup();
-    assert_eq!((unicos.len(), todos.len()), (105, 105));
+    // 90 já feitos: os 88 do app da limpeza (sem extensões, sem automações e sem ações do celular, com o lembrete das
+    // diárias e as lives em Rust) mais os 2 só deste app (relatório de memória); os 17 de FALTAM ainda não estão feitos
+    // (o resto que a limpeza retirou virou PROIBIDOS e não entra nesta conta).
+    assert_eq!((unicos.len(), todos.len()), (107, 107));
     for t in &todos {
         assert!(plano.contains(&format!("`{t}`")), "{t} não está no plano");
     }

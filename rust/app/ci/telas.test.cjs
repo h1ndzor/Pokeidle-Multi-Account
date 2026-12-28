@@ -145,6 +145,12 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   const cartaoMemoria = await principal.evaluate(() => document.querySelector('#memory-enabled').closest('.card').textContent);
   assert.match(cartaoMemoria, /nenhuma conta é recarregada por causa da memória/);
   assert.doesNotMatch(cartaoMemoria, /Uma conta por vez, só quando ela está caçando/);
+  // Só neste app: o cartão da memória por grupo pede o relatório ao Rust e mostra o texto dele, sem nada pessoal.
+  await principal.click('#rust-memoria-ver'); await quieto(principal);
+  const porGrupo = await texto(principal, '#rust-memoria-texto');
+  assert.match(porGrupo, /^Relatório de memória do PokeIdle Multi em Rust/);
+  assert.match(porGrupo, /Ainda não há medida/);
+  assert.equal(await parado('rust-memoria-copiar'), false, 'copiar fica clicável');
   for (const [id, campo, motivo] of [['tray-mode', 'trayMode', /ícone da bandeja \(sem espaço\)/], ['keep-awake', 'keepAwake', /impedir a suspensão do Windows \(sem espaço\)/]]) {
     const clicar = async () => { await principal.locator('#' + id).evaluate(e => e.click()); await quieto(principal); };
     await mandar({ recusar: 'sem espaço' });

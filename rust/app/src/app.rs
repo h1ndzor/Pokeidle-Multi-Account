@@ -12,6 +12,7 @@ use ponte::celular::RespostaLeitura;
 use ponte::desenho::{Area, JanelaSalva};
 use ponte::js::sim;
 use ponte::live::{self, Aberta, Carga, Licenca, Passo, Quadro, Quadros, Saindo};
+use ponte::memoria::{self, Amostra, Dono, LiveMedida, Nivel, Origem as DeOnde, Peca, Tipo};
 use ponte::monitores::{self, Monitores};
 use ponte::navegacao::{self, EmCurso, JanelaDeLive, Politica};
 use ponte::nucleo::{Dialogo, Efeito, Escolha, Nucleo, CONTAS, NOVIDADES};
@@ -63,8 +64,8 @@ const PRAZO_DO_NAVEGADOR_DAS_LIVES: u32 = 5_000;
 const PRAZO_DE_RECOLHER: Duration = Duration::from_secs(2);
 
 type Resposta = Sender<Result<Value, String>>;
-/// Processos do navegador das lives, e o que mostra cada janela pronta.
-type MedidaLives = (Vec<u32>, Vec<(u64, Option<u32>)>);
+/// Processos do navegador das lives, o que mostra cada janela pronta e, de cada processo, o tipo e as janelas que ele mostra.
+type MedidaLives = (Vec<u32>, Vec<(u64, Option<u32>)>, Vec<(u32, Option<i32>, Vec<u64>)>);
 
 /// Pedidos que dependem da pessoa ou de outro programa: a resposta sai de outra thread, quando eles terminam. Na fila,
 /// vencem como os outros.
@@ -129,6 +130,12 @@ pub struct Live {
   pub quadro: Quadro,
   aberta: Aberta,
   poupar_dados: Arc<AtomicBool>,
+  /// "twitch", "kick" ou "outra": só isto da live sai no relatório de memória. Nunca o canal.
+  plataforma: &'static str,
+  /// Janela de entrada (login): aparece para a pessoa e fica no nível normal de memória.
+  entrada: bool,
+  /// O nível de memória que o WebView2 aceitou para ela (None: não aceitou, ou ainda não foi pedido).
+  nivel: Option<Nivel>,
 }
 
 impl Live {
@@ -180,6 +187,10 @@ pub struct Vista {
   ultimo_estado: Mutex<String>,
   /// A janela do Windows que contém a página. É a mesma até o app fechar.
   quadro: OnceLock<isize>,
+  /// O nível de memória que o WebView2 aceitou por último (None: ainda não pedido, ou recusado).
+  nivel: Mutex<Option<Nivel>>,
+  /// Na última organização, a página estava na área visível de uma janela à vista.
+  a_vista: AtomicBool,
 }
 
 /// O relatório flutuante: a única tela com janela própria. Cada abertura cria uma nova.
@@ -233,6 +244,10 @@ pub struct Contexto {
   /// A última medida do navegador das lives, e quando chegou.
   medida_lives: Mutex<Option<(Instant, MedidaLives)>>,
   ensaio: Option<Ensaio>,
+  /// As alavancas de memória valem nesta abertura (`ponte::memoria`; desligadas por `POKEIDLE_RAM=padrao`).
+  alavancas: bool,
+  /// O WebView2 já recusou um nível de memória: o registro avisa uma vez só.
+  nivel_recusado: AtomicBool,
   inicio: Instant,
 }
 
@@ -267,7 +282,24 @@ impl Vista {
       area: Mutex::default(),
       ultimo_estado: Mutex::default(),
       quadro: OnceLock::new(),
+      nivel: Mutex::default(),
+      a_vista: AtomicBool::new(false),
     }
+  }
+
+  /// Pede o nível de memória só quando muda. Devolve o erro do WebView2, se ele recusou; aí o próximo pedido tenta de novo.
+  fn pedir_nivel(&self, nivel: Nivel) -> Result<(), String> {
+    let Ok(mut atual) = self.nivel.lock() else { return Ok(()) };
+    if *atual == Some(nivel) {
+      return Ok(());
+    }
+    let r = navegador::nivel_de_memoria(&self.webview, nivel == Nivel::Baixo);
+    *atual = r.is_ok().then_some(nivel);
+    r
+  }
+
+  fn nivel(&self) -> Option<Nivel> {
+    self.nivel.lock().ok().and_then(|n| *n)
   }
 
   /// Mostra ou esconde a webview; só chama o WebView2 quando muda, para não mexer no que já está certo.
@@ -623,9 +655,14 @@ impl Contexto {
     // Só agora o prazo da página começa a contar.
     let (aberta, passos) = Aberta::nova(alvo, quality160, opcoes, self.agora()).inspect_err(|_| self.destruir_janela(&janela, quadro))?;
     vista.regra(Politica::Live(JanelaDeLive::nova(alvo.clone())));
+    // Antes de abrir o endereço: a live escondida já nasce pedindo pouca memória. A entrada aparece e fica no normal.
+    let pedido = memoria::nivel_da_live(self.alavancas, entrada);
+    let r = vista.pedir_nivel(pedido);
+    let nivel = r.is_ok().then_some(pedido);
+    self.nivel_recusado(r);
     escutar.store(true, Ordering::SeqCst);
     // Já na lista antes de aparecer ou abrir: travar, sair e fechar o app a encontram.
-    self.lives().insert(ficha, Live { janela, vista, quadro, aberta, poupar_dados });
+    self.lives().insert(ficha, Live { janela, vista, quadro, aberta, poupar_dados, plataforma: memoria::plataforma(alvo), entrada, nivel });
     self.passos_da_live(ficha, passos);
     Ok(())
   }
@@ -880,14 +917,29 @@ impl Contexto {
     };
     // Travado, bem longe, além de escondidas (ver esconder): são duas proteções, e uma não depende da outra.
     let fora = self.medida().filter(|_| !travado).map_or(10_000.0, |(l, _)| l + 50.0);
+    // Na dúvida, a janela conta como à vista: memória baixa numa conta que a pessoa está olhando a deixaria lenta.
+    let janela_a_vista = self.janela.is_visible().unwrap_or(true) && !self.janela.is_minimized().unwrap_or(false);
     for (v, area) in self.contas.iter().zip(d.contas) {
+      let na_tela = area.is_some();
       v.colocar(area, fora);
       if let Some(Err(e)) = jogos.map(|mostrar| v.definir_visivel(mostrar)) {
         self.nucleo().anotar("aviso", "janela", &format!("Não foi possível mostrar ou esconder uma conta ({e})"));
       }
+      let a_vista = janela_a_vista && na_tela && !travado && v.aparecendo.load(Ordering::SeqCst);
+      v.a_vista.store(a_vista, Ordering::SeqCst);
+      self.nivel_recusado(v.pedir_nivel(memoria::nivel_da_conta(self.alavancas, a_vista)));
     }
     for (t, area) in d.telas {
       self.tela(t).colocar(area, fora);
+    }
+  }
+
+  /// Só a primeira recusa do nível de memória vai para o registro: um WebView2 antigo recusaria todas.
+  fn nivel_recusado(&self, r: Result<(), String>) {
+    if let Err(e) = r {
+      if !self.nivel_recusado.swap(true, Ordering::SeqCst) {
+        self.nucleo().anotar("aviso", "memoria", &format!("O WebView2 não aceitou o nível de memória de uma página ({e})"));
+      }
     }
   }
 
@@ -978,9 +1030,11 @@ impl Contexto {
   /// Pergunta quais são os processos; a resposta volta pela fila e os contadores são lidos fora da thread da janela.
   fn medir(&self) {
     let fila = || Mutex::new(self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone());
-    let contas: Vec<&Webview> = self.contas.iter().map(|v| &v.webview).collect();
+    // As contas primeiro (a medida por conta usa as 4 primeiras), depois as telas e o relatório: assim cada processo ganha dono.
+    let relatorio = self.relatorio();
+    let paginas: Vec<&Webview> = self.contas.iter().chain(self.telas.iter().map(|(_, v)| v)).chain(relatorio.as_ref().map(|r| &r.vista)).map(|v| &v.webview).collect();
     let da_janela = fila();
-    navegador::processos(&contas, &self.tela(Tela::Principal).webview, move |r| {
+    navegador::processos(&paginas, &self.tela(Tela::Principal).webview, move |r| {
       let _ = da_janela.lock().map(|f| f.send(Pedido::Processos(r)));
     });
     // As lives têm um navegador só delas. A resposta entra na próxima medida.
@@ -990,8 +1044,9 @@ impl Contexto {
     let (paginas, fichas): (Vec<&Webview>, Vec<u64>) = (prontas.iter().map(|p| p.1).collect(), prontas.iter().map(|p| p.0).collect());
     let das_lives = fila();
     navegador::processos(&paginas, &quem.vista.webview, move |r| {
-      if let Ok((todos, pids)) = r {
-        let _ = das_lives.lock().map(|f| f.send(Pedido::ProcessosDasLives((todos, fichas.iter().copied().zip(pids).collect()))));
+      if let Ok((todos, pids, detalhes)) = r {
+        let detalhes = detalhes.into_iter().map(|d| (d.pid, d.tipo, d.paginas.iter().filter_map(|i| fichas.get(*i).copied()).collect())).collect();
+        let _ = das_lives.lock().map(|f| f.send(Pedido::ProcessosDasLives((todos, fichas.iter().copied().zip(pids).collect(), detalhes))));
       }
     });
   }
@@ -1218,18 +1273,46 @@ impl Contexto {
       }
       Pedido::Processos(r) => {
         // Uma medida velha, ou de lives que já fecharam, não vale.
-        let (das_lives, vidas) = {
+        let (das_lives, vidas, detalhes_lives, janelas) = {
           let guardada = self.medida_lives.lock().ok().and_then(|m| m.clone());
           let lives = self.lives();
           let vale = guardada.filter(|(quando, _)| !lives.is_empty() && quando.elapsed() < Duration::from_secs(10)).map(|(_, m)| m).unwrap_or_default();
-          (vale.0, vale.1.into_iter().filter(|(f, _)| lives.contains_key(f)).collect::<Vec<_>>())
+          let janelas: Vec<LiveMedida> = lives.iter().map(|(f, l)| LiveMedida { ficha: *f, plataforma: l.plataforma, entrada: l.entrada, nivel: l.nivel }).collect();
+          (vale.0, vale.1.into_iter().filter(|(f, _)| lives.contains_key(f)).collect::<Vec<_>>(), vale.2, janelas)
         };
         let livre = sistema::ram_livre();
         // O próprio programa não está na lista do navegador.
-        let r = r.map(|(pids, paginas)| {
+        let r = r.map(|(pids, paginas, detalhes)| {
           let mut contas = [None; CONTAS];
           contas.iter_mut().zip(paginas).for_each(|(c, p)| *c = p);
-          let todos = pids.into_iter().chain(das_lives).chain([std::process::id()]).filter_map(sistema::medir).collect();
+          let das_contas: std::collections::HashSet<u32> = pids.iter().copied().collect();
+          let mut vistos = std::collections::HashSet::new();
+          let todos: Vec<_> = pids.into_iter().chain(das_lives).chain([std::process::id()]).filter(|p| vistos.insert(*p)).map(|p| (p, sistema::medir(p))).collect();
+          // A mesma leitura vai para a medida por grupo: um número só por processo.
+          let tipo = |d: Option<&navegador::Detalhe>| d.and_then(|d| d.tipo).map(Tipo::do_webview2);
+          let pecas = todos.iter().filter_map(|(pid, medido)| {
+            let medido = medido.as_ref()?; // Já saiu: não é mais do programa.
+            let (origem, tipo, donos) = if *pid == std::process::id() {
+              (DeOnde::Programa, None, Vec::new())
+            } else if das_contas.contains(pid) {
+              let d = detalhes.iter().find(|d| d.pid == *pid);
+              let donos = d.map(|d| d.paginas.iter().map(|i| if *i < CONTAS { Dono::Conta(*i) } else { Dono::Tela }).collect()).unwrap_or_default();
+              (DeOnde::Contas, tipo(d), donos)
+            } else {
+              let d = detalhes_lives.iter().find(|d| d.0 == *pid);
+              (DeOnde::Lives, d.and_then(|d| d.1).map(Tipo::do_webview2), d.map(|d| d.2.iter().map(|f| Dono::Live(*f)).collect()).unwrap_or_default())
+            };
+            Some(Peca { pid: *pid, origem, tipo, donos, memoria: medido.memoria })
+          });
+          let amostra = Amostra {
+            pecas: pecas.collect(),
+            niveis: std::array::from_fn(|i| self.contas[i].nivel()),
+            a_vista: std::array::from_fn(|i| self.contas[i].a_vista.load(Ordering::SeqCst)),
+            lives: janelas,
+            livre,
+          };
+          self.nucleo().amostra_de_memoria(amostra);
+          let todos = todos.into_iter().filter_map(|(_, m)| m).collect();
           (Processos { todos, contas }, vidas, livre)
         });
         let nucleos = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -1237,6 +1320,7 @@ impl Contexto {
         self.aplicar();
       }
       Pedido::ProcessosDasLives(m) => {
+        // Só o que o navegador das lives informou; quem soma é a próxima medida das contas.
         if let Ok(mut guardada) = self.medida_lives.lock() {
           *guardada = Some((Instant::now(), m));
         }
@@ -1435,12 +1519,15 @@ fn por_no_canto(janela: &Window, canto: Option<(i32, i32)>) -> tauri::Result<()>
 }
 
 fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'static str, Internet), fila: &Sender<Pedido>, mundo: MundoReal) -> tauri::Result<Contexto> {
-  let pode_iniciar = mundo.inicio_windows;
+  let (pode_iniciar, ram) = (mundo.inicio_windows, mundo.ram);
   let mut nucleo = Nucleo::abrir_com_novidades(base, env!("CARGO_PKG_VERSION"), NOVIDADES, Box::new(mundo));
   nucleo.ram_total(sistema::ram_total());
   let iniciado_pelo_windows = std::env::args_os().any(|a| a == std::ffi::OsStr::new(autostart::FLAG));
   let escondido = autostart::inicio_escondido(pode_iniciar, sim(&nucleo.config()["trayMode"]), iniciado_pelo_windows);
   let argumentos = if sim(&nucleo.config()["economy"]) { argumentos.replacen(ARGUMENTOS, ARGUMENTOS_ECONOMICO, 1) } else { argumentos.to_string() };
+  // Com as alavancas, as telas do app dividem um processo (as contas não: cada uma é um perfil). Ver `ponte::memoria`.
+  let alavancas = ram;
+  let argumentos = if alavancas { format!("{argumentos} {}", memoria::ARGUMENTO_DAS_CONTAS) } else { argumentos };
   let argumentos = argumentos.as_str();
   let monitores = monitores(app.available_monitors()?, app.primary_monitor()?);
   let JanelaSalva { posicao, tamanho, maximizada } = nucleo.janela_salva(&monitores.areas());
@@ -1506,6 +1593,8 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'sta
     limpezas: AtomicU64::default(),
     medida_lives: Mutex::default(),
     ensaio: None,
+    alavancas,
+    nivel_recusado: AtomicBool::new(false),
     inicio: Instant::now(),
   })
 }
@@ -1688,7 +1777,7 @@ pub fn rodar() {
   let auto = autoteste::pedido().map(Arc::new);
   // Pasta própria. O app atual usa %APPDATA%\PokeIdleMulti, e nada aqui a lê nem escreve.
   let base = match (&auto, std::env::var_os("LOCALAPPDATA")) {
-    (Some(a), _) => a.saida.join("dados"),
+    (Some(a), _) => a.dados(),
     (None, Some(p)) => PathBuf::from(p).join("PokeIdleMultiRust"),
     (None, None) => return sistema::alertar(Dona(0), "Não achei a pasta de dados do Windows (LOCALAPPDATA)."),
   };
@@ -1771,7 +1860,10 @@ pub fn rodar() {
       }
     })
     .setup(move |app| {
-      let mundo = MundoReal { inicio_windows: auto.is_none() && !cfg!(debug_assertions) };
+      // As alavancas de memória valem, a menos que POKEIDLE_RAM=padrao. Na conferência, quem decide é a fase.
+      let ligadas = memoria::alavancas_ligadas(std::env::var(memoria::VARIAVEL).ok().as_deref());
+      let (ram, ram_lives) = auto.as_ref().map_or((ligadas, ligadas), |a| a.alavancas());
+      let mundo = MundoReal { inicio_windows: auto.is_none() && !cfg!(debug_assertions), ram, ram_lives };
       let para_fora = auto.as_ref().map_or_else(|| (ID_DO_PROGRAMA, Internet::nova(None)), |a| (autoteste::ID, Internet::nova(Some(a.servico.porta))));
       let ctx = match abrir(app, &base, &argumentos, para_fora, &do_setup, mundo) {
         Ok(mut c) => {

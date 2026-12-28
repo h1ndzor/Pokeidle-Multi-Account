@@ -27,6 +27,8 @@ pub struct Falso {
     /// O Windows aceita o início com o Windows, e o que foi pedido a ele.
     pub inicio_windows: Arc<AtomicBool>,
     pub inicio_pedidos: Arc<Mutex<Vec<bool>>>,
+    /// As alavancas de memória valem. Como no padrão dos testes, começa em "não".
+    pub ram: Arc<AtomicBool>,
 }
 impl Mundo for Falso {
     fn agora(&self) -> f64 {
@@ -66,6 +68,9 @@ impl Mundo for Falso {
     fn pasta_downloads(&self) -> Option<String> {
         self.downloads.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
+    fn economia_de_ram(&self) -> bool {
+        self.ram.load(Ordering::SeqCst)
+    }
 }
 
 pub struct App {
@@ -91,6 +96,7 @@ impl App {
             downloads: Arc::default(),
             inicio_windows: Arc::default(),
             inicio_pedidos: Arc::default(),
+            ram: Arc::default(),
         };
         App { n: Self::abrir(&pasta, &mundo), mundo, pasta, feitos: Vec::new() }
     }

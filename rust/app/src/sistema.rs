@@ -289,8 +289,15 @@ pub fn definir_inicio_com_windows(ligado: bool) -> Result<(), String> {
 pub struct MundoReal {
   /// Só no app instalado (fora de desenvolvimento e da conferência automática).
   pub inicio_windows: bool,
+  /// As alavancas de memória do app (`ponte::memoria`): ligadas, a menos que `POKEIDLE_RAM=padrao`.
+  pub ram: bool,
+  /// As das lives escondidas (160p, sem imagens, sem chat). No uso real, iguais a `ram`; ver `autoteste::Auto::alavancas`.
+  pub ram_lives: bool,
 }
 impl Mundo for MundoReal {
+  fn economia_de_ram(&self) -> bool {
+    self.ram_lives
+  }
   fn agora(&self) -> f64 {
     std::time::UNIX_EPOCH.elapsed().map_or(0.0, |d| d.as_millis() as f64)
   }

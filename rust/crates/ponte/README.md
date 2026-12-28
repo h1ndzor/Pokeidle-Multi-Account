@@ -14,6 +14,7 @@ Junta os crates e atende às telas de `src/*.html`. Não abre janela, página ne
 | `bloqueio` | Senha do app: arquivo, sorteio e o que muda com ele travado | `password-lock.js`, `enterLock()` |
 | `desenho` | Onde fica cada webview | `layout()` |
 | `uso` | CPU e memória do programa e de cada conta, a cada 3 s | `measureUsage`, `process-usage.js` |
+| `memoria` | Memória por grupo (contas, telas, navegadores, lives, programa), o relatório sem dado pessoal e as alavancas (nível baixo fora de vista, lives no mínimo, um processo por site nas telas; `POKEIDLE_RAM=padrao` desliga) | — (só deste app) |
 | `relatorio` | Relatório flutuante: lugar da janela e modo mini | `report.js`, `openReport`, `changeMiniReport` |
 | `monitores` | Lugar das janelas com monitores de escalas diferentes | nova; no Electron quem faz isso é o Chromium |
 | `vaga` | A janela do relatório não entra depois que o app começou a fechar | nova |

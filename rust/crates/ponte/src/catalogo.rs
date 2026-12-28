@@ -6,7 +6,7 @@ pub const NAO_DISPONIVEL: &str = "Ainda não disponível nesta versão em Rust."
 pub const PROIBIDO: &str = "Não disponível: a regra do jogo não permite esta função.";
 
 /// Já atendidos. Nenhum clica, gasta, troca de caça ou mexe na Torre.
-pub const FUNCIONAM: [&str; 88] = [
+pub const FUNCIONAM: [&str; 90] = [
     "state", "open-section", "close-panels", "address", "account-menu", "command-overlay", "rail-indicators", "toggle-header", "back-grid",
     "grid", "view-mode", "focus", "focus-switch", "report-focus", "rail-collapse", "focus-collapse", "light-mode", "light-pin", "light-focus",
     "set-palette", "set-density", "set-text", "set-motion", "identity", "order", "account-count", "enabled", "url", "refresh", "refresh-active",
@@ -28,6 +28,8 @@ pub const FUNCIONAM: [&str; 88] = [
     "lives-app-favorite", "lives-app-swap",
     // Lembretes das diárias (só texto, no horário escolhido): o app não faz nada no jogo.
     "daily-reminder",
+    // Só deste app, pelo cartão que `rust/app/ponte.js` põe em Desempenho: o relatório de memória por grupo, sem dado pessoal.
+    "memory-report", "memory-report-copy",
 ];
 
 /// (etapa do plano, pedidos)

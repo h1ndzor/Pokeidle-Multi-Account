@@ -16,6 +16,7 @@ use lives::lives_recompensas::Acao;
 use lives::lives_runner::{Abertura, Ambiente, Ficha, Janela, LivesRunner, INTERVALO_MS};
 use lives::lives_troca::{self, Seguindo, TROCA_MS};
 pub use lives::lives_runner::Fechamento;
+use crate::memoria;
 use crate::navegacao;
 use crate::preferencias_app::Preferencias;
 use crate::problema;
@@ -181,6 +182,11 @@ pub trait Mundo: Send {
     fn pasta_downloads(&self) -> Option<String> {
         None
     }
+    /// As alavancas de memória (`memoria`) valem? No app, sim, a menos que `POKEIDLE_RAM=padrao`. Nos testes, não: assim os
+    /// testes antigos continuam vendo as opções das lives como a pessoa escolheu.
+    fn economia_de_ram(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Default)]
@@ -308,6 +314,10 @@ pub struct Nucleo {
     pub(crate) novidades: Vec<Linha>,
     /// RAM total que o Windows informou, em bytes.
     ram_total: Option<f64>,
+    /// A última medida por grupo (`memoria`) e quando chegou, no relógio que não volta. Fica só na memória do programa.
+    amostra_de_memoria: Option<(f64, memoria::Amostra)>,
+    /// A espera da última cópia do relatório de memória, para o registro dizer qual relatório não foi copiado.
+    copia_de_memoria: Option<u64>,
     /// O que o Windows recusou desde o último pedido de uma tela, no texto que a pessoa vai ler.
     pub(crate) recusa_do_windows: Option<String>,
     pub(crate) bloqueio: Bloqueio<CofreDoApp>,
@@ -440,6 +450,8 @@ impl Nucleo {
             versao: versao.into(),
             novidades: Vec::new(),
             ram_total: None,
+            amostra_de_memoria: None,
+            copia_de_memoria: None,
             recusa_do_windows: None,
             mostrar_depois: false,
             energia_presa: None,
@@ -512,6 +524,37 @@ impl Nucleo {
     }
 
     /// A RAM total que o Windows informou, em bytes, para o relatório de problema.
+    /// Guarda a medida por grupo para o relatório de memória. Chega junto com a de CPU e memória, também com o rodapé escondido.
+    pub fn amostra_de_memoria(&mut self, a: memoria::Amostra) {
+        self.amostra_de_memoria = Some((self.mundo.mono(), a));
+    }
+
+    /// A última medida por grupo (`memoria::resumo_json`) e há quantos milissegundos chegou. Para a conferência da CI.
+    pub fn memoria_por_grupo(&self) -> Option<(f64, Value)> {
+        self.amostra_de_memoria.as_ref().map(|(quando, a)| (self.mundo.mono() - quando, memoria::resumo_json(a)))
+    }
+
+    /// O relatório de memória (`memoria::relatorio`): números, estados e frases fixas, sem nada que a pessoa escreveu.
+    fn texto_da_memoria(&self) -> String {
+        let alavancas = self.mundo.economia_de_ram();
+        let cfg = self.lives.state();
+        // Só a parte das opções que muda a janela; o resto da configuração não sai daqui.
+        let ligadas = sim(&cfg["enabled"]).then(|| {
+            let (q, o) = memoria::opcoes_das_lives(alavancas, sim(&cfg["quality160"]), Some(&cfg));
+            let o = o.unwrap_or_default();
+            (q, sim(&o["saveData"]), sim(&o["hideChat"]))
+        });
+        let situacao = memoria::Situacao {
+            versao: self.versao.clone(),
+            alavancas,
+            idade: self.amostra_de_memoria.as_ref().map(|(quando, _)| (self.mundo.mono() - quando) / 1000.0),
+            ram_total: self.ram_total,
+            contas: self.contas.iter().take(self.quantas()).map(|c| c.aberta).collect(),
+            opcoes_lives: ligadas,
+        };
+        memoria::relatorio(self.amostra_de_memoria.as_ref().map(|(_, a)| a), &situacao)
+    }
+
     pub fn ram_total(&mut self, bytes: Option<f64>) {
         self.ram_total = bytes;
     }
@@ -1902,6 +1945,21 @@ impl Nucleo {
                     self.novidades.clear();
                 }
             }
+            // Só deste app (a tela vem de `rust/app/ponte.js`): o relatório de memória por grupo, para ler e para copiar.
+            "memory-report" | "memory-report-copy" => {
+                if valor.is_some() {
+                    return invalido(INVALIDO);
+                }
+                let texto = self.texto_da_memoria();
+                if nome == "memory-report" {
+                    return Ok(Value::String(texto));
+                }
+                let espera = self.adiar();
+                self.copia_de_memoria = Some(espera);
+                let geracao = self.trava.geracao();
+                self.pedir(Efeito::CopiarTexto { espera, texto, geracao });
+                return Ok(Value::Null);
+            }
             "problem-report-copy" => {
                 if !permitido("ui") {
                     return invalido(INVALIDO);
@@ -2153,8 +2211,9 @@ impl Nucleo {
 
     /// Resultado de [`Efeito::CopiarTexto`]: a tela só diz "copiado" se o Windows aceitou.
     pub fn texto_copiado(&mut self, espera: u64, r: Result<(), String>) {
+        let qual = if self.copia_de_memoria == Some(espera) { "de memória" } else { "de problema" };
         if let Err(e) = &r {
-            self.anotar("aviso", "janela", &format!("O relatório de problema não foi copiado ({e})"));
+            self.anotar("aviso", "janela", &format!("O relatório {qual} não foi copiado ({e})"));
         }
         let texto = "Não foi possível copiar o relatório para a área de transferência. Tente de novo.";
         self.responder(espera, r.map_err(|_| texto.into()));
@@ -2307,7 +2366,9 @@ impl Ambiente for HospedeiroLives<'_> {
         if !regras::lives_policy::allowed_page(alvo, &Value::String(url.clone())).unwrap_or(false) {
             return falha();
         }
-        self.efeitos.push(Efeito::AbrirLive { ficha, alvo: alvo.clone(), url, entrada, quality160, opcoes: opcoes.cloned() });
+        // Com as alavancas de memória, a live escondida abre no mínimo (160p, sem imagens, sem chat); a entrada fica como está.
+        let (quality160, opcoes) = memoria::opcoes_das_lives(self.mundo.economia_de_ram(), quality160, opcoes);
+        self.efeitos.push(Efeito::AbrirLive { ficha, alvo: alvo.clone(), url, entrada, quality160, opcoes });
         Abertura { fechamentos: Vec::new(), janela: Ok(ficha) }
     }
 
@@ -2317,7 +2378,9 @@ impl Ambiente for HospedeiroLives<'_> {
     }
 
     fn opcoes(&mut self, janela: Janela, config: &Value) {
-        self.efeitos.push(Efeito::OpcoesLive { janela, config: config.clone() });
+        // Só lives recebem opções (o runner não chama isto para a entrada): o mesmo mínimo de quando a janela abriu.
+        let (_, config) = memoria::opcoes_das_lives(self.mundo.economia_de_ram(), false, Some(config));
+        self.efeitos.push(Efeito::OpcoesLive { janela, config: config.unwrap_or_default() });
     }
 
     fn pronta(&mut self, janela: Janela) -> bool {

@@ -55,8 +55,17 @@ pub enum Fato {
   ConsultaAdiada { ficha: u64 },
 }
 
-/// Números dos processos de um navegador embutido, e o que mostra cada página perguntada, na ordem.
-pub type Processos = (Vec<u32>, Vec<Option<u32>>);
+/// Números dos processos de um navegador embutido, o que mostra cada página perguntada (na ordem) e o detalhe de cada processo.
+pub type Processos = (Vec<u32>, Vec<Option<u32>>, Vec<Detalhe>);
+
+/// Um processo do navegador: o tipo que o WebView2 informa (`COREWEBVIEW2_PROCESS_KIND`; None se ele não disse) e quais das
+/// páginas perguntadas ele mostra, inclusive quadros de dentro delas (outro site num quadro tem processo próprio).
+#[derive(Debug, Clone, Default)]
+pub struct Detalhe {
+  pub pid: u32,
+  pub tipo: Option<i32>,
+  pub paginas: Vec<usize>,
+}
 
 /// Quem ouve os fatos. Chamado na thread da janela: só pode guardar e voltar.
 pub type Ouvinte = Arc<dyn Fn(Fato) + Send + Sync>;
@@ -428,9 +437,27 @@ pub fn processos(paginas: &[&Webview], quem: &Webview, pronto: impl Fn(Result<Pr
   }
 }
 
+/// O quadro principal da página de um quadro: sobe pelos pais. Quadro sem pai é o principal. Para no décimo sexto nível.
+fn raiz(quadro: ICoreWebView2FrameInfo) -> Com<(u32, bool)> {
+  let mut atual = quadro.cast::<ICoreWebView2FrameInfo2>()?;
+  let mut principal = true;
+  for _ in 0..16 {
+    match unsafe { atual.ParentFrameInfo() }.and_then(|p| p.cast::<ICoreWebView2FrameInfo2>()) {
+      Ok(pai) => {
+        atual = pai;
+        principal = false;
+      }
+      Err(_) => break,
+    }
+  }
+  let mut id = 0u32;
+  unsafe { atual.FrameId(&mut id)? };
+  Ok((id, principal))
+}
+
 fn ler_processos(lista: ICoreWebView2ProcessExtendedInfoCollection, quadros: &[AtomicU32]) -> Com<Processos> {
   let quadros: Vec<u32> = quadros.iter().map(|q| q.load(Ordering::SeqCst)).collect();
-  let (mut pids, mut paginas) = (Vec::new(), vec![None; quadros.len()]);
+  let (mut pids, mut paginas, mut detalhes) = (Vec::new(), vec![None; quadros.len()], Vec::new());
   // SAFETY: como em proteger().
   unsafe {
     let mut quantos = 0u32;
@@ -438,9 +465,12 @@ fn ler_processos(lista: ICoreWebView2ProcessExtendedInfoCollection, quadros: &[A
     for n in 0..quantos {
       let item = lista.GetValueAtIndex(n)?;
       let mut pid = 0i32;
-      item.ProcessInfo()?.ProcessId(&mut pid)?;
+      let info = item.ProcessInfo()?;
+      info.ProcessId(&mut pid)?;
       let pid = pid as u32;
       pids.push(pid);
+      let mut tipo = COREWEBVIEW2_PROCESS_KIND::default();
+      let mut detalhe = Detalhe { pid, tipo: info.Kind(&mut tipo).ok().map(|_| tipo.0), paginas: Vec::new() };
       // A lista precisa continuar viva até o fim do laço: quem a percorre não a segura, e GetCurrent leria memória já
       // liberada (o programa caía com 0xC0000005 na primeira medida).
       let quadros_dele = item.AssociatedFrameInfos()?;
@@ -448,16 +478,34 @@ fn ler_processos(lista: ICoreWebView2ProcessExtendedInfoCollection, quadros: &[A
       let mut tem = Default::default();
       quadro.HasCurrent(&mut tem)?;
       while tem.as_bool() {
-        let mut id = 0u32;
-        quadro.GetCurrent()?.cast::<ICoreWebView2FrameInfo2>()?.FrameId(&mut id)?;
-        if let Some(i) = quadros.iter().position(|q| id != 0 && *q == id) {
-          paginas[i] = Some(pid);
+        // Um quadro que some no meio da leitura não derruba a medida: ele só não ganha dono.
+        if let Ok((id, principal)) = raiz(quadro.GetCurrent()?) {
+          if let Some(i) = quadros.iter().position(|q| id != 0 && *q == id) {
+            if principal {
+              paginas[i] = Some(pid);
+            }
+            if !detalhe.paginas.contains(&i) {
+              detalhe.paginas.push(i);
+            }
+          }
         }
         quadro.MoveNext(&mut tem)?;
       }
+      detalhes.push(detalhe);
     }
   }
-  Ok((pids, paginas))
+  Ok((pids, paginas, detalhes))
+}
+
+/// Pede ao WebView2 o nível de memória da página (`MemoryUsageTargetLevel`). Baixo não suspende nem congela: a página continua
+/// rodando e o navegador devolve o que ela não está usando. Um WebView2 antigo, sem a opção, devolve erro e nada muda.
+pub fn nivel_de_memoria(wv: &Webview, baixo: bool) -> Result<(), String> {
+  let nivel = if baixo { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL };
+  pedir_em(wv, PRAZO_AO_FECHAR, move |pw, tx| {
+    unsafe { nucleo(pw)?.cast::<ICoreWebView2_19>()?.SetMemoryUsageTargetLevel(nivel)? };
+    let _ = tx.send(Ok(()));
+    Ok(())
+  })
 }
 
 pub fn processo_do_navegador(wv: &Webview) -> Result<u32, String> {

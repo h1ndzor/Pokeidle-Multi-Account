@@ -5,7 +5,7 @@ Levantado em 25/12 no commit `3ae68a8` (versão 1.4.0-beta.1). As telas não sã
 
 ## Em linguagem simples
 
-- As telas fazem **105 pedidos** diferentes. Hoje **88** funcionam; os outros **17** respondem "ainda não disponível".
+- As telas fazem **105 pedidos** diferentes ao processo principal, e o app em Rust acrescenta **2 só dele** (o relatório de memória): **107** no catálogo. Hoje **90** funcionam; os outros **17** respondem "ainda não disponível".
 - A maior parte das regras já está pronta nos crates. O que falta é a "cola": janelas, rede, disco e página do jogo.
 - **Não há extensões nem automações no jogo.** A regra do jogo (Termos, seção 5) proíbe que outro programa clique, envie comandos ou carregue extensões. Por isso o app não importa nem carrega extensões, não tem botões de ULTRA, Passe, Torre automática, auto-hunt ou diárias que agem, e não abre acesso remoto pelo celular. Pedidos antigos dessas funções são recusados com `Não disponível: a regra do jogo não permite esta função.`
 - **Extensões antigas no disco não são lidas.** Preferências e backups antigos que tragam essas chaves continuam abrindo sem erro: as chaves são ignoradas e não ligam nada.
@@ -63,6 +63,7 @@ janela das telas, então a permissão cita as telas pelo nome e nunca a janela. 
 | `backup-export`, `backup-preview`, `backup-apply`, `backup-restart` (etapa 4) | Backup das configurações no mesmo formato do app atual: exporta só campos da lista de permissão, inclusive dentro de objetos aninhados; confere, aplica tudo ou nada com cópia de volta e reinicia. Ao restaurar, só entram aparência, nomes, cores e disposição; o resto fica como está no computador, e a prévia diz o que vem e o que não vem (a ordem não é só posição: com contas fechadas, decide também quem vem primeiro); prévia sem nada restaurável não fica pendente — aplicar direto recusa sem gravar; extensões e lives não entram | `preferencias` (`backup`, `backup_session`), `ponte` |
 | `lives-app-config`, `lives-app-login`, `lives-app-logout`, `lives-app-open`, `lives-app-close`, `lives-app-reload`, `lives-app-favorite`, `lives-app-swap` (etapa 6) | Lives oficiais da Twitch e da Kick em janelas escondidas e mudas do app, com saldo, favoritos manuais e troca quando cai ou encerra. Baú e Daily da Kick continuam indisponíveis; nada clica na página. Ver "Diferenças da etapa 6" | `lives`, `regras` (`lives_policy`), `ponte` (`live`, `lives_app`), `app` |
 | `daily-reminder` (etapa 4) | Guarda o lembrete da Torre e do Passe por conta: só texto, no horário escolhido. O app não entra na Torre nem pega o Passe. | `ponte` (`nucleo`, `config`) |
+| `memory-report`, `memory-report-copy` (só deste app) | Para onde vai a memória: soma de todos os processos por grupo (contas, telas, navegador das contas, lives, navegador das lives, o próprio programa), para ler e para copiar. O cartão é posto pela `ponte.js` em Ajustes > Desempenho; as telas de `src/` não mudam | `ponte` (`memoria`), `app` (WebView2 e Windows) |
 
 Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de uma vez vêm de `preferencias`
 (`guarda`, `gravacao`). A validação campo a campo de `main.js` está em `ponte/src/config.rs`, chamando o crate de cada campo.
@@ -99,6 +100,44 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 
 Já decidido: a biblioteca `scrypt` da RustCrypto pode entrar (26/12). Porquê e lista em `crates/preferencias/README.md`.
 
+## Memória: alavancas e relatório
+
+Meta do dono: perto de 500 MB com 4 contas e lives escondidas (hoje, quase 6 GB somando o Firefox e as lives). É meta, não
+promessa: só o Windows com o jogo e as lives de verdade diz quanto cada alavanca tira. O que o código faz:
+
+- **Relatório por grupo** (`ponte::memoria`, pedidos `memory-report` e `memory-report-copy`). A cada medida (a mesma de 3 s do
+  rodapé e do vigia das lives), cada processo dos dois navegadores e o do programa entram num grupo só: a conta cuja página ele
+  mostra (inclusive quadros de outro site dentro dela), as telas, o navegador das contas (principal, placa de vídeo, rede,
+  auxiliares e páginas sem dono), cada live, o navegador das lives e o programa. Memória é a de cada processo na RAM e só dele
+  (a coluna "Memória" do Gerenciador de Tarefas); somando todos, é o que o programa ocupa. Processo sem número do Windows deixa o
+  grupo como "pelo menos" e nunca vira zero. Página com donos de tipos diferentes fica com o navegador: dividir seria inventar.
+  O texto só tem números, estados e frases fixas: nem nomes, nem nicks, nem canais, nem endereços, nem pastas (há teste).
+- **Nível de memória baixo** (`MemoryUsageTargetLevel = Low`) nas contas fora de vista (janela minimizada ou escondida, conta
+  fora da área no modo foco ou leve, jogos escondidos, app travado) e em toda live escondida. A janela de entrada (login) fica no
+  normal. Baixo não suspende nem congela: a página continua rodando e o navegador devolve caches e memória que ela não usa. Quando
+  volta à vista, a conta pede o normal de novo. Se o WebView2 recusar (versão antiga), nada muda e o registro avisa uma vez.
+- **Lives escondidas no mínimo:** 160p, imagens bloqueadas e chat escondido, valha o que valer na tela (que continua mostrando a
+  escolha da pessoa, sem gravar por cima). Os pontos dependem de o vídeo estar tocando, não da qualidade, das imagens nem do chat.
+  Exceção: com "mostrar o saldo" ligado, o chat fica como a pessoa escolheu, porque o saldo da Twitch fica na coluna do chat e
+  esconder o lugar dele não foi conferido numa página de verdade. A entrada (login) não muda.
+- **Um processo por site nas telas** (`--process-per-site` no navegador das contas). As 10 telas e o relatório, que são o mesmo
+  site e o mesmo perfil, passam a dividir um processo. As contas não se juntam: cada uma é um perfil, e o navegador nunca põe dois
+  perfis no mesmo processo. Sites diferentes também não: o isolamento de sites, a caixa de areia e a segurança web ficam como estão.
+- **Não feito, de propósito:** juntar as lives num processo (dividiriam a thread principal e uma travada levaria as outras),
+  diminuir a janela das lives (ganho de poucos MB e risco de a página virar o leiaute de celular, onde os seletores do saldo não
+  foram vistos), o modo de aparelho fraco do navegador e limites de memória do JavaScript (podem derrubar a página do jogo), e
+  congelar ou frear páginas (o jogo e as lives precisam continuar contando).
+- **Desligar tudo:** abrir o programa com a variável `POKEIDLE_RAM=padrao` (`ponte::memoria::VARIAVEL`). Serve para comparar e
+  para o caso de uma alavanca atrapalhar. O relatório diz se elas estão ligadas.
+- **Na CI** (`app/ci/conferir.ps1`, sem mudar workflow): depois de `gravar` e `reler`, as fases `memoria-antes` e
+  `memoria-depois` abrem as 4 contas e 4 lives sintéticas (vídeo que toca de verdade, feito de um desenho; chat com figurinhas),
+  medem com tudo à vista e com a janela minimizada e publicam a comparação por grupo numa anotação. Só informa: nunca reprova.
+  As fases `gravar` e `reler` rodam com o nível baixo e o processo por site ligados, como no uso real, mas sem as opções forçadas
+  das lives, porque os passos delas conferem justamente o chat que vai e volta e as imagens que chegam ao filtro.
+- **O que só o Windows prova:** se o WebView2 aceita `--process-per-site` e quantos processos de tela somem; quanto o nível baixo
+  tira de uma conta minimizada e de uma live de verdade; se a Twitch e a Kick contam os pontos igual com 160p, sem imagens e sem
+  chat (o normal é contar; não foi medido); e quanto uma conta parada demora para voltar ao normal ao aparecer.
+
 ## Diferenças da etapa 6 (lives no app) para o app atual
 
 - **O baú e o Daily da Kick estão indisponíveis.** Ligar um deles é recusado com "Ainda não disponível nesta versão em Rust.", as duas opções aparecem apagadas, e não há neste programa um script de live que clique. Porquê:
@@ -110,7 +149,7 @@ Já decidido: a biblioteca `scrypt` da RustCrypto pode entrar (26/12). Porquê e
   - **Desligar ou travar no meio.** O pedido que ainda não saiu é descartado, e a licença é perguntada de novo no último instante antes de o script ir para a página. Um script já entregue ao navegador nesse instante não tem volta.
   - **Não tem prova nos sites de verdade.** Se os nomes mudarem, aparece "—".
 - **Daily, no modelo:** só pegar o prêmio zera a conta de falhas, e um painel aberto sem o botão conta como uma. No app atual, abrir o painel zera a conta, e abrir e falhar podem se repetir sem fim.
-- **Navegador só das lives.** Elas usam outra pasta (`navegador-lives`) e, por isso, outro navegador do WebView2, além de um perfil próprio. É o que permite dar a elas uma regra de rede e a de tocar sem clique sem mexer no jogo, e o que impede o filtro dos trabalhadores delas de alcançar os das contas. Custo: mais processos do navegador enquanto houver uma live ou uma entrada aberta (nenhum sem elas). A diferença de memória ainda não foi medida. Quando a última janela fecha, esse navegador sai; a próxima espera ele terminar (até 5 s), porque nascer no meio da saída fazia a janela falhar.
+- **Navegador só das lives.** Elas usam outra pasta (`navegador-lives`) e, por isso, outro navegador do WebView2, além de um perfil próprio. É o que permite dar a elas uma regra de rede e a de tocar sem clique sem mexer no jogo, e o que impede o filtro dos trabalhadores delas de alcançar os das contas. Custo: mais processos do navegador enquanto houver uma live ou uma entrada aberta (nenhum sem elas). Quanto isso pesa aparece no relatório de memória (grupo "Navegador das lives") e na medição da CI; com as páginas de verdade, ainda não foi medido. Quando a última janela fecha, esse navegador sai; a próxima espera ele terminar (até 5 s), porque nascer no meio da saída fazia a janela falhar.
 - **Página vazia até tudo estar confirmado.** A janela nasce vazia e escondida. O endereço só abre depois de o WebView2 confirmar cada trava, responder que está sem som e avisar o fim de uma segunda abertura da página vazia. Se uma parte falhar (inclusive num WebView2 antigo, sem o filtro por origem), a live não abre e a tela avisa.
 - **Lista fechada em todos os pedidos.** Página principal, quadros (também os de outra origem, os de dentro de quadros e os redirecionamentos deles) e pedidos da página seguem `regras::lives_policy`, sem nenhum servidor a mais. Pedidos de service worker e shared worker são sempre recusados, como no app atual, onde eles não têm janela dona. `blob:` e `data:` passam só como sub-recurso: já estão na memória, não alcançam servidor, o app atual nem os vê passar, e o vídeo depende deles. Como quadro ou página, não abrem.
 - **O filtro do WebView2 tem uma fresta, e a rede a fecha.** Medido na CI (WebView2 158): alguns pedidos das primeiras linhas da página, como `fetch` e `script`, não são avisados ao filtro, e quais escapam varia de uma vez para outra. Dois segundos depois, todos são. Ele também não avisa WebSocket nem conexão antecipada. Por isso o navegador das lives não encontra nome nenhum fora dos servidores da lista (`navegacao::regra_de_servidores`, tirada das mesmas constantes): isso vale desde o primeiro instante e para qualquer origem. O que sobra: na fresta, uma página da Twitch pode alcançar um servidor da Kick da mesma lista, ou o contrário, ou usar `http` com um deles; e um WebSocket para um servidor da lista passa, enquanto o app atual cancela todos.

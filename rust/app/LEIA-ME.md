@@ -118,6 +118,22 @@ Se o rodapé mostrar **CPU —**, o Windows não deixou medir algum processo naq
 
 Os números servem para comparar por alto. Diferença pequena não quer dizer nada.
 
+**Para onde vai a memória (novo).** Em **Ajustes > Desempenho** há o cartão **Para onde vai a memória**. **Atualizar** mostra a soma de todos os processos do programa, separada em grupos: cada conta, as telas do programa, o navegador das contas (a parte que elas dividem), cada live, o navegador das lives e o próprio programa. **Copiar relatório de memória** copia esse texto para você me mandar. Ele não leva nomes, nicks, canais, endereços nem pastas: confira antes de colar, se quiser.
+
+O programa agora tenta gastar menos memória sem frear o jogo nem as lives:
+- Conta que você não está vendo (programa minimizado ou escondido, ou conta fora da tela no modo foco) pede ao Windows **memória baixa**. Ela continua jogando; só pode demorar um pouquinho para ficar lisa quando voltar à tela.
+- Live escondida pede memória baixa e abre sempre em **160p**, **sem imagens** e **sem chat**, valha o que valer nas opções. A janela de entrada (login) não muda. Se você ligou **Mostrar o Saldo de pontos**, o chat fica como você escolheu, porque o saldo fica perto dele.
+- As telas do programa dividem um processo só. As contas continuam cada uma no seu, separadas.
+
+Para testar, faça duas vezes, com as mesmas 4 contas e as mesmas lives, uns 15 minutos cada:
+1. Abra o programa normalmente. Depois de 15 minutos, clique em **Copiar relatório de memória** e guarde o texto. Minimize o programa, espere 2 minutos, abra e copie de novo.
+2. Feche o programa. Abra o **Prompt de Comando** (tecla Windows, digite `cmd`, Enter) e digite, trocando a pasta pela do seu .exe:
+   `set POKEIDLE_RAM=padrao && "C:\pasta\do\pokeidle-multi-rust.exe"`
+   Isso desliga essas economias só nesta abertura. Repita o passo 1. O relatório diz **Economia de memória: DESLIGADA**.
+3. Me mande os quatro textos e diga se as lives **continuaram contando pontos** nas duas vezes (o número de pontos no site subiu como de costume?).
+
+Se alguma coisa ficar estranha com a economia ligada (uma conta lenta, uma live que para), use o passo 2 para abrir sem ela e me conte.
+
 ### 7b. Lives no app (experimental, nova)
 
 Fica em **Ajustes > Farming > Lives no app (experimental)**. A ideia: assistir às lives oficiais do PokeIdle **sem abrir o navegador**, em janelas escondidas e sem som. Use uma conta da Twitch/Kick de teste primeiro. O saldo vem **desligado**. O baú e o Daily da Kick estão **indisponíveis**: nada clica na página.
@@ -196,6 +212,7 @@ Outras diferenças:
 - Os avisos: qual não chegou, chegou repetido ou chegou na hora errada.
 - O que estranhou nas telas. Foto ajuda, mas confira antes se ela não mostra e-mail ou outro dado seu.
 - Os números de memória: o do rodapé e os dois do Gerenciador de Tarefas. O do rodapé fica perto do Gerenciador?
+- Os relatórios de memória, com e sem a economia, e se as lives continuaram contando pontos.
 - A senha: em qual passo apareceu uma conta, se apareceu, e se alguma vez a senha de teste certa não abriu.
 - Sobrou algum botão de extensão, automação ou celular nas telas? (Não deve haver nenhum.)
 - As opções do Windows: alguma não fez o que dizia? O ícone da bandeja apareceu? O app abriu sozinho depois de reiniciar o Windows?
