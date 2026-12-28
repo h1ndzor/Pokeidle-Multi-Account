@@ -102,6 +102,59 @@ foreach ($fase in 'gravar', 'reler') {
   Etapa "rodar $fase" { Rodar $fase }
   Etapa "passos de $fase" { Conferir $fase }
 }
+
+# Medição de memória: as mesmas páginas sintéticas sem (antes) e com (depois) as alavancas de ponte::memoria.
+# Só informa, numa anotação notice; nunca reprova. Falha aqui vira uma linha comum no log, fora das anotações (Write-Host:
+# dentro de uma função, Write-Output viraria o valor devolvido).
+function Medir-Memoria($fase) {
+  $arquivo = Join-Path $Saida "$fase.json"
+  Remove-Item -Force -ErrorAction Ignore $arquivo
+  $p = Start-Process -FilePath $Exe -ArgumentList '--autoteste', "`"$Saida`"", $fase -PassThru
+  $null = $p.Handle
+  $fim = (Get-Date).AddMinutes(6)
+  while (-not $p.HasExited -and (Get-Date) -lt $fim) { Start-Sleep -Milliseconds 500 }
+  if (-not $p.HasExited) {
+    $p.Kill($true); $null = $p.WaitForExit(10000)
+    Write-Host "memória: $fase não terminou a tempo"
+    return $null
+  }
+  if ($p.ExitCode -ne 0) { Write-Host "memória: $fase saiu com o código $($p.ExitCode)" }
+  if (-not (Test-Path $arquivo)) { Write-Host "memória: $fase não gravou resultado"; return $null }
+  $texto = Get-Content -Raw -Encoding utf8 $arquivo
+  if (-not $texto) { Write-Host "memória: $fase gravou um resultado vazio"; return $null }
+  return ($texto | ConvertFrom-Json)
+}
+function Mb($grupo) {
+  if ($null -eq $grupo -or $null -eq $grupo.mb) { return '—' }
+  return ('{0:0} MB' -f [double]$grupo.mb)
+}
+function Linha-Memoria($nome, $antes, $depois) {
+  $partes = foreach ($k in 'total', 'contas', 'telas', 'navegadorContas', 'lives', 'navegadorLives', 'programa') { "$k $(Mb $antes.$k) -> $(Mb $depois.$k)" }
+  return "$nome`: " + ($partes -join '; ')
+}
+try {
+  $antes = Medir-Memoria 'memoria-antes'
+  $depois = Medir-Memoria 'memoria-depois'
+  if ($antes -and $depois -and $antes.terminou -eq $true -and $depois.terminou -eq $true) {
+    $erros = @(@($antes.erros) + @($depois.erros) | Where-Object { $_ })
+    $linhas = @(
+      'Mesmas páginas sintéticas, sem (antes) e com (depois) as alavancas de memória. Só informa; não reprova.'
+      (Linha-Memoria 'à vista' $antes.aVista $depois.aVista)
+      (Linha-Memoria 'minimizado' $antes.minimizado $depois.minimizado)
+      "processos à vista: $($antes.aVista.total.processos) -> $($depois.aVista.total.processos)"
+      "lives prontas: $($antes.lives) -> $($depois.lives)"
+      "níveis das contas minimizado: $(@($antes.minimizado.niveisContas) -join ', ') -> $(@($depois.minimizado.niveisContas) -join ', ')"
+      "páginas das lives, antes: $(ConvertTo-Json -Compress -Depth 3 @($antes.paginasDasLives))"
+      "páginas das lives, depois: $(ConvertTo-Json -Compress -Depth 3 @($depois.paginasDasLives))"
+      "erros ($($erros.Count)): $($erros -join ' | ')"
+    )
+    Anotar 'notice' 'Montagem em Rust: memória' (Cortar ($linhas -join "`n") 3800)
+  } else {
+    Write-Output 'memória: a medição não terminou nas duas fases (só informa)'
+  }
+} catch {
+  Write-Output "memória: a medição quebrou ($($_.Exception.Message))"
+}
 Etapa 'pastas e navegador' {
   if (-not $script:visto) { Reprovar 'nenhum processo do navegador embutido foi visto na pasta do teste' '' }
   if (Test-Path (Join-Path $Saida 'pasta-errada')) { Reprovar 'o programa obedeceu a WEBVIEW2_USER_DATA_FOLDER' '' }

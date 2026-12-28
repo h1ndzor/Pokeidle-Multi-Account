@@ -301,10 +301,17 @@ pub struct MundoReal {
   pub inicio_windows: bool,
   /// Falso no uso real: ver [`Mundo::extensoes_nas_contas`].
   pub extensoes: bool,
+  /// As alavancas de memória do app (`ponte::memoria`): ligadas, a menos que `POKEIDLE_RAM=padrao`.
+  pub ram: bool,
+  /// As das lives escondidas (160p, sem imagens, sem chat). No uso real, iguais a `ram`; ver `autoteste::Auto::alavancas`.
+  pub ram_lives: bool,
 }
 impl Mundo for MundoReal {
   fn extensoes_nas_contas(&self) -> bool {
     self.extensoes
+  }
+  fn economia_de_ram(&self) -> bool {
+    self.ram_lives
   }
   fn contar_nomes(&self) -> ponte::extensoes::ContarNomes {
     nomes_do_arquivo

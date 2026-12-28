@@ -174,6 +174,32 @@
     }).observe(corpo, { childList: true });
   }
 
+  // Só neste app: para onde vai a memória, por grupo, e o relatório para copiar. O texto vem pronto do Rust (ponte::memoria),
+  // sem nomes, canais, endereços nem pastas.
+  function cartaoDeMemoria() {
+    const uso = document.getElementById('usage')?.closest('.card');
+    if (!uso) { erros.push('memória por grupo sem lugar'); return; }
+    const novo = (tag, dados) => Object.assign(document.createElement(tag), dados);
+    const cartao = novo('div', { className: 'card', id: 'rust-memoria' });
+    const saida = novo('pre', { id: 'rust-memoria-texto', textContent: 'Clique em Atualizar para ver a última medida.' });
+    Object.assign(saida.style, { whiteSpace: 'pre-wrap', maxHeight: '320px', overflow: 'auto', font: '12px Consolas, monospace' });
+    const ver = novo('button', { type: 'button', id: 'rust-memoria-ver', textContent: 'Atualizar' });
+    const copiar = novo('button', { type: 'button', id: 'rust-memoria-copiar', textContent: 'Copiar relatório de memória' });
+    const situacao = novo('small', { id: 'rust-memoria-situacao' });
+    situacao.setAttribute('role', 'status');
+    ver.addEventListener('click', async () => {
+      try { saida.textContent = await command('memory-report'); } catch (e) { saida.textContent = e.message; }
+    });
+    copiar.addEventListener('click', async () => {
+      situacao.textContent = 'Copiando…';
+      try { await command('memory-report-copy'); situacao.textContent = 'Copiado. Cole onde quiser com Ctrl+V.'; } catch (e) { situacao.textContent = e.message; }
+    });
+    cartao.append(novo('h3', { textContent: 'Para onde vai a memória' }),
+      novo('p', { textContent: 'Soma de todos os processos do programa, por grupo: contas, telas, lives, navegador e o próprio programa. O relatório não leva nomes, canais, endereços nem pastas.' }),
+      saida, ver, copiar, situacao);
+    uso.after(cartao);
+  }
+
   function receber(canal, dado) {
     if (canal === 'state') ultimo = preparar(dado);
     for (const f of ouvintes[canal] ?? []) f(dado);
@@ -188,7 +214,7 @@
     onClearPasswords(f) { ouvintes.senhas.push(f); }
   }) });
   document.addEventListener('DOMContentLoaded', () => {
-    if (document.getElementById('settings-panel')) marcarPaineis();
+    if (document.getElementById('settings-panel')) { marcarPaineis(); cartaoDeMemoria(); }
     vigiarCpu();
     marcarBotoes();
   });

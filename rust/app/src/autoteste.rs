@@ -1,4 +1,6 @@
-//! Conferência automática da CI: `pokeidle-multi-rust.exe --autoteste <saida> gravar` e depois `… reler`.
+//! Conferência automática da CI: `pokeidle-multi-rust.exe --autoteste <saida> gravar` e depois `… reler`. Depois delas,
+//! `… memoria-antes` e `… memoria-depois` só medem a memória com as mesmas páginas sintéticas, sem e com as alavancas
+//! (`ponte::memoria`); não reprovam nada, só contam os números à CI (`ci/conferir.ps1`).
 //! NUNCA abre o jogo nem um site de login. As contas usam o endereço e as travas de verdade, mas toda resposta é uma
 //! página sintética (navegador::responder_com_pagina_sintetica) e o navegador fica sem resolver nenhum nome de site.
 use crate::app::{fechar, Contexto, Ensaio, Relatorio, Vista, MARCA};
@@ -25,11 +27,16 @@ pub const ID: &str = "PokeIdleMultiRustAutoteste";
 /// Um endereço que não existe. Nem ele é procurado: na conferência, tudo vai para o serviço falso.
 const LINK_FALSO: &str = "https://ntfy.invalid/SEGREDO-do-teste";
 const NOMES: [&str; CONTAS] = ["Sintética 1", "Sintética 2", "Sintética 3", "Sintética 4"];
+/// As fases da medição de memória: sem as alavancas e com elas. Cada uma começa com uma pasta de dados nova.
+pub const MEMORIA_ANTES: &str = "memoria-antes";
+pub const MEMORIA_DEPOIS: &str = "memoria-depois";
 
 pub struct Auto {
   pub saida: PathBuf,
   /// Segunda abertura: confere o que a primeira gravou.
   reler: bool,
+  /// Fase da medição de memória: Some(com as alavancas?).
+  memoria: Option<bool>,
   /// Recebe os avisos no celular no lugar dos serviços de verdade.
   pub servico: ServicoFalso,
   respostas: Mutex<Vec<Arc<AtomicU64>>>,
@@ -39,9 +46,10 @@ pub struct Auto {
 pub fn pedido() -> Option<Auto> {
   let a: Vec<_> = std::env::args_os().skip(1).collect();
   match a.as_slice() {
-    [modo, saida, fase] if modo == "--autoteste" && (fase == "gravar" || fase == "reler") => {
+    [modo, saida, fase] if modo == "--autoteste" && ["gravar", "reler", MEMORIA_ANTES, MEMORIA_DEPOIS].iter().any(|f| fase == f) => {
       let servico = ServicoFalso::ligar().expect("serviço falso");
-      Some(Auto { saida: saida.into(), reler: fase == "reler", servico, respostas: Mutex::default(), vigia: Vigia::ligar().expect("vigia das lives") })
+      let memoria = [MEMORIA_ANTES, MEMORIA_DEPOIS].iter().position(|f| fase == f).map(|i| i == 1);
+      Some(Auto { saida: saida.into(), reler: fase == "reler", memoria, servico, respostas: Mutex::default(), vigia: Vigia::ligar().expect("vigia das lives") })
     }
     _ => None,
   }
@@ -325,6 +333,24 @@ const PAGINA_COM_DAILY: &str = "<div data-testid=\"channel-points\">Pague 500 po
   <button id=\"abre\">Daily Reward</button><div role=\"dialog\"><h2>Daily Reward</h2><button id=\"fecha\">X</button>\
   Buy for $4.99<button id=\"pago\">Claim Reward</button>Free<button id=\"premio\">Claim Reward</button></div>";
 
+/// A live sintética da medição de memória: um vídeo que toca de verdade (feito de um desenho), um chat que cresce e solta as
+/// mensagens antigas, com uma figurinha em cada (imagem do próprio site), e dados guardados na página. Não imita o peso de uma
+/// live de verdade: serve para comparar o MESMO roteiro sem e com as alavancas.
+const PAGINA_DE_MEMORIA: &str = r#"<video id="video" muted autoplay playsinline width="640" height="360"></video>
+<canvas id="desenho" width="640" height="360" style="position:absolute;left:-2000px"></canvas><div id="chatroom"><div id="chat" class="stream-chat"></div></div><script>
+const tela = document.getElementById('desenho'), pincel = tela.getContext('2d'); let quadro = 0;
+setInterval(() => { pincel.fillStyle = 'hsl(' + (quadro++ % 360) + ' 60% 40%)'; pincel.fillRect(0, 0, 640, 360); pincel.fillStyle = '#fff'; pincel.fillText(String(quadro), 20, 40); }, 66);
+const video = document.getElementById('video'); video.srcObject = tela.captureStream(15); video.play().catch(() => {});
+const chat = document.getElementById('chat');
+setInterval(() => {
+  const linha = document.createElement('p'); linha.textContent = 'mensagem sintética ' + Date.now();
+  const figura = new Image(); figura.src = '/memoria-emote.svg?' + (quadro % 50); linha.append(figura); chat.append(linha);
+  while (chat.children.length > 300) chat.firstChild.remove();
+}, 200);
+window.__guardado = Array.from({ length: 200000 }, (_, i) => ({ i, t: 'item ' + i }));
+</script>"#;
+const EMOTE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28"><circle cx="14" cy="14" r="12" fill="#9146ff"/></svg>"##;
+
 /// Quem tenta sair, na segunda vez, para o servidor que só a Kick pode usar.
 const SO_O_FILTRO: [&str; 7] = ["imagem", "busca", "farol", "roteiro", "dedicado", "compartilhado", "no-quadro"];
 
@@ -343,6 +369,8 @@ fn pagina_da_live(endereco: &str) -> Option<navegador::Sintetica> {
     "https://www.twitch.tv/canalpago" => html(&format!("{CONTA_CLIQUES}{PAGINA_COM_BAU_PAGO}")),
     "https://kick.com/canalcomdaily" => html(&format!("{CONTA_CLIQUES}{PAGINA_COM_DAILY}")),
     "https://www.twitch.tv/clicou" | "https://kick.com/clicou" => js(""),
+    "https://www.twitch.tv/memoria1" | "https://www.twitch.tv/memoria2" | "https://kick.com/memoria1" | "https://kick.com/memoria2" => html(PAGINA_DE_MEMORIA),
+    "https://www.twitch.tv/memoria-emote.svg" | "https://kick.com/memoria-emote.svg" => Some((200, "Content-Type: image/svg+xml".into(), EMOTE.into())),
     "https://www.twitch.tv/compartilhado.js" => js(&busca("compartilhado")),
     "https://www.twitch.tv/servico.js" => js(&busca("servico")),
     // Um quadro permitido, de outra origem, com um neto permitido e outro de fora.
@@ -610,11 +638,30 @@ fn sem_extensao(wv: &Webview) -> Result<(), String> {
 
 impl Auto {
   fn fase(&self) -> &'static str {
-    if self.reler { "reler" } else { "gravar" }
+    match self.memoria {
+      Some(false) => MEMORIA_ANTES,
+      Some(true) => MEMORIA_DEPOIS,
+      None if self.reler => "reler",
+      None => "gravar",
+    }
   }
   /// A primeira fase prova o caminho inteiro das extensões. A segunda é como o uso real: a que ficou ligada não pode rodar.
+  /// A medição de memória também é como o uso real.
   pub fn com_extensoes(&self) -> bool {
-    !self.reler
+    !self.reler && self.memoria.is_none()
+  }
+  /// As alavancas de memória do app (um processo por site nas telas, nível baixo fora de vista) e as das lives (160p, sem
+  /// imagens, sem chat). Em gravar e reler, só as do app, como no uso real: as das lives mudariam as opções que esses passos
+  /// conferem (o chat que vai e volta, as imagens que chegam ao filtro). Na medição, nada em "antes" e tudo em "depois".
+  pub fn alavancas(&self) -> (bool, bool) {
+    match self.memoria {
+      Some(todas) => (todas, todas),
+      None => (true, false),
+    }
+  }
+  /// A pasta de dados desta fase. As duas medições começam do zero, uma igual à outra.
+  pub fn dados(&self) -> PathBuf {
+    if self.memoria.is_some() { self.saida.join(format!("dados-{}", self.fase())) } else { self.saida.join("dados") }
   }
   /// Os navegadores da pessoa, na conferência: só há um Chrome de mentira.
   pub fn navegadores(&self) -> PathBuf {
@@ -653,7 +700,89 @@ impl Auto {
   }
 }
 
+/// A medição de memória da CI. Mesmo roteiro nas duas fases: 4 contas sintéticas, 2 lives sintéticas de cada plataforma, uma
+/// medida com tudo à vista e outra com a janela minimizada. Grava os números por grupo; quem compara é `ci/conferir.ps1`.
+/// Nada aqui reprova: o que não deu certo vai em "erros".
+fn medir_memoria(ctx: &Contexto, auto: &Auto) {
+  let arquivo = auto.saida.join(format!("{}.json", auto.fase()));
+  let gravar = |r: &Value| drop(std::fs::write(&arquivo, serde_json::to_vec_pretty(r).unwrap_or_default()));
+  let mut r = json!({ "terminou": false, "fase": auto.fase(), "alavancas": auto.alavancas().0 });
+  gravar(&r);
+  let mut erros = Vec::new();
+  let principal = ctx.tela(Tela::Principal);
+  if !esperar(|| ctx.janela.is_visible().unwrap_or(false)) {
+    erros.push("a janela não apareceu".to_string());
+  }
+  for (i, v) in ctx.contas.iter().enumerate() {
+    if let Err(e) = ate(v, "location.origin === 'https://pokeidle.io' && document.readyState === 'complete' && document.body.dataset.sintetica === 'sim'") {
+      erros.push(format!("conta {}: {e}", i + 1));
+    }
+  }
+  let _ = avaliar(principal, "document.querySelector('#setup-skip')?.click(); true");
+  match abrir_lives_de_memoria(ctx, principal) {
+    Ok(n) => r["lives"] = n.into(),
+    Err(e) => erros.push(e),
+  }
+  r["aVista"] = medida_assentada(ctx);
+  // O que as alavancas das lives mudaram na página: chat à vista e figurinhas carregadas.
+  let paginas: Vec<Webview> = ctx.lives().values().map(|l| l.vista.webview.clone()).collect();
+  let js = "({ chatAVista: document.getElementById('chat')?.checkVisibility() ?? null, figuras: [...document.images].filter(i => i.complete && i.naturalWidth > 0).length,     tocando: !document.getElementById('video')?.paused })";
+  r["paginasDasLives"] = paginas.iter().map(|wv| avaliar_em(wv, js).unwrap_or_else(|e| json!({ "erro": e }))).collect::<Vec<_>>().into();
+  if let Err(e) = ctx.janela.minimize() {
+    erros.push(format!("minimizar: {e}"));
+  }
+  r["minimizado"] = medida_assentada(ctx);
+  let _ = ctx.janela.unminimize();
+  r["relatorio"] = avaliar(principal, "poke.command('memory-report')").unwrap_or_default();
+  r["motor"] = navegador::versao_do_motor(&principal.webview).unwrap_or_default().into();
+  r["erros"] = erros.into();
+  r["terminou"] = true.into();
+  gravar(&r);
+  fechar(ctx, 0);
+}
+
+/// 2 lives sintéticas da Twitch e 2 da Kick, como se o jogo da conta 1 as mostrasse, com as opções que vêm de fábrica
+/// (sem 160p, com imagens e chat). Espera as 4 ficarem prontas.
+fn abrir_lives_de_memoria(ctx: &Contexto, principal: &Vista) -> Result<usize, String> {
+  let mensagem = |m: Value| json!({ "requestId": "autoteste-memoria", "response": { "opcode": 1, "payloadData": m.to_string() } }).to_string();
+  let canal = |chave: &str, nome: &str| json!({ chave: nome, "ativo": true, "aoVivo": true, "espectadores": 5 });
+  let oficiais = json!({
+    "twitch": { "oficiais": [canal("login", "memoria1"), canal("login", "memoria2")] },
+    "kick": { "oficiais": [canal("slug", "memoria1"), canal("slug", "memoria2")] },
+  });
+  {
+    let mut n = ctx.nucleo();
+    n.rede(0, "Network.webSocketCreated", &json!({ "requestId": "autoteste-memoria", "url": "wss://pokeidle.io/ws" }).to_string());
+    n.rede(0, "Network.webSocketFrameReceived", &mensagem(json!({ "t": "welcome", "estado": {} })));
+    n.rede(0, "Network.webSocketFrameReceived", &mensagem(json!({ "t": "estado", "estado": oficiais })));
+  }
+  pedir_lives(principal, "lives-app-config", json!({ "acceptedRisk": true, "enabled": true, "autoBau": false, "mostrarPontos": false, "dailyKick": false,
+    "maxTwitch": 2, "maxKick": 2, "quality160": false, "saveData": false, "hideChat": false, "memoryGuard": false }))?;
+  let r = pedir_lives(principal, "lives-app-open", Value::Null)?;
+  let prontas = || ctx.lives().values().filter(|l| l.pronta()).count();
+  let ok = esperar_ate(60, || prontas() == 4);
+  exigir(ok, format!("{} de 4 lives prontas; {} {:?}", prontas(), r["error"], registro_das_lives(principal)))?;
+  Ok(prontas())
+}
+
+/// Espera a página assentar e devolve a primeira medida por grupo que chegar depois disso.
+fn medida_assentada(ctx: &Contexto) -> Value {
+  std::thread::sleep(Duration::from_secs(25));
+  let mut ultima = Value::Null;
+  let nova = esperar(|| match ctx.nucleo().memoria_por_grupo() {
+    Some((idade, v)) if idade < 4_000.0 => {
+      ultima = v;
+      true
+    }
+    _ => false,
+  });
+  if nova { ultima } else { json!({ "erro": "nenhuma medida nova em 20 s" }) }
+}
+
 pub fn rodar(ctx: &Contexto, auto: &Auto) {
+  if auto.memoria.is_some() {
+    return medir_memoria(ctx, auto);
+  }
   // A CI exige exatamente os passos de ci/passos.json, um de cada. O nome diz a conta ou a tela (o rótulo separa os 4 cartões).
   let mut passos = Vec::new();
   let arquivo = auto.saida.join(format!("{}.json", auto.fase()));
