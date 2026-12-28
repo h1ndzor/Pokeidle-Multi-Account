@@ -130,7 +130,7 @@ test('programa que sai com erro ou abre depuração reprova', { skip }, () => {
 });
 
 /** Roda o conferir.ps1 real em cada caso, num processo só (simulacao/lote.ps1). Sem relatório de uma fase, ela não grava nada. */
-function lote(casos) {
+function lote(casos, extra = {}) {
   const t = fs.mkdtempSync(path.join(os.tmpdir(), 'conferir-lote-'));
   try {
     casos.forEach((caso, i) => {
@@ -141,14 +141,18 @@ function lote(casos) {
         if (caso[fase]) fs.writeFileSync(path.join(pasta, `${fase}.json`), relatorio(caso[fase]));
         if (caso.velho) fs.writeFileSync(path.join(pasta, 'saida', `${fase}.json`), relatorio(caso.velho[fase]));
       }
+      // A medição de memória lê os dois relatórios dela na pasta do caso (o autoteste.rs grava o mesmo formato).
+      for (const fase of ['memoria-antes', 'memoria-depois']) {
+        if (caso[fase]) fs.writeFileSync(path.join(pasta, `${fase}.json`), JSON.stringify(caso[fase]));
+      }
     });
     const saida = path.join(t, 'resultado.json');
     const r = spawnSync(PWSH, ['-NoProfile', '-File', path.join(__dirname, 'simulacao/lote.ps1'), path.join(__dirname, 'conferir.ps1'), path.join(t, 'casos'), saida], {
-      encoding: 'utf8', timeout: 600000, env: { ...env, LOCALAPPDATA: path.join(t, 'l'), APPDATA: path.join(t, 'a') } });
+      encoding: 'utf8', timeout: 600000, env: { ...env, LOCALAPPDATA: path.join(t, 'l'), APPDATA: path.join(t, 'a'), ...extra } });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     const lidos = JSON.parse(fs.readFileSync(saida, 'utf8'));
     assert.equal(lidos.length, casos.length);
-    return lidos.map(({ codigo, linhas }) => ({ codigo, resumo: linhas.find(l => l.startsWith('::error')) ?? '' }));
+    return lidos.map(({ codigo, linhas }) => ({ codigo, resumo: linhas.find(l => l.startsWith('::error')) ?? '', memoria: linhas.find(l => l.includes('Montagem em Rust: memória')) ?? '' }));
   } finally { fs.rmSync(t, { recursive: true, force: true }); }
 }
 
@@ -184,4 +188,29 @@ test('cada passo que falta reprova, mesmo com outro repetido no lugar', { skip: 
     assert.equal(r.codigo, esperado[i].length ? 1 : 0, `caso ${i}: ${esperado[i]}\n${r.resumo}`);
     assert.deepEqual(r.resumo.split('%0A- ').slice(1).sort(), [...esperado[i]].sort(), `caso ${i}`);
   });
+});
+
+// O relatório de memória é SÓ informação (nunca reprova) e usa lista com nome próprio: a medição não pode apagar falha
+// obrigatória anterior nem reprovar por conta própria, e uma falha de pasta DEPOIS dela continua com o motivo real.
+test('a medição de memória informa sem aprovar falha obrigatória nem reprovar sozinha', { skip: skipLote }, () => {
+  const completo = { gravar: passos('gravar'), reler: passos('reler') };
+  const semJanela = { ...completo, gravar: completo.gravar.filter(p => p.passo !== 'a janela abre') };
+  const limpa = { terminou: true, alavancas: true, lives: 0, motor: '150.0', paginasDasLives: [], erros: [],
+    aVista: { total: { mb: 300, processos: 7, semDado: 0 } }, minimizado: { total: { mb: 210, processos: 7, semDado: 0 } } };
+  const comAviso = { ...limpa, erros: ['live indisponível'] };
+  const comMemoria = extra => ({ ...completo, 'memoria-antes': limpa, 'memoria-depois': limpa, ...extra });
+  const r = lote([{ ...semJanela, 'memoria-antes': limpa, 'memoria-depois': limpa }, comMemoria(), comMemoria({ 'memoria-antes': comAviso })]);
+  assert.deepEqual(r.map(x => x.codigo), [1, 0, 0], JSON.stringify(r));
+  assert.ok(r[0].resumo.includes('NÃO CONFIRMADO, não rodou: a janela abre'), r[0].resumo);
+  assert.deepEqual([r[1].resumo, r[2].resumo], ['', ''], 'a medição não vira anotação de erro');
+  assert.ok(r[1].memoria.includes('erros (0):'), r[1].memoria);
+  assert.ok(r[2].memoria.includes('erros (1): live indisponível'), r[2].memoria);
+
+  const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'conferir-local-'));
+  try {
+    fs.mkdirSync(path.join(pasta, 'PokeIdleMultiRust'));
+    const ultima = lote([comMemoria()], { LOCALAPPDATA: pasta });
+    assert.deepEqual(ultima.map(x => x.codigo), [1], JSON.stringify(ultima));
+    assert.ok(ultima[0].resumo.includes('a conferência mexeu na pasta de uso real'), ultima[0].resumo);
+  } finally { fs.rmSync(pasta, { recursive: true, force: true }); }
 });

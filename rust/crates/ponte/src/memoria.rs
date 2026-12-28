@@ -345,8 +345,18 @@ pub fn relatorio(amostra: Option<&Amostra>, s: &Situacao) -> String {
         _ => l.push("RAM do computador: o Windows não informou.".into()),
     }
     let r = Resumo::de(&a.pecas);
+    // Lives abertas com os processos delas ainda sem medida: a lista do navegador das lives chega assíncrona (a resposta
+    // entra numa medida seguinte e vence depressa). Sem ela, o total não pode parecer completo nem as lives "nenhum processo".
+    let lives_por_medir =
+      !a.lives.is_empty() && r.de_grupos(|g| matches!(g, Grupo::Live(_) | Grupo::NavegadorDasLives)).processos == 0;
+    let bruto = r.total.texto();
+    let total = if lives_por_medir && r.total.processos > 0 && !bruto.starts_with("pelo menos") {
+      format!("pelo menos {bruto}")
+    } else {
+      bruto
+    };
     l.push(String::new());
-    l.push(format!("Total do programa: {}.", r.total.texto()));
+    l.push(format!("Total do programa: {total}."));
     let contas = r.de_grupos(|g| matches!(g, Grupo::Conta(_)));
     l.push(format!("- Contas do jogo: {}.", contas.texto()));
     for (i, ligada) in s.contas.iter().enumerate() {
@@ -356,7 +366,12 @@ pub fn relatorio(amostra: Option<&Amostra>, s: &Situacao) -> String {
     l.push(format!("- Telas do app (barra, painéis, cartões, relatório): {}.", r.soma(Grupo::Telas).texto()));
     l.push(format!("- Navegador das contas e telas (principal, placa de vídeo, rede, auxiliares): {}.", r.soma(Grupo::NavegadorDasContas).texto()));
     let lives = r.de_grupos(|g| matches!(g, Grupo::Live(_) | Grupo::NavegadorDasLives));
-    l.push(format!("- Lives: {}.", lives.texto()));
+    let das_lives = if lives_por_medir {
+      format!("{}, processos ainda não medidos", plural(a.lives.len(), "janela aberta", "janelas abertas"))
+    } else {
+      lives.texto()
+    };
+    l.push(format!("- Lives: {das_lives}."));
     let mut janelas: Vec<&LiveMedida> = a.lives.iter().collect();
     janelas.sort_by_key(|j| j.ficha);
     for (n, j) in janelas.iter().enumerate() {
@@ -578,5 +593,36 @@ mod testes {
         let t = relatorio(Some(&amostra()), &Situacao { idade: Some(1.0), ..s });
         assert!(t.contains("RAM do computador: o Windows não informou."));
         assert!(!t.contains("Valendo agora"), "sem configuração de lives, não inventa opção");
+    }
+
+    #[test]
+    fn lives_abertas_sem_medida_nao_parecem_total() {
+        use Dono::*;
+        let s = Situacao { versao: "0.1.0".into(), alavancas: true, idade: Some(2.4), contas: vec![true], ..Default::default() };
+        let base = |lives: Vec<LiveMedida>| Amostra {
+            pecas: vec![peca(1, Origem::Contas, Some(Tipo::Pagina), &[Conta(0)], Some(300)), peca(2, Origem::Programa, None, &[], Some(25))],
+            niveis: [Some(Nivel::Normal), None, None, None],
+            a_vista: [true, false, false, false],
+            lives,
+            livre: None,
+        };
+        let viva = || vec![LiveMedida { ficha: 9, plataforma: "kick", entrada: false, nivel: Some(Nivel::Baixo) }];
+        // Janelas de lives abertas com a lista dos processos delas ainda sem resposta: o total não pode parecer completo.
+        let t = relatorio(Some(&base(viva())), &s);
+        assert!(t.contains("Total do programa: pelo menos 325 MB em 2 processos."), "{t}");
+        assert!(t.contains("- Lives: 1 janela aberta, processos ainda não medidos."), "{t}");
+        assert!(!t.contains("- Lives: nenhum processo."), "{t}");
+        // Chegou a medida das lives: o número volta a ser exato e o aviso sai.
+        let mut medida = base(viva());
+        medida.pecas.push(peca(30, Origem::Lives, Some(Tipo::Principal), &[], Some(70)));
+        medida.pecas.push(peca(31, Origem::Lives, Some(Tipo::Pagina), &[Live(9)], Some(200)));
+        let t = relatorio(Some(&medida), &s);
+        assert!(t.contains("Total do programa: 595 MB em 4 processos."), "{t}");
+        assert!(t.contains("- Lives: 270 MB em 2 processos."), "{t}");
+        assert!(!t.contains("ainda não medidos"), "{t}");
+        // Sem live aberta, "nenhum processo" segue verdadeiro e nada ganha reserva.
+        let t = relatorio(Some(&base(vec![])), &s);
+        assert!(t.contains("- Lives: nenhum processo."), "{t}");
+        assert!(!t.contains("pelo menos"), "{t}");
     }
 }

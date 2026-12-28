@@ -136,7 +136,8 @@ try {
   $antes = Medir-Memoria 'memoria-antes'
   $depois = Medir-Memoria 'memoria-depois'
   if ($antes -and $depois -and $antes.terminou -eq $true -and $depois.terminou -eq $true) {
-    $erros = @(@($antes.erros) + @($depois.erros) | Where-Object { $_ })
+    # Lista com nome próprio: atribuir em $erros apagaria $script:erros (mesmo escopo) e a conferência perderia as reprovações.
+    $errosMemoria = @(@($antes.erros) + @($depois.erros) | Where-Object { $_ })
     $linhas = @(
       'Mesmas páginas sintéticas, sem (antes) e com (depois) as alavancas de memória. Só informa; não reprova.'
       (Linha-Memoria 'à vista' $antes.aVista $depois.aVista)
@@ -146,7 +147,7 @@ try {
       "níveis das contas minimizado: $(@($antes.minimizado.niveisContas) -join ', ') -> $(@($depois.minimizado.niveisContas) -join ', ')"
       "páginas das lives, antes: $(ConvertTo-Json -Compress -Depth 3 @($antes.paginasDasLives))"
       "páginas das lives, depois: $(ConvertTo-Json -Compress -Depth 3 @($depois.paginasDasLives))"
-      "erros ($($erros.Count)): $($erros -join ' | ')"
+      "erros ($($errosMemoria.Count)): $($errosMemoria -join ' | ')"
     )
     Anotar 'notice' 'Montagem em Rust: memória' (Cortar ($linhas -join "`n") 3800)
   } else {
