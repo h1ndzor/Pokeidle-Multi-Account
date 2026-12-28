@@ -1282,6 +1282,20 @@ impl EstadoJogo {
         }
     }
 
+    /// As plataformas cuja lista de oficiais desta conexão vale agora (mesma condição de
+    /// [`Self::app_lives`]: socket aberto, welcome visto, quadro há até 120 s e a lista presente).
+    /// Lista vazia aqui é "sem leitura", não "nenhuma live no ar".
+    pub fn app_lives_lidas(&self, agora: f64) -> Vec<&'static str> {
+        if !(self.socket_open && self.welcomed && agora - self.last_frame_at <= 120000.0) {
+            return Vec::new();
+        }
+        let Some(f) = &self.fields else { return Vec::new() };
+        ["twitch", "kick"]
+            .into_iter()
+            .filter(|p| matches!(prop(f, p).and_then(|x| prop(x, "oficiais")), Some(Value::Array(_))))
+            .collect()
+    }
+
     pub fn live_signals(&self, agora: f64) -> Option<Value> {
         let idade = agora - self.last_frame_at;
         if !self.socket_open || !self.welcomed || idade < 0.0 || idade > 120000.0 {

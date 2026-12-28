@@ -316,6 +316,11 @@ impl Leitura {
         self.jogo.app_lives(agora)
     }
 
+    /// As plataformas com lista de oficiais válida agora nesta conta (vazia = sem leitura).
+    pub fn lives_lidas(&self, agora: f64) -> Vec<&'static str> {
+        self.jogo.app_lives_lidas(agora)
+    }
+
     pub fn sinais_de_live(&self, agora: f64) -> Option<Value> {
         self.jogo.live_signals(agora)
     }

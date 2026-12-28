@@ -4,7 +4,7 @@
 mod apoio;
 use apoio::App;
 use lives::lives_runner::Fechamento;
-use ponte::avisador::AcaoNotificacao;
+use ponte::avisador::{AcaoNotificacao, Notificacao};
 use ponte::nucleo::Efeito;
 use serde_json::{json, Value};
 
@@ -32,6 +32,11 @@ fn no_ar(a: &mut App, twitch: &[(&str, i64)], kick: &[(&str, i64)]) {
     let tw: Vec<Value> = twitch.iter().map(|(c, v)| json!({ "login": c, "ativo": true, "aoVivo": true, "espectadores": v })).collect();
     let kk: Vec<Value> = kick.iter().map(|(c, v)| json!({ "slug": c, "ativo": true, "aoVivo": true, "espectadores": v })).collect();
     a.quadro(0, json!({ "t": "estado", "estado": { "twitch": { "oficiais": tw }, "kick": { "oficiais": kk } } }));
+}
+
+/// O argumento do botão "Trocar", como o Windows devolve no clique.
+fn botao(n: &Notificacao) -> String {
+    n.acao.as_ref().map(AcaoNotificacao::argumento).unwrap_or_default()
 }
 
 fn abrir_lives(a: &[Efeito]) -> Vec<Value> {
@@ -266,9 +271,9 @@ fn ultima_live_cai_em_so_avisar_avisa_e_o_botao_abre_quando_surge_candidata() {
     assert!(canais_abertos(&a).is_empty());
     let avisos = a.notificacoes();
     assert_eq!(avisos.len(), 1);
-    assert_eq!(avisos[0].acao, Some(AcaoNotificacao::TrocarLive { plataforma: "twitch".into() }));
+    assert!(matches!(&avisos[0].acao, Some(AcaoNotificacao::TrocarLive { plataforma, .. }) if plataforma == "twitch"));
     assert!(avisos[0].texto.contains("canalb"), "{}", avisos[0].texto);
-    a.n.notificacao_acao("lives-trocar:twitch");
+    a.n.notificacao_acao(&botao(&avisos[0]));
     a.colher();
     assert_eq!(canais_abertos(&a), ["twitch:canalb"]);
 }
@@ -340,10 +345,11 @@ fn so_avisar_nao_troca_sozinho_e_o_botao_trocar_faz_a_troca() {
     assert_eq!(canais_abertos(&a), Vec::<String>::new());
     let avisos = a.notificacoes();
     assert_eq!(avisos.len(), 1);
-    assert_eq!(avisos[0].acao, Some(AcaoNotificacao::TrocarLive { plataforma: "twitch".into() }));
+    assert!(matches!(&avisos[0].acao, Some(AcaoNotificacao::TrocarLive { plataforma, .. }) if plataforma == "twitch"));
     assert!(avisos[0].texto.contains("canalb"), "{}", avisos[0].texto);
     let xml = avisos[0].xml();
-    assert!(xml.contains("<action content=\"Trocar\" arguments=\"lives-trocar:twitch\"/>"), "{xml}");
+    let argumento = botao(&avisos[0]);
+    assert!(xml.contains(&format!("<action content=\"Trocar\" arguments=\"{argumento}\"/>")), "{xml}");
     // O mesmo estado não repete a notificação.
     no_ar(&mut a, &[("canalb", 80), ("canalc", 70)], &[]);
     a.passar(6_000);
@@ -351,9 +357,10 @@ fn so_avisar_nao_troca_sozinho_e_o_botao_trocar_faz_a_troca() {
     // Um argumento que não é do app não faz nada.
     a.n.notificacao_acao("lives-trocar:youtube");
     a.n.notificacao_acao("qualquer");
+    a.n.notificacao_acao("lives-trocar:twitch");
     assert!(abrir_lives(&a.feitos).is_empty());
     // O botão Trocar abre a próxima da ordem.
-    a.n.notificacao_acao("lives-trocar:twitch");
+    a.n.notificacao_acao(&argumento);
     a.colher();
     assert_eq!(abrir_lives(&a.feitos).iter().map(|j| j["alvo"]["channel"].clone()).collect::<Vec<_>>(), [json!("canalb")]);
     assert_eq!(canais_abertos(&a), ["twitch:canalb"]);

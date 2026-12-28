@@ -35,26 +35,34 @@ impl ModoTroca {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TipoPendente {
-    /// Havia uma vaga aberta (live caiu ou encerrou).
-    Queda,
-    /// Uma live não seguida deve ceder a uma seguida que entrou.
-    Seguida,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Pendente {
-    pub tipo: TipoPendente,
-    /// Chave do canal que sai (só no tipo `Seguida`).
+/// A proposta do modo "só avisar" (e o aviso "sem candidata" dos dois modos) numa plataforma.
+///
+/// Regra de estados, por plataforma:
+/// - **Leitura válida**: só decide quem tem lista de oficiais válida da plataforma em alguma conta
+///   aberta. Sem ela nada muda: não abre, não avisa, não solta dispensada, não conta queda.
+/// - **Vaga**: alvo (o que a pessoa abriu) menos as abertas. Em "auto" a melhor candidata abre; em
+///   "só avisar" há uma proposta.
+/// - **Dispensada**: fechada à mão. Fora de toda escolha automática; sai só por ação da pessoa
+///   (abrir, recarregar) ou quando uma leitura válida mostra a live fora do ar (aí é candidata comum
+///   quando voltar).
+/// - **Avisada**: cada candidata é avisada no máximo uma vez por vaga (e o "sem candidata" também).
+///   Enquanto a proposta vigente continuar válida ela fica, mesmo que a ordem mude; se deixar de valer,
+///   passa para a próxima. Preencher a vaga ou uma ação da pessoa encerra a proposta. O botão do aviso
+///   carrega o número da proposta e só age sobre a vigente.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Proposta {
+    /// Chave do canal que cederia o lugar (só na troca de não seguida por seguida; sem vaga).
     pub saindo: Option<String>,
-    /// Chave do canal que entra.
-    pub entrando: String,
+    /// Chave da candidata vigente; `None` depois do aviso "nenhuma outra live disponível".
+    pub entrando: Option<String>,
+    /// O que já foi avisado nesta vaga: chave da candidata (vazia = "sem candidata") → número do botão.
+    pub avisadas: BTreeMap<String, u64>,
 }
 
-impl Pendente {
-    pub fn assinatura(&self) -> String {
-        format!("{:?}:{}>{}", self.tipo, self.saindo.as_deref().unwrap_or(""), self.entrando)
+impl Proposta {
+    /// Número do botão da proposta vigente.
+    pub fn numero(&self) -> Option<u64> {
+        self.entrando.as_ref().and_then(|c| self.avisadas.get(c)).copied()
     }
 }
 
@@ -78,8 +86,10 @@ pub struct AjustesLives {
     pub recentes: BTreeMap<String, f64>,
     /// Nome do último canal que caiu/encerrou, por plataforma, para o texto do aviso.
     pub ultima_queda: BTreeMap<String, String>,
-    /// Última proposta enviada por plataforma, para não repetir a mesma notificação.
-    pub pendente: BTreeMap<String, Pendente>,
+    /// A proposta da vaga aberta, por plataforma (ver [`Proposta`]).
+    pub proposta: BTreeMap<String, Proposta>,
+    /// Número do último botão de notificação emitido.
+    pub propostas: u64,
     /// Pedido da leitura do botão Seguir → chave do canal da janela.
     pub seguidas: HashMap<u64, String>,
     /// Último pedido de leitura aplicado por chave (resposta velha não sobrescreve a nova).
@@ -100,7 +110,8 @@ impl Default for AjustesLives {
             ultima_troca: BTreeMap::new(),
             recentes: BTreeMap::new(),
             ultima_queda: BTreeMap::new(),
-            pendente: BTreeMap::new(),
+            proposta: BTreeMap::new(),
+            propostas: 0,
             seguidas: HashMap::new(),
             seguindo_visto: BTreeMap::new(),
             serie: 0,
@@ -128,7 +139,7 @@ impl AjustesLives {
         self.alvo.clear();
         self.recentes.clear();
         self.ultima_queda.clear();
-        self.pendente.clear();
+        self.proposta.clear();
         self.ultima_troca.clear();
         self.seguidas.clear();
         self.dispensadas.clear();

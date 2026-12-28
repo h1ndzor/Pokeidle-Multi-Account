@@ -11,7 +11,7 @@ use crate::extensoes::{self, ContarNomes, Extensoes, Qual};
 use crate::guardados::Guardados;
 use crate::js::{conta, numero, sim};
 use crate::leitura::{self, Leitura, Lida};
-use crate::lives_app::{carregar, AjustesLives, ModoTroca, Pendente, TipoPendente};
+use crate::lives_app::{carregar, AjustesLives, ModoTroca, Proposta};
 use lives::lives_memory::{AmbienteMemoria, Lancou, Metrica};
 use lives::lives_recompensas::Acao;
 use lives::lives_runner::{Abertura, Ambiente, Ficha, Janela, LivesRunner, INTERVALO_MS};
@@ -1939,9 +1939,6 @@ impl Nucleo {
                 if nome == "lives-app-swap" {
                     let Some(modo) = valor.and_then(|v| v.as_str()).and_then(ModoTroca::de_nome) else { return invalido(INVALIDO) };
                     self.lives_ajustes.troca = modo;
-                    if modo == ModoTroca::Auto {
-                        self.lives_ajustes.pendente.clear();
-                    }
                     self.lives_gravar_ajustes();
                     self.pedir(Efeito::Publicar);
                     return Ok(self.estado());
@@ -2427,8 +2424,10 @@ impl Nucleo {
         self.com_runner(|runner, amb| runner.tick(amb));
         let agora = self.mundo.agora();
         self.lives_guardar_pontos();
+        // Sumir da lista sem leitura válida da plataforma (reconexão, quadros parados) não é queda.
+        let lidas = self.lives_lidas();
         let depois = self.lives_chaves_ativas();
-        for chave in antes.iter().filter(|k| !depois.contains(k)) {
+        for chave in antes.iter().filter(|k| !depois.contains(k) && lidas.contains(plataforma_da_chave(k))) {
             self.lives_marcar_queda(chave, agora);
         }
         self.lives_reconciliar(agora);
@@ -2499,7 +2498,7 @@ impl Nucleo {
 
     /// A pessoa clicou num botão de notificação. Só aceita as ações do próprio app.
     pub fn notificacao_acao(&mut self, argumento: &str) {
-        let Some(AcaoNotificacao::TrocarLive { plataforma }) = AcaoNotificacao::de_argumento(argumento) else { return };
+        let Some(AcaoNotificacao::TrocarLive { plataforma, proposta }) = AcaoNotificacao::de_argumento(argumento) else { return };
         if self.bloqueado() {
             return;
         }
@@ -2508,11 +2507,8 @@ impl Nucleo {
         if estado["enabled"] != true {
             return;
         }
-        let linhas = self.lives_oficiais();
-        let ativos: Vec<Value> = estado["lives"].as_array().cloned().unwrap_or_default();
-        let ajustes = self.lives_ajustes.clone();
         let agora = self.mundo.agora();
-        self.lives_trocar_agora(&plataforma, &estado, &linhas, &ativos, &ajustes, agora);
+        self.lives_trocar_agora(&plataforma, proposta, &estado, agora);
         self.pedir(Efeito::Publicar);
     }
 
@@ -2623,7 +2619,7 @@ impl Nucleo {
         let estado = self.lives.state();
         if estado["enabled"] != true {
             self.lives_ajustes.alvo.clear();
-            self.lives_ajustes.pendente.clear();
+            self.lives_ajustes.proposta.clear();
             self.lives_ajustes.recentes.clear();
             self.lives_ajustes.ultima_troca.clear();
             self.lives_ajustes.dispensadas.clear();
@@ -2631,7 +2627,7 @@ impl Nucleo {
         }
         if matches!(nome, "lives-app-config" | "lives-app-open" | "lives-app-close" | "lives-app-reload") {
             self.lives_ajustes.alvo = Self::lives_contagem(&estado);
-            self.lives_ajustes.pendente.clear();
+            self.lives_ajustes.proposta.clear();
             self.lives_ajustes.ultima_queda.clear();
         }
     }
@@ -2672,11 +2668,12 @@ impl Nucleo {
         }
         self.lives_abrir(entrando);
         self.lives_ajustes.ultima_troca.insert(plataforma.to_string(), agora);
-        self.lives_ajustes.pendente.remove(plataforma);
+        self.lives_ajustes.proposta.remove(plataforma);
         true
     }
 
-    /// Confere as duas regras: vaga aberta por queda/falha e não seguida que cede a uma seguida.
+    /// Confere a regra de [`Proposta`] em cada plataforma com leitura válida: vaga aberta por
+    /// queda/falha e não seguida que cede a uma seguida.
     fn lives_reconciliar(&mut self, agora: f64) {
         self.lives_guardar_pontos();
         let estado = self.lives.state();
@@ -2684,134 +2681,160 @@ impl Nucleo {
             return;
         }
         let linhas = self.lives_oficiais();
-        // Quem saiu da lista de oficiais encerrou: se voltar, pode ser escolhida de novo. Quem continua
-        // oficial e foi fechado à mão segue fora das escolhas automáticas.
+        let lidas = self.lives_lidas();
+        // Dispensada só sai por encerramento comprovado: leitura válida da plataforma sem o canal no ar.
+        // Falta de leitura (reconexão, quadros parados) não é a live ter acabado.
         let presentes: BTreeSet<String> = linhas.iter().map(lives_policy::key).collect();
-        self.lives_ajustes.dispensadas.retain(|k| presentes.contains(k));
+        self.lives_ajustes.dispensadas.retain(|k| presentes.contains(k) || !lidas.contains(plataforma_da_chave(k)));
         let ativos: Vec<Value> = estado["lives"].as_array().cloned().unwrap_or_default();
-        let ajustes = self.lives_ajustes.clone();
-        for plataforma in ["twitch", "kick"] {
-            self.lives_reconciliar_plataforma(plataforma, &estado, &linhas, &ativos, &ajustes, agora);
+        for plataforma in ["twitch", "kick"].into_iter().filter(|p| lidas.contains(p)) {
+            self.lives_reconciliar_plataforma(plataforma, &estado, &linhas, &ativos, agora);
         }
     }
 
-    fn lives_reconciliar_plataforma(&mut self, plataforma: &str, estado: &Value, linhas: &[Value], ativos_todos: &[Value], ajustes: &AjustesLives, agora: f64) {
+    /// As plataformas com lista de oficiais válida em alguma conta aberta (a mesma fonte de `oficiais`).
+    fn lives_lidas(&mut self) -> BTreeSet<&'static str> {
+        let agora = self.mundo.agora();
+        let quantas = self.quantas();
+        self.contas.iter().take(quantas).filter(|c| c.aberta).flat_map(|c| c.leitura.lives_lidas(agora)).collect()
+    }
+
+    /// Fora das escolhas automáticas: as que caíram há pouco e as fechadas à mão.
+    fn lives_excluidas(&self) -> BTreeSet<String> {
+        self.lives_ajustes.recentes.keys().chain(self.lives_ajustes.dispensadas.iter()).cloned().collect()
+    }
+
+    /// O que a plataforma pede agora. `None`: nada (sem alvo, ou sem vaga e sem troca por seguida
+    /// permitida). `Some((None, c))`: vaga aberta, com a melhor candidata `c` se houver.
+    /// `Some((Some(sai), Some(c)))`: a não seguida `sai` cede à seguida `c`.
+    fn lives_situacao(&mut self, plataforma: &str, estado: &Value, linhas: &[Value], ativos_todos: &[Value], agora: f64) -> Option<(Option<Value>, Option<Value>)> {
         self.lives_expirar_recentes(agora);
         let config = lives_policy::normalize_config(estado);
         let teto = if plataforma == "twitch" { config["maxTwitch"].as_i64().unwrap_or(0) } else { config["maxKick"].as_i64().unwrap_or(0) } as usize;
         let alvo = self.lives_ajustes.alvo.get(plataforma).copied().unwrap_or(0).min(teto);
         if alvo == 0 {
-            return;
+            return None;
         }
         let ativos = Self::lives_ativos_para(plataforma, ativos_todos, linhas);
         let ativos_chaves: BTreeSet<String> = ativos_todos.iter().map(lives_policy::key).collect();
-        let excluir: BTreeSet<String> = self
-            .lives_ajustes
-            .recentes
-            .keys()
-            .chain(self.lives_ajustes.dispensadas.iter())
-            .cloned()
-            .collect();
-        let nome = if plataforma == "twitch" { "Twitch" } else { "Kick" };
+        let excluir = self.lives_excluidas();
+        let a = &self.lives_ajustes;
         if ativos.len() < alvo {
-            let candidato = lives_troca::melhor_livre(linhas, plataforma, &ativos_chaves, &excluir, &ajustes.favoritos, &ajustes.seguindo, &ajustes.pontos);
-            let caiu = self.lives_ajustes.ultima_queda.get(plataforma).cloned();
-            let qual = match &caiu {
-                Some(c) => format!("a live {c} caiu ou encerrou"),
-                None => "a live anterior caiu ou encerrou".to_string(),
-            };
-            let Some(candidato) = candidato else {
-                // Sem substituta agora: avisa uma vez e continua procurando enquanto houver alvo.
-                let pendente = Pendente { tipo: TipoPendente::Queda, saindo: None, entrando: String::new() };
-                if self.lives_ajustes.pendente.get(plataforma) != Some(&pendente) {
-                    self.lives_ajustes.pendente.insert(plataforma.to_string(), pendente);
-                    self.avisar_troca_lives(
-                        &format!("Live {nome}: {qual}. Nenhuma outra live disponível agora; continuo procurando."),
-                        None,
-                    );
-                }
-                return;
-            };
-            let canal = candidato["channel"].as_str().unwrap_or("").to_string();
-            let chave = lives_policy::key(&candidato);
-            if self.lives_ajustes.troca == ModoTroca::Auto {
-                self.lives_abrir(&candidato);
-                self.lives_ajustes.pendente.remove(plataforma);
-                self.lives_ajustes.ultima_queda.remove(plataforma);
-                self.avisar_troca_lives(&format!("Live {nome}: {qual}. Abri {canal}."), None);
-            } else {
-                let pendente = Pendente { tipo: TipoPendente::Queda, saindo: None, entrando: chave };
-                if self.lives_ajustes.pendente.get(plataforma) != Some(&pendente) {
-                    self.lives_ajustes.pendente.insert(plataforma.to_string(), pendente);
-                    self.avisar_troca_lives(
-                        &format!("Live {nome}: {qual}. Próxima: {canal}. Clique em Trocar para abrir."),
-                        Some(AcaoNotificacao::TrocarLive { plataforma: plataforma.to_string() }),
-                    );
-                }
-            }
-            return;
+            return Some((None, lives_troca::melhor_livre(linhas, plataforma, &ativos_chaves, &excluir, &a.favoritos, &a.seguindo, &a.pontos)));
         }
         // Sem vaga: só uma NÃO seguida cede a uma seguida que entrou; uma seguida funcionando não é trocada.
-        let Some(pior) = lives_troca::pior_nao_seguido(&ativos, plataforma, &ajustes.favoritos, &ajustes.seguindo) else { return };
-        let Some(candidato) = lives_troca::melhor_seguido_livre(linhas, plataforma, &ativos_chaves, &excluir, &ajustes.favoritos, &ajustes.seguindo, &ajustes.pontos) else {
+        let pior = lives_troca::pior_nao_seguido(&ativos, plataforma, &a.favoritos, &a.seguindo)?;
+        let candidata = lives_troca::melhor_seguido_livre(linhas, plataforma, &ativos_chaves, &excluir, &a.favoritos, &a.seguindo, &a.pontos)?;
+        let permitido = a.ultima_troca.get(plataforma).is_none_or(|t| agora >= *t && agora - *t >= TROCA_MS);
+        permitido.then_some((Some(pior), Some(candidata)))
+    }
+
+    /// A candidata `chave` ainda serve: no ar segundo o jogo, fechada, fora das excluídas e, na troca
+    /// por seguida, seguida.
+    fn lives_candidata_valida(&self, plataforma: &str, chave: &str, seguida: bool, linhas: &[Value], ativos_todos: &[Value]) -> bool {
+        plataforma_da_chave(chave) == plataforma
+            && linhas.iter().any(|l| lives_policy::key(l) == chave)
+            && !ativos_todos.iter().any(|l| lives_policy::key(l) == chave)
+            && !self.lives_excluidas().contains(chave)
+            && (!seguida || self.lives_ajustes.seguido(chave))
+    }
+
+    fn lives_reconciliar_plataforma(&mut self, plataforma: &str, estado: &Value, linhas: &[Value], ativos_todos: &[Value], agora: f64) {
+        let Some((saindo, candidata)) = self.lives_situacao(plataforma, estado, linhas, ativos_todos, agora) else {
+            // Vaga preenchida (ou nada a trocar): a proposta acabou.
+            self.lives_ajustes.proposta.remove(plataforma);
             return;
         };
-        let permitido = self.lives_ajustes.ultima_troca.get(plataforma).is_none_or(|t| agora >= *t && agora - *t >= TROCA_MS);
-        if !permitido {
+        let nome = if plataforma == "twitch" { "Twitch" } else { "Kick" };
+        if let (ModoTroca::Auto, Some(c)) = (self.lives_ajustes.troca, &candidata) {
+            let entra = c["channel"].as_str().unwrap_or("").to_string();
+            match &saindo {
+                None => {
+                    let qual = self.lives_qual_caiu(plataforma);
+                    self.lives_abrir(c);
+                    self.lives_ajustes.proposta.remove(plataforma);
+                    self.lives_ajustes.ultima_queda.remove(plataforma);
+                    self.avisar_troca_lives(&format!("Live {nome}: {qual}. Abri {entra}."), None);
+                }
+                Some(s) => {
+                    let sai = s["channel"].as_str().unwrap_or("").to_string();
+                    if self.lives_trocar(plataforma, s, c, agora) {
+                        self.avisar_troca_lives(&format!("Live {nome}: {entra} (seguida) entrou no ar. Troquei {sai} por {entra}."), None);
+                    }
+                }
+            }
             return;
         }
-        let (sai, entra) = (pior["channel"].as_str().unwrap_or("").to_string(), candidato["channel"].as_str().unwrap_or("").to_string());
-        if self.lives_ajustes.troca == ModoTroca::Auto {
-            if self.lives_trocar(plataforma, &pior, &candidato, agora) {
-                self.avisar_troca_lives(&format!("Live {nome}: {entra} (seguida) entrou no ar. Troquei {sai} por {entra}."), None);
-            }
-        } else {
-            let pendente = Pendente { tipo: TipoPendente::Seguida, saindo: Some(lives_policy::key(&pior)), entrando: lives_policy::key(&candidato) };
-            if self.lives_ajustes.pendente.get(plataforma) != Some(&pendente) {
-                self.lives_ajustes.pendente.insert(plataforma.to_string(), pendente);
-                self.avisar_troca_lives(
-                    &format!("Live {nome}: {entra} (seguida) entrou no ar. Trocar {sai} por {entra}?"),
-                    Some(AcaoNotificacao::TrocarLive { plataforma: plataforma.to_string() }),
-                );
-            }
+        // "Só avisar", ou nenhuma candidata: uma proposta por vaga, cada candidata avisada uma vez.
+        let saindo_chave = saindo.as_ref().map(lives_policy::key);
+        let mut p = self.lives_ajustes.proposta.remove(plataforma).unwrap_or_default();
+        if p.saindo.is_some() != saindo_chave.is_some() {
+            p = Proposta::default(); // Outra situação (vaga x troca por seguida): outra proposta.
+        }
+        let vigente = p.saindo == saindo_chave && p.entrando.as_ref().is_some_and(|c| self.lives_candidata_valida(plataforma, c, p.saindo.is_some(), linhas, ativos_todos));
+        if vigente {
+            self.lives_ajustes.proposta.insert(plataforma.to_string(), p);
+            return;
+        }
+        p.saindo = saindo_chave;
+        p.entrando = candidata.as_ref().map(lives_policy::key);
+        let marca = p.entrando.clone().unwrap_or_default();
+        let novo = !p.avisadas.contains_key(&marca);
+        if novo {
+            self.lives_ajustes.propostas += 1;
+            p.avisadas.insert(marca, self.lives_ajustes.propostas);
+        }
+        let numero = p.numero();
+        self.lives_ajustes.proposta.insert(plataforma.to_string(), p);
+        if !novo {
+            return; // Já avisada nesta vaga: o botão daquele aviso volta a valer, sem aviso novo.
+        }
+        let acao = numero.map(|proposta| AcaoNotificacao::TrocarLive { plataforma: plataforma.to_string(), proposta });
+        let canal = |v: &Option<Value>| v.as_ref().and_then(|x| x["channel"].as_str()).unwrap_or("").to_string();
+        let texto = match (&saindo, &candidata) {
+            (_, None) => format!("Live {nome}: {}. Nenhuma outra live disponível agora; continuo procurando.", self.lives_qual_caiu(plataforma)),
+            (None, Some(_)) => format!("Live {nome}: {}. Próxima: {}. Clique em Trocar para abrir.", self.lives_qual_caiu(plataforma), canal(&candidata)),
+            (Some(_), Some(_)) => format!("Live {nome}: {entra} (seguida) entrou no ar. Trocar {sai} por {entra}?", entra = canal(&candidata), sai = canal(&saindo)),
+        };
+        self.avisar_troca_lives(&texto, acao);
+    }
+
+    fn lives_qual_caiu(&self, plataforma: &str) -> String {
+        match self.lives_ajustes.ultima_queda.get(plataforma) {
+            Some(c) => format!("a live {c} caiu ou encerrou"),
+            None => "a live anterior caiu ou encerrou".to_string(),
         }
     }
 
-    /// O botão "Trocar": faz agora a troca daquela plataforma, mesmo no modo "só avisar".
-    fn lives_trocar_agora(&mut self, plataforma: &str, estado: &Value, linhas: &[Value], ativos_todos: &[Value], ajustes: &AjustesLives, agora: f64) {
-        self.lives_expirar_recentes(agora);
-        let config = lives_policy::normalize_config(estado);
-        let teto = if plataforma == "twitch" { config["maxTwitch"].as_i64().unwrap_or(0) } else { config["maxKick"].as_i64().unwrap_or(0) } as usize;
-        let alvo = self.lives_ajustes.alvo.get(plataforma).copied().unwrap_or(0).min(teto);
-        if alvo == 0 {
+    /// O botão "Trocar" de um aviso: faz a proposta daquele aviso, mesmo no modo "só avisar", se ela
+    /// ainda for a vigente e ainda valer agora. Aviso antigo, de outra proposta, não faz nada.
+    fn lives_trocar_agora(&mut self, plataforma: &str, numero: u64, estado: &Value, agora: f64) {
+        let Some(p) = self.lives_ajustes.proposta.get(plataforma).cloned() else { return };
+        let Some(entrando) = p.entrando.clone().filter(|_| p.numero() == Some(numero)) else { return };
+        if !self.lives_lidas().contains(plataforma) {
             return;
         }
-        let ativos = Self::lives_ativos_para(plataforma, ativos_todos, linhas);
-        let ativos_chaves: BTreeSet<String> = ativos_todos.iter().map(lives_policy::key).collect();
-        let excluir: BTreeSet<String> = self
-            .lives_ajustes
-            .recentes
-            .keys()
-            .chain(self.lives_ajustes.dispensadas.iter())
-            .cloned()
-            .collect();
-        if ativos.len() < alvo {
-            if let Some(candidato) = lives_troca::melhor_livre(linhas, plataforma, &ativos_chaves, &excluir, &ajustes.favoritos, &ajustes.seguindo, &ajustes.pontos) {
-                self.lives_abrir(&candidato);
-                self.lives_ajustes.pendente.remove(plataforma);
+        let linhas = self.lives_oficiais();
+        let ativos: Vec<Value> = estado["lives"].as_array().cloned().unwrap_or_default();
+        let Some((saindo, _)) = self.lives_situacao(plataforma, estado, &linhas, &ativos, agora) else { return };
+        if saindo.as_ref().map(lives_policy::key) != p.saindo || !self.lives_candidata_valida(plataforma, &entrando, p.saindo.is_some(), &linhas, &ativos) {
+            return;
+        }
+        let Some(live) = linhas.iter().find(|l| lives_policy::key(l) == entrando).cloned() else { return };
+        match saindo {
+            None => {
+                self.lives_abrir(&live);
+                self.lives_ajustes.proposta.remove(plataforma);
                 self.lives_ajustes.ultima_queda.remove(plataforma);
             }
-            return;
-        }
-        let Some(pior) = lives_troca::pior_nao_seguido(&ativos, plataforma, &ajustes.favoritos, &ajustes.seguindo) else { return };
-        let Some(candidato) = lives_troca::melhor_seguido_livre(linhas, plataforma, &ativos_chaves, &excluir, &ajustes.favoritos, &ajustes.seguindo, &ajustes.pontos) else {
-            return;
-        };
-        let permitido = self.lives_ajustes.ultima_troca.get(plataforma).is_none_or(|t| agora >= *t && agora - *t >= TROCA_MS);
-        if permitido {
-            self.lives_trocar(plataforma, &pior, &candidato, agora);
-        } else {
-            self.lives_ajustes.pendente.remove(plataforma);
+            Some(s) => {
+                self.lives_trocar(plataforma, &s, &live, agora);
+            }
         }
     }
+}
+
+/// `twitch` de `twitch:canal`.
+fn plataforma_da_chave(chave: &str) -> &str {
+    chave.split_once(':').map_or("", |(p, _)| p)
 }

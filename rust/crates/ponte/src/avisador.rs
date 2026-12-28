@@ -42,8 +42,8 @@ pub(crate) const TIPOS_QUE_FALTAM: [&str; 3] = ["sniper", "kick", "torre-dia"];
 /// Botão de uma notificação. O argumento viaja no XML e volta pelo evento de ativação do Windows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AcaoNotificacao {
-    /// Trocar a live da plataforma pela próxima da ordem.
-    TrocarLive { plataforma: String },
+    /// Abrir a candidata da proposta `proposta` da plataforma. Só vale enquanto ela for a vigente.
+    TrocarLive { plataforma: String, proposta: u64 },
 }
 
 impl AcaoNotificacao {
@@ -52,15 +52,16 @@ impl AcaoNotificacao {
     }
     pub fn argumento(&self) -> String {
         match self {
-            AcaoNotificacao::TrocarLive { plataforma } => format!("lives-trocar:{plataforma}"),
+            AcaoNotificacao::TrocarLive { plataforma, proposta } => format!("lives-trocar:{plataforma}:{proposta}"),
         }
     }
     /// Só aceita os argumentos que este programa gera; qualquer outro texto é ignorado.
     pub fn de_argumento(texto: &str) -> Option<AcaoNotificacao> {
-        match texto.strip_prefix("lives-trocar:") {
-            Some(p @ ("twitch" | "kick")) => Some(AcaoNotificacao::TrocarLive { plataforma: p.into() }),
-            _ => None,
+        let (p, n) = texto.strip_prefix("lives-trocar:")?.split_once(':')?;
+        if !matches!(p, "twitch" | "kick") || n.is_empty() || n.len() > 15 || !n.bytes().all(|b| b.is_ascii_digit()) || n.starts_with('0') {
+            return None;
         }
+        Some(AcaoNotificacao::TrocarLive { plataforma: p.into(), proposta: n.parse().ok()? })
     }
 }
 

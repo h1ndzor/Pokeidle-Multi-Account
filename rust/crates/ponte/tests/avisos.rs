@@ -537,14 +537,19 @@ fn notificacao_que_falha_depois_de_aceita_nao_enche_o_registro() {
 fn notificacao_com_botao_trocar_tem_acao_no_xml_e_argumento_fechado() {
     let n = Notificacao {
         titulo: "PokeIdle Multi".into(), texto: "Live Twitch: canala caiu ou encerrou. Próxima: canalb.".into(),
-        conta: None, espera: None, geracao: None, acao: Some(AcaoNotificacao::TrocarLive { plataforma: "kick".into() }),
+        conta: None, espera: None, geracao: None, acao: Some(AcaoNotificacao::TrocarLive { plataforma: "kick".into(), proposta: 7 }),
     };
     let xml = n.xml();
     assert!(xml.starts_with("<toast><visual>") && xml.ends_with("</actions></toast>"), "{xml}");
-    assert!(xml.contains("<action content=\"Trocar\" arguments=\"lives-trocar:kick\"/>"), "{xml}");
-    assert_eq!(AcaoNotificacao::de_argumento("lives-trocar:twitch"), Some(AcaoNotificacao::TrocarLive { plataforma: "twitch".into() }));
-    assert_eq!(AcaoNotificacao::de_argumento("lives-trocar:kick"), Some(AcaoNotificacao::TrocarLive { plataforma: "kick".into() }));
-    for ruim in ["", "default", "lives-trocar:", "lives-trocar:youtube", "lives-trocar:twitch:extra", "lives-trocar:TWITCH", "outra"] {
+    assert!(xml.contains("<action content=\"Trocar\" arguments=\"lives-trocar:kick:7\"/>"), "{xml}");
+    assert_eq!(AcaoNotificacao::de_argumento("lives-trocar:twitch:1"), Some(AcaoNotificacao::TrocarLive { plataforma: "twitch".into(), proposta: 1 }));
+    assert_eq!(AcaoNotificacao::de_argumento("lives-trocar:kick:42"), Some(AcaoNotificacao::TrocarLive { plataforma: "kick".into(), proposta: 42 }));
+    // O botão sempre traz o número da proposta: sem ele (ou com outra coisa) não vale.
+    for ruim in [
+        "", "default", "lives-trocar:", "lives-trocar:twitch", "lives-trocar:kick", "lives-trocar:youtube:1", "lives-trocar:twitch:extra",
+        "lives-trocar:twitch:", "lives-trocar:twitch:01", "lives-trocar:twitch:-1", "lives-trocar:twitch:1:2", "lives-trocar:TWITCH:1",
+        "lives-trocar:twitch:9999999999999999", "outra",
+    ] {
         assert_eq!(AcaoNotificacao::de_argumento(ruim), None, "{ruim}");
     }
     // Sem ação, o XML é exatamente o de antes (sem <actions>).
