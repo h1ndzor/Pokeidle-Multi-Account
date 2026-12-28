@@ -10,11 +10,23 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 
 /// O `PROBE` de `src/game-watch.js`, letra por letra (há teste). Só lê a página; não clica nem escreve no jogo.
+/// Tem o ouvinte de mensagens do Rotom Sniper, que só é usado quando as extensões estão ligadas (testes/conferência).
 pub const SONDA: &str = include_str!("sonda.js");
-/// O que roda na página: a [`SONDA`] atrás de uma guarda. Quem consulta confere o endereço antes, mas a página pode trocar
-/// entre a conferência e a execução; por isso o próprio documento confere onde está, antes de ler, guardar ou escutar
-/// qualquer coisa. Fora do jogo a resposta é só "fora do jogo". Mesma regra de [`do_jogo`].
+/// A mesma leitura SEM o ouvinte de mensagens do Rotom Sniper nem a fila de compras: é a sonda do uso normal, em que as
+/// extensões estão desligadas nas contas. Assim a página não ganha ouvinte nem objeto global do app.
+pub const SONDA_SEM_EXTENSOES: &str = include_str!("sonda_sem_extensoes.js");
+/// O que roda na página no uso normal: a sonda sem extensões atrás de uma guarda. Quem consulta confere o endereço antes,
+/// mas a página pode trocar entre a conferência e a execução; por isso o próprio documento confere onde está, antes de ler
+/// ou guardar qualquer coisa. Fora do jogo a resposta é só "fora do jogo". Mesma regra de [`do_jogo`].
 pub const CONSULTA: &str = concat!(
+    "(() => { const { protocol, hostname } = location; ",
+    "if (protocol !== 'https:' || (hostname !== 'pokeidle.io' && !hostname.endsWith('.pokeidle.io'))) return { inGame: false }; return ",
+    include_str!("sonda_sem_extensoes.js"),
+    "\n})()"
+);
+/// A consulta com as extensões ligadas (só testes e conferência automática): a sonda do app atual, com o ouvinte do
+/// Rotom Sniper. No uso real as extensões estão desligadas, e o app usa [`CONSULTA`].
+pub const CONSULTA_COM_EXTENSOES: &str = concat!(
     "(() => { const { protocol, hostname } = location; ",
     "if (protocol !== 'https:' || (hostname !== 'pokeidle.io' && !hostname.endsWith('.pokeidle.io'))) return { inGame: false }; return ",
     include_str!("sonda.js"),
@@ -61,12 +73,18 @@ pub enum Consulta {
 }
 
 /// `abrindo`: ver [`crate::navegacao::EmCurso`]. `endereco`: o da página, segundo o navegador.
-pub fn como_consultar(abrindo: bool, endereco: &str) -> Consulta {
+/// `extensoes`: as extensões podem rodar nas contas? No uso real, não: a sonda não instala ouvinte.
+pub fn como_consultar_com_extensoes(abrindo: bool, endereco: &str, extensoes: bool) -> Consulta {
     match (abrindo, do_jogo(endereco)) {
         (true, _) => Consulta::Abrindo,
-        (false, true) => Consulta::Rodar(CONSULTA),
+        (false, true) => Consulta::Rodar(if extensoes { CONSULTA_COM_EXTENSOES } else { CONSULTA }),
         (false, false) => Consulta::ForaDoJogo,
     }
+}
+
+/// Como no uso real (extensões desligadas nas contas): usa [`CONSULTA`].
+pub fn como_consultar(abrindo: bool, endereco: &str) -> Consulta {
+    como_consultar_com_extensoes(abrindo, endereco, false)
 }
 
 /// O `Js` do crate `dados` a partir do JSON comum, e de volta.

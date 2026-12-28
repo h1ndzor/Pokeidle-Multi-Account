@@ -25,7 +25,7 @@ impl Roteiro {
             }
             for e in efeitos {
                 match e {
-                    Efeito::Consultar { conta, ficha } => {
+                    Efeito::Consultar { conta, ficha, .. } => {
                         let texto = self.paginas[conta].as_ref().map(Value::to_string);
                         self.app.n.consulta(conta, ficha, texto.as_deref());
                     }

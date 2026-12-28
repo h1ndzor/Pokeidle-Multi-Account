@@ -579,3 +579,30 @@ fn permissao_do_tauri_cita_so_as_telas() {
     let t: Value = serde_json::from_str(include_str!("../../../app/tauri.conf.json")).unwrap();
     assert_eq!((&t["app"]["security"]["capabilities"], &t["app"]["withGlobalTauri"]), (&json!(["telas"]), &json!(false)));
 }
+
+/// Abrir conta nunca leva consulta nem fragmento do endereço do jogo, nem o que estava salvo antes.
+#[test]
+fn url_do_jogo_abre_e_guarda_sem_consulta_nem_fragmento() {
+    let p = Pasta::nova();
+    let mut n = pronto(&p.0);
+    ui(&mut n, "url", Some(json!("https://beta.pokeidle.io/x?a=1&hunt=2#frag"))).unwrap();
+    assert_eq!(n.estado()["url"], json!("https://beta.pokeidle.io/x"));
+    assert_eq!(p.salvo()["url"], json!("https://beta.pokeidle.io/x"));
+    for (salvo, limpo) in [
+        ("https://pokeidle.io/?hunt=1", "https://pokeidle.io/"),
+        ("https://pokeidle.io/#hunt=1", "https://pokeidle.io/"),
+        ("https://pokeidle.io?a=1#b", "https://pokeidle.io"),
+    ] {
+        ui(&mut n, "url", Some(json!(salvo))).unwrap();
+        assert_eq!(n.estado()["url"], json!(limpo), "{salvo}");
+        assert_eq!(p.salvo()["url"], json!(limpo), "{salvo}");
+    }
+    // Um arquivo antigo com consulta também abre limpo: o começo da conta é o mesmo cálculo do app.
+    let velho = json!({ "url": "https://beta.pokeidle.io/x?hunt=1#frag", "setupDone": true });
+    let p2 = Pasta::nova();
+    std::fs::write(p2.arquivo(), velho.to_string()).unwrap();
+    let mut n2 = abrir(&p2.0);
+    let efeitos = n2.tomar_efeitos();
+    assert!(efeitos.iter().any(|e| matches!(e, Efeito::Abrir(_))), "{efeitos:?}");
+    assert_eq!(ponte::navegacao::inicio(n2.config()), "https://beta.pokeidle.io/x");
+}

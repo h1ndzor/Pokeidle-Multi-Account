@@ -6,7 +6,7 @@
 //! consegue ler é LIBERADO (tauri-runtime-wry, `unwrap_or(true)`). Aqui o padrão é bloquear.
 use ponte::extensoes::e_nossa;
 use ponte::live::Carga;
-use ponte::leitura::{como_consultar, Consulta, AVISOS_DE_REDE};
+use ponte::leitura::{como_consultar_com_extensoes, Consulta, AVISOS_DE_REDE};
 use ponte::navegacao::{self, EmCurso, Politica};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -358,13 +358,13 @@ pub fn escutar_de_novo(wv: &Webview) {
 /// Consulta a página sem esperar: a resposta chega ao ouvinte. Uma página travada não segura o app.
 /// Fora do endereço do jogo (login do Google, por exemplo), ou com outra página abrindo, nada roda na página. A conferência
 /// é aqui, na thread da janela, onde `em_curso` já sabe de toda navegação avisada; o texto que roda confere de novo.
-pub fn consultar(wv: &Webview, ficha: u64, em_curso: Arc<EmCurso>, ouvinte: Ouvinte) {
+pub fn consultar(wv: &Webview, ficha: u64, em_curso: Arc<EmCurso>, ouvinte: Ouvinte, extensoes: bool) {
   let falhou = ouvinte.clone();
   let r = wv.with_webview(move |pw| {
     let o = ouvinte.clone();
     let rodar = || -> Com<()> {
       let core = nucleo(&pw)?;
-      let consulta = match como_consultar(em_curso.pendente(), &texto(|t| unsafe { core.Source(t) })?) {
+      let consulta = match como_consultar_com_extensoes(em_curso.pendente(), &texto(|t| unsafe { core.Source(t) })?, extensoes) {
         Consulta::Rodar(consulta) => consulta,
         Consulta::ForaDoJogo => {
           ouvinte(Fato::ConsultaForaDoJogo { ficha });

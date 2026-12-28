@@ -501,7 +501,7 @@ impl Contexto {
         Efeito::Zoom { conta, fator } => drop(self.contas[conta].webview.set_zoom(fator)),
         Efeito::FocarConta(i) => drop(self.contas[i].webview.set_focus()),
         Efeito::FocarTela(t) => drop(self.tela(t).webview.set_focus()),
-        Efeito::Consultar { conta, ficha } => navegador::consultar(&self.contas[conta].webview, ficha, self.contas[conta].em_curso.clone(), self.ouvinte(conta)),
+        Efeito::Consultar { conta, ficha, extensoes } => navegador::consultar(&self.contas[conta].webview, ficha, self.contas[conta].em_curso.clone(), self.ouvinte(conta), extensoes),
         Efeito::MostrarJanela => {
           if self.mostrar() {
             self.mudar_visibilidade(true);

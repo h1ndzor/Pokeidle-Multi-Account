@@ -1,6 +1,6 @@
 //! Leitura do jogo: os mesmos roteiros que o `createMonitor` de `src/monitor.js` recebeu, com o mesmo resultado; e o que
 //! não pode acontecer com respostas atrasadas, páginas de login e a hora do voto.
-use ponte::leitura::{como_consultar, do_jogo, Consulta, CONSULTA, SONDA};
+use ponte::leitura::{como_consultar, como_consultar_com_extensoes, do_jogo, Consulta, CONSULTA, CONSULTA_COM_EXTENSOES, SONDA, SONDA_SEM_EXTENSOES};
 use ponte::navegacao::EmCurso;
 use ponte::nucleo::{Efeito, Mundo, Nucleo};
 use ponte::telas::Tela;
@@ -51,7 +51,7 @@ impl App {
     }
     /// As fichas das consultas pedidas agora, por conta.
     fn fichas(&mut self) -> Vec<(usize, u64)> {
-        self.n.tomar_efeitos().into_iter().filter_map(|e| if let Efeito::Consultar { conta, ficha } = e { Some((conta, ficha)) } else { None }).collect()
+        self.n.tomar_efeitos().into_iter().filter_map(|e| if let Efeito::Consultar { conta, ficha, .. } = e { Some((conta, ficha)) } else { None }).collect()
     }
     /// Uma consulta em todas as contas, respondida só pela conta `i`.
     fn sonda(&mut self, i: usize, resposta: Option<&Value>) {
@@ -209,7 +209,7 @@ fn ler_nao_age() {
         app.passar(20_000);
         app.n.bater();
         for e in app.n.tomar_efeitos() {
-            if let Efeito::Consultar { conta, ficha } = e {
+            if let Efeito::Consultar { conta, ficha, .. } = e {
                 app.n.consulta(conta, ficha, Some(&pagina(json!({ "taken": passo % 7 == 0, "vote": passo % 5 == 0 })).to_string()));
             } else {
                 vistos.push(e);
@@ -580,7 +580,7 @@ fn pagina_sem_responder_vira_cartao_e_sai_quando_responde() {
     app.quatro_no_jogo();
     assert_eq!(app.n.processo_falhou(0, 2, Some(1), None), Queda::SemResponder);
     let efeitos = app.n.tomar_efeitos();
-    let pergunta: Vec<_> = efeitos.iter().filter_map(|e| if let Efeito::Consultar { conta, ficha } = e { Some((*conta, *ficha)) } else { None }).collect();
+    let pergunta: Vec<_> = efeitos.iter().filter_map(|e| if let Efeito::Consultar { conta, ficha, .. } = e { Some((*conta, *ficha)) } else { None }).collect();
     assert!(efeitos.iter().all(|e| !matches!(e, Efeito::Recarregar { .. })), "não recarrega sozinho");
     assert_eq!(app.n.publicacao(Tela::Cartao(0))["issue"]["reason"], "Página sem responder");
     assert!(app.n.desenho().contas[0].is_none() && app.n.desenho().contas[1].is_some());
@@ -693,7 +693,7 @@ fn consulta_que_falha_ou_nao_responde_fica_no_registro() {
 /// A guarda vem antes de tudo, e o `PROBE` vai inteiro depois dela. O que ela faz é provado em app/ci/sonda.test.cjs.
 #[test]
 fn o_que_roda_na_pagina_comeca_pela_guarda() {
-    let (guarda, resto) = CONSULTA.split_once(SONDA).unwrap();
+    let (guarda, resto) = CONSULTA.split_once(SONDA_SEM_EXTENSOES).unwrap();
     assert!(guarda.contains("location") && guarda.contains("return { inGame: false }"), "{guarda}");
     for acesso in ["localStorage", "document", "window", "addEventListener"] {
         assert!(!guarda.contains(acesso), "{acesso}");
@@ -703,6 +703,25 @@ fn o_que_roda_na_pagina_comeca_pela_guarda() {
 }
 
 /// Entre o começo da navegação e a troca do endereço, o navegador ainda diz que a página é a do jogo.
+/// No uso real as extensões estão desligadas: a sonda não instala ouvinte de mensagens nem fila do Rotom Sniper.
+/// A sonda com o ouvinte continua existindo para os testes e a conferência, quando as extensões podem rodar.
+#[test]
+fn sonda_do_uso_normal_nao_instala_ouvinte_do_sniper() {
+    for proibido in ["addEventListener", "__pokeMultiRotom", "ROTOM_SNIPER", "SNIPER_LOG"] {
+        assert!(!SONDA_SEM_EXTENSOES.contains(proibido), "a sonda normal não pode ter {proibido}");
+        assert!(!CONSULTA.contains(proibido), "a consulta normal não pode ter {proibido}");
+    }
+    for esperado in ["addEventListener", "__pokeMultiRotom", "ROTOM_SNIPER", "purchases"] {
+        assert!(SONDA.contains(esperado), "a sonda com extensões mantém {esperado}");
+    }
+    let jogo = "https://pokeidle.io/";
+    assert_eq!(como_consultar_com_extensoes(false, jogo, false), Consulta::Rodar(CONSULTA));
+    assert_eq!(como_consultar_com_extensoes(false, jogo, true), Consulta::Rodar(CONSULTA_COM_EXTENSOES));
+    assert_eq!(como_consultar_com_extensoes(true, jogo, true), Consulta::Abrindo);
+    assert_eq!(como_consultar_com_extensoes(false, "https://exemplo.invalid/", true), Consulta::ForaDoJogo);
+    assert!(SONDA_SEM_EXTENSOES.contains("purchases: []"));
+}
+
 #[test]
 fn com_outra_pagina_abrindo_nada_roda_nem_com_o_endereco_do_jogo() {
     let (jogo, login) = ("https://pokeidle.io/", "https://accounts.google.com/x");

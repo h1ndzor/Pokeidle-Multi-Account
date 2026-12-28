@@ -74,8 +74,9 @@ pub enum Efeito {
     Recarregar { conta: usize, sem_cache: bool },
     Som { conta: usize, mudo: bool },
     Zoom { conta: usize, fator: f64 },
-    /// Ler a página da conta com [`leitura::CONSULTA`] e devolver o resultado com a mesma ficha.
-    Consultar { conta: usize, ficha: u64 },
+    /// Ler a página da conta com [`leitura::CONSULTA`] (ou a que tem o ouvinte do Sniper, se as extensões puderem rodar
+    /// nas contas) e devolver o resultado com a mesma ficha.
+    Consultar { conta: usize, ficha: u64, extensoes: bool },
     FocarConta(usize),
     FocarTela(Tela),
     /// Trazer a janela para a frente.
@@ -1106,7 +1107,8 @@ impl Nucleo {
         self.fichas += 1;
         let livre = self.contas[i].leitura.consultar(self.fichas);
         if livre {
-            self.pedir(Efeito::Consultar { conta: i, ficha: self.fichas });
+            let extensoes = self.extensoes_ligadas();
+            self.pedir(Efeito::Consultar { conta: i, ficha: self.fichas, extensoes });
         }
         livre
     }
@@ -1821,7 +1823,9 @@ impl Nucleo {
                 if !url_policy::game_url(v) {
                     return invalido("Informe o endereço do jogo (https://pokeidle.io). Outros sites não abrem nesta versão.");
                 }
-                self.mudar(|c| c["url"] = v.clone())?;
+                // Consulta e fragmento não ficam guardados nem seguem ao reabrir uma conta.
+                let limpo = url_policy::game_url_clean(v);
+                self.mudar(|c| c["url"] = limpo)?;
                 for i in (0..CONTAS).filter(|&i| self.contas[i].aberta).collect::<Vec<_>>() {
                     self.pedir(Efeito::Abrir(i));
                 }

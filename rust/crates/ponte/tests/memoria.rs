@@ -83,7 +83,7 @@ impl App {
         let pagina = json!({ "inGame": true, "taken": false, "alert": null, "vote": false, "nick": "Ana", "purchases": [],
             "session": { "ms": 3_600_000, "xpTreinador": 1_234_567, "gold": 5000, "abates": 10 } });
         for e in self.efeitos() {
-            if let Efeito::Consultar { conta, ficha } = e {
+            if let Efeito::Consultar { conta, ficha, .. } = e {
                 self.n.consulta(conta, ficha, Some(&pagina.to_string()));
             }
         }

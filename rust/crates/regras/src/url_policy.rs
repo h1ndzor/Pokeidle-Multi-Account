@@ -53,6 +53,18 @@ pub fn account_url(value: &Value) -> bool {
     game_url(value) || login_url(value)
 }
 
+/// O endereço do jogo para abrir uma conta: sem consulta nem fragmento. O que não é endereço do jogo cai no oficial.
+/// É o que impede `?hunt=...` ou `#...` de chegarem à página ao reabrir uma conta.
+pub fn game_url_clean(value: &Value) -> Value {
+    let oficial = Value::String("https://pokeidle.io".into());
+    if !game_url(value) {
+        return oficial;
+    }
+    let Some(s) = value.as_str() else { return oficial };
+    let corte = s.find(['?', '#']).unwrap_or(s.len());
+    Value::String(s[..corte].to_string())
+}
+
 /// gameStart: com sites estritos, url fora do jogo vira a origem padrão; sem estrito, volta como veio.
 pub fn game_start(config: &Value) -> Value {
     // estritoSites entra como verdade do JS: 1, "s" e objetos contam; 0, "" e null não.
@@ -86,6 +98,23 @@ mod testes {
     }
 
     // Regressão da r2 nas decisões de domínio: jogo, conta, login, Twitch e página inicial.
+    #[test]
+    fn endereco_do_jogo_limpo_tira_consulta_e_fragmento() {
+        for (entrada, esperado) in [
+            ("https://pokeidle.io/", "https://pokeidle.io/"),
+            ("https://pokeidle.io/?hunt=1", "https://pokeidle.io/"),
+            ("https://pokeidle.io/#hunt=1", "https://pokeidle.io/"),
+            ("https://beta.pokeidle.io/x?a=1&hunt=2#frag", "https://beta.pokeidle.io/x"),
+            ("https://pokeidle.io?a=1", "https://pokeidle.io"),
+        ] {
+            assert_eq!(game_url_clean(&v(entrada)), v(esperado), "{entrada}");
+        }
+        for ruim in ["https://google.com/?x=1", "http://pokeidle.io/?x=1", "https://pokeidle.io.evil.com/?x=1", "javascript:alert(1)", ""] {
+            assert_eq!(game_url_clean(&v(ruim)), v("https://pokeidle.io"), "{ruim}");
+        }
+        assert_eq!(game_url_clean(&Value::Null), v("https://pokeidle.io"));
+    }
+
     #[test]
     fn idna_divergente_fica_fora_de_todas_as_listas() {
         assert!(game_url(&v("https://ok.pokeidle.io/")));

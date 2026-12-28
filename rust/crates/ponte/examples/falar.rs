@@ -87,7 +87,7 @@ fn main() {
                 adiante.fetch_add(20_000, Ordering::SeqCst); // A primeira batida só começa a contar.
                 n.bater();
                 for e in n.tomar_efeitos() {
-                    if let Efeito::Consultar { conta, ficha } = e {
+                    if let Efeito::Consultar { conta, ficha, .. } = e {
                         n.consulta(conta, ficha, (conta == i).then(|| p["consulta"].to_string()).as_deref());
                     }
                 }
@@ -148,7 +148,7 @@ fn main() {
         }
         let r = n.resposta_depois_dos_efeitos(r); // Como o `atender` do app: só depois de aplicar tudo.
         efeitos.retain(|e| {
-            if let Efeito::Consultar { conta, ficha } = *e {
+            if let Efeito::Consultar { conta, ficha, .. } = *e {
                 n.consulta(conta, ficha, None); // Aqui não há página para responder sozinha.
             }
             !matches!(e, Efeito::Consultar { .. } | Efeito::Medir)

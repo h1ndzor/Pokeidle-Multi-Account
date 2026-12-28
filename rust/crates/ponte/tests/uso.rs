@@ -207,7 +207,7 @@ fn memoria_da_conta_aparece_com_o_limite_do_app_atual() {
     a.passou.fetch_add(1, Ordering::SeqCst);
     a.n.comando(Tela::Trilho, "open-section", Some(&json!("summary"))).unwrap();
     for e in a.n.tomar_efeitos() {
-        if let Efeito::Consultar { conta, ficha } = e {
+        if let Efeito::Consultar { conta, ficha, .. } = e {
             a.n.consulta(conta, ficha, Some(r#"{"inGame":true,"nick":"Ana","session":null,"purchases":[]}"#));
         }
     }

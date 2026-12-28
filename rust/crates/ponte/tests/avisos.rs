@@ -399,7 +399,7 @@ fn jogo_aberto_encerra_a_queda_da_rede() {
 
 /// Consultas pedidas e ainda sem resposta: conta e número.
 fn consultas(a: &mut App) -> Vec<(usize, u64)> {
-    a.tirar(|e| if let Efeito::Consultar { conta, ficha } = e { Some((*conta, *ficha)) } else { None })
+    a.tirar(|e| if let Efeito::Consultar { conta, ficha, .. } = e { Some((*conta, *ficha)) } else { None })
 }
 
 /// M2 da pré-revisão de 26/12: a página trava logo depois de uma consulta, e a próxima só sairia depois da recarga.

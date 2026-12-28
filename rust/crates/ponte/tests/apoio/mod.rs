@@ -210,7 +210,7 @@ impl App {
 
     /// Responde todas as consultas pendentes: a conta `i` com `resposta`, as outras com a tela do jogo sem caça.
     pub fn ler(&mut self, i: usize, resposta: Option<Value>) {
-        let consulta = |e: &Efeito| if let Efeito::Consultar { conta, ficha } = e { Some((*conta, *ficha)) } else { None };
+        let consulta = |e: &Efeito| if let Efeito::Consultar { conta, ficha, .. } = e { Some((*conta, *ficha)) } else { None };
         let mut fichas = self.tirar(consulta);
         if fichas.is_empty() {
             self.n.comando(Tela::Trilho, "open-section", Some(&json!("summary"))).unwrap();

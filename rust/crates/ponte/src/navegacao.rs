@@ -159,10 +159,12 @@ pub fn nome_do_site(endereco: &str) -> String {
     }
 }
 
-/// Endereço em que uma conta começa. Com o modo estrito, o que não for do jogo vira o endereço oficial.
+/// Endereço em que uma conta começa. Com o modo estrito, o que não for do jogo vira o endereço oficial, e consulta e
+/// fragmento não seguem para a página (um endereço salvo com `?hunt=...` abre limpo).
 pub fn inicio(config: &Value) -> String {
     let inicio = url_policy::game_start(&json!({ "estritoSites": true, "url": config["url"] }));
-    inicio.as_str().unwrap_or(OFICIAL).to_string()
+    let limpo = url_policy::game_url_clean(&inicio);
+    limpo.as_str().unwrap_or(OFICIAL).to_string()
 }
 
 const OFICIAL: &str = "https://pokeidle.io";
@@ -353,9 +355,9 @@ mod testes {
     #[test]
     fn so_o_jogo_vai_para_o_navegador_do_computador_e_sem_virar_argumento() {
         let abre = |u: &str| para_o_navegador(&json!({ "url": u }));
-        for u in ["https://pokeidle.io", "https://beta.pokeidle.io/x?a=1&b=%20#c"] {
-            assert_eq!(abre(u), Ok(u.into()));
-        }
+        assert_eq!(abre("https://pokeidle.io"), Ok("https://pokeidle.io".into()));
+        // Consulta e fragmento não seguem nem para o navegador do computador.
+        assert_eq!(abre("https://beta.pokeidle.io/x?a=1&b=%20#c"), Ok("https://beta.pokeidle.io/x".into()));
         for u in ["https://outro.com/", "http://pokeidle.io/", "file:///C:/Windows/notepad.exe", "calc.exe", "https://pokeidle.io/\" --load-extension=C:/x", "https://pokeidle.io/a b",
             "https://pokeidle.io/\n--x", " https://pokeidle.io/", "https:pokeidle.io", "https:\\\\pokeidle.io\\x", "https://pokeidle.io/ã", "https://eu:senha@pokeidle.io/", ""] {
             assert_eq!(abre(u), Ok(OFICIAL.into()), "{u:?}");
@@ -367,8 +369,16 @@ mod testes {
 
     #[test]
     fn inicio_e_sempre_do_jogo() {
-        for (url, esperado) in [("https://beta.pokeidle.io/x", "https://beta.pokeidle.io/x"), ("https://outro.com/", "https://pokeidle.io"), ("http://pokeidle.io/", "https://pokeidle.io")] {
-            assert_eq!(inicio(&json!({ "url": url })), esperado);
+        for (url, esperado) in [
+            ("https://beta.pokeidle.io/x", "https://beta.pokeidle.io/x"),
+            ("https://beta.pokeidle.io/x?hunt=1#frag", "https://beta.pokeidle.io/x"),
+            ("https://pokeidle.io/?hunt=1", "https://pokeidle.io/"),
+            ("https://pokeidle.io/#hunt=1", "https://pokeidle.io/"),
+            ("https://pokeidle.io?a=1#b", "https://pokeidle.io"),
+            ("https://outro.com/?x=1", "https://pokeidle.io"),
+            ("http://pokeidle.io/", "https://pokeidle.io"),
+        ] {
+            assert_eq!(inicio(&json!({ "url": url })), esperado, "{url}");
         }
         assert_eq!(inicio(&json!({ "url": null })), "https://pokeidle.io");
     }

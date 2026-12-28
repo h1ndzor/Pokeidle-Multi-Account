@@ -216,6 +216,8 @@ O que segue vale para quando, e se, a chave for ligada:
 
 - **Relatório em dois monitores:** trocar entre normal e mini mantém a janela no monitor em que ela estava. No app atual, perto da borda, ela pode pular para o vizinho.
 - **CPU que o Windows não informou** aparece como "—" ou "indisponível", e o total também. Zero é só zero medido.
+- **Sonda sem o ouvinte do Rotom Sniper quando as extensões estão desligadas.** No uso normal as extensões não rodam nas contas, e a consulta da página usa `sonda_sem_extensoes.js`: não instala ouvinte de mensagens nem a fila `window.__pokeMultiRotom`, e devolve `purchases: []`. A sonda do app atual (`sonda.js`, com o ouvinte) só é usada quando `Mundo::extensoes_nas_contas` responde verdadeiro (testes e primeira fase da conferência). O texto original continua no repositório e há teste de que ele é igual ao do app atual.
+- **Endereço do jogo sem consulta nem fragmento ao abrir.** `game_url_clean` tira `?…` e `#…` do endereço do jogo; `navegacao::inicio` usa essa forma ao abrir e recarregar contas (também no link aberto no navegador do computador), e o pedido `url` guarda o endereço já limpo. Um arquivo antigo com `?hunt=…` ou `#…` também abre limpo. `url_policy::game_url` e `game_start` continuam iguais aos do app atual (há teste de paridade).
 
 ## Diferenças da etapa 1 para o app atual
 
