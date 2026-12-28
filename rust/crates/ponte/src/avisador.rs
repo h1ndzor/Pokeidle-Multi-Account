@@ -33,6 +33,9 @@ const DIA_I64_MS: i64 = 24 * HORA_MS;
 const TORRE_RESET_HORA: i64 = 18;
 const TORRE_LEMBRETE_PADRAO: i64 = 16;
 const PASSE_LEMBRETE_HORA: f64 = 21.0;
+/// Nas preferências: o dia já lembrado, por tipo (`torre`, `passe`) e por conta. Só a data (`AAAA-MM-DD`), sem nome nem
+/// dado do jogo. Reabrir o app no mesmo dia não repete o lembrete; se o disco falhar, vale o que está na memória.
+const AVISADOS: &str = "lembretesAvisados";
 /// Avisos guardados na lista de Atividade.
 const RECENTES: usize = 150;
 const APP: &str = "PokeIdle Multi";
@@ -151,6 +154,9 @@ pub(crate) struct Avisador {
     torre_avisada: [Option<String>; CONTAS],
     /// Dia do Passe em que o lembrete das 21h já foi conferido (o `remindedDay` de `passe.js`).
     passe_avisado: Option<String>,
+    /// Dia do Passe e a última ficha antes da primeira consulta feita a partir das 21h: só selos de consultas depois
+    /// dela decidem o lembrete.
+    passe_rodada: Option<(String, u64)>,
     temporizadores: Vec<Temporizador>,
     serie: u64,
     /// O pedido que está sendo atendido só terá resposta depois.
@@ -198,6 +204,7 @@ impl Avisador {
             lives_por_conexao: BTreeMap::new(),
             torre_avisada: Default::default(),
             passe_avisado: None,
+            passe_rodada: None,
             temporizadores: Vec::new(),
             serie: 0,
             adiada: None,
@@ -663,6 +670,39 @@ impl Nucleo {
         self.mudar_mesmo_sem_gravar(|c| c["torreAuto"]["done"][i] = dia.into());
     }
 
+    /// Uma consulta vai sair com a ficha seguinte a `ficha`. A primeira do dia a partir das 21h abre a rodada do Passe.
+    pub(crate) fn marcar_rodada_do_passe(&mut self, ficha: u64) {
+        let agora = self.mundo.agora();
+        if !agora.is_finite() {
+            return;
+        }
+        let ms = agora as i64;
+        let (Ok(dia), Some(hora)) = (day_key(ms), hour_of(ms)) else { return };
+        if hora >= PASSE_LEMBRETE_HORA && self.avisador.passe_rodada.as_ref().is_none_or(|(d, _)| *d != dia) {
+            self.avisador.passe_rodada = Some((dia, ficha));
+        }
+    }
+
+    fn ja_avisado(&self, tipo: &str, i: usize, dia: &str) -> bool {
+        self.config[AVISADOS][tipo][i].as_str() == Some(dia)
+    }
+
+    /// Guarda o dia avisado destas contas. Sem disco, fica na memória até fechar (a falha vai para o registro).
+    fn guardar_avisados(&mut self, tipo: &str, contas: &[usize], dia: &str) {
+        self.mudar_mesmo_sem_gravar(|c| {
+            if !c[AVISADOS].is_object() {
+                c[AVISADOS] = json!({});
+            }
+            let lista = &mut c[AVISADOS][tipo];
+            if !lista.as_array().is_some_and(|l| l.len() == CONTAS) {
+                *lista = Value::Array(vec!["".into(); CONTAS]);
+            }
+            for &i in contas {
+                lista[i] = dia.into();
+            }
+        });
+    }
+
     /// `torreDia.tick()`: um lembrete por conta e por dia da Torre, no horário escolhido.
     fn lembrar_torre(&mut self, dia: &str, since: i64) {
         let mut pendentes: Vec<usize> = Vec::new();
@@ -677,13 +717,14 @@ impl Nucleo {
                 continue;
             }
             self.avisador.torre_avisada[i] = Some(dia.to_string());
-            if self.config["torreAuto"]["done"][i].as_str() != Some(dia) {
+            if self.config["torreAuto"]["done"][i].as_str() != Some(dia) && !self.ja_avisado("torre", i, dia) {
                 pendentes.push(i);
             }
         }
         if pendentes.is_empty() {
             return;
         }
+        self.guardar_avisados("torre", &pendentes, dia);
         let nomes: Vec<&str> = pendentes.iter().map(|&i| self.config["names"][i].as_str().unwrap_or_default()).collect();
         let texto = format!("🗼 O app não viu a Torre de hoje ser feita (renova às 18:00): {}", nomes.join(", "));
         let conta = (pendentes.len() == 1).then_some(pendentes[0]);
@@ -696,19 +737,24 @@ impl Nucleo {
         if hora < PASSE_LEMBRETE_HORA || self.avisador.passe_avisado.as_deref() == Some(dia) {
             return;
         }
+        // Só selos lidos a partir das 21h, pela página atual: o app atual decide depois da rodada de leitura (`refreshAll`),
+        // e um selo de antes da hora pode ser de um prêmio já pego ou de uma conta que saiu.
+        let Some(desde) = self.avisador.passe_rodada.as_ref().filter(|(d, _)| d == dia).map(|(_, f)| *f) else { return };
         let abertas: Vec<usize> = (0..CONTAS).filter(|&i| self.contas[i].aberta).collect();
-        if abertas.iter().any(|&i| self.contas[i].leitura.passe().is_none()) {
+        if abertas.iter().any(|&i| self.contas[i].leitura.passe_depois_de(desde).is_none()) {
             return; // Espera saber de todas as contas abertas, como o app atual.
         }
         self.avisador.passe_avisado = Some(dia.to_string());
         let pendentes: Vec<usize> = abertas
             .iter()
             .copied()
-            .filter(|&i| self.contas[i].leitura.passe() == Some("pronto") && self.config["passeRemind"][i] != Value::Bool(false))
+            .filter(|&i| self.contas[i].leitura.passe_depois_de(desde) == Some("pronto") && self.config["passeRemind"][i] != Value::Bool(false))
+            .filter(|&i| !self.ja_avisado("passe", i, dia))
             .collect();
         if pendentes.is_empty() {
             return;
         }
+        self.guardar_avisados("passe", &pendentes, dia);
         let nomes: Vec<&str> = pendentes.iter().map(|&i| self.config["names"][i].as_str().unwrap_or_default()).collect();
         let texto = format!("🎟 Passe de hoje ainda não pego (o dia vira à meia-noite e a trilha volta ao Dia 1): {}", nomes.join(", "));
         let conta = (pendentes.len() == 1).then_some(pendentes[0]);

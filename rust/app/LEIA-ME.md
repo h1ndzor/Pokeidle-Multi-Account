@@ -163,7 +163,7 @@ Nesta versão **não existem** Rotom Sniper, /hunt, ULTRA, Passe automático, To
 - As pastas `extensoes` que uma versão antiga deixou na pasta de dados ficam paradas, sem serem lidas. Não há como importar nem ligar extensão.
 - Preferências e backups antigos com essas chaves continuam abrindo sem erro e não religam nada.
 - Os painéis do vigia da Kick/Twitch no navegador (Firefox) e o painel de acesso pelo celular ficam escondidos: o trilho **Farming** abre **Lives no app**.
-- O que ficou no lugar: leitura do jogo, avisos, lembretes da Torre (no horário escolhido, se o app não viu a conta na Torre hoje) e do Passe (às 21h, pelo selo do botão), saldo das lives (só leitura) e o botão **Marcar favorito** nas lives abertas. Os lembretes só notificam, uma vez por dia e por conta; o app não entra na Torre nem pega o Passe. O baú e o Daily da Kick continuam apagados, para depois.
+- O que ficou no lugar: leitura do jogo, avisos, lembretes da Torre (no horário escolhido, se o app não viu a conta na Torre hoje) e do Passe (às 21h, pelo selo do botão lido a partir das 21h em todas as contas abertas; por isso pode sair alguns segundos depois da hora), saldo das lives (só leitura) e o botão **Marcar favorito** nas lives abertas. Os lembretes só notificam, uma vez por dia e por conta, mesmo fechando e abrindo o app de novo no mesmo dia: as preferências guardam só a data do último lembrete de cada conta (`lembretesAvisados`), sem nome nem dado do jogo. Se o disco falhar, o app lembra disso até ser fechado. O app não entra na Torre nem pega o Passe. O baú e o Daily da Kick continuam apagados, para depois.
 
 ### 8. Opções do Windows (novas)
 

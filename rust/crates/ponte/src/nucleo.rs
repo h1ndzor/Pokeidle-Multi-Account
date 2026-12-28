@@ -1122,6 +1122,7 @@ impl Nucleo {
 
     /// Consulta a página da conta, se a consulta anterior já respondeu.
     fn consultar(&mut self, i: usize) -> bool {
+        self.marcar_rodada_do_passe(self.fichas);
         self.fichas += 1;
         let livre = self.contas[i].leitura.consultar(self.fichas);
         if livre {

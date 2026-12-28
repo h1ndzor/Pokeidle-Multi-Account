@@ -110,6 +110,9 @@ pub struct Leitura {
     votou: bool,
     /// Selo do botão do Passe na última consulta (`'pronto' | 'nada' | 'fora'`). None: ainda não lido.
     passe: Option<&'static str>,
+    /// Ficha da consulta desta página que leu o selo do Passe (0: nenhuma). Com ela o lembrete das 21h só decide com um selo
+    /// lido a partir da hora, como o `refreshAll` do app atual, e nunca com o de uma página que já saiu.
+    passe_ficha: u64,
     /// Chegou algum quadro do jogo desde que a conta abriu (o `games.has` do app atual).
     jogo_visto: bool,
     /// Chegou alguma leitura desde que a conta abriu.
@@ -168,6 +171,7 @@ impl Leitura {
         self.voto = None;
         self.votou = false;
         self.leu = false;
+        self.passe_ficha = 0;
     }
 
     /// Um dos [`AVISOS_DE_REDE`], com os dados como o navegador os manda.
@@ -226,6 +230,7 @@ impl Leitura {
     pub fn pagina_nova(&mut self) {
         self.esperando = None;
         self.voto = None;
+        self.passe_ficha = 0;
     }
 
     /// A consulta não foi feita porque outra página está abrindo. Não é falha nem "fora do jogo": a próxima tenta de novo.
@@ -262,15 +267,18 @@ impl Leitura {
         self.jogo.set_probe(&r, agora);
         self.leu = true;
         self.no_jogo = r["inGame"] == true;
-        if r["inGame"] == false {
-            self.passe = Some("fora");
+        let selo = if r["inGame"] == false {
+            Some("fora")
         } else {
-            self.passe = match r["passe"].as_str() {
+            match r["passe"].as_str() {
                 Some("pronto") => Some("pronto"),
                 Some("nada") => Some("nada"),
                 Some("fora") => Some("fora"),
-                _ => self.passe,
-            };
+                _ => None,
+            }
+        };
+        if selo.is_some() {
+            (self.passe, self.passe_ficha) = (selo, ficha);
         }
         // Só vale com o jogo na tela antes e depois: sair para o login também faz o botão sumir, e isso não é um voto.
         let voto = (r["inGame"] == true).then(|| self.jogo.vote());
@@ -296,6 +304,11 @@ impl Leitura {
     /// Selo do Passe lido na última consulta: `'pronto'`, `'nada'` ou `'fora'`. None: ainda não lido.
     pub fn passe(&self) -> Option<&'static str> {
         self.passe
+    }
+
+    /// O selo do Passe só se veio de uma consulta desta página com ficha maior que `ficha`.
+    pub fn passe_depois_de(&self, ficha: u64) -> Option<&'static str> {
+        self.passe.filter(|_| self.passe_ficha > ficha)
     }
 
     /// Algum quadro do jogo já chegou para esta conta (o `games.has` do app atual).
