@@ -4,7 +4,7 @@
 pub const NAO_DISPONIVEL: &str = "Ainda não disponível nesta versão em Rust.";
 
 /// Já atendidos. Nenhum clica, gasta, troca de caça ou mexe na Torre.
-pub const FUNCIONAM: [&str; 95] = [
+pub const FUNCIONAM: [&str; 97] = [
     "state", "open-section", "close-panels", "address", "account-menu", "command-overlay", "rail-indicators", "toggle-header", "back-grid",
     "grid", "view-mode", "focus", "focus-switch", "report-focus", "rail-collapse", "focus-collapse", "light-mode", "light-pin", "light-focus",
     "set-palette", "set-density", "set-text", "set-motion", "identity", "order", "account-count", "enabled", "url", "refresh", "refresh-active",
@@ -27,6 +27,8 @@ pub const FUNCIONAM: [&str; 95] = [
     "lives-app-config", "lives-app-login", "lives-app-logout", "lives-app-open", "lives-app-close", "lives-app-reload",
     // Preferência pelas seguidas e troca automática: favorito manual e modo (trocar sozinha ou só avisar).
     "lives-app-favorite", "lives-app-swap",
+    // Só deste app, pelo cartão que `rust/app/ponte.js` põe em Desempenho: o relatório de memória por grupo, sem dado pessoal.
+    "memory-report", "memory-report-copy",
 ];
 
 /// (etapa do plano, pedidos)

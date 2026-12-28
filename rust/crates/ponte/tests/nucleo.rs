@@ -122,7 +122,8 @@ fn catalogo_cobre_o_main_js_e_o_plano() {
     let mut unicos = todos.clone();
     unicos.sort();
     unicos.dedup();
-    assert_eq!((unicos.len(), todos.len()), (133, 133));
+    // 131 do app atual, 2 das lives em Rust (favorito e troca) e 2 só deste app (relatório de memória).
+    assert_eq!((unicos.len(), todos.len()), (135, 135));
     for t in &todos {
         assert!(plano.contains(&format!("`{t}`")), "{t} não está no plano");
     }
