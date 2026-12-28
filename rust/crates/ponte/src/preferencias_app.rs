@@ -62,6 +62,11 @@ impl Preferencias {
         self.pasta.join(ARQUIVO)
     }
 
+    /// Pasta de dados desta versão (onde ficam também os arquivos auxiliares do app).
+    pub fn pasta(&self) -> &Path {
+        &self.pasta
+    }
+
     pub fn suspensas(&self) -> bool {
         self.guarda.suspended()
     }

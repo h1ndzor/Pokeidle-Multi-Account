@@ -11,7 +11,7 @@ use crate::extensoes::{self, ContarNomes, Extensoes, Qual};
 use crate::guardados::Guardados;
 use crate::js::{conta, numero, sim};
 use crate::leitura::{self, Leitura, Lida};
-use crate::lives_app::{AjustesLives, ModoTroca, Pendente, TipoPendente};
+use crate::lives_app::{carregar, AjustesLives, ModoTroca, Pendente, TipoPendente};
 use lives::lives_memory::{AmbienteMemoria, Lancou, Metrica};
 use lives::lives_recompensas::Acao;
 use lives::lives_runner::{Abertura, Ambiente, Ficha, Janela, LivesRunner, INTERVALO_MS};
@@ -413,6 +413,7 @@ impl Nucleo {
         let carimbo = local_stamp(agora, mundo.fuso());
         let registro = Registro::abrir(pasta.join("logs"), Disco, Opcoes::default());
         let aberta = Preferencias::abrir(pasta, &carimbo, agora);
+        let (ajustes_lives, aviso_lives) = carregar(pasta);
         let (extensoes, recusadas) = Extensoes::abrir(pasta, mundo.contar_nomes(), mundo.extensoes_nas_contas());
         let arquivo_backup = aberta.preferencias.caminho().to_string_lossy().into_owned();
         let mut n = Nucleo {
@@ -470,7 +471,7 @@ impl Nucleo {
             mostrar_depois: false,
             energia_presa: None,
             lives: LivesRunner::novo(),
-            lives_ajustes: AjustesLives::default(),
+            lives_ajustes: ajustes_lives,
             lives_prontas: Vec::new(),
             lives_pids: HashMap::new(),
             lives_metricas: Vec::new(),
@@ -490,6 +491,9 @@ impl Nucleo {
         n.anotar("info", "app", &format!("Início do PokeIdle Multi em Rust {versao}"));
         if let Some(aviso) = aberta.aviso {
             n.anotar("erro", "preferencias", &aviso);
+        }
+        if let Some(aviso) = aviso_lives {
+            n.anotar("aviso", "lives", &aviso);
         }
         n.anotar_bloqueio();
         n.avisar_extensoes(recusadas);
@@ -915,7 +919,7 @@ impl Nucleo {
             self.pedir(Efeito::Medir);
         }
         // As lives vigiam a memória delas mesmo sem ninguém olhando o rodapé: medida por conta delas.
-        if self.lives_relogio && !self.bloqueado() {
+        if self.lives_buscando() && !self.bloqueado() {
             if self.lives_ultimo_tick.is_none_or(|t| agora - t >= f64::from(INTERVALO_MS)) {
                 self.lives_ultimo_tick = Some(agora);
                 self.lives_tick();
@@ -1938,6 +1942,7 @@ impl Nucleo {
                     if modo == ModoTroca::Auto {
                         self.lives_ajustes.pendente.clear();
                     }
+                    self.lives_gravar_ajustes();
                     self.pedir(Efeito::Publicar);
                     return Ok(self.estado());
                 }
@@ -1952,6 +1957,7 @@ impl Nucleo {
                     } else {
                         self.lives_ajustes.favoritos.remove(&chave);
                     }
+                    self.lives_gravar_ajustes();
                     self.lives_guardar_pontos();
                     self.lives_reconciliar(self.mundo.agora());
                     self.pedir(Efeito::Publicar);
@@ -1960,6 +1966,26 @@ impl Nucleo {
                 // Sem a página real não há como garantir que o botão achado é o grátis, e um engano gasta pontos.
                 if valor.is_some_and(|v| [Acao::AutoBau, Acao::DailyKick].iter().any(|a| v[a.nome()] == true)) {
                     return invalido(NAO_DISPONIVEL);
+                }
+                // Decisão explícita de abrir: solta as que foram fechadas à mão. Fechar à mão guarda a
+                // chave para as escolhas automáticas não a reabrirem sozinha.
+                if nome == "lives-app-open" {
+                    self.lives_ajustes.dispensadas.clear();
+                } else if matches!(nome, "lives-app-close" | "lives-app-reload") {
+                    if let Some(v) = valor {
+                        let plataforma = v["platform"].as_str().unwrap_or("");
+                        let canal = lives_policy::channel(plataforma, &v["channel"]);
+                        if !canal.is_empty() {
+                            let chave = format!("{plataforma}:{canal}");
+                            if nome == "lives-app-close" {
+                                if self.lives_chaves_ativas().contains(&chave) {
+                                    self.lives_ajustes.dispensadas.insert(chave);
+                                }
+                            } else {
+                                self.lives_ajustes.dispensadas.remove(&chave);
+                            }
+                        }
+                    }
                 }
                 self.lives_guardar_pontos();
                 self.com_runner(|runner, amb| {
@@ -2408,20 +2434,20 @@ impl Nucleo {
         self.lives_reconciliar(agora);
     }
 
+    /// Há motivo para o relógio das lives bater: uma janela aberta ou uma vaga que a pessoa quer
+    /// preenchida (por exemplo, a última live caiu e o app continua procurando candidata).
+    fn lives_buscando(&self) -> bool {
+        self.lives_relogio || self.lives_ajustes.alvo.values().any(|n| *n > 0)
+    }
+
     /// A janela confirmou: a live está pronta (página certa e qualidade aplicada).
     pub fn lives_pronta(&mut self, janela: Janela) {
         if self.lives_prontas.contains(&janela) {
             return;
         }
         self.lives_prontas.push(janela);
-        if self.bloqueado() {
-            return;
-        }
-        // Uma leitura só do que a página já mostra; sem resposta, o canal fica "desconhecido".
-        let Some(chave) = self.lives.chave_da_janela(janela) else { return };
-        let pedido = self.lives_ajustes.novo_pedido();
-        self.lives_ajustes.seguidas.insert(pedido, chave);
-        self.pedir(Efeito::SeguirLive { janela, pedido });
+        // A leitura automática do botão Seguir e da lista lateral foi removida: sem o HTML real não
+        // há sinal seguro de que o que a página mostra pertence àquele canal. Só favorito manual.
     }
 
     /// Resposta da leitura do botão Seguir e da lista lateral; None é a página que não respondeu.
@@ -2431,31 +2457,14 @@ impl Nucleo {
             return;
         }
         self.lives_ajustes.seguindo_visto.insert(chave.clone(), pedido);
-        let plataforma = chave.split_once(':').map(|(p, _)| p.to_string()).unwrap_or_default();
-        let mut estado = Seguindo::Desconhecido;
-        let mut nomes: Vec<String> = Vec::new();
-        if let Some(v) = resposta.as_ref().filter(|v| v.is_object()) {
-            estado = match v["button"].as_str() {
-                Some("seguindo") => Seguindo::Sim,
-                Some("nao") => Seguindo::Nao,
-                _ => Seguindo::Desconhecido,
-            };
-            if let Some(lista) = v["lista"].as_array() {
-                for item in lista.iter().take(200) {
-                    let canal = lives_policy::channel(&plataforma, item);
-                    if !canal.is_empty() {
-                        nomes.push(format!("{plataforma}:{canal}"));
-                    }
-                }
-            }
-        }
-        if estado == Seguindo::Desconhecido && nomes.contains(&chave) {
-            estado = Seguindo::Sim;
-        }
+        // Só o botão do próprio canal; a lista lateral nunca é prova de seguida. Na dúvida,
+        // "desconhecido" — que nunca é tratado como "não segue".
+        let estado = match resposta.as_ref().filter(|v| v.is_object()).and_then(|v| v["button"].as_str()) {
+            Some("seguindo") => Seguindo::Sim,
+            Some("nao") => Seguindo::Nao,
+            _ => Seguindo::Desconhecido,
+        };
         self.lives_ajustes.seguindo.insert(chave, estado);
-        for nome in nomes {
-            self.lives_ajustes.seguindo.insert(nome, Seguindo::Sim);
-        }
         self.lives_reconciliar(self.mundo.agora());
         self.pedir(Efeito::Publicar);
     }
@@ -2569,6 +2578,29 @@ impl Nucleo {
         }
     }
 
+    /// Guarda só o modo de troca e os favoritos (nomes de canais) ao lado das preferências. Falha de
+    /// disco não desfaz a escolha em memória nem atrapalha o resto; fica no registro.
+    fn lives_gravar_ajustes(&mut self) {
+        if self.preferencias.suspensas() {
+            return;
+        }
+        let pasta = self.preferencias.pasta().to_path_buf();
+        let destino = pasta.join(crate::lives_app::ARQUIVO).to_string_lossy().into_owned();
+        let sorteio = self.mundo.sorteio(6);
+        let temporario = temporary_path(&destino, std::process::id(), &sorteio);
+        let texto = crate::lives_app::texto_guardado(&self.lives_ajustes);
+        let mut disco = Disco;
+        let r = if let Err(e) = std::fs::create_dir_all(&pasta) {
+            Err(crate::disco::codigo(&e))
+        } else {
+            preferencias::gravacao::write_restricted(&mut disco, &destino, &temporario, texto.as_bytes())
+                .map_err(|e| e.codigo.unwrap_or_default())
+        };
+        if let Err(e) = r {
+            self.anotar("aviso", "lives", &format!("Não foi possível guardar favoritos e modo de troca das Lives ({e})."));
+        }
+    }
+
     fn lives_oficiais(&mut self) -> Vec<Value> {
         let mut linhas = Vec::new();
         self.com_runner(|_, amb| linhas = amb.oficiais());
@@ -2594,6 +2626,7 @@ impl Nucleo {
             self.lives_ajustes.pendente.clear();
             self.lives_ajustes.recentes.clear();
             self.lives_ajustes.ultima_troca.clear();
+            self.lives_ajustes.dispensadas.clear();
             return;
         }
         if matches!(nome, "lives-app-config" | "lives-app-open" | "lives-app-close" | "lives-app-reload") {
@@ -2651,6 +2684,10 @@ impl Nucleo {
             return;
         }
         let linhas = self.lives_oficiais();
+        // Quem saiu da lista de oficiais encerrou: se voltar, pode ser escolhida de novo. Quem continua
+        // oficial e foi fechado à mão segue fora das escolhas automáticas.
+        let presentes: BTreeSet<String> = linhas.iter().map(lives_policy::key).collect();
+        self.lives_ajustes.dispensadas.retain(|k| presentes.contains(k));
         let ativos: Vec<Value> = estado["lives"].as_array().cloned().unwrap_or_default();
         let ajustes = self.lives_ajustes.clone();
         for plataforma in ["twitch", "kick"] {
@@ -2668,21 +2705,35 @@ impl Nucleo {
         }
         let ativos = Self::lives_ativos_para(plataforma, ativos_todos, linhas);
         let ativos_chaves: BTreeSet<String> = ativos_todos.iter().map(lives_policy::key).collect();
-        let excluir: BTreeSet<String> = self.lives_ajustes.recentes.keys().cloned().collect();
+        let excluir: BTreeSet<String> = self
+            .lives_ajustes
+            .recentes
+            .keys()
+            .chain(self.lives_ajustes.dispensadas.iter())
+            .cloned()
+            .collect();
         let nome = if plataforma == "twitch" { "Twitch" } else { "Kick" };
         if ativos.len() < alvo {
             let candidato = lives_troca::melhor_livre(linhas, plataforma, &ativos_chaves, &excluir, &ajustes.favoritos, &ajustes.seguindo, &ajustes.pontos);
-            let Some(candidato) = candidato else {
-                self.lives_ajustes.pendente.remove(plataforma);
-                return;
-            };
-            let canal = candidato["channel"].as_str().unwrap_or("").to_string();
-            let chave = lives_policy::key(&candidato);
             let caiu = self.lives_ajustes.ultima_queda.get(plataforma).cloned();
             let qual = match &caiu {
                 Some(c) => format!("a live {c} caiu ou encerrou"),
                 None => "a live anterior caiu ou encerrou".to_string(),
             };
+            let Some(candidato) = candidato else {
+                // Sem substituta agora: avisa uma vez e continua procurando enquanto houver alvo.
+                let pendente = Pendente { tipo: TipoPendente::Queda, saindo: None, entrando: String::new() };
+                if self.lives_ajustes.pendente.get(plataforma) != Some(&pendente) {
+                    self.lives_ajustes.pendente.insert(plataforma.to_string(), pendente);
+                    self.avisar_troca_lives(
+                        &format!("Live {nome}: {qual}. Nenhuma outra live disponível agora; continuo procurando."),
+                        None,
+                    );
+                }
+                return;
+            };
+            let canal = candidato["channel"].as_str().unwrap_or("").to_string();
+            let chave = lives_policy::key(&candidato);
             if self.lives_ajustes.troca == ModoTroca::Auto {
                 self.lives_abrir(&candidato);
                 self.lives_ajustes.pendente.remove(plataforma);
@@ -2737,7 +2788,13 @@ impl Nucleo {
         }
         let ativos = Self::lives_ativos_para(plataforma, ativos_todos, linhas);
         let ativos_chaves: BTreeSet<String> = ativos_todos.iter().map(lives_policy::key).collect();
-        let excluir: BTreeSet<String> = self.lives_ajustes.recentes.keys().cloned().collect();
+        let excluir: BTreeSet<String> = self
+            .lives_ajustes
+            .recentes
+            .keys()
+            .chain(self.lives_ajustes.dispensadas.iter())
+            .cloned()
+            .collect();
         if ativos.len() < alvo {
             if let Some(candidato) = lives_troca::melhor_livre(linhas, plataforma, &ativos_chaves, &excluir, &ajustes.favoritos, &ajustes.seguindo, &ajustes.pontos) {
                 self.lives_abrir(&candidato);

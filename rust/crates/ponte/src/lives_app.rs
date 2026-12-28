@@ -1,7 +1,13 @@
-//! Estado das lives no app que não é portado do JavaScript: favoritos manuais, leitura do botão
-//! Seguir, ordem preferida, alvo de janelas abertas, limite de troca e notificações com ação.
+//! Estado das lives no app que não é portado do JavaScript: favoritos manuais, ordem preferida,
+//! alvo de janelas abertas, limite de troca, lives fechadas à mão e notificações com ação.
 use lives::lives_troca::Seguindo;
+use regras::lives_policy;
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::Path;
+
+/// Guarda só as escolhas que valem entre execuções: o modo de troca e os favoritos (nomes de canais).
+pub const ARQUIVO: &str = "lives-app.json";
 
 /// Como agir quando uma live cai ou uma seguida entra no lugar de uma não seguida.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,8 +63,11 @@ pub struct AjustesLives {
     pub troca: ModoTroca,
     /// Favoritos marcados à mão na tela: valem como "seguida", sempre.
     pub favoritos: BTreeSet<String>,
-    /// O que a leitura da página disse; ausente é `Desconhecido`, nunca "não segue".
+    /// O que a página confirmou (quando houver sinal seguro); ausente é `Desconhecido`, nunca "não segue".
     pub seguindo: BTreeMap<String, Seguindo>,
+    /// Canais que a pessoa fechou à mão: ficam fora das escolhas automáticas até ela abrir de novo ou
+    /// a live encerrar e voltar.
+    pub dispensadas: BTreeSet<String>,
     /// Maior saldo de pontos já lido por canal (os pontos são por canal).
     pub pontos: BTreeMap<String, i64>,
     /// Quantas lives a pessoa quer abertas por plataforma (as que ela abriu; não cresce sozinho).
@@ -85,6 +94,7 @@ impl Default for AjustesLives {
             troca: ModoTroca::Auto,
             favoritos: BTreeSet::new(),
             seguindo: BTreeMap::new(),
+            dispensadas: BTreeSet::new(),
             pontos: BTreeMap::new(),
             alvo: BTreeMap::new(),
             ultima_troca: BTreeMap::new(),
@@ -121,6 +131,7 @@ impl AjustesLives {
         self.pendente.clear();
         self.ultima_troca.clear();
         self.seguidas.clear();
+        self.dispensadas.clear();
     }
 
     /// Saiu das plataformas: a leitura da página não vale mais; o que é manual fica.
@@ -129,4 +140,55 @@ impl AjustesLives {
         self.seguindo.clear();
         self.seguindo_visto.clear();
     }
+}
+
+/// O texto de `lives-app.json`: só o modo de troca e os nomes dos canais favoritos.
+pub fn texto_guardado(ajustes: &AjustesLives) -> String {
+    json!({
+        "swap": ajustes.troca.nome(),
+        "favorites": ajustes.favoritos.iter().cloned().collect::<Vec<_>>(),
+    })
+    .to_string()
+}
+
+/// Lê `lives-app.json` da pasta do app. Ausente é o padrão, sem aviso; arquivo ilegível ou com formato
+/// errado não derruba nada: volta ao padrão e devolve um aviso curto para o registro.
+pub fn carregar(pasta: &Path) -> (AjustesLives, Option<String>) {
+    let mut ajustes = AjustesLives::default();
+    let caminho = pasta.join(ARQUIVO);
+    let dados = match std::fs::read(&caminho) {
+        Ok(d) => d,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (ajustes, None),
+        Err(e) => {
+            let aviso = format!("Não foi possível ler {ARQUIVO} ({e}); favoritos e modo de troca voltam ao padrão.");
+            return (ajustes, Some(aviso));
+        }
+    };
+    if dados.len() > 64 * 1024 {
+        return (ajustes, Some(format!("{ARQUIVO} é grande demais; favoritos e modo de troca voltam ao padrão.")));
+    }
+    let valor: Value = match serde_json::from_slice(&dados) {
+        Ok(v) => v,
+        Err(_) => return (ajustes, Some(format!("{ARQUIVO} não é um JSON válido; favoritos e modo de troca voltam ao padrão."))),
+    };
+    let Some(objeto) = valor.as_object() else {
+        return (ajustes, Some(format!("{ARQUIVO} não tem o formato esperado; favoritos e modo de troca voltam ao padrão.")));
+    };
+    if let Some(modo) = objeto.get("swap").and_then(Value::as_str).and_then(ModoTroca::de_nome) {
+        ajustes.troca = modo;
+    }
+    if let Some(lista) = objeto.get("favorites").and_then(Value::as_array) {
+        for item in lista.iter().take(200) {
+            let Some(texto) = item.as_str() else { continue };
+            let Some((plataforma, nome)) = texto.split_once(':') else { continue };
+            if !matches!(plataforma, "twitch" | "kick") {
+                continue;
+            }
+            let canal = lives_policy::channel(plataforma, &Value::String(nome.to_string()));
+            if !canal.is_empty() {
+                ajustes.favoritos.insert(format!("{plataforma}:{canal}"));
+            }
+        }
+    }
+    (ajustes, None)
 }

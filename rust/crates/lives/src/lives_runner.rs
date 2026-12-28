@@ -377,7 +377,7 @@ impl LivesRunner {
         }
     }
 
-    /// Chave (`plataforma:canal`) da janela aberta, para o app ligar a leitura do botão Seguir.
+    /// Chave (`plataforma:canal`) da janela aberta.
     pub fn chave_da_janela(&self, janela: Janela) -> Option<String> {
         self.ativas.iter().find(|e| e.janela == Some(janela) || e.ficha == janela).map(|e| e.id.clone())
     }

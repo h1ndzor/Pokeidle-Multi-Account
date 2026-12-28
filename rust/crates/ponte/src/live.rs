@@ -35,7 +35,8 @@ const QUALIDADE: &str = r#"function qualityPreference(enabled) {
 /// O saldo. As funções que leem são as do app atual (há um teste que compara). Nada clica.
 const RECOMPENSAS: &str = include_str!("recompensas.js");
 
-/// Leitura do botão Seguir e da lista lateral. Só lê a página; os seletores não foram conferidos em site real.
+/// Leitura automática do botão Seguir removida: sem o HTML real não há sinal seguro, então o script
+/// devolve sempre `desconhecido` e lista vazia. Só o favorito manual conta como seguida.
 const SEGUIR: &str = include_str!("seguir.js");
 
 /// Como acabou a navegação atual da página principal.
@@ -64,7 +65,7 @@ pub enum Passo {
     Leu { pedido: u64, resposta: Option<String> },
     /// Fim de uma leitura do saldo; None: a página não respondeu.
     Premiou { pedido: u64, resposta: Option<Value> },
-    /// Fim da leitura do botão Seguir e da lista lateral; None: a página não respondeu (fica "desconhecido").
+    /// Fim da leitura do botão Seguir (hoje sempre "desconhecido"); None: a página não respondeu.
     Seguiu { pedido: u64, resposta: Option<Value> },
     Destruir,
     /// Depois disto nada mais acontece com esta janela.

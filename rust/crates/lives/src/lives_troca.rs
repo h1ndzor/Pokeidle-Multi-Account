@@ -1,8 +1,8 @@
 //! Ordem e troca das lives oficiais no app: canais que a pessoa segue primeiro.
 //!
 //! A ordem é: seguidos no ar (maior saldo de pontos conhecido e, no empate, mais vistas), depois as
-//! demais por audiência. Quem é seguido vem dos favoritos marcados à mão na tela (confiável) ou da
-//! leitura da página logada (não confirmada; "desconhecido" nunca vira "não segue").
+//! demais por audiência. Quem é seguido vem dos favoritos marcados à mão na tela (confiável);
+//! "desconhecido" nunca vira "não segue".
 //!
 //! Nada aqui abre janela, rede ou relógio: o modelo recebe listas e devolve escolhas.
 use regras::lives_policy::{channel, key, normalize_config, Capacity};
@@ -175,8 +175,9 @@ pub fn melhor_seguido_livre(
     }).map(|l| com_vistas(&l, vistas(&l)))
 }
 
-/// Entre as lives abertas de uma plataforma, a pior que NÃO é seguida (menos vistas; empate pela
-/// ordem da lista). É ela que cede lugar quando uma seguida entra no ar.
+/// Entre as lives abertas de uma plataforma, a pior que a página confirmou que NÃO é seguida
+/// (`Seguindo::Nao`) e que não é favorita (menos vistas; empate pela ordem da lista). É ela que
+/// cede lugar quando uma seguida entra no ar. Desconhecido ou favorito nunca cede por prioridade.
 pub fn pior_nao_seguido(
     ativos: &[Value],
     plataforma: &str,
@@ -185,7 +186,12 @@ pub fn pior_nao_seguido(
 ) -> Option<Value> {
     let mut piores: Vec<&Value> = ativos
         .iter()
-        .filter(|l| plataforma_de(l) == plataforma && !seguido(&key(l), favoritos, leitura))
+        .filter(|l| {
+            let chave = key(l);
+            plataforma_de(l) == plataforma
+                && !favoritos.contains(&chave)
+                && leitura.get(&chave) == Some(&Seguindo::Nao)
+        })
         .collect();
     // Menor audiência primeiro; `min_by` devolve o primeiro em empate, então percorre ao contrário
     // para manter a ordem estável e escolher o último empatado? Para a escolha tanto faz: o mesmo
@@ -296,8 +302,16 @@ mod testes {
         let melhor = melhor_livre(&linhas, "twitch", &ativos, &BTreeSet::new(), &fav, &leitura, &pontos).unwrap();
         assert_eq!(key(&melhor), "twitch:charlie");
         let esta = [json!({ "platform": "twitch", "channel": "bravo", "viewers": 20 }), json!({ "platform": "twitch", "channel": "alfa", "viewers": 10 })];
+        // Desconhecido (ou sem leitura) não é "não segue": ninguém cede lugar por prioridade.
+        assert!(pior_nao_seguido(&esta, "twitch", &fav, &leitura).is_none());
+        // Só cede quem a página confirmou como não segue e não é favorito.
+        let mut leitura = leitura;
+        leitura.insert("twitch:alfa".into(), Seguindo::Nao);
         let pior = pior_nao_seguido(&esta, "twitch", &fav, &leitura).unwrap();
         assert_eq!(key(&pior), "twitch:alfa");
+        let mut favorita = fav.clone();
+        favorita.insert("twitch:alfa".into());
+        assert!(pior_nao_seguido(&esta, "twitch", &favorita, &leitura).is_none(), "favorito nunca cede");
 
         let saida = melhor_seguido_livre(&linhas, "twitch", &BTreeSet::new(), &BTreeSet::new(), &fav, &leitura, &pontos).unwrap();
         assert_eq!(key(&saida), "twitch:charlie");
