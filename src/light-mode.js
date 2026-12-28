@@ -23,13 +23,9 @@ function planGrid({ light, order, enabled, focus, pinned }) {
 function cardOf({ id, name, color, state }) {
   const summary = state?.summary;
   const memory = state?.memory;
-  const limit = state?.memoryLimit;
   const problem = plain(state?.problem, 120);
-  const memoryPct = Number.isFinite(memory) && memory >= 0 && Number.isFinite(limit) && limit > 0
-    ? Math.min(100, Math.round(memory / limit * 100)) : null;
   return {
     pulse: pulseOf(state == null ? state : { problem, slow: state.slow, place: state.place }),
-    memoryPct,
     id: integer(id), name: plain(name), color: typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color) ? color : '#888888',
     nick: plain(state?.nick), place: plain(state?.place), placeName: plain(state?.placeName), hunt: plain(state?.hunt),
     xpH: integer(summary?.xpH), goldH: integer(summary?.goldH), kills: integer(summary?.kills),

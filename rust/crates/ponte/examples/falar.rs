@@ -5,9 +5,8 @@
 //! `{recusar: "motivo"}` faz o Windows recusar a bandeja e o "manter acordado" daí em diante (`null` = volta a aceitar).
 //! `{mostrar: true}` é o clique no ícone da bandeja, e `{bater: true}`, a volta que o app dá a cada segundo.
 //! A primeira linha traz o texto que o app roda na página (`consulta`), para sonda.test.cjs rodá-lo.
-use ponte::catalogo::NAO_DISPONIVEL;
+use ponte::catalogo::{NAO_DISPONIVEL, PROIBIDO};
 use ponte::celular::RespostaLeitura;
-use ponte::extensoes::{self, Origem};
 use ponte::leitura::CONSULTA;
 use ponte::nucleo::{Efeito, Escolha, Mundo, Nucleo};
 use ponte::telas::Tela;
@@ -55,7 +54,7 @@ fn main() {
         println!("{v}");
         let _ = stdout().flush();
     };
-    responder(json!({ "naoDisponivel": NAO_DISPONIVEL, "consulta": CONSULTA }));
+    responder(json!({ "naoDisponivel": NAO_DISPONIVEL, "proibido": PROIBIDO, "consulta": CONSULTA }));
     let mut recusa: Option<String> = None;
     for linha in stdin().lock().lines() {
         let p: Value = serde_json::from_str(&linha.expect("linha")).expect("JSON");
@@ -119,20 +118,6 @@ fn main() {
                 match e {
                     Efeito::ManterAcordado(ligado) => n.manter_acordado_resultado(ligado, recusa.clone().map_or(Ok(()), Err)),
                     Efeito::Bandeja(ligada) => n.bandeja_resultado(ligada, recusa.clone().map_or(Ok(()), Err)),
-                    // Os navegadores instalados são os da pasta de dados, e ninguém escolhe pasta nenhuma.
-                    Efeito::PrepararExtensao { operacao, qual, escolher } => {
-                        let env = |nome: &str| Some(format!("{pasta}/navegadores/{nome}"));
-                        let copiar = || extensoes::preparar(pasta.as_ref(), qual, Origem::Navegador, &env, extensoes::nomes_do_arquivo).map(Box::new);
-                        n.extensao_preparada(operacao, (!escolher).then(copiar).transpose());
-                    }
-                    Efeito::AcertarExtensoes { conta, pastas, recarregar } => {
-                        let quais: Vec<_> = pastas.iter().map(|p| p.0).collect();
-                        let r = quais.iter().map(|_| recusa.clone().map_or(Ok(()), Err)).collect();
-                        n.extensoes_acertadas(conta, &quais, recarregar, Ok(r));
-                    }
-                    Efeito::TrocarExtensao(qual) => n.trocar_extensao(qual),
-                    Efeito::ConcluirExtensao(qual) => n.concluir_extensao(qual),
-                    Efeito::ApagarExtensao(qual) => n.apagar_extensao(qual),
                     Efeito::Notificar(x) => n.notificacao_mostrada(x.espera, Ok(())),
                     Efeito::Esconder(esconder) => n.escondeu(esconder, Ok(())),
                     Efeito::Enviar(d) => {

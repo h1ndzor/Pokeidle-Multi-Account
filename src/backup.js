@@ -3,13 +3,16 @@
 // - exportOf escolhe, pela LISTA PERMITIDA de chaves do preferences.json (padrões e carregamento em src/main.js), o que
 //   pode sair. Nunca saem segredos nem dados da máquina ou de outros serviços: `remote` (canal, chat e token cifrado),
 //   as credenciais da ponte da Kick, o consentimento e o canal da Twitch (`twitch`), valores `enc:` (cifrados pelo safeStorage),
-//   posição das janelas (`window`, `reportBounds`), datas de voto (`votedAt`), regras das extensões (`sniper`, `hunt`) e
-//   qualquer chave desconhecida.
+//   posição das janelas (`window`, `reportBounds`), datas de voto (`votedAt`) e qualquer chave desconhecida.
+// - Opções de automação retiradas do app (automacao-retirada.js) nunca saem nem voltam. Um backup antigo que as traga continua
+//   valendo: elas são descartadas e contadas, seja qual for o conteúdo delas.
 // - Rede de segurança para cada texto exportado: nenhum pode mudar ao passar por sanitize (de app-log.js). Se muda, é
 //   porque parece senha, token, cookie ou e-mail: o valor é descartado e contado.
 // - O endereço do jogo (`url`) só sai e só volta se for https, sem usuário e senha, na porta padrão e no servidor do jogo
 //   (pokeidle.io) ou em um subdomínio dele. O carregamento normal só confere o https: sem esta regra, um backup de outra
-//   pessoa poderia apontar as contas para um site falso. O que não passa é descartado e contado.
+//   pessoa poderia apontar as contas para um site falso. O que não passa é descartado e contado. A aceitação é a mesma
+//   de antes (não amplia: http, usuário, porta e ponto final seguem recusados); o destino é conferido pela função única
+//   de endereço (game-address.js) e o que sai ou volta do jogo fica na forma limpa https://pokeidle.io.
 // - parseBackup lê o texto do arquivo: até 256 KB, JSON com `app` e `formato` certos, só dados simples (sem funções),
 //   sem as chaves perigosas __proto__, constructor e prototype em qualquer nível e com até 6 níveis. O envelope só pode
 //   ter as chaves históricas app, formato, versao, criadoEm e preferencias: qualquer outra recusa o arquivo. Dentro de
@@ -24,6 +27,8 @@
 //   (inclusive os segredos) fica como estava, e nenhum objeto recebido é alterado.
 // - As três funções nunca lançam: entrada estranha vira resultado vazio ou erro.
 const { sanitize } = require('./app-log');
+const { RETIRED, semAutomacao } = require('./automacao-retirada');
+const { openAddress, isGameHome } = require('./game-address');
 
 const APP = 'pokeidle-multi';
 const FORMAT = 1;
@@ -38,36 +43,35 @@ const DROP = Symbol('descartado');
 const ALLOWED = [
   // Aparência, trilho, coluna do foco, modo de visão, número de contas, alertas gerais e avisos por tipo (notify).
   'appearance', 'rail', 'focusColumn', 'performanceProfile', 'viewMode', 'accountCount', 'alerts', 'notify',
-  // Contas: nome, cor, zoom, som e navegador dos links. Depois modo leve (e fixadas), economia, recarga por memória,
-  // bandeja, iniciar com o Windows e objetivos próprios.
-  'names', 'colors', 'zoom', 'muted', 'browsers', 'lightMode', 'lightPinned', 'economy', 'memory', 'trayMode', 'startWithWindows', 'objectives',
-  // Ordem das contas, Torre e Passe por conta e endereço do jogo.
-  'order', 'autoHunt', 'torreAuto', 'torreSwap', 'passeAuto', 'passeRemind', 'url',
-  // Contas ligadas, zoom de cada conta ampliada, manter o computador acordado, recuperação automática e avisos de cada
+  // Contas: nome, cor, zoom, som e navegador dos links. Depois modo leve (e fixadas), economia, bandeja, iniciar com o Windows e objetivos próprios.
+  'names', 'colors', 'zoom', 'muted', 'browsers', 'lightMode', 'lightPinned', 'economy', 'trayMode', 'startWithWindows', 'objectives',
+  // Ordem das contas, lembretes da Torre (torreDia) e do Passe por conta e endereço do jogo.
+  'order', 'torreDia', 'passeRemind', 'url',
+  // Contas ligadas, zoom de cada conta ampliada, manter o computador acordado e avisos de cada
   // conta: só marcas de ligado e números, sem segredo.
-  'schedules', 'kick', 'periodSummary', 'alertRules', 'updateChannel', 'shortcuts',
-  'autoRecover', 'enabled', 'zoomFull', 'keepAwake', 'accountAlerts',
+  'kick', 'periodSummary', 'alertRules', 'updateChannel', 'shortcuts',
+  'enabled', 'zoomFull', 'keepAwake', 'accountAlerts',
   // "Não incomodar" (janela de horário e marca de ligado) e modo privacidade: só horários e marcas de ligado, sem segredo.
   'quietHours', 'privateAlerts', 'miniReport'
 ];
-
-// Servidor do jogo: ele próprio ou um subdomínio (beta.pokeidle.io, por exemplo).
-const GAME_HOST = 'pokeidle.io';
-const isGameHost = host => host === GAME_HOST || host.endsWith('.' + GAME_HOST);
+// Chaves que as versões 1.0 a 1.4 exportavam e que hoje são só reconhecidas para descartar.
+const LEGACY = RETIRED;
 
 // Texto que não é da pessoa e só precisa de formato válido: o identificador de um objetivo é sorteado pelo app (UUID),
 // e o sanitize o esconderia por parecer código. Sem ele, o app descarta o objetivo ao carregar.
 const IDENTIFIERS = new Set(['objectives.tasks.id']);
 const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(id);
 
-// Endereço do jogo que pode sair e voltar: https, sem usuário e senha, na porta padrão (a 443 some em url.port) e no
-// servidor do jogo. `new URL` é o mesmo leitor de endereços do carregamento (src/main.js) e do Chromium: o que ele não lê
-// como pokeidle.io aqui também não conta. Nunca lança: o que não é texto nem endereço fica fora.
+// Endereço do jogo que pode sair e voltar: destino é o jogo pela função única (game-address.js) e a forma continua a
+// mesma de antes — https, sem usuário e senha, na porta padrão (a 443 some em url.port) e no servidor do jogo. `new URL`
+// é o mesmo leitor de endereços do carregamento e do Chromium: o que ele não lê como pokeidle.io aqui também não conta.
+// Nunca lança: o que não é texto nem endereço fica fora. Variante não canônica nenhuma é aceita a mais por causa disso.
 function gameURL(value) {
-  if (typeof value !== 'string') return false;
+  if (typeof value !== 'string' || !isGameHome(openAddress(value))) return false;
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && !url.username && !url.password && url.port === '' && isGameHost(url.hostname);
+    // Ponto final não passa (o leitor de endereços o mantém em hostname); o resto da aceitação é o de sempre.
+    return url.protocol === 'https:' && !url.username && !url.password && url.port === '' && url.hostname === url.hostname.replace(/\.+$/, '');
   } catch { return false; }
 }
 
@@ -86,19 +90,19 @@ const LABELS = {
   appearance: 'Aparência', rail: 'Barra lateral', focusColumn: 'Coluna do foco', performanceProfile: 'Perfil de desempenho',
   viewMode: 'Modo de visão', accountCount: 'Número de contas', alerts: 'Alertas', notify: 'Avisos', names: 'Nomes das contas',
   colors: 'Cores das contas', zoom: 'Zoom', muted: 'Contas sem som', browsers: 'Navegador dos links', lightMode: 'Modo leve',
-  lightPinned: 'Contas fixadas no modo leve', economy: 'Modo econômico', memory: 'Recarga por memória', trayMode: 'Bandeja',
-  startWithWindows: 'Iniciar com o Windows', objectives: 'Objetivos', order: 'Ordem das contas', autoHunt: 'Auto hunt',
-  torreAuto: 'Torre automática', torreSwap: 'Troca da Torre', passeAuto: 'Passe automático', passeRemind: 'Lembrete do Passe',
-  url: 'Endereço do jogo', schedules: 'Agendas', kick: 'Prioridade da Kick', periodSummary: 'Resumo por período',
-  alertRules: 'Regras de alerta', updateChannel: 'Canal de atualização', shortcuts: 'Atalhos', autoRecover: 'Recuperação automática',
+  lightPinned: 'Contas fixadas no modo leve', economy: 'Modo econômico', trayMode: 'Bandeja',
+  startWithWindows: 'Iniciar com o Windows', objectives: 'Objetivos', order: 'Ordem das contas',
+  torreDia: 'Lembrete da Torre', passeRemind: 'Lembrete do Passe',
+  url: 'Endereço do jogo', kick: 'Prioridade da Kick', periodSummary: 'Resumo por período',
+  alertRules: 'Regras de alerta', updateChannel: 'Canal de atualização', shortcuts: 'Atalhos',
   enabled: 'Contas ligadas', zoomFull: 'Zoom ampliado', keepAwake: 'Manter acordado', accountAlerts: 'Avisos por conta',
   quietHours: 'Não incomodar', privateAlerts: 'Modo privacidade', miniReport: 'Relatório mini'
 };
 // Mesmas chaves e limites do carregamento das preferências (src/main.js).
+// `sniper` é aviso retirado: vale na conferência de um backup antigo e é descartado.
 const NOTIFY_KEYS = ['quedas', 'lenta', 'shiny', 'p5', 'drop', 'sniper', 'reminders', 'lives', 'liveEnded', 'estoque', 'kick', 'objetivos'];
-const MEMORY_LIMITS = [400, 500, 600, 800, 1000], MEMORY_HOURS = [0, 0.5, 1, 2, 4, 6, 8, 12, 24];
-const BOOLS = ['alerts', 'autoRecover', 'economy', 'trayMode', 'startWithWindows', 'lightMode', 'keepAwake', 'privateAlerts', 'miniReport'];
-const BOOL4S = ['muted', 'lightPinned', 'enabled', 'passeAuto', 'passeRemind', 'autoHunt'];
+const BOOLS = ['alerts', 'economy', 'trayMode', 'startWithWindows', 'lightMode', 'keepAwake', 'privateAlerts', 'miniReport'];
+const BOOL4S = ['muted', 'lightPinned', 'enabled', 'passeRemind'];
 const BAD_TYPE = 'está com um valor de tipo inválido.', BAD_RANGE = 'está com um valor fora do limite permitido.', BAD_KEY = 'traz uma chave desconhecida.', BAD_FORMAT = 'está em um formato inválido.';
 
 // Confere o conteúdo cru das preferências de um backup com as mesmas regras de tipos, tamanhos, faixas e chaves
@@ -107,7 +111,7 @@ const BAD_TYPE = 'está com um valor de tipo inválido.', BAD_RANGE = 'está com
 function validatePreferences(preferencias) {
   try {
     if (!plain(preferencias)) return 'Backup recusado: a lista de preferências está em um formato inválido.';
-    if (Object.keys(preferencias).some(key => !ALLOWED.includes(key))) return 'Backup recusado: o arquivo traz uma configuração que esta versão do app não conhece.';
+    if (Object.keys(preferencias).some(key => !ALLOWED.includes(key) && !LEGACY.includes(key))) return 'Backup recusado: o arquivo traz uma configuração que esta versão do app não conhece.';
     const label = key => LABELS[key] || 'Configuração';
     const bad = (key, what) => 'Backup recusado: a configuração "' + label(key) + '" ' + what;
     const object = value => plain(value);
@@ -115,12 +119,18 @@ function validatePreferences(preferencias) {
     const bool = value => typeof value === 'boolean';
     const b4 = (key, value) => !Array.isArray(value) ? bad(key, BAD_TYPE) : value.length !== 4 ? bad(key, BAD_RANGE) : value.some(item => !bool(item)) ? bad(key, BAD_TYPE) : '';
     const app = require('./appearance'), layout = require('./ui-layout'), profiles = require('./performance-profiles'),
-      objectives = require('./objectives'), schedule = require('./schedule'), kick = require('./kick-priority'),
+      objectives = require('./objectives'), kick = require('./kick-priority'),
       periods = require('./period-summary'), rules = require('./alert-rules'), channels = require('./update-channel'),
-      shortcuts = require('./shortcuts'), quiet = require('./quiet-hours'), torre = require('./torre-auto'),
+      shortcuts = require('./shortcuts'), quiet = require('./quiet-hours'), torre = require('./torre-dia'),
       browserIds = require('./browser-links').browserIds;
+    // O lembrete de um backup antigo vinha em torreAuto: confere já no lugar novo, com as mesmas regras.
+    const { torreDia } = semAutomacao({ torreAuto: preferencias.torreAuto });
+    if (torreDia && !Object.hasOwn(preferencias, 'torreDia')) preferencias = { ...preferencias, torreDia };
     for (const key of Object.keys(preferencias)) {
-      const value = preferencias[key];
+      if (LEGACY.includes(key)) continue; // Automação retirada: não volta, então o conteúdo não importa.
+      // O endereço do jogo é conferido como veio no arquivo: o backup não passa a aceitar formas que antes recusava
+      // (http, porta, ponto final, usuário). A forma limpa sai da função única na exportação e ao abrir.
+      const value = key === 'url' ? preferencias[key] : semAutomacao({ [key]: preferencias[key] })[key];
       switch (key) {
         case 'appearance':
           if (!object(value)) return bad(key, BAD_FORMAT);
@@ -187,19 +197,6 @@ function validatePreferences(preferencias) {
             if (!browserIds.includes(browser)) return bad(key, BAD_RANGE);
           }
           break;
-        case 'memory':
-          if (!object(value)) return bad(key, BAD_FORMAT);
-          if (!only(value, ['enabled', 'limitMb', 'hours'])) return bad(key, BAD_KEY);
-          if (Object.hasOwn(value, 'enabled') && !bool(value.enabled)) return bad(key, BAD_TYPE);
-          if (Object.hasOwn(value, 'limitMb')) {
-            if (typeof value.limitMb !== 'number') return bad(key, BAD_TYPE);
-            if (!MEMORY_LIMITS.includes(value.limitMb)) return bad(key, BAD_RANGE);
-          }
-          if (Object.hasOwn(value, 'hours')) {
-            if (typeof value.hours !== 'number') return bad(key, BAD_TYPE);
-            if (!MEMORY_HOURS.includes(value.hours)) return bad(key, BAD_RANGE);
-          }
-          break;
         case 'objectives':
           if (!object(value)) return bad(key, BAD_FORMAT);
           if (!only(value, ['tasks'])) return bad(key, BAD_KEY);
@@ -230,20 +227,13 @@ function validatePreferences(preferencias) {
           if (value.some(id => typeof id !== 'number')) return bad(key, BAD_TYPE);
           if (![0, 1, 2, 3].every(id => value.includes(id))) return bad(key, BAD_RANGE);
           break;
-        case 'torreAuto':
+        case 'torreDia':
           if (!object(value)) return bad(key, BAD_FORMAT);
-          if (!only(value, ['enabled', 'alvo', 'done', 'hour', 'remind', 'remindHour'])) return bad(key, BAD_KEY);
+          if (!only(value, ['done', 'remind', 'remindHour'])) return bad(key, BAD_KEY);
           for (const [field, item] of Object.entries(value)) {
-            if (field === 'enabled' || field === 'remind') {
+            if (field === 'remind') {
               const problem = b4(key, item);
               if (problem) return problem;
-            } else if (field === 'alvo') {
-              if (!Array.isArray(item)) return bad(key, BAD_TYPE);
-              if (item.length !== 4) return bad(key, BAD_RANGE);
-              for (const target of item) {
-                if (typeof target !== 'number') return bad(key, BAD_TYPE);
-                if (!torre.TARGETS.includes(target)) return bad(key, BAD_RANGE);
-              }
             } else if (field === 'done') {
               if (!Array.isArray(item)) return bad(key, BAD_TYPE);
               if (item.length !== 4) return bad(key, BAD_RANGE);
@@ -261,22 +251,9 @@ function validatePreferences(preferencias) {
             }
           }
           break;
-        case 'torreSwap':
-          if (!object(value)) return bad(key, BAD_FORMAT);
-          if (!only(value, ['enabled'])) return bad(key, BAD_KEY);
-          if (Object.hasOwn(value, 'enabled')) {
-            const problem = b4(key, value.enabled);
-            if (problem) return problem;
-          }
-          break;
         case 'url':
           if (typeof value !== 'string') return bad(key, BAD_TYPE);
           if (!gameURL(value)) return bad(key, BAD_RANGE);
-          break;
-        case 'schedules':
-          if (!Array.isArray(value)) return bad(key, BAD_TYPE);
-          if (value.length !== 4) return bad(key, BAD_RANGE);
-          for (const item of value) if (!schedule.valid(item)) return bad(key, BAD_FORMAT);
           break;
         case 'kick':
           if (!object(value)) return bad(key, BAD_FORMAT);
@@ -371,15 +348,13 @@ function pick(source, state, countUnknown = false) {
     const keys = Object.keys(source);
     for (const key of ALLOWED) {
       if (!keys.includes(key)) continue;
-      if (key === 'autoHunt') {
-        if (require('./auto-hunt').validPrefs(source[key])) out.autoHunt = [false,false,false,false];
-        else drop(state);
-        continue;
-      }
+      // Mesma aceitação de antes para o endereço do jogo; o que passar vira a forma limpa pelo semAutomacao abaixo.
+      if (key === 'url' && !gameURL(source[key])) { drop(state); continue; }
       if (key === 'shortcuts') {
         // Importar combinações não concede permissão para registrar teclas do sistema.
-        if (!require('./shortcuts').valid(source[key])) { drop(state); continue; }
-        out.shortcuts = { ...source[key], enabled: false };
+        const { shortcuts } = semAutomacao({ shortcuts: source[key] });
+        if (!require('./shortcuts').valid(shortcuts)) { drop(state); continue; }
+        out.shortcuts = { ...shortcuts, enabled: false };
         continue;
       }
       if (key === 'updateChannel' && !require('./update-channel').valid(source[key])) { drop(state); continue; }
@@ -402,12 +377,19 @@ function pick(source, state, countUnknown = false) {
         if (Object.keys(kick).length) out.kick = kick;
         continue;
       }
-      const deep = state.deep, item = from(source[key], 1, key, state);
+      const deep = state.deep, copy = from(source[key], 1, key, state);
+      const item = copy === DROP ? DROP : semAutomacao({ [key]: copy })[key];
       // O endereço do jogo tem regra própria: se não é do servidor do jogo, a chave fica fora e entra na conta.
-      if (key === 'schedules' && !(Array.isArray(item) && item.length === 4 && item.every(require('./schedule').valid))) { drop(state); continue; }
       if (key === 'performanceProfile' && item !== null && !require('./performance-profiles').valid(item)) { drop(state); continue; }
       if (item !== DROP && key === 'url' && !gameURL(item)) { drop(state); continue; }
       if (item !== DROP && state.deep === deep) out[key] = item; // Estrutura funda demais: a chave inteira fica fora.
+    }
+    // Automação retirada: olha o conteúdo só para achar chave proibida ou estrutura funda, conta e descarta. Do torreAuto antigo
+    // aproveita o lembrete.
+    for (const key of keys) if (LEGACY.includes(key) && (countUnknown || key === 'torreAuto')) {
+      const copy = from(source[key], 1, key, countUnknown ? state : fresh());
+      const { torreDia } = semAutomacao({ torreAuto: copy });
+      if (key === 'torreAuto' && torreDia && !out.torreDia) out.torreDia = torreDia;
     }
     for (const key of keys) if (!ALLOWED.includes(key)) { if (FORBIDDEN.has(key)) state.unsafe ||= key; if (countUnknown) state.dropped++; }
   } catch { for (const key of Object.keys(out)) delete out[key]; state.dropped++; } // Objeto hostil: nada sai.
@@ -464,7 +446,7 @@ function cloneOf(value) {
 // O null de um nome barrado pelo filtro legado não desloca as contas: cada posição mantém o nome que já está aqui.
 // Tarefa null (omitida pelo filtro legado) não volta como tarefa.
 function mergeInto(saved, preferencias) {
-  const current = cloneOf(container(saved) ? saved : {}), incoming = pick(preferencias, fresh());
+  const current = semAutomacao(cloneOf(container(saved) ? saved : {})), incoming = pick(preferencias, fresh());
   if (Array.isArray(incoming.names)) incoming.names = incoming.names.map((name, index) => {
     if (name !== null) return name;
     const kept = Array.isArray(current.names) ? current.names[index] : undefined;

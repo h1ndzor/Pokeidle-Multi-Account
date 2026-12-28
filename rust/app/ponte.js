@@ -3,6 +3,9 @@
 (() => {
   'use strict';
   const NAO = __NAO_DISPONIVEL__;
+  // Painéis que esta versão não usa: o vigia da Kick/Twitch no navegador (as lives ficam no app) e o acesso pelo celular.
+  const SECOES_OCULTAS = Object.freeze(['twitch-panel', 'kick-panel', 'mobile-panel']);
+  Object.defineProperty(window, '__pokeSecoesOcultas', { value: SECOES_OCULTAS });
   const interno = window.__TAURI_INTERNALS__;
   const ouvintes = { state: [], atalho: [], senhas: [] };
   const erros = []; // Lido só pela conferência automática.
@@ -54,50 +57,23 @@
     catch (erro) {
       if (String(erro) === NAO) avisar(NAO);
       throw new Error(String(erro));
-    } finally { setTimeout(marcarBotoes); } // A tela se redesenha com a resposta e desfaz a marca.
-  }
-
-  // Botões sempre à vista de coisas que ainda não existem: clicar explica, em vez de não fazer nada.
-  const BOTOES = '#ultra, #passe, button.sniper, #sniper-panel-open, #sniper-accounts button';
-  function marcarBotoes() {
-    for (const b of document.querySelectorAll(BOTOES)) {
-      if (!b.dataset.semRust) {
-        b.dataset.semRust = '1';
-        b.addEventListener('click', e => { e.preventDefault(); e.stopImmediatePropagation(); avisar(NAO); }, true);
-        // A tela desabilita o botão ao se redesenhar, e a busca de comandos clica logo em seguida: um botão desabilitado
-        // ignora o clique e o aviso não sairia.
-        b.disabled = false;
-        Object.defineProperty(b, 'disabled', { get: () => false, set() {} });
-      }
-      b.setAttribute('aria-disabled', 'true');
-      b.title = NAO;
-      b.setAttribute('aria-label', (b.textContent.trim() || 'Abrir o Rotom Sniper') + ': ' + NAO);
-      b.style.opacity = '.5';
     }
   }
 
   // Painel → aviso e o que fica parado. Sem lista, o painel inteiro fica parado.
   const PAINEIS = {
-    'objectives-panel': ['Os seus objetivos funcionam. O voto é lido do jogo; Passe e Torre automáticos ainda não estão disponíveis em Rust.', []],
-    'identity-panel': ['A agenda só guarda os horários por enquanto. Ainda não disponível em Rust: voltar à última hunt e atalhos de teclado dentro da página do jogo.', ['#auto-hunt-accounts < .card']],
-    'account-panel': ['Funcionam: nome, cor, lugar, ligar, som, modo leve, estoque e avisos. As extensões estão desligadas nas contas nesta versão. O resto ainda não está disponível em Rust.',
-      ['#pa-torre-swap < .card', '#pa-passe-auto < .card', '#pa-hunt2']],
-    'health-panel': ['Os avisos do Windows e do celular funcionam. Os do Rotom Sniper, da Kick, do Passe e da Torre automática ainda não estão disponíveis em Rust.',
-      ['#notify-options [data-key=sniper] < label', '#notify-options [data-key=kick] < label', '#remote-types [data-key=sniper] < label', '#remote-types [data-key=kick] < label', '#remote-types [data-key=torre-dia] < label']],
+    'account-panel': ['Funcionam: nome, cor, lugar, ligar, som, modo leve, estoque, lembretes e avisos. O navegador dos links ainda não está disponível em Rust.',
+      ['#pa-browser < label']],
+    'health-panel': ['Os avisos do Windows e do celular funcionam. O aviso do vigia da Kick no navegador ainda não está disponível em Rust.',
+      ['#notify-options [data-key=kick] < label', '#remote-types [data-key=kick] < label']],
     'appearance-panel': ['Os atalhos funcionam com o foco nas telas do app. O atalho global ainda não está disponível em Rust.', ['#shortcut-global < label']],
-    'performance': ['Funcionam o uso de CPU e memória, os modos, os perfis e as opções do Windows. O Modo econômico só vale depois de fechar e abrir o programa. "Liberar memória recarregando a conta" ainda não existe em Rust: nenhuma conta é recarregada por causa da memória, e os perfis não mexem nela. ULTRA e popups ainda não estão disponíveis.',
-      ['#ultra-binding < .card', '#memory-enabled < .card', '#close-popups < .card']],
-    'log-panel': ['Funcionam a leitura do registro, limpar, abrir a pasta e copiar o relatório de problema.', []],
+    'performance': ['Funcionam o uso de CPU e memória, os modos, os perfis e as opções do Windows. O Modo econômico só vale depois de fechar e abrir o programa. "Liberar memória recarregando a conta" ainda não existe em Rust: nenhuma conta é recarregada por causa da memória, e os perfis não mexem nela. Fechar os popups de votação ainda não está disponível em Rust.',
+      ['#memory-enabled < .card', '#close-popups < .card']],
     'password-panel': ['A senha funciona. O modo estrito de sites está sempre ligado nesta versão: só abrem o jogo e os logins.', ['#estrito-sites < label']],
-    'activity-panel': ['A lista, o histórico, o CSV e os raros funcionam. Avisos do Rotom Sniper e da Kick ainda não estão disponíveis em Rust.', []],
-    'dailies-panel': [NAO], 'twitch-panel': [NAO],
     'lives-app-panel': ['As lives oficiais da Twitch e da Kick abrem em janelas escondidas e mudas deste programa (dá para fechar o navegador). Entrar, abrir, fechar, recarregar, sair, mostrar o saldo, marcar favoritos (contam como seguida), pôr as seguidas primeiro e trocar a live quando cai ou encerra funcionam. Padrão: trocar sozinha e avisar; a opção "Só avisar" mostra o botão Trocar na notificação do Windows. A leitura automática do botão Seguir foi removida nesta versão: só o favorito manual conta como seguida. Fechar uma live à mão a mantém fechada até você abrir de novo ou o jogo mostrar que ela encerrou e ela voltar (queda de conexão do jogo não conta); se a última live cair, o app avisa e continua procurando. Em "Só avisar", um aviso por vaga, e o Trocar abre a live daquele aviso. Favoritos e o modo de troca ficam guardados ao fechar e abrir o app. Pegar o baú e o Daily da Kick está indisponível em Rust: ainda não dá para garantir que o botão clicado seja o grátis, e um engano gastaria seus pontos. Nada clica na página das lives.',
       ['#livesAppAutoBau < label', '#livesAppDailyKick < label']],
-    'kick-panel': [NAO], 'lives-panel': [NAO],
-    'sniper-panel': ['Desligado nas contas nesta versão: o jogo pede o login na mesma página em que se joga, e uma extensão ligada poderia ler essa tela. Funcionam só importar (para ver se a extensão é aceita), escolher a pasta e remover. Ainda não disponível em Rust: o cockpit, copiar regras e atualizar sozinho.',
-      ['#sniper-auto < label']],
-    'hunt-panel': ['Desligada nas contas nesta versão: o jogo pede o login na mesma página em que se joga, e uma extensão ligada poderia ler essa tela. Funcionam só importar (para ver se a extensão é aceita), escolher a pasta e remover. Ainda não disponível em Rust: atualizar sozinho.', ['#hunt-auto < label']],
-    'torre-panel': [NAO], 'passe-panel': [NAO], 'links-panel': [NAO], 'app-updates': [NAO], 'backup-panel': [NAO], 'mobile-panel': [NAO]
+    'log-panel': ['Funcionam a leitura do registro, limpar, abrir a pasta e copiar o relatório de problema.', []],
+    'lives-panel': [NAO], 'links-panel': [NAO], 'app-updates': [NAO]
   };
   function parar(el) { el.inert = true; el.style.opacity = '.45'; }
   function achar(regra) {
@@ -106,6 +82,12 @@
     return dono ? el?.closest(dono) : el;
   }
   function marcarPaineis() {
+    for (const id of SECOES_OCULTAS) {
+      const painel = document.getElementById(id);
+      if (painel) painel.hidden = true;
+      const aba = document.getElementById('tab-' + id.replace(/-panel$/, ''));
+      if (aba) aba.hidden = true;
+    }
     const faltou = [];
     for (const [id, [texto, partes]] of Object.entries(PAINEIS)) {
       const painel = document.getElementById(id);
@@ -136,26 +118,7 @@
         const el = memoria.querySelector(seletor);
         if (el) el.textContent = texto; else erros.push('memória sem ' + seletor);
       }
-    }
-
-    // O painel promete guardar as regras ao remover e fala do cockpit: nenhum dos dois foi provado ou existe aqui.
-    const doSniper = document.querySelector('#sniper-accounts ~ small');
-    if (doSniper) doSniper.textContent = 'Nesta versão, as extensões ficam desligadas em todas as contas.';
-    else erros.push('sniper sem texto');
-
-    // O cartão da agenda descreve contas que ligam e desligam por horário. Aqui os horários só são guardados.
-    const agenda = document.getElementById('schedule-list'), cartao = agenda?.closest('.card');
-    const [descricao, detalhe] = [cartao?.querySelector('p'), cartao?.querySelector('#schedule-list ~ small')];
-    if (descricao && detalhe) {
-      descricao.textContent = 'Escolha os horários de cada conta e salve. Nesta versão eles só ficam guardados: nenhuma conta liga ou desliga por eles.';
-      detalhe.textContent = 'Uma faixa pode terminar no dia seguinte.';
-      new MutationObserver(() => {
-        for (const titulo of agenda.querySelectorAll('summary')) {
-          const texto = titulo.firstChild;
-          if (texto?.data?.endsWith(' · Agenda ativa')) texto.data = texto.data.replace(/Agenda ativa$/, 'Horários guardados');
-        }
-      }).observe(agenda, { childList: true, subtree: true });
-    } else erros.push('agenda sem texto');
+    } else erros.push('memória sem cartão');
 
     // O assistente desenha cada passo na hora. A escolha do perfil fica em Ajustes, que mostra o que cada um muda; o texto
     // de ajuda daqui fala de uma recarga por memória que não existe neste app.
@@ -177,7 +140,6 @@
   function receber(canal, dado) {
     if (canal === 'state') ultimo = preparar(dado);
     for (const f of ouvintes[canal] ?? []) f(dado);
-    marcarBotoes();
   }
   Object.defineProperty(window, '__pokeReceber', { value: receber });
   Object.defineProperty(window, '__pokeErros', { value: erros });
@@ -190,6 +152,5 @@
   document.addEventListener('DOMContentLoaded', () => {
     if (document.getElementById('settings-panel')) marcarPaineis();
     vigiarCpu();
-    marcarBotoes();
   });
 })();

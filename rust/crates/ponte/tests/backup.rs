@@ -74,6 +74,26 @@ fn travados(a: &mut App) -> String {
     "ok".into()
 }
 
+/// Backup antigo com chaves de extensão/automação e o antigo torreDia continua aceito; elas são descartadas.
+#[test]
+fn backup_antigo_com_chaves_retiradas_e_aceito_e_descartado() {
+    let mut a = App::novo(atuais());
+    let arquivo = a.pasta.join("antigo.json");
+    let antigo = json!({ "app": "pokeidle-multi", "formato": 1, "versao": "1.4.0", "criadoEm": "2026-12-01T00:00:00.000Z",
+        "preferencias": { "names": ["Antigo Um", "Antigo Dois", "Antigo Três", "Antigo Quatro"],
+            "sniper": { "enabled": [true, true, true, true] }, "hunt": { "enabled": [true, true, true, true] },
+            "huntV2": [{ "pref": {} }], "huntAttempts": [[], [], [], []], "torreEscolha": [true, true, true, true],
+            "mobileActionsEnabled": true, "torreDia": { "remind": [false, false, false, false] } } });
+    std::fs::write(&arquivo, antigo.to_string()).unwrap();
+    let p = prever(&mut a, &arquivo).unwrap();
+    assert_eq!((&p["ok"], &p["quantas"], &p["erro"]), (&json!(true), &json!(1), &json!("")), "{p}");
+    assert_eq!(p["trazidas"], json!(["Nomes das contas"]));
+    assert!(p["descartadas"].as_u64().unwrap() >= 6, "{p}");
+    assert_eq!(aplicar(&mut a), Ok(json!({ "ok": true, "reiniciar": true })));
+    assert_eq!(a.salvo()["names"], json!(["Antigo Um", "Antigo Dois", "Antigo Três", "Antigo Quatro"]));
+    assert!(a.salvo().get("sniper").is_none() && a.salvo().get("hunt").is_none() && a.salvo().get("mobileActionsEnabled").is_none());
+}
+
 #[test]
 fn ida_e_volta_com_arquivo_gerado_pelo_app_atual() {
     let mut a = App::novo(atuais());
@@ -207,7 +227,6 @@ fn arquivos_hostis_sao_recusados_e_a_previa_anterior_deixa_de_valer() {
         ("novo.json", r#"{"app":"pokeidle-multi","formato":2,"preferencias":{}}"#.into(), "formato"),
         ("campo.json", r#"{"app":"pokeidle-multi","formato":1,"extra":true,"preferencias":{}}"#.into(), "campo"),
         ("proibido.json", r#"{"app":"pokeidle-multi","formato":1,"preferencias":{"__proto__":{"a":1}}}"#.into(), "proibida"),
-        ("extensao.json", r#"{"app":"pokeidle-multi","formato":1,"preferencias":{"sniper":{"enabled":[true,true,true,true]}}}"#.into(), "não conhece"),
         ("lives.json", r#"{"app":"pokeidle-multi","formato":1,"preferencias":{"livesApp":{"enabled":true}}}"#.into(), "não conhece"),
         ("grande.json", grande, "grande demais"),
         ("limite.json", r#"{"app":"pokeidle-multi","formato":1,"preferencias":{"zoom":[1,1,1,9]}}"#.into(), "fora do limite"),

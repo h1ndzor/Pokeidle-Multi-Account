@@ -1,10 +1,11 @@
 // Script do Violentmonkey (Firefox) para a página da Kick. A cada 30 s ele conta para o app (em 127.0.0.1) em que canal
 // a aba está, se a live está no ar, se o player está tocando, quem está logado e o saldo de pontos do canal. A resposta
 // do app pode mandar trocar para outra live oficial (quando a atual acaba) ou recarregar a aba (player travado).
+// O script não clica em nenhum botão da página.
 // As funções abaixo vão para dentro do script como texto (toString) e também são testadas aqui no app.
 'use strict';
 
-const KICK_SCRIPT_VERSION = '1.2.0';
+const KICK_SCRIPT_VERSION = '1.3.0';
 
 // Páginas da Kick que não são canal.
 const NOT_CHANNEL = ['', 'browse', 'categories', 'category', 'following', 'search', 'video', 'videos', 'clips', 'clip', 'settings', 'dashboard',
@@ -49,20 +50,6 @@ function findPoints(obj, context, path, depth) {
   return null;
 }
 
-// Daily Reward da Kick: entre os botões da página, o de pegar (texto exato e dentro de algo que fala de "daily" ou
-// "diária") e o rastreador que abre o painel. items: [{ text, label, disabled, context }]. Devolve os índices (-1: não achou).
-function dailyPick(items) {
-  const claimText = /^(claim reward|claim|resgatar recompensa|resgatar|coletar recompensa|coletar|reivindicar recompensa|reivindicar|pegar recompensa|pegar)$/i;
-  const daily = /daily reward|recompensas? di[aá]rias?/i;
-  let claim = -1, tracker = -1;
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i] || {}, text = String(it.text || '').replace(/\s+/g, ' ').trim();
-    if (claim < 0 && !it.disabled && claimText.test(text) && /daily|di[aá]ri/i.test(String(it.context || ''))) claim = i;
-    if (tracker < 0 && !claimText.test(text) && (daily.test(String(it.label || '')) || (text.length <= 40 && daily.test(text)))) tracker = i;
-  }
-  return { claim, tracker };
-}
-
 function screenPoints() {
   var nodes = document.querySelectorAll('[data-testid*="point" i], [aria-label*="point" i], [title*="point" i], [aria-label*="ponto" i], [class*="channel-point" i], [class*="ChannelPoint"]');
   for (var i = 0; i < nodes.length; i++) {
@@ -81,7 +68,7 @@ function buildUserscript({ port, token }) {
 // @name         PokeIdle Multi · vigia da Kick
 // @namespace    pokeidle-multi
 // @version      ${KICK_SCRIPT_VERSION}
-// @description  Conta para o PokeIdle Multi se a live da Kick está tocando e se os pontos sobem; troca para outra live oficial quando a atual acaba.
+// @description  Conta para o PokeIdle Multi se a live da Kick está tocando e se os pontos sobem; troca para outra live oficial quando a atual acaba. Não clica em botões da página.
 // @match        https://kick.com/*
 // @grant        GM_xmlhttpRequest
 // @connect      127.0.0.1
@@ -101,7 +88,6 @@ function buildUserscript({ port, token }) {
   ${channelSlug.toString()}
   ${parsePoints.toString()}
   ${findPoints.toString()}
-  ${dailyPick.toString()}
 
   // Cada aba tem um nome próprio (fica na aba mesmo quando a página recarrega ou troca de canal).
   var TAB = '';
@@ -206,53 +192,6 @@ function buildUserscript({ port, token }) {
     });
   }
 
-  // Daily Reward: só a aba que o app escolher (a mais antiga) confere, a cada 10 min; depois de pegar, espera 20 h.
-  // O horário em que pegou fica guardado na Kick (vale para as outras abas também).
-  var DAILY_KEY = 'pokeidle-kick-daily', DAILY_EVERY = 10 * 60000, DAILY_AFTER = 20 * 3600000;
-  var afterReply = null, dailyOn = false, dailyNext = 0, dailyStatus = null;
-  function dailyLast() { try { return typeof localStorage === 'undefined' ? 0 : Number(JSON.parse(localStorage.getItem(DAILY_KEY) || '{}').claimedAt) || 0; } catch (e) { return 0; } }
-  function dailyMark() { try { if (typeof localStorage !== 'undefined') localStorage.setItem(DAILY_KEY, JSON.stringify({ claimedAt: Date.now() })); } catch (e) { /* sem armazenamento */ } }
-  function dailyItems() {
-    var nodes = [].slice.call(document.querySelectorAll('button, [role="button"], a'));
-    return nodes.map(function (el) {
-      var context = '', up = el.parentElement;
-      for (var k = 0; up && k < 6; k++, up = up.parentElement) {
-        var around = (up.getAttribute ? up.getAttribute('aria-label') || '' : '') + ' ' + String(up.textContent || '').slice(0, 300);
-        if (/daily|di[aá]ri/i.test(around)) { context = around; break; }
-      }
-      return { el: el, text: String(el.textContent || '').slice(0, 60), label: (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('title') || ''),
-        disabled: el.disabled === true || el.getAttribute('aria-disabled') === 'true', context: context };
-    });
-  }
-  function closePopups() {
-    var buttons = [].slice.call(document.querySelectorAll('[role="dialog"] button, [aria-modal="true"] button'));
-    for (var i = 0; i < buttons.length; i++) {
-      var name = String(buttons[i].getAttribute('aria-label') || buttons[i].textContent || '').trim();
-      if (/^(close|fechar|ok|continue|continuar|got it|entendi|×)$/i.test(name)) { try { buttons[i].click(); } catch (e) { /* idem */ } return; }
-    }
-    try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true })); } catch (e) { /* idem */ }
-  }
-  function dailyClaim(el) {
-    try { el.click(); } catch (e) { return; }
-    dailyMark(); dailyStatus = 'claimed';
-    afterReply = closePopups; // Espera o próximo relatório autorizado (depois da roleta).
-  }
-  function dailyCheck() {
-    var t = Date.now();
-    if (!dailyOn || t < dailyNext || t - dailyLast() < DAILY_AFTER) return;
-    dailyNext = t + DAILY_EVERY;
-    var items = dailyItems(), pick = dailyPick(items);
-    if (pick.claim >= 0) { dailyClaim(items[pick.claim].el); return; }
-    if (pick.tracker < 0) { dailyStatus = 'missing'; return; }
-    try { items[pick.tracker].el.click(); } catch (e) { return; }
-    afterReply = function () {
-      var again = dailyItems(), next = dailyPick(again);
-      if (next.claim >= 0) { dailyClaim(again[next.claim].el); return; }
-      dailyStatus = 'waiting';
-      closePopups();
-    };
-  }
-
   var running = false, lastLive = null;
   function tick() {
     if (running) return;
@@ -264,20 +203,15 @@ function buildUserscript({ port, token }) {
       var pts = sniffed && sniffed.slug === slug ? sniffed : screenPoints();
       // O saldo de pontos só aparece para quem está logado.
       var loggedIn = sniffedUser ? sniffedUser.loggedIn : (pts ? true : null);
-      var daily = dailyStatus; dailyStatus = null;
       return send({ v: VERSION, tab: TAB, mode: MODE, slug: slug, live: live, playing: p.playing, hasVideo: p.hasVideo, muted: p.muted, hidden: document.hidden,
         login: sniffedUser ? sniffedUser.login : null, loggedIn: loggedIn,
-        points: pts ? pts.value : null, approx: Boolean(pts && pts.approx), pointsSource: pts ? pts.src : '', url: location.href.slice(0, 200), daily: daily });
+        points: pts ? pts.value : null, approx: Boolean(pts && pts.approx), pointsSource: pts ? pts.src : '', url: location.href.slice(0, 200) });
     }).then(function (reply) {
-      if (!reply || reply.ok !== true || reply.enabled === false) { afterReply = null; stopped = 0; dailyOn = false; return; }
+      if (!reply || reply.ok !== true || reply.enabled === false) { stopped = 0; return; }
       // Player parado com a live no ar: tenta dar play de novo (sem som, como a Kick permite).
       if (lastLive && p.hasVideo && !p.playing) { stopped++; if (stopped >= 2) { try { var r = p.video.play(); if (r && r.catch) r.catch(function () {}); } catch (e) { /* idem */ } } } else stopped = 0;
-      dailyOn = reply.daily === true;
       if (reply && typeof reply.go === 'string' && /^[\\w-]{1,40}$/.test(reply.go) && reply.go.toLowerCase() !== slug) { location.assign('https://kick.com/' + reply.go); return; }
       if (reply && reply.reload === true) { location.reload(); return; }
-      var nextAction = afterReply; afterReply = null;
-      if (dailyOn && nextAction) nextAction();
-      else if (lastLive) dailyCheck();
     }).then(function () { running = false; }, function () { running = false; });
   }
   setTimeout(function () { tick(); setInterval(tick, EVERY); }, 5000);
@@ -285,4 +219,4 @@ function buildUserscript({ port, token }) {
 `;
 }
 
-module.exports = { buildUserscript, channelSlug, parsePoints, screenPoints, findPoints, dailyPick, NOT_CHANNEL, KICK_SCRIPT_VERSION };
+module.exports = { buildUserscript, channelSlug, parsePoints, screenPoints, findPoints, NOT_CHANNEL, KICK_SCRIPT_VERSION };

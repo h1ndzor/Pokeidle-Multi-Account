@@ -5,10 +5,12 @@
 //   Daqui saem o lugar (hunt, Centro, arena do boss, Torre…) e as lives oficiais da Twitch e da Kick.
 // - "batalha" traz os eventos da luta: capturas (com shiny e potência) e abates (com os drops).
 // - A consulta à página lê a sessão que o próprio jogo guarda ("sessao-hunt:<nick>"), a janela de "Conta aberta em
-//   outro lugar", a tela de login, o selo de voto e as compras confirmadas pelo Rotom Sniper.
+//   outro lugar", a tela de login e o selo de voto. Não instala nada na página e não manda nada ao servidor.
 // Tudo aqui é lógica pura, testável sem Electron.
 
-const { validSlug, FRESH } = require('./auto-hunt');
+const FRESH = 60000; // leitura mais velha que isso não vale como atual
+const { torreDayKey } = require('./game-clock');
+const validSlug = s => typeof s === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,39}$/.test(s);
 const RARE_DROPS = new Map([
   [70000, 'Boss Token'], [70011, 'Fragmento de Chave'], [70012, 'Fragmento de Shiny Stone'], [70013, 'Fragmento de Bicicleta'],
   [70014, 'Fragmento de Mega Stone'], [70015, 'Fragmento de Mega Stone Shiny'], [59194, 'Peça de TM'], [40530, 'Peça de TM AoE']
@@ -28,87 +30,30 @@ function liveList(source, key) {
     .sort((a, b) => b.viewers - a.viewers);
 }
 
-// Só o que a troca automática da Torre precisa de cada pokémon da equipe (a lista inteira tem o depot todo).
-function teamMember(p) {
-  if (!p || typeof p !== 'object' || p.slot == null || p.id == null) return null;
-  return { id: p.id, slot: Number(p.slot), nome: text(p.nome, 30), speciesId: Number(p.speciesId) || 0, level: count(p.level),
-    hp: Number(p.hp) || 0, maxHp: Number(p.maxHp) || 0, poder: Number(p.poder) || 0,
-    tipos: Array.isArray(p.tipos) ? p.tipos.slice(0, 2).map(t => text(t, 12).toUpperCase()) : [],
-    tmElemental: p.tmElemental ? text(p.tmElemental, 12).toUpperCase() : null };
-}
-
-// Fonte da política de escolha, independente dos defaults históricos de teamMember.
-// Não publica a equipe. Valores ausentes/inválidos não viram HP zero.
-const choiceNumber = n => Number.isFinite(n) ? n : null;
-function choiceMember(p) {
-  return { id: p.id, slot: choiceNumber(p.slot), speciesId: choiceNumber(p.speciesId), hp: choiceNumber(p.hp), hpMax: choiceNumber(p.maxHp),
-    caido: Number.isFinite(p.hp) ? p.hp === 0 : null,
-    nivel: choiceNumber(p.level), poder: choiceNumber(p.poder) };
+// Equipe em campo, para o painel do celular. Valores ausentes/inválidos não viram HP zero.
+const numberOf = n => Number.isFinite(n) ? n : null;
+function teamRow(p) {
+  return { id: p.id, slot: numberOf(p.slot), speciesId: numberOf(p.speciesId), hp: numberOf(p.hp), hpMax: numberOf(p.maxHp),
+    nivel: numberOf(p.level) };
 }
 
 const PACE_KEEP_MS = 80 * 60000;
-const CLOCK_TTL = 30 * 60000;
-const CLOCK_MARGIN = 250;
 
 function createGameState({ discarded = () => {}, record = () => {}, now = Date.now } = {}) {
-  let handshake = null, calibration = null, welcomed = false;
-  let clockIssue = 'sem calibração';
-  function invalidateClock(reason) {
-    calibration = null;
-    clockIssue = reason;
-  }
-  function checkClock(at) {
-    if (!calibration) return;
-    const age = at - calibration.confirmedAt;
-    // A referência monotônica continua no welcome: renovações não escondem deriva acumulada.
-    if (age > CLOCK_TTL) invalidateClock('calibração expirada (30 min)');
-    else if (!Number.isFinite(age) || age < 0 ||
-      Math.abs(performance.now() - calibration.mono - (at - calibration.at)) > CLOCK_MARGIN) {
-      invalidateClock('salto no relógio');
-    }
-  }
-  function confirmClock(server, at) {
-    if (!calibration || !Number.isFinite(server)) return;
-    const delta = server - at - calibration.offset;
-    if (Math.abs(delta) > calibration.error + 1500) {
-      invalidateClock('carimbo do servidor divergente');
-      return;
-    }
-    // O estado não mede ida e volta. Só estender a validade, nunca mover o offset
-    // nem encolher o erro. Admitir atraso pequeno, não avanço além do intervalo inicial.
-    if (!Number.isSafeInteger(server) || server <= calibration.lastServer) return;
-    calibration.lastServer = server;
-    if (delta >= -calibration.error - CLOCK_MARGIN && delta <= calibration.error) calibration.confirmedAt = at;
-  }
-  function choiceClockIssue() {
-    if (!socketOpen || !welcomed) return 'conexão sem welcome';
-    checkClock(now());
-    return calibration ? null : clockIssue;
-  }
-  function choiceClock() {
-    if (choiceClockIssue()) return null;
-    return { offset: calibration.offset, error: calibration.error + CLOCK_MARGIN };
-  }
-  let rewardFloor = null;
+  let welcomed = false;
   let hasTeam = false;
-  const choiceTeam = new Map();
+  const team = new Map();
   let fields = null; // os campos do estado que importam aqui, já juntados
-  let team = new Map(); // equipe (pokémon com slot), atualizada como o jogo junta: lista inteira, pkMud e pkFora
-  let typeChart = null, amplification = 1.5, towerRotation = null;
   let sessaoEstoque = null, estadoLidoEm = 0; // carimbo do último quadro de estado mesclado (painel móvel)
   // Confirmação recente por campo do estoque: cada um vale só se chegou num quadro
   // recente da sessão. Um delta que só muda outro campo (ex.: noCentro) não renova
   // bolas, itens nem automação antigos.
   const estoqueCamposEm = { balls: 0, items: 0, automation: 0 };
-  let lastHunt = '', huntReadAt = null, connection = null;
-  // Mesma origem de hunt() usada pela Torre. Nunca validar depois de cortar o texto.
+  let readAt = null, connection = null;
   const hunt = () => typeof fields?.huntSlug === 'string' ? text(fields.huntSlug, 40) : '';
-  function rememberHunt() {
-    if (!socketOpen || !welcomed || place() !== 'hunt') return;
-    lastHunt = validSlug(fields.huntSlug) ? hunt() : '';
-  }
-  function forgetHunt() { lastHunt = ''; huntReadAt = null; }
   let lastFrameAt = 0, socketOpen = false, socketClosedAt = 0;
+  // Evidência da Torre: quando o campo "torre" foi confirmado e em qual conexão. Idade e dia são conferidos em tower().
+  let torreAt = 0, torreConnection = null;
   let probe = null, probeAt = 0;
   let placeSince = 0, lastPlace = null;
   // Abates da sessão de caça (o contador do próprio jogo), a cada leitura: mostra se a conta parou ou ficou lenta.
@@ -128,60 +73,48 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
     const { pokemons, pkMud, pkParcial, pkFora, dexMud: _dm, dexFora: _df, pokedex: _px, cheio, ...rest } = partial;
     const restart = full || cheio || !fields;
     if (restart || Array.isArray(pokemons)) hasTeam = Array.isArray(pokemons);
-    if (restart || Array.isArray(pokemons)) choiceTeam.clear();
-    const updateChoice = p => {
+    if (restart || Array.isArray(pokemons)) team.clear();
+    const updateTeam = p => {
       if (!p || !Number.isSafeInteger(p.id) || p.id <= 0 || !Object.hasOwn(p, 'slot')) { hasTeam = false; return; }
-      if (p.slot === null) choiceTeam.delete(p.id);
-      else choiceTeam.set(p.id, choiceMember(p));
+      if (p.slot === null) team.delete(p.id);
+      else team.set(p.id, teamRow(p));
     };
     if (Array.isArray(pokemons)) {
       const ids = new Set();
       for (const p of pokemons) {
         if (ids.has(p?.id)) hasTeam = false;
-        ids.add(p?.id); updateChoice(p);
+        ids.add(p?.id); updateTeam(p);
       }
     }
-    if (Array.isArray(pkMud)) for (const p of pkMud) updateChoice(p);
+    if (Array.isArray(pkMud)) for (const p of pkMud) updateTeam(p);
     // Protocolo delta 2: pkMud substitui; pkParcial só corrige os campos enviados.
     // O cliente não aplica esses remendos no quadro cheio. Não inventar membros de um delta.
     if (!restart && pkParcial != null) {
       if (!Array.isArray(pkParcial)) hasTeam = false;
       else for (const p of pkParcial) {
         if (!Number.isSafeInteger(p?.id) || p.id <= 0) { hasTeam = false; continue; }
-        const old = choiceTeam.get(p.id);
-        if (p.slot === null) { choiceTeam.delete(p.id); continue; }
+        const old = team.get(p.id);
+        if (p.slot === null) { team.delete(p.id); continue; }
         if (!old) {
           if (p.slot != null) hasTeam = false;
           continue;
         }
-        choiceTeam.set(p.id, choiceMember({ slot: old.slot, speciesId: old.speciesId, hp: old.hp, maxHp: old.hpMax, level: old.nivel, poder: old.poder, ...p }));
+        team.set(p.id, teamRow({ slot: old.slot, speciesId: old.speciesId, hp: old.hp, maxHp: old.hpMax, level: old.nivel, ...p }));
       }
     }
-    if (Array.isArray(pkFora)) for (const id of pkFora) choiceTeam.delete(id);
+    if (Array.isArray(pkFora)) for (const id of pkFora) team.delete(id);
     // Sessão nova (welcome/cheio) começa sem confirmação nenhuma; cada campo conta
     // como confirmado só quando chega de verdade neste quadro (ausência não é zero).
     if (!Array.isArray(partial)) estadoLidoEm = now();
     if (restart) { estoqueCamposEm.balls = 0; estoqueCamposEm.items = 0; estoqueCamposEm.automation = 0; }
     for (const campo of ['balls', 'items', 'automation']) if (rest[campo] != null) estoqueCamposEm[campo] = now();
+    // A Torre só foi confirmada quando o campo vem no quadro, nesta conexão. Delta sem "torre" não renova nem apaga o
+    // carimbo (a idade vale em tower()); sessão nova sem "torre" apaga. Conexão que troca zera nos eventos de socket.
+    if (restart) { torreAt = 0; torreConnection = null; }
+    if (Object.hasOwn(rest, 'torre')) { torreAt = now(); torreConnection = connection; }
     fields = restart ? rest : Object.assign(fields, rest);
-    if (restart || Array.isArray(pokemons)) team = new Map((Array.isArray(pokemons) ? pokemons : []).map(teamMember).filter(Boolean).map(m => [m.id, m]));
-    for (const p of Array.isArray(pkMud) ? pkMud : []) { const m = teamMember(p); if (m) team.set(m.id, m); else if (p?.id != null) team.delete(p.id); }
-    for (const id of Array.isArray(pkFora) ? pkFora : []) team.delete(id);
-    if (!fields.torre || fields.noCentro === true || fields.torre.andar > rewardFloor) rewardFloor = null;
-    if (fields.torre?.escolha && Number.isSafeInteger(fields.torre.andar)) rewardFloor = fields.torre.andar;
     const current = place();
     if (current !== lastPlace) { lastPlace = current; placeSince = now(); }
-  }
-
-  function choicePolicyIssue(principalId) {
-    const t = fields?.torre;
-    if (!socketOpen || fields?.noCentro !== false) return 'Torre não confirmada';
-    if (!Number.isSafeInteger(t?.andar) || t.andar < 1 || !Number.isSafeInteger(t.alvo)) return 'andar ou meta inválidos';
-    if (t.andar >= t.alvo) return 'andar final ou além da meta';
-    if (!Number.isSafeInteger(t.escolha?.ate) || t.escolha.ate <= 0) return 'prazo inválido';
-    if (!hasTeam) return 'lista da equipe incompleta';
-    if (!choiceTeam.has(principalId)) return 'principal fora da equipe';
-    return null;
   }
 
   function place() {
@@ -206,9 +139,7 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
 
   // Devolve os eventos que merecem aviso, já em texto.
   function onFrame(payload) {
-    if (now() < lastFrameAt || now() - lastFrameAt >= FRESH) forgetHunt();
     lastFrameAt = now();
-    checkClock(lastFrameAt);
     stats.frames++;
     if (typeof payload !== 'string' || payload.length > 4_000_000) return discard();
     if (SKIP_TYPES.test(payload)) return discard(null, true);
@@ -220,34 +151,22 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
     const events = [];
     const nick = String(fields?.nick ?? '').toLowerCase();
     switch (message.t) {
-      case 'welcome': {
-        const at = now(), server = message.estado?.servidorAgora, span = at - handshake;
-        forgetHunt();
-        welcomed = true;
-        clockIssue = handshake === null ? 'handshake não observado'
-          : !Number.isSafeInteger(server) || server <= 0 ? 'welcome sem carimbo válido'
-          : !Number.isFinite(span) || span < 0 ? 'intervalo de handshake inválido' : span > 2000 ? 'welcome demorou mais de 2 s' : null;
-        calibration = clockIssue ? null : { at, mono: performance.now(), confirmedAt: at, lastServer: server,
-          offset: server - (at - span / 2), error: Math.ceil(span / 2) };
-        handshake = null;
-      }
-        if (message.tabelaTipos && typeof message.tabelaTipos === 'object') typeChart = message.tabelaTipos;
-        if (Number(message.ampliacaoHunt) > 0) amplification = Number(message.ampliacaoHunt);
-        sessaoEstoque = message.estado && typeof message.estado === 'object' && !Array.isArray(message.estado) ? Symbol() : null;
-        merge(message.estado, true);
+      case 'welcome':
+        {
+          // Boas-vindas sem estado válido não confirmam nada: o flag só vale com o estado inteiro do servidor.
+          const estado = message.estado && typeof message.estado === 'object' && !Array.isArray(message.estado) ? message.estado : null;
+          welcomed = Boolean(estado);
+          sessaoEstoque = estado ? Symbol() : null;
+          if (estado) merge(estado, true);
+          else { torreAt = 0; torreConnection = null; }
+        }
         break;
-      case 'torre':
-        if (Number.isSafeInteger(Number(message.info?.rotacao))) towerRotation = Number(message.info.rotacao);
-        break;
+      case 'torre': break; // Resposta da janela da Torre que a pessoa abriu: conhecida, sem uso.
       case 'estado':
-        // Ler apenas o carimbo recebido neste delta, não o herdado do estado mesclado.
-        confirmClock(message.estado?.servidorAgora, lastFrameAt);
         merge(message.estado, false);
         break;
       case 'batalha':
         for (const e of Array.isArray(message.ev) ? message.ev : []) {
-          if (e?.k === 'torreLimpo' && !e.ultimo && e.escolha && Number.isSafeInteger(e.andar) &&
-              fields?.torre?.andar === e.andar) rewardFloor = e.andar;
           if (e?.k === 'capturado' && e.pokemon) {
             stats.captures++;
             const p = e.pokemon, what = `${text(p.nome, 30)} Nv ${count(p.level)}`;
@@ -278,32 +197,18 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
         break;
       default: discard('unknownTypes'); break;
     }
-    rememberHunt();
     return events;
   }
 
   return {
     onFrame,
-    safeToHibernate: () => socketOpen && welcomed && fields !== null && now() >= lastFrameAt &&
-      now()-lastFrameAt < 60000 && ['centro','casa','hunt'].includes(place()),
-    choiceHandshake(sent) { handshake = Number.isFinite(sent) ? sent : null; },
-    choiceClock, choiceClockIssue, choicePolicyIssue,
-    choiceBlocksSwap: () => rewardFloor !== null,
-    choiceWindow() {
-      const t = fields?.torre;
-      return { online: socketOpen && welcomed, outside: welcomed && fields != null && !t,
-        inside: !!t && fields.noCentro === false && Number.isSafeInteger(t.andar),
-        andar: t?.andar, pending: !!t?.escolha, tipo: t?.escolha?.tipo, ate: t?.escolha?.ate };
-    },
-    socketOpened() { connection = Symbol(); forgetHunt(); welcomed = false; calibration = handshake = null; socketOpen = true; },
-    socketClosed() { forgetHunt(); welcomed = false; calibration = handshake = null; socketOpen = false; socketClosedAt = now(); },
-    reset() { forgetHunt(); rewardFloor = null; welcomed = false; calibration = handshake = null; choiceTeam.clear(); hasTeam = false; fields = null; team = new Map(); probe = null; socketOpen = false; socketClosedAt = 0; lastFrameAt = 0; lastPlace = null; placeSince = now(); paceSamples = []; },
+    socketOpened() { connection = Symbol(); welcomed = false; socketOpen = true; torreAt = 0; torreConnection = null; },
+    socketClosed() { welcomed = false; socketOpen = false; socketClosedAt = now(); torreAt = 0; torreConnection = null; },
+    reset() { readAt = null; welcomed = false; team.clear(); hasTeam = false; fields = null; probe = null; socketOpen = false; socketClosedAt = 0; lastFrameAt = 0; lastPlace = null; placeSince = now(); paceSamples = []; torreAt = 0; torreConnection = null; },
     setProbe(result) {
       if (!result || typeof result !== 'object') return;
       probe = result; probeAt = now();
-      huntReadAt = probeAt;
-      if (!probe.inGame || probe.taken) forgetHunt();
-      else rememberHunt();
+      readAt = probeAt;
       const current = place();
       if (current !== lastPlace) { lastPlace = current; placeSince = now(); paceSamples = []; }
       const s = result.session, kills = Number(s?.abates);
@@ -328,14 +233,11 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
     placeFor: () => (lastPlace === place() ? now() - placeSince : 0),
     hunt,
     connectionId: () => connection,
-    autoHuntSnapshot() {
-      return {
-        connection, welcomed, online: socketOpen && welcomed && probe?.inGame === true, frameAt: lastFrameAt, readAt: huntReadAt,
-        place: place(), placeFor: this.placeFor(), enteredAt: placeSince, slug: lastHunt, xp: probe?.session?.xpTreinador,
-        tower: !!fields?.torre || rewardFloor !== null, arena: !!fields?.boss?.arena,
-        safari: !!fields?.safari?.dentro, mystic: !!fields?.mistico, home: !!fields?.casa?.dentro,
-        problem: this.problem()?.kind
-      };
+    // Retrato para o painel do celular (mobile-snapshot.js): só leitura.
+    leituraAtual() {
+      const where = place(), live = socketOpen && welcomed;
+      return { connection, welcomed, online: live && probe?.inGame === true, frameAt: lastFrameAt, readAt, place: where, placeFor: this.placeFor(),
+        slug: live && where === 'hunt' && !probe?.taken && validSlug(fields.huntSlug) ? hunt() : '', problem: this.problem()?.kind };
     },
     nick: () => text(probe?.nick || fields?.nick || '', 24),
     // Só para o monitor local: nunca publicar o estado bruto na tela.
@@ -381,11 +283,6 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
       const until = key => (Number.isFinite(Number(k.bonus?.[key])) ? Number(k.bonus[key]) : 0);
       return { linked: Boolean(k.vinculado ?? login), login, pct: count(k.pct), bonus: { xp: until('xp'), captura: until('captura'), shiny: until('shiny') } };
     },
-    // Recarregar agora não atrapalha nada que tenha entrada paga, tentativa única ou tempo contado.
-    safeToReload() {
-      const where = place();
-      return ['hunt', 'centro', 'casa', 'outro', 'login'].includes(where) && !(probe && probe.taken);
-    },
     // Problemas visíveis para a pessoa, do mais grave ao mais leve: { kind, text }. Null quando está tudo certo (ou
     // ainda sem dados). `kind` não muda enquanto o problema for o mesmo; o texto pode mudar (minutos parada, por exemplo).
     problem({ stuckMs = 180000, silentMs = 120000, idleMs = 8 * 60000 } = {}) {
@@ -399,7 +296,7 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
       if (place() === 'hunt' && idleFor() > idleMs) return { kind: 'semAbates', text: `Sem abater nada na hunt há ${Math.round(idleFor() / 60000)} min (equipe sem força ou sem poção?).` };
       return null;
     },
-    // Adaptador local, nunca serializar diretamente. A equipe de escolha já aplica
+    // Adaptador local, nunca serializar diretamente. A equipe já aplica
     // pkParcial sem inventar HP zero. Não devolver nomes, IDs de instância ou o probe.
     mobileReading() {
       if (!socketOpen || !welcomed || !sessaoEstoque || !fields) return null;
@@ -408,8 +305,8 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
         ms: s.ms, kills: s.abates, shinies: s.shinies, captures: s.capturas, seen: s.shiniesVistos,
         drops: Object.fromEntries(SESSION_DROPS.map(k => [k, s[k]]))
       } : null;
-      const teamRows = hasTeam && choiceTeam.size <= 6
-        ? [...choiceTeam.values()].map(m => ({
+      const teamRows = hasTeam && team.size <= 6
+        ? [...team.values()].map(m => ({
           slot: m.slot, speciesId: m.speciesId, level: m.nivel, hp: m.hp, maxHp: m.hpMax,
           active: m.id === fields.activeId
         })) : null;
@@ -431,38 +328,21 @@ function createGameState({ discarded = () => {}, record = () => {}, now = Date.n
     },
     vote: () => Boolean(probe?.vote),
     stats: () => ({ ...stats }),
-    choicePolicyInput(principalId) {
-      const t = fields?.torre;
-      if (choicePolicyIssue(principalId)) return null;
-      const aoe = Array.isArray(t.aoe) && t.aoe.every(id => Number.isSafeInteger(id) && id > 0) ? t.aoe : null;
-      return { andar: t.andar, ate: t.escolha.ate, tipoAndar: t.escolha.tipo, principalId,
-        equipe: [...choiceTeam.values()].map(({ slot, speciesId, ...m }) => ({ ...m, temAoE: aoe ? aoe.includes(m.id) : null })) };
-    },
-    choiceFields() {
-      const t = fields?.torre;
-      const clock = choiceClock();
-      return { andarEstado: t?.andar, tipoEstado: t?.escolha?.tipo,
-        segundosEstado: clock && Number.isSafeInteger(t?.escolha?.ate) ? Math.ceil((t.escolha.ate - now() - clock.offset) / 1000) : null,
-        andar: Number.isSafeInteger(t?.andar), ate: Number.isSafeInteger(t?.escolha?.ate),
-        equipe: hasTeam, aoe: Array.isArray(t?.aoe), calibrado: !!clock, relogio: Number.isSafeInteger(fields?.servidorAgora) };
-    },
-    // Para a troca automática da Torre.
+    // Para a lista de diárias e o lembrete da Torre. Evidência atual e válida: conexão viva, boas-vindas válidas do
+    // servidor, campo "torre" confirmado nesta conexão, dentro da janela de leitura e no mesmo dia da Torre (renova às
+    // 18h de Brasília). Campo de conexão que caiu, de delta antigo ou de antes da renovação não marca dia novo como feito.
     tower: () => {
+      if (!socketOpen || !welcomed || !torreAt || torreConnection !== connection) return null;
+      const age = now() - torreAt;
+      if (age < 0 || age > FRESH || torreDayKey(torreAt) !== torreDayKey(now())) return null;
       const t = fields?.torre;
-      return t && Number.isSafeInteger(Number(t.andar)) ? { andar: Number(t.andar), alvo: Number(t.alvo) || 0, rotacao: towerRotation } : null;
+      return t && Number.isSafeInteger(Number(t.andar)) ? { andar: Number(t.andar), alvo: Number(t.alvo) || 0 } : null;
     },
-    inCenter: () => Boolean(fields?.noCentro),
-    activeId: () => fields?.activeId ?? null,
-    trainerLevel: () => count(fields?.level),
-    team: () => [...team.values()].sort((a, b) => a.slot - b.slot).map(m => ({ ...m, tipos: [...m.tipos] })),
-    typeChart: () => typeChart,
-    amplification: () => amplification,
     probeAge: () => (probeAt ? now() - probeAt : Infinity)
   };
 }
 
-// Roda dentro da página do jogo a cada consulta (executeJavaScript). Só lê; o ouvinte das compras do Rotom Sniper é
-// instalado uma vez por página e guarda no máximo 20 compras até a próxima consulta.
+// Roda dentro da página do jogo a cada consulta (executeJavaScript). Só lê: não instala ouvinte, não escreve e não clica.
 const PROBE = `(() => {
   const visible = sel => { const el = document.querySelector(sel); return Boolean(el && !el.classList.contains('hidden')); };
   let nick = null, session = null;
@@ -471,15 +351,6 @@ const PROBE = `(() => {
     if (nick && nick.startsWith('"')) nick = JSON.parse(nick);
     if (nick) session = JSON.parse(localStorage.getItem('sessao-hunt:' + String(nick).toLowerCase()) || 'null');
   } catch {}
-  if (!window.__pokeMultiRotom) {
-    window.__pokeMultiRotom = [];
-    window.addEventListener('message', event => {
-      const d = event.data;
-      if (event.source !== window || !d || d.source !== 'ROTOM_SNIPER' || d.type !== 'SNIPER_LOG' || !d.log || d.log.status !== 'CONFIRMADO') return;
-      if (window.__pokeMultiRotom.length < 20) window.__pokeMultiRotom.push({ item: String(d.log.targetName || '').slice(0, 40), qty: Number(d.log.qty) || 1, price: Number(d.log.price) || 0, currency: String(d.log.currency || '').slice(0, 12) });
-    });
-  }
-  const purchases = window.__pokeMultiRotom.splice(0);
   const alertBox = visible('#alerta-conta') ? document.querySelector('#alerta-conta') : null;
   return {
     inGame: Boolean(document.querySelector('#app')) && !document.querySelector('#app').classList.contains('hidden'),
@@ -487,17 +358,8 @@ const PROBE = `(() => {
     alert: alertBox ? (alertBox.querySelector('h2, .modal-topo')?.textContent || 'aviso da conta').trim().slice(0, 80) : null,
     vote: Boolean(document.querySelector('#btn-votar.tem-voto')),
     nick: nick ? String(nick).slice(0, 24) : null,
-    session,
-    purchases
+    session
   };
 })()`;
 
-function purchaseText(p) {
-  const currency = /^(orb|orbs|gema|gemas|gems)$/i.test(p.currency) ? 'Gemas' : /diamante/i.test(p.currency) ? 'Diamantes' : 'Coins';
-  // O Sniper às vezes já põe a quantidade no nome ("1× Boss Token") e manda o preço zerado: não repete nem mostra "por 0".
-  const item = text(p.item, 40).replace(/^\d+\s*[x×]\s*/i, '');
-  const price = count(p.price);
-  return `🎯 Sniper comprou ${count(p.qty)}× ${item}${price > 0 ? ` por ${price.toLocaleString('pt-BR')} ${currency}` : ''}`;
-}
-
-module.exports = { createGameState, PROBE, purchaseText, RARE_DROPS };
+module.exports = { createGameState, PROBE, RARE_DROPS, FRESH };

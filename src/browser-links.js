@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { openAddress } = require('./game-address');
 const browserDefinitions = [
   { id: 'chrome', name: 'Google Chrome', relative: 'Google/Chrome/Application/chrome.exe' },
   { id: 'edge', name: 'Microsoft Edge', relative: 'Microsoft/Edge/Application/msedge.exe' },
@@ -26,7 +27,10 @@ function isTwitchURL(value) {
   catch { return false; }
 }
 async function openBrowserLink(value, browser, { openExternal, browsers, launch = spawn }) {
-  const url = webURL(value).href;
+  // Navegador externo também passa pela função única: do jogo, só o endereço limpo; na dúvida, não abre.
+  const address = openAddress(value);
+  if (!address) throw new Error('Este tipo de link não pode ser aberto.');
+  const url = webURL(address).href;
   if (browser === 'default') {
     if (url.length > 2081) throw new Error('Link longo demais para abrir pelo Windows.');
     await openExternal(url);

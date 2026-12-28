@@ -2,7 +2,8 @@
 
 const crypto = require('node:crypto');
 const { performance } = require('node:perf_hooks');
-const { validOp } = require('./mobile-actions');
+// O celular só lê: a única operação que existe é pedir o retrato das contas.
+const validOp = op => op === 'snapshot';
 
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;

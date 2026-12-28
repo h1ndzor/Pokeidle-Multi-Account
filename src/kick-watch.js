@@ -213,9 +213,8 @@ function createKickWatch({ now = Date.now, settings, officialLives, linkedLogin 
       }
       evaluate(t);
       changed();
-      // Só a aba mais antiga que está mandando notícia cuida do Daily Reward.
-      const first = active(t).sort((a, b) => a[1].firstAt - b[1].firstAt)[0]?.[0];
-      return { ok: true, go, reload, enabled: true, daily: s.dailyReward !== false && first === r.tab };
+      // O app não manda mais o script clicar no Daily Reward; o script antigo também para ao receber false.
+      return { ok: true, go, reload, enabled: true, daily: false };
     },
     tick() { if (evaluate()) changed(); },
     // Problema mais importante (para o selo e o resumo).

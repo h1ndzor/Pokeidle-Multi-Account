@@ -8,7 +8,7 @@
       ...(!collapsed ? accounts.map(a => ['account-' + a.id, String(a.id + 1).padStart(2, '0') + ' · ' + a.name,
         null, a.xpText && a.xpText !== '—' ? a.xpText + '/h' : '—', a.pulse]) : []),
       ['objectives', 'Objetivos', 'alvo', s.objectives], ['activity', 'Atividade', 'atividade', s.activity],
-      ['twitch', 'Farming', 'video'], ['dailies', 'Automação', 'raio'],
+      ['twitch', 'Farming', 'video'], ['dailies', 'Diárias', 'tarefas'],
       ['settings', 'Ajustes', 'engrenagem'], ['report', 'Relatório', 'painel'],
       ['collapse', collapsed ? 'Expandir trilho' : 'Recolher trilho', collapsed ? 'mais' : 'menos']
     ].map(([id, label, icon, badge, pulse]) => ({ id, label, icon, pulse, badge: badge || '', active: s.active === id }));

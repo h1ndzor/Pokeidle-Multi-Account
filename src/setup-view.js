@@ -4,11 +4,10 @@ window.createSetup = command => {
   const body = el('body'), next = el('next'), back = el('back'), skip = el('skip');
   const titles = ['Quantas contas quer usar?', 'Dê um nome a cada conta', 'Avisos e desempenho', 'Confira suas escolhas'];
   const hints = {
-    Equilibrado: 'Boa opção para começar. Recarrega contas se usarem muita memória.',
+    Equilibrado: 'Boa opção para começar: as contas ficam em ritmo normal.',
     Economia: 'Reduz o trabalho do computador nas contas em segundo plano.',
-    Máximo: 'Mantém as contas em ritmo normal, sem recarga por uso de memória.',
     Noite: 'Economiza recursos e impede que o computador entre em suspensão.',
-    Jogando: 'Alivia as outras contas enquanto você joga, sem recarga por uso de memória.'
+    Jogando: 'Alivia as outras contas enquanto você joga.'
   };
   let state, data, step, busy = false;
   function add(tag, text, field) {

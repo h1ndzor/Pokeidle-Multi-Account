@@ -3,6 +3,7 @@
 
 const { watchUrl, allowedPage, allowedResource } = require('./lives-policy');
 const { rewardScript } = require('./lives-recompensas');
+const { openAddress } = require('./game-address');
 const PARTITION = 'persist:pokeidle-lives';
 
 const chatSelectors = {
@@ -135,12 +136,12 @@ function createLivesView({ BrowserWindow, session, parent }) {
       }]), 10000);
     }
     async function start() {
-      if (login) return popup.loadURL(url);
-      await bounded(popup.loadURL(url), 30000);
+      if (login) return popup.loadURL(openAddress(url));
+      await bounded(popup.loadURL(openAddress(url)), 30000);
       if (!alive()) return;
       // O player pode ter lido a preferência durante o carregamento. Recarregar no máximo uma vez.
       const changed = await run('(' + qualityPreference.toString() + ')(' + (quality160 ? 'true' : 'false') + ')');
-      if (alive() && changed === true) await bounded(popup.loadURL(url), 30000);
+      if (alive() && changed === true) await bounded(popup.loadURL(openAddress(url)), 30000);
       ready = true;
     }
     try {

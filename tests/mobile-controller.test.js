@@ -165,7 +165,7 @@ test('celular: ponta a ponta assinada, status mínimo, auditoria e eventos sem c
   const status = await f.run('pair-approve', approve);
   assert.equal(f.dialogs.length, 3);
   assert.deepEqual(Object.keys(status.devices[0]), ['id','issuedAt','lastUsedAt','expiresAt']);
-  assert.deepEqual(Object.keys(status), ['available','enabled','origin','port','devices','pair','actions']);
+  assert.deepEqual(Object.keys(status), ['available','enabled','origin','port','devices','pair']);
   const at = Date.now();
   controller.forward({ ...event, at: 0 });
   controller.forward({ ...event, at });
@@ -412,217 +412,19 @@ test('celular: conta e live sem preload ou integração Node', () => {
   }
 });
 
-test('ações: desligadas por padrão; opt-in próprio pede confirmação no PC, salva e desfaz se falhar', async t => {
-  const saves = [];
-  let fail = false;
-  const f = fixture(t, { save() { saves.push(1); if (fail) throw new Error('disco cheio'); } });
-  const { validCommand } = require('../src/mobile-policy');
-  assert.equal(validCommand('mobile-actions-opt-in', true), true);
-  assert.equal(validCommand('mobile-actions-opt-in', false), true);
-  for (const bad of [undefined, null, 'true', 1, {}]) assert.equal(validCommand('mobile-actions-opt-in', bad), false);
-  assert.equal(allowed('ui', 'mobile-actions-opt-in', true), true);
-  assert.equal(allowed('game', 'mobile-actions-opt-in', true), false);
-  assert.equal((await f.run('status')).actions, false);
-  // Cancelar o diálogo não liga nem salva.
-  f.yes = false;
-  await assert.rejects(f.run('actions-opt-in', true));
-  assert.equal(f.config.mobileActionsEnabled, undefined);
-  assert.equal(saves.length, 0);
-  // Confirmar no PC liga e grava; perguntar de novo com o mesmo valor não repete.
-  f.yes = true;
-  const on = await f.run('actions-opt-in', true);
-  assert.equal(on.actions, true);
-  assert.equal(f.config.mobileActionsEnabled, true);
-  assert.equal(saves.length, 1);
-  assert.equal((await f.run('actions-opt-in', true)).actions, true);
-  assert.equal(saves.length, 1);
-  // Falha de disco desfaz a escolha em memória.
-  await f.run('actions-opt-in', false);
-  assert.equal(f.config.mobileActionsEnabled, false);
-  fail = true;
-  await assert.rejects(f.run('actions-opt-in', true));
-  assert.equal(f.config.mobileActionsEnabled, false);
-  // Desligar não pede diálogo e grava.
-  fail = false;
-  const before = f.dialogs.length;
-  assert.equal((await f.run('actions-opt-in', false)).actions, false);
-  assert.equal(f.dialogs.length, before);
-});
-
-test('ações: pelo servidor do controlador, opt-in desligado recusa; ligado executa após o PC confirmar', async t => {
-  const applied = [], asked = [];
-  const f = fixture(t, {
-    actionCheck: (action, account) => { asked.push([action, account]); return action === 'hunt.pause' && account === 0; },
-    actionApply: (action, account) => { applied.push([action, account]); return true; }
-  });
-  f.yes = true;
-  const { port, proofOp, approve } = await pair(f);
-  await f.run('pair-approve', approve);
-  const { intentOp, confirmOp } = require('../src/mobile-actions');
-  const sendAction = async () => {
-    const signed = await proofOp(intentOp('hunt.pause', 0));
-    return post(port, 'action', { ...signed, action: 'hunt.pause', account: '0' });
-  };
-  const off = await sendAction();
-  assert.equal(off.status, 403);
-  assert.deepEqual([asked, applied, f.config.mobileActionsEnabled], [[], [], undefined]);
-  // Liga o opt-in com confirmação nativa no PC.
-  await f.run('actions-opt-in', true);
-  const created = await sendAction();
-  assert.equal(created.status, 202);
-  const ticket = created.data;
-  await new Promise(resolve => setImmediate(resolve));
-  const signedConfirm = await proofOp(confirmOp(ticket.id));
-  const result = await post(port, 'action/confirm', { ...signedConfirm, id: ticket.id });
-  assert.equal(result.status, 200);
-  assert.deepEqual(result.data, { state: 'done', action: 'hunt.pause', account: 0 });
-  assert.deepEqual(applied, [['hunt.pause', 0]]);
-});
-
-test('ações: consentimento de ligar e aprovar descreve ações quando o opt-in está ligado', async t => {
-  for (const actionsOn of [false, true]) {
-    const f = fixture(t);
-    f.config.mobileActionsEnabled = actionsOn;
-    const { approve } = await pair(f);
-    await f.run('pair-approve', approve);
-    assert.equal(f.dialogs[0][0], 'Ligar o acesso pelo celular?');
-    assert.equal(f.dialogs.at(-1)[0], 'Autorizar este celular?');
-    for (const text of [f.dialogs[0][1], f.dialogs.at(-1)[1]]) {
-      if (actionsOn) {
-        assert.match(text, /pedir ações permitidas/);
-        assert.match(text, /confirmação aqui no PC/);
-        assert.doesNotMatch(text, /só poderá consultar|somente leitura|de leitura/);
-      } else {
-        assert.match(text, /só poderá consultar as contas/);
-        assert.match(text, /ações pelo celular estão desligadas/);
-      }
-    }
-  }
-});
-
-test('ações: parada com diálogo em voo cancela e audita uma vez; nova sessão espera o diálogo sair e ignora resposta tardia', async t => {
-  const resolvers = [], applied = [];
-  let f;
-  f = fixture(t, {
-    actionCheck: () => true,
-    actionApply: (action, account) => { applied.push([action, account]); return true; },
-    confirm: (message, detail) => {
-      f.dialogs.push([message, detail]);
-      if (message === 'Permitir ação pelo celular?') return new Promise(resolve => resolvers.push(resolve));
-      return true;
-    }
-  });
-  const { intentOp } = require('../src/mobile-actions');
-  const actionDialogs = () => f.dialogs.filter(([message]) => message === 'Permitir ação pelo celular?').length;
-  await f.run('actions-opt-in', true);
-  const first = await pair(f);
-  await f.run('pair-approve', first.approve);
-  const signed = await first.proofOp(intentOp('alerts.mute', 0));
-  const created = await post(first.port, 'action', { ...signed, action: 'alerts.mute', account: '0' });
-  assert.equal(created.status, 202);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(resolvers.length, 1);
-  assert.equal(actionDialogs(), 1);
-  await f.run('stop');
-  const cancelled = JSON.stringify(f.logs);
-  assert.match(cancelled, /Ação cancelada · aparelho 1: Silenciar avisos da conta 1/);
-  assert.equal((cancelled.match(/Ação cancelada/g) || []).length, 1);
-  // Nova sessão: enquanto o diálogo antigo não sai, novo pedido é recusado sem abrir outro.
-  const second = await pair(f);
-  await f.run('pair-approve', second.approve);
-  const blockedSign = await second.proofOp(intentOp('alerts.mute', 0));
-  const blocked = await post(second.port, 'action', { ...blockedSign, action: 'alerts.mute', account: '0' });
-  assert.equal(blocked.status, 409);
-  assert.equal(actionDialogs(), 1);
-  assert.deepEqual(applied, []);
-  // Resposta tardia do diálogo antigo é ignorada e libera o slot.
-  resolvers[0](true);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(applied, []);
-  const allowedSign = await second.proofOp(intentOp('alerts.mute', 0));
-  const opened = await post(second.port, 'action', { ...allowedSign, action: 'alerts.mute', account: '0' });
-  assert.equal(opened.status, 202);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(resolvers.length, 2);
-  assert.equal(actionDialogs(), 2);
-  resolvers[1](false);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(applied, []);
-});
-
-test('ações: desligar o opt-in com pedido aberto registra a invalidação uma vez e não aplica', async t => {
-  const resolvers = [], applied = [];
-  let f;
-  f = fixture(t, {
-    actionCheck: () => true,
-    actionApply: (action, account) => { applied.push([action, account]); return true; },
-    confirm: (message, detail) => {
-      f.dialogs.push([message, detail]);
-      if (message === 'Permitir ação pelo celular?') return new Promise(resolve => resolvers.push(resolve));
-      return true;
-    }
-  });
-  const { intentOp } = require('../src/mobile-actions');
-  await f.run('actions-opt-in', true);
+test('celular só lê: opção antiga ligada, comando antigo e rota antiga não fazem nada, e o texto do PC diz isso', async t => {
+  const f = fixture(t, { actionCheck: () => assert.fail('ação conferida'), actionApply: () => assert.fail('ação aplicada') });
+  f.config.mobileActionsEnabled = true; // Salva por uma versão antiga.
   const { port, approve, proofOp } = await pair(f);
   await f.run('pair-approve', approve);
-  const signed = await proofOp(intentOp('alerts.mute', 0));
-  const created = await post(port, 'action', { ...signed, action: 'alerts.mute', account: '0' });
-  assert.equal(created.status, 202);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(resolvers.length, 1);
-  const status = await f.run('actions-opt-in', false);
-  assert.equal(status.actions, false);
-  const log = JSON.stringify(f.logs);
-  assert.match(log, /Ação recusada: opção desligada · aparelho 1: Silenciar avisos da conta 1/);
-  assert.equal((log.match(/Ação recusada: opção desligada/g) || []).length, 1);
-  assert.equal((log.match(/Ação cancelada/g) || []).length, 0);
-  // Resposta tardia do diálogo não aplica; opt-in desligado recusa novo pedido sem novo diálogo.
-  resolvers[0](true);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(applied, []);
-  const otherSign = await proofOp(intentOp('alerts.mute', 0));
-  const refused = await post(port, 'action', { ...otherSign, action: 'alerts.mute', account: '0' });
-  assert.equal(refused.status, 403);
-  assert.equal(f.dialogs.filter(([message]) => message === 'Permitir ação pelo celular?').length, 1);
-  assert.deepEqual(applied, []);
-});
-
-test('ações: revogar o aparelho pelo controlador cancela o pendente antes de auditar a revogação', async t => {
-  const resolvers = [], applied = [];
-  let f;
-  f = fixture(t, {
-    actionCheck: () => true,
-    actionApply: (action, account) => { applied.push([action, account]); return true; },
-    confirm: (message, detail) => {
-      f.dialogs.push([message, detail]);
-      if (message === 'Permitir ação pelo celular?') return new Promise(resolve => resolvers.push(resolve));
-      return true;
-    }
-  });
-  const { intentOp } = require('../src/mobile-actions');
-  await f.run('actions-opt-in', true);
-  const { port, approve, proofOp } = await pair(f);
-  await f.run('pair-approve', approve);
-  const signed = await proofOp(intentOp('alerts.mute', 0));
-  const created = await post(port, 'action', { ...signed, action: 'alerts.mute', account: '0' });
-  assert.equal(created.status, 202);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(resolvers.length, 1);
-  await f.run('revoke', approve.id);
-  const log = JSON.stringify(f.logs);
-  const asked = log.indexOf('Ação pedida');
-  const cancelled = log.indexOf('Ação cancelada');
-  const revoked = log.indexOf('Autorização revogada');
-  assert.ok(asked >= 0 && cancelled > asked && revoked > cancelled, log);
-  assert.equal((log.match(/Ação cancelada/g) || []).length, 1);
-  // A resposta tardia do diálogo não aplica; novo pedido do aparelho revogado é recusado.
-  resolvers[0](true);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(applied, []);
-  const again = await proofOp(intentOp('alerts.mute', 0));
-  const refused = await post(port, 'action', { ...again, action: 'alerts.mute', account: '0' });
-  assert.equal(refused.status, 401);
-  assert.equal(f.dialogs.filter(([message]) => message === 'Permitir ação pelo celular?').length, 1);
-  assert.deepEqual(applied, []);
+  assert.ok(f.dialogs.some(([, detail]) => /só poderá consultar as contas/.test(detail)));
+  assert.ok(f.dialogs.every(args => !/ações|pausar|retomar/i.test(args.join(' '))));
+  await assert.rejects(f.run('actions-opt-in', true));
+  assert.equal(allowed('ui', 'mobile-actions-opt-in', true), false);
+  for (const op of ['acao-intencao/hunt.resume/0', 'acao-intencao/hunt.pause/0', 'acao-intencao/alerts.mute/0', 'acao-confirmar/' + 'a'.repeat(22)])
+    assert.equal((await proofOp(op)).nonce, undefined, op + ' nem ganha desafio');
+  const signed = await proofOp('snapshot');
+  assert.equal((await post(port, 'action', { ...signed, action: 'hunt.resume', account: '0' })).status, 404);
+  assert.equal((await post(port, 'action/confirm', { ...signed, id: 'a'.repeat(22) })).status, 404);
+  assert.equal((await post(port, 'snapshot', signed)).status, 200, 'a leitura continua');
 });

@@ -24,7 +24,7 @@ async function abrirTudo(usar) {
   const rust = spawn('cargo', ['run', '-q', '--offline', '--locked', '-p', 'ponte', '--example', 'falar', '--', dados], { cwd: path.join(raiz, 'rust'), stdio: ['pipe', 'pipe', 'inherit'] });
   const linhas = readline.createInterface({ input: rust.stdout })[Symbol.asyncIterator]();
   const ler = async () => JSON.parse((await linhas.next()).value);
-  const { naoDisponivel } = await ler();
+  const { naoDisponivel, proibido } = await ler();
   const script = fs.readFileSync(path.join(raiz, 'rust/app/ponte.js'), 'utf8').replace('__NAO_DISPONIVEL__', JSON.stringify(naoDisponivel));
   const paginas = {};
   let fila = Promise.resolve();
@@ -57,7 +57,7 @@ async function abrirTudo(usar) {
       }
       await pedir('tela-principal', 'state');
       await pedir('tela-principal', 'rail-indicators', { activity: 0 });
-      await usar({ paginas, pedir, mandar, naoDisponivel, dados, principal: paginas['tela-principal'] });
+      await usar({ paginas, pedir, mandar, naoDisponivel, proibido, dados, principal: paginas['tela-principal'] });
     });
   } finally { rust.kill(); fs.rmSync(dados, { recursive: true, force: true }); }
 }
@@ -68,7 +68,7 @@ async function foto(p, nome) {
   await p.screenshot({ path: path.join(process.env.CAPTURAS, nome + '.png') });
 }
 
-test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000 }, () => abrirTudo(async ({ paginas, pedir, mandar, naoDisponivel, dados, principal }) => {
+test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000 }, () => abrirTudo(async ({ paginas, pedir, mandar, naoDisponivel, proibido, dados, principal }) => {
   const salvo = () => JSON.parse(fs.readFileSync(path.join(dados, 'preferences.json'), 'utf8'));
   const texto = (p, s) => p.locator(s).first().textContent();
 
@@ -98,7 +98,7 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   // Cliques de verdade nas telas mudam o arquivo.
   await principal.click('#columns'); await quieto(principal);
   assert.equal(salvo().viewMode, 'colunas');
-  assert.deepEqual(await principal.evaluate(() => { const b = document.querySelector('#ultra'); return [b.disabled, b.title]; }), [false, naoDisponivel]);
+  assert.equal(await principal.evaluate(() => document.querySelector('#ultra')), null, 'botão ULTRA saiu');
   await paginas['tela-trilho'].click('[data-id=settings]'); await quieto(principal);
   assert.equal(await principal.locator('#settings-panel').isVisible(), true);
   await principal.click('[data-pref=palette][value=brasa]'); await quieto(principal);
@@ -126,26 +126,11 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
       await foto(principal, 'painel-' + id);
     }
   }
-  assert.deepEqual(semAviso, ['summary-panel', 'about-panel']);
+  assert.deepEqual(semAviso, ['summary-panel', 'objectives-panel', 'activity-panel', 'dailies-panel', 'identity-panel', 'about-panel', 'backup-panel']);
   assert.deepEqual(clicaveis, []);
-
-  // Agenda: o cartão grava, mostra o que está guardado e não promete ligar nem desligar contas.
-  await pedir('tela-trilho', 'open-section', 'settings'); await quieto(principal);
-  await principal.click('[data-panel="identity-panel"]');
-  const agenda = principal.locator('#schedule-list details').first();
-  await agenda.locator('summary').click();
-  await agenda.locator('input[type=checkbox]').first().check();
-  await agenda.locator('button', { hasText: 'Adicionar faixa' }).click();
-  await agenda.locator('button', { hasText: 'Salvar agenda' }).click();
-  await principal.waitForFunction(() => document.querySelector('#schedule-list details small').textContent === 'Agenda salva.');
-  await quieto(principal);
-  assert.deepEqual(salvo().schedules[0], { enabled: true, ranges: [{ days: [1, 2, 3, 4, 5], start: '08:00', end: '18:00' }] });
-  assert.equal(await agenda.locator('summary').textContent(), 'Ana Çã · Horários guardados');
-  assert.equal(await agenda.locator('fieldset').count(), 1);
-  const cartaoAgenda = await principal.evaluate(() => document.querySelector('#schedule-list').closest('.card').textContent);
-  assert.match(cartaoAgenda, /nenhuma conta liga ou desliga por eles/);
-  assert.doesNotMatch(cartaoAgenda, /hiberna|Agenda ativa/);
-  await foto(principal, '18-agenda');
+  // Painéis do vigia no navegador e do celular ficam escondidos; os de extensão/automação não existem.
+  assert.deepEqual(await principal.evaluate(() => ['tab-twitch', 'twitch-panel', 'tab-kick', 'kick-panel', 'tab-mobile', 'mobile-panel'].map(id => document.getElementById(id)?.hidden ?? 'ausente')), [true, true, true, true, true, true]);
+  assert.deepEqual(await principal.evaluate(() => ['tab-sniper', 'sniper-panel', 'tab-hunt', 'hunt-panel', 'tab-torre', 'torre-panel', 'tab-passe', 'passe-panel'].map(id => document.getElementById(id))), [null, null, null, null, null, null, null, null]);
 
   // Desempenho: as opções do Windows funcionam. Quando ele recusa uma, a caixa desmarca e a tela diz por quê.
   await pedir('tela-trilho', 'open-section', 'settings'); await quieto(principal);
@@ -213,12 +198,12 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   await principal.fill('#quiet-start', '22:30'); await principal.locator('#quiet-start').dispatchEvent('change'); await quieto(principal);
   // Uma por vez: a resposta de cada pedido redesenha as outras.
   const mudar = async (s, liga) => { await principal.locator(s).click(); await quieto(principal); assert.equal(await principal.locator(s).isChecked(), liga, s); };
-  for (const s of ['#quiet-enabled', '#private-alerts', '#health-recover']) await mudar(s, true);
+  for (const s of ['#quiet-enabled', '#private-alerts']) await mudar(s, true);
   await principal.selectOption('#rule-type', 'missing'); await principal.check('#rule-enabled'); await principal.click('#rules-form button');
   const apareceu = (s, t) => principal.waitForFunction(([s, t]) => new RegExp(t).test(document.querySelector(s).textContent), [s, t], { timeout: 5000 });
   await apareceu('#rule-status', '^Regra salva\\.$');
   let s = salvo();
-  assert.deepEqual([s.alerts, s.autoRecover, s.notify.shiny, s.notify.kick, s.quietHours, s.privateAlerts, s.alertRules[0].type], [true, true, false, true, { enabled: true, start: '22:30', end: '07:00' }, true, 'missing']);
+  assert.deepEqual([s.alerts, s.notify.shiny, s.notify.kick, s.quietHours, s.privateAlerts, s.alertRules[0].type], [true, false, true, { enabled: true, start: '22:30', end: '07:00' }, true, 'missing']);
   assert.match(await texto(principal, '#quiet-status'), /22:30|até 07:00/); // Depende da hora em que o teste roda.
   const mostradas = [];
   aoResponder = r => mostradas.push(...r.efeitos.filter(e => e.startsWith('Notificar')));
@@ -239,7 +224,7 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   assert.deepEqual([await principal.inputValue('#remote-secret'), await principal.inputValue('#remote-chat')], ['', '777888']);
   assert.match(await texto(principal, '#remote-status'), /Último envio .* ✅ chegou/);
   await principal.click('#remote-test'); await quieto(principal);
-  assert.equal(await principal.locator('#remote-types input:enabled').count(), 14);
+  assert.equal(await principal.locator('#remote-types input:enabled').count(), 12);
   await mudar('#remote-types [data-key=estoque]', true);
   await foto(principal, '14-avisos-no-celular');
   s = salvo();
@@ -256,25 +241,11 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   await principal.selectOption('#remote-channel', 'off'); await quieto(principal);
   assert.equal(salvo().remote.secret, '');
 
-  // Um botão de algo que não existe explica, e nada é gravado.
+  // Pedidos proibidos são recusados com o motivo, e nada é gravado.
   await pedir('tela-trilho', 'close-panels'); await quieto(principal);
   const antes = salvo();
-  // O mesmo texto existe em painéis fechados: vale só a faixa que a ponte.js põe por cima, e visível.
-  const faixa = p => p.locator('body > div[role=status]', { hasText: naoDisponivel });
-  const aviso = faixa(principal);
-  await principal.click('#ultra', { force: true });
-  assert.equal(await aviso.isVisible(), true);
-  await foto(principal, '04-ultra-indisponivel');
-  // Pela busca de comandos, a tela redesenha o botão logo antes de clicar nele: o aviso precisa sair também aí.
-  for (const nome of ['ULTRA', 'Passe']) {
-    await aviso.waitFor({ state: 'detached' }); // O anterior some sozinho.
-    await principal.keyboard.press('Control+k');
-    await principal.locator('#commands-dialog[open]').waitFor();
-    await principal.fill('#commands-input', nome);
-    assert.equal(await texto(principal, '#commands-list [aria-selected=true]'), nome);
-    await principal.keyboard.press('Enter');
-    await aviso.waitFor({ timeout: 3000 }).catch(() => assert.fail(`${nome} pela busca não mostrou o aviso`));
-  }
+  const recusados = await principal.evaluate(async () => Promise.all(['ultra', 'torre-auto', 'sniper-import', 'mobile-start'].map(n => window.poke.command(n).then(() => n + ':ACEITOU', e => n + ':' + e.message))));
+  assert.deepEqual(recusados, ['ultra', 'torre-auto', 'sniper-import', 'mobile-start'].map(n => n + ':' + proibido));
   assert.deepEqual(salvo(), antes);
 
   // Relatório flutuante: os três botões mandam na mesma janela, e a faixa mini troca o modo.
@@ -332,9 +303,7 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
   assert.match(await cartaoDoTrilho(0), /1,2/);
   assert.match(await cartaoDoTrilho(1), /—/);
   await foto(paginas['tela-trilho'], '07-trilho-com-leitura');
-  await aviso.waitFor({ state: 'detached' });
   await pedir('tela-trilho', 'open-section', 'summary'); await quieto(principal);
-  assert.equal(await aviso.count(), 0, 'abrir o Painel não pede nada que falte');
   assert.match(await texto(principal, '#home-rows'), /Ana Çã[^]*1,2/);
   assert.match(await texto(principal, '#home-news'), /Shiny capturado: Raro/);
   await medir(3000); await quieto(principal);
@@ -381,40 +350,6 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
 
   // O baú e o Daily clicariam na página da live: as opções ficam paradas. O saldo, que só lê, não.
   assert.deepEqual(await principal.evaluate(() => ['livesAppAutoBau', 'livesAppDailyKick', 'livesAppMostrarPontos'].map(i => Boolean(document.getElementById(i).closest('[inert]')))), [true, true, false]);
-
-  // Extensões: importar de um Chrome de mentira, ver que não dá para ligar em conta nenhuma e remover, pelos painéis reais.
-  await pedir('tela-trilho', 'open-section', 'dailies'); await quieto(principal);
-  for (const [chave, nome, id] of [['sniper', 'Rotom Sniper', 'olccbpdjdkbfgondiiaicmlifhbcggmk'], ['hunt', '/hunt for PokeIdle', 'abcdefghijklmnopabcdefghijklmnop']]) {
-    const s = parte => `#${chave}-${parte}`;
-    const pasta = path.join(dados, 'navegadores/LOCALAPPDATA/Google/Chrome/User Data/Default/Extensions', id, '1.2.3_0');
-    await principal.click(`[data-panel="${chave}-panel"]`); await quieto(principal);
-    assert.equal(await principal.evaluate(i => Boolean(document.getElementById(i).closest('[inert]')), chave + '-auto'), true, 'atualizar sozinho ainda não existe');
-    await principal.click(s('import')); await apareceu(s('status'), '^Não encontrei');
-    fs.mkdirSync(pasta, { recursive: true });
-    fs.writeFileSync(path.join(pasta, 'x.js'), '');
-    fs.writeFileSync(path.join(pasta, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: nome, version: '1.2.3', content_scripts: [{ matches: ['https://pokeidle.io/*'], js: ['x.js'] }] }));
-    await principal.click(s('import')); await apareceu(s('version'), '^v1\\.2\\.3$');
-    const caixas = principal.locator(`${s('accounts')} input`), notas = () => principal.locator(`${s('accounts')} small`).allTextContents();
-    assert.deepEqual(await caixas.evaluateAll(l => l.map(c => c.checked)), [false, false, false, false], 'importar não liga nada');
-    // A tela de src/ só tira o erro anterior do painel no desenho seguinte: aqui vale o que o Rust respondeu.
-    assert.match(await principal.evaluate(c => window.poke.command('state').then(e => e[c].message), chave), /importada .* desligadas nas contas/);
-    assert.match(await principal.locator(`[data-sem-rust="${chave}-panel"]`).textContent(), /^Desligad[oa] nas contas nesta versão/);
-    await caixas.nth(1).click(); await apareceu(s('status'), 'desligadas nas contas'); await quieto(principal);
-    assert.deepEqual(await caixas.evaluateAll(l => l.map(c => c.checked)), [false, false, false, false], 'a caixa volta sozinha');
-    assert.deepEqual((await notas()).filter(t => /^carregad/.test(t)), []);
-    assert.deepEqual(salvo()[chave].enabled, [false, false, false, false]);
-    await foto(principal, '14-extensao-' + chave);
-    if (chave === 'sniper') {
-      assert.deepEqual(await principal.evaluate(() => ['#sniper-open', '#sniper-panel-open'].map(b => document.querySelector(b)).map(b => [b.hidden, b.getAttribute('aria-disabled')])), [[false, 'true'], [false, 'true']]);
-      await faixa(principal).waitFor({ state: 'detached' });
-      await principal.click('#sniper-panel-open', { force: true });
-      assert.equal(await faixa(principal).isVisible(), true, 'o cockpit explica que ainda não existe');
-    }
-    await principal.click(s('remove')); await quieto(principal);
-    assert.equal(await texto(principal, s('version')), 'v1.2.3', 'o primeiro clique só pede confirmação');
-    await principal.click(s('remove')); await apareceu(s('version'), '^não importad');
-    assert.equal(await principal.locator(s('remove')).isVisible(), false);
-  }
 
   // Senha: guardar, travar, errar, abrir e remover, pelas telas reais.
   const porta = paginas['tela-bloqueio'], arquivoDaSenha = path.join(dados, 'password-lock.json');

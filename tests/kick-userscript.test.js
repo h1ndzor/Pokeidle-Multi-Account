@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
-const { buildUserscript, channelSlug, parsePoints, findPoints, NOT_CHANNEL } = require('../src/kick-userscript');
+const { buildUserscript, channelSlug, parsePoints, findPoints, NOT_CHANNEL, KICK_SCRIPT_VERSION } = require('../src/kick-userscript');
 
 const TOKEN = 'ab'.repeat(16);
 
@@ -31,6 +31,8 @@ test('o script gerado é JavaScript válido, com cabeçalho do Violentmonkey, po
   assert.match(s, /^\/\/ ==UserScript==/);
   assert.match(s, /@match {8}https:\/\/kick\.com\/\*/);
   assert.match(s, /@connect {6}127\.0\.0\.1/);
+  assert.equal(KICK_SCRIPT_VERSION, '1.3.0');
+  assert.match(s, /@version\s+1\.3\.0/);
   assert.match(s, /http:\/\/127\.0\.0\.1:38617\/kick\/status/);
   assert.ok(s.includes(TOKEN));
   assert.doesNotThrow(() => new vm.Script(s));
@@ -118,35 +120,27 @@ test('script: player pausado com a live no ar ganha play de novo na segunda vez'
   assert.equal(page.video.paused, false);
 });
 
-test('Daily Reward: acha o botão de pegar só perto de "daily" e o rastreador que abre o painel', () => {
-  const { dailyPick } = require('../src/kick-userscript');
-  assert.deepEqual(dailyPick([
-    { text: 'Claim', context: 'Drops inventory' },
-    { text: 'Seguir' },
-    { text: '', label: 'Daily Rewards 45m left' },
-    { text: ' Claim  Reward ', context: 'Daily Rewards · Claim Reward' }
-  ]), { claim: 3, tracker: 2 });
-  assert.equal(dailyPick([{ text: 'Claim Reward', disabled: true, context: 'Daily Rewards' }]).claim, -1, 'cinza (ainda não liberou) não conta');
-  assert.equal(dailyPick([{ text: 'Recompensa diária' }]).tracker, 0);
-  assert.deepEqual(dailyPick([]), { claim: -1, tracker: -1 });
+test('script 1.3.0 não tem código de clique nem Daily Reward', () => {
+  const s = buildUserscript({ port: 38617, token: TOKEN });
+  assert.doesNotMatch(s, /\.click\s*\(/);
+  assert.doesNotMatch(s, /dailyPick|dailyCheck|dailyClaim|closePopups|DAILY_KEY|Claim Reward/);
+  assert.doesNotMatch(s, /\bdaily\s*:/);
 });
 
-test('script: com o app mandando, clica em "Claim Reward" do Daily Reward e conta que pegou', async () => {
-  const storage = {};
-  const page = fakeKick({ reply: { ok: true, daily: true }, storage });
+test('script: com Claim Reward na página e app pedindo daily, não clica e não informa Daily', async () => {
+  const page = fakeKick({ reply: { ok: true, daily: true } });
   let clicked = 0;
   const panel = { getAttribute: () => '', textContent: 'Daily Rewards  Claim Reward', parentElement: null };
   const claim = { textContent: 'Claim Reward', disabled: false, getAttribute: () => null, parentElement: panel, click: () => { clicked++; } };
   const qsa = page.document.querySelectorAll;
-  page.document.querySelectorAll = sel => (/button/.test(sel) && !/dialog|modal/.test(sel) ? [claim] : qsa(sel));
-  await settle(); // primeira resposta liga o Daily Reward e já confere
-  assert.equal(clicked, 1);
+  page.document.querySelectorAll = sel => (/button/.test(sel) ? [claim] : qsa(sel));
+  await settle();
   page.advance(); page.tick(); await settle();
-  assert.equal(page.sent.at(-1).body.daily, 'claimed');
-  page.advance(); page.tick(); await settle();
-  assert.equal(clicked, 1, 'não clica de novo logo depois');
-  assert.equal(page.sent.at(-1).body.daily, null);
+  assert.equal(clicked, 0);
+  assert.equal(page.sent.at(-1).body.daily, undefined);
+  assert.equal(page.sent.at(-1).body.points === undefined || page.sent.at(-1).body.points === null || typeof page.sent.at(-1).body.points === 'number', true);
 });
+
 test('sem resposta da ponte o Firefox não religa o player', async () => {
   const page = fakeKick({ paused:true, reply:null });
   await settle(); page.tick(); await settle();

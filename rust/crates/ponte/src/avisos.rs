@@ -20,7 +20,6 @@ pub(crate) struct Avisos {
     mostrados: BTreeSet<String>,
     sites: Vec<(usize, String)>,
     sem_protecao: BTreeSet<usize>,
-    extensoes: BTreeSet<&'static str>,
     ultimo: Option<(usize, String, f64)>,
 }
 
@@ -35,10 +34,6 @@ impl Avisos {
 
     pub fn sem_protecao(&mut self, conta: usize) {
         self.sem_protecao.insert(conta);
-    }
-
-    pub fn extensao(&mut self, titulo: &'static str) {
-        self.extensoes.insert(titulo);
     }
 
     pub fn vencer(&mut self, agora: f64) {
@@ -69,13 +64,6 @@ impl Avisos {
                 "{}\n\nAs proteções do navegador embutido não ligaram, e sem elas o programa não abre o jogo.\n\n\
                  Feche o programa, atualize o Windows e abra de novo. Se continuar, mande uma foto desta mensagem.",
                 linhas.join("\n")
-            ));
-        }
-        for titulo in std::mem::take(&mut self.extensoes) {
-            blocos.push(format!(
-                "A extensão {titulo} não foi carregada: os arquivos dela mudaram ou não passaram na conferência.\n\n\
-                 O jogo abre normalmente, sem ela. O motivo está em Ajustes, na página da extensão. Se não foi você quem mexeu na pasta do app, \
-                 importe de novo pelo navegador."
             ));
         }
         if !sites.is_empty() {

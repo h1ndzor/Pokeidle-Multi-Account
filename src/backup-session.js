@@ -17,6 +17,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { exportOf, parseBackup, mergeInto, MAX_BYTES } = require('./backup');
 const { writeRestricted } = require('./restricted-write');
+const { paraGravar } = require('./automacao-retirada');
 
 const TTL_MS = 2 * 60 * 1000; // Prazo da prévia, contado do momento em que ela foi feita.
 const BIG = 'O arquivo é grande demais para ser um backup (o máximo é 256 KB).';
@@ -121,7 +122,7 @@ function createBackupSession({ file, fs, log = {}, now = Date.now, version = '',
       })());
       stage = 'gravar as preferências';
       gravado = mergeInto(saved, preview.preferencias); // O null de nome vira o nome local da posição.
-      replace(file, JSON.stringify(gravado, null, 2));
+      replace(file, JSON.stringify(paraGravar(gravado), null, 2));
     } catch (problem) { return refused('aplicar o backup, ao ' + stage, problem, code => 'O backup não pôde ser aplicado' + code + '. As preferências ficaram como estavam.'); }
     pending = null; // Uso único: cada prévia serve para uma aplicação.
     const preferencias = mergeInto(applied?.preferencias, preview.preferencias);

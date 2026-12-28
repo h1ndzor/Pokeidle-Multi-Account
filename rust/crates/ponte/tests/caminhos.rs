@@ -254,7 +254,7 @@ fn travado_os_pedidos_da_etapa_4_nao_agem() {
     so_a_senha(&a);
     destravar(&mut a);
     let e = a.n.estado();
-    assert_eq!((&e["canUndoProfile"], &e["releaseNotes"]["version"], &e["schedules"][0]["enabled"]), (&json!(true), &json!("0.1.0"), &json!(false)));
+    assert_eq!((&e["canUndoProfile"], &e["releaseNotes"]["version"]), (&json!(true), &json!("0.1.0")));
     // Prova de que a recusa era só da trava.
     for (nome, valor) in &pedidos {
         a.n.comando(Tela::Principal, nome, valor.as_ref()).unwrap_or_else(|e| panic!("{nome}: {e}"));
@@ -278,12 +278,12 @@ fn travado_a_suspensao_continua_sendo_liberada() {
     assert_eq!(a.n.estado()["keepAwake"], json!(false));
 }
 
-/// Travado por dias, com horários guardados que mandariam ligar e desligar: a agenda não age.
+/// Travado por dias, com horários antigos guardados: a agenda antiga não aparece nem age.
 #[test]
 fn agenda_guardada_nao_age_travada() {
     let agora = json!({ "enabled": true, "ranges": [{ "days": [0, 1, 2, 3, 4, 5, 6], "start": "00:00", "end": "00:01" }] });
     let mut a = com_senha(json!({ "setupDone": true, "schedules": [agora, { "enabled": false, "ranges": [] }, { "enabled": false, "ranges": [] }, { "enabled": false, "ranges": [] }] }));
-    assert_eq!(a.n.estado()["schedules"][0], agora);
+    assert!(a.n.estado().get("schedules").is_none(), "preferência antiga não traz a agenda de volta à tela");
     travar(&mut a);
     for _ in 0..48 {
         a.mundo.relogio.fetch_add(3_600_000, Ordering::SeqCst);

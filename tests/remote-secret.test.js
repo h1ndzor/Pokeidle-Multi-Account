@@ -14,7 +14,7 @@ function setup(safeStorage, secret = '') {
     accountAlerts: { windows: [true, true, true, true], remote: [true, true, true, true] } };
   const ctx = { config, safeStorage, Buffer, path, validSecret, validChat,
     REMOTE_CHANNELS: CHANNELS, REMOTE_DEFAULT_TYPES: DEFAULT_TYPES,
-    configPath: 'preferences.json', profiles: { active: () => null }, backup: { pin: value => value },
+    configPath: 'preferences.json', ...require('../src/automacao-retirada'), profiles: { active: () => null }, backup: { pin: value => value },
     appLog: { error: () => {} }, describe: error => String(error?.message || error),
     remoteDestino: { valor: 0 }, remote: { pause: () => paused.push(1), discardRevoked: () => discarded.push(1) },
     // A guarda das preferências permite gravar neste teste (leitura boa na abertura); a recusa é da abertura real.
@@ -107,7 +107,7 @@ test('Ajustes: Salvar e Descobrir meu chat mostram a recusa e não prosseguem', 
     calls.push(name);
     if (name === 'remote-options') submit(value);
   } } };
-  vm.runInNewContext(renderer.slice(renderer.indexOf('const errorText ='), renderer.indexOf('async function sniperCommand')) +
+  vm.runInNewContext(renderer.slice(renderer.indexOf('const errorText ='), renderer.indexOf('async function saveBrowsers')) +
     renderer.slice(renderer.indexOf("document.querySelector('#remote-form').onsubmit"), renderer.indexOf('const periodField=')),
     { document, window, message, render() {} });
   for (const handler of [fields['#remote-form'].onsubmit, fields['#remote-discover'].onclick]) {

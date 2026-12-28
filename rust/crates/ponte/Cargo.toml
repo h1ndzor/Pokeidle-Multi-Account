@@ -17,6 +17,5 @@ registro = { path = "../registro" }
 regras = { path = "../regras" }
 remoto = { path = "../remoto" }
 serde_json = { workspace = true, features = ["float_roundtrip"] }
-suporte = { path = "../suporte" }
 updates = { path = "../updates" }
 util = { path = "../util" }

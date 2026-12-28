@@ -1,11 +1,9 @@
-// Acompanha o jogo de cada conta e cuida de: avisos de conta caída ou parada, alertas (shiny, P5, drops raros,
-// compras do Sniper), resumo da sessão, lembretes (18h e voto), lives oficiais no ar e a recarga automática que
-// devolve a memória que a página do jogo acumula com as horas, sem recarregar a conta ampliada.
+// Acompanha o jogo de cada conta e cuida de: avisos de conta caída ou parada, alertas (shiny, P5, drops raros), resumo da
+// sessão, lembretes (18h e voto), lives oficiais no ar e a medida de memória de cada conta. Nunca recarrega nem mexe em conta.
 //
 // Fontes (ver game-watch.js): o depurador do Chromium em cada conta, só para LER os frames do WebSocket do jogo
-// (Network.webSocketFrameReceived), e uma consulta curta à página a cada 20 s. Nada é enviado ao jogo por aqui (a troca
-// automática da Torre, em torre-swap.js, é a única ação, e só quando ligada).
-const { createGameState, PROBE, purchaseText } = require('./game-watch');
+// (Network.webSocketFrameReceived), e uma consulta curta à página a cada 20 s. Nada é enviado ao jogo por aqui.
+const { createGameState, PROBE } = require('./game-watch');
 
 const { criarEstoque, painelDe } = require('./estoque-monitor');
 
@@ -16,10 +14,6 @@ const PACE_EVERY_MS = 60 * 60000;
 const isSlow = pace => Boolean(pace && pace.prev >= PACE_MIN && pace.last < pace.prev * PACE_DROP);
 const MEMORY_MS = 60000;
 const BATCH_MS = 4000; // eventos de uma conta em sequência viram uma notificação só
-const RELOAD_GAP_MS = 3 * 60000; // entre duas recargas automáticas (uma conta por vez)
-const MIN_UPTIME_MS = 20 * 60000; // conta recém-carregada não é recarregada de novo
-const BASELINE_MS = 5 * 60000; // memória "de base" da conta, medida 5 min depois de carregar
-const AFTER_RELOAD_MS = 3 * 60000; // conferência de que a conta voltou para a hunt
 const VOTE_MS = 24 * 3600000;
 const TIME_ZONE = 'America/Sao_Paulo';
 const RECENT_MAX = 150; // avisos guardados em cada lista (jogo e Kick); a tela rola
@@ -36,16 +30,12 @@ function nextDaily(hour, from = Date.now(), timeZone = TIME_ZONE) {
   return target;
 }
 
-// Limite que dispara a recarga: o escolhido, ou 60% acima do que a conta usa logo depois de abrir (contas com
-// muitos pokémon já começam maiores e não devem recarregar em ciclo).
-const memoryLimit = (limitMb, baseline) => Math.max(limitMb, baseline ? Math.round(baseline * 1.6) : 0);
-
 const PLACE_NAMES = { hunt: 'Caçando', centro: 'Centro Pokémon', casa: 'Casa', arena: 'Arena do Boss', torre: 'Torre Eterna',
   mistico: 'Místico', safari: 'Safari', login: 'Tela de login', outro: 'No jogo' };
 
 // Resumo do estoque a cada 6 h: estoqueResumo(id) entrega o contrato do estoque-monitor.js
 // (opt-in, último envio confirmado, tentativa pendente e destino); null = sem resumo nenhum.
-function createMonitor({ discarded = () => {}, leitoresEstoque, estoqueResumo = () => null, ruleSample = () => [], ruleForget = () => {}, periodSample = () => {}, recordRare = () => {}, accounts, label, options, focused = () => null, saveVotes = () => {}, notify, reload, memory, changed, diagnose = () => {}, observe = () => {}, disconnect = () => {}, forward = () => {}, muted = () => false, now = Date.now,
+function createMonitor({ discarded = () => {}, leitoresEstoque, estoqueResumo = () => null, ruleSample = () => [], ruleForget = () => {}, periodSample = () => {}, recordRare = () => {}, accounts, label, options, saveVotes = () => {}, notify, memory, changed, diagnose = () => {}, observe = () => {}, forward = () => {}, muted = () => false, now = Date.now,
   every = (fn, ms) => { const t = setInterval(fn, ms); t.unref?.(); return t; }, stop = clearInterval,
   at = (fn, ms) => { const t = setTimeout(fn, ms); t.unref?.(); return t; }, cancel = clearTimeout }) {
   const estoques = new Map();
@@ -55,14 +45,13 @@ function createMonitor({ discarded = () => {}, leitoresEstoque, estoqueResumo = 
   const active = new Map(); // conta -> problema confirmado { kind, text }
   const voteShown = new Map(); // conta -> voto disponível já avisado
   const lastVote = new Map(); // conta -> voto disponível na consulta anterior
-  const loadedAt = new Map(), baseline = new Map(), lastMemory = new Map();
-  const reloads = new Map(); // conta -> { at, mb, place, hunt, checked }
+  const lastMemory = new Map();
   const batches = new Map(); // conta -> { items, timer }
   const paceAlerted = new Map(); // conta -> quando avisou do ritmo caindo
   let votesPending = null; // { accounts: Set, timer }: votos disponíveis de várias contas viram um aviso só
   // Últimos avisos: os do jogo e os da Kick em listas separadas, para um não empurrar o outro para fora.
   const recent = [], recentKick = [];
-  let lives = [], livesKnown = null, lastReloadAt = -Infinity, timers = [], dailyTimer = null;
+  let lives = [], livesKnown = null, timers = [], dailyTimer = null;
   const probing = new Map(), readings = new Map();
   const readingSource = new WeakMap();
 
@@ -163,7 +152,7 @@ function createMonitor({ discarded = () => {}, leitoresEstoque, estoqueResumo = 
         return /(^|\.)pokeidle\.io$/i.test(host) || host === new URL(wc.getURL()).hostname;
       } catch { return false; }
     };
-    const adopt = id => { if (socketId !== id && !ignored.has(id)) { socketId = id; disconnect(i); state.socketOpened(); } };
+    const adopt = id => { if (socketId !== id && !ignored.has(id)) { socketId = id; state.socketOpened(); } };
     const onMessage = (_event, method, params) => {
       if (method === 'Network.webSocketFrameReceived') {
         if (params?.response?.opcode !== 1) return;
@@ -171,19 +160,17 @@ function createMonitor({ discarded = () => {}, leitoresEstoque, estoqueResumo = 
         if (!socketId && !ignored.has(params.requestId) && String(params.response.payloadData).startsWith('{"t":')) adopt(params.requestId);
         if (params.requestId !== socketId) return;
         for (const e of state.onFrame(params.response.payloadData)) { push(i, e.type, e.text); if (e.type === 'drop') evaluateRules(i,wc,{drop:true}); }
-        try { observe(i, state); } catch { /* Um erro na Torre não pode parar o vigia. */ }
+        try { observe(i, state); } catch { /* Um erro de quem observa não pode parar o vigia. */ }
       } else if (method === 'Network.webSocketCreated') {
         if (gameHost(params?.url)) adopt(params.requestId); else ignored.add(params?.requestId);
-      } else if (method === 'Network.webSocketWillSendHandshakeRequest') {
-        if (params.requestId === socketId) state.choiceHandshake(params.wallTime * 1000);
       } else if (method === 'Network.webSocketHandshakeResponseReceived') {
         if (!socketId) adopt(params?.requestId);
       } else if (method === 'Network.webSocketClosed') {
-        if (params?.requestId === socketId) { socketId = null; state.socketClosed(); disconnect(i); }
+        if (params?.requestId === socketId) { socketId = null; state.socketClosed(); }
       }
     };
     dbg.on('message', onMessage);
-    dbg.once('detach', () => { dbg.removeListener('message', onMessage); if (debuggers.get(i) === wc) { debuggers.delete(i); state.socketClosed(); disconnect(i); } });
+    dbg.once('detach', () => { dbg.removeListener('message', onMessage); if (debuggers.get(i) === wc) { debuggers.delete(i); state.socketClosed(); } });
     // Buffers mínimos: só os frames interessam, não o corpo das respostas HTTP.
     Promise.resolve(dbg.sendCommand('Network.enable', { maxTotalBufferSize: 1048576, maxResourceBufferSize: 262144, maxPostDataSize: 0 })).catch(() => {});
     return true;
@@ -244,15 +231,6 @@ function createMonitor({ discarded = () => {}, leitoresEstoque, estoqueResumo = 
     votesPending.accounts.add(id);
   }
 
-  function checkReload(id, state) {
-    const info = reloads.get(id);
-    if (!info || info.checked || now() - info.at < AFTER_RELOAD_MS) return;
-    info.checked = true;
-    if (info.place !== 'hunt') return;
-    if (state.place() === 'hunt') remember(id, 'memoria', `Voltou para a hunt depois da recarga (${info.mb} MB liberados).`);
-    else push(id, 'quedas', `Recarregada para liberar memória, mas não voltou para a hunt${info.hunt ? ` ${info.hunt}` : ''}. Confira a conta.`);
-  }
-
   async function probeAll() {
     function report(id, status) {
       if (readings.get(id) !== status) { readings.set(id, status); diagnose(id, status); }
@@ -274,11 +252,9 @@ function createMonitor({ discarded = () => {}, leitoresEstoque, estoqueResumo = 
         lerEstoque(id, state);
         evaluateRules(id,wc,{...(result?.inGame ? state.summary() : {}),missing:!result?.inGame});
         periodSample(id,result,wc);
-        for (const p of Array.isArray(result?.purchases) ? result.purchases.slice(0, 20) : []) push(id, 'sniper', purchaseText(p));
         checkProblem(id, state);
         checkPace(id, state);
         checkVote(id, state);
-        checkReload(id, state);
         updateLives();
         changed();
       } catch { if (current()) { readingSource.delete(games.get(id)); report(id, 'consulta falhou'); evaluateRules(id,wc,{missing:true}); } }
@@ -340,31 +316,7 @@ function createMonitor({ discarded = () => {}, leitoresEstoque, estoqueResumo = 
       const mb = sample.get(id);
       if (!Number.isFinite(mb) || mb < 0) { lastMemory.delete(id); continue; }
       lastMemory.set(id, Math.round(mb));
-      if (!baseline.has(id) && now() - (loadedAt.get(id) ?? now()) >= BASELINE_MS) baseline.set(id, Math.round(mb));
     }
-    const settings = opt().memory;
-    if (!settings?.enabled || now() - lastReloadAt < RELOAD_GAP_MS) return;
-    // A conta ampliada espera sair do foco, sem consumir o intervalo entre recargas.
-    const candidates = [];
-    for (const { id } of accounts()) {
-      if (id === focused()) continue;
-      const mb = lastMemory.get(id);
-      if (mb == null) continue;
-      const age = now() - (loadedAt.get(id) ?? now());
-      const tooBig = mb != null && mb > memoryLimit(settings.limitMb, baseline.get(id));
-      const tooOld = settings.hours > 0 && age > settings.hours * 3600000;
-      if ((tooBig || tooOld) && age > MIN_UPTIME_MS && game(id).safeToReload()) candidates.push({ id, mb: mb ?? 0, tooBig });
-    }
-    if (!candidates.length) return;
-    candidates.sort((a, b) => b.mb - a.mb);
-    const pick = candidates[0], state = game(pick.id);
-    lastReloadAt = now();
-    reloads.set(pick.id, { at: now(), mb: pick.mb, place: state.place(), hunt: state.hunt(), checked: false });
-    const interval = settings.hours < 1 ? `${settings.hours * 60} min` : `${settings.hours} h`;
-    const reason = pick.tooBig ? `Recarregada para liberar memória (${pick.mb} MB).` : `Recarregada após ${interval} aberta, para liberar memória.`;
-    remember(pick.id, 'memoria', reason);
-    reload(pick.id, reason);
-    changed();
   }
 
   function scheduleDaily() {
@@ -396,7 +348,6 @@ function createMonitor({ discarded = () => {}, leitoresEstoque, estoqueResumo = 
     detach,
     watching: i => debuggers.has(i),
     pageLoaded(i, wc) {
-      loadedAt.set(i, now()); baseline.delete(i);
       if (wc && !debuggers.has(i)) attach(i, wc); // o depurador cai junto com um processo interrompido
     },
     forget(i) {
@@ -404,7 +355,7 @@ function createMonitor({ discarded = () => {}, leitoresEstoque, estoqueResumo = 
       probing.delete(i); readings.delete(i);
       paceAlerted.delete(i);
       detach(i);
-      for (const map of [games, estoques, pending, active, voteShown, lastVote, loadedAt, baseline, lastMemory, reloads]) map.delete(i);
+      for (const map of [games, estoques, pending, active, voteShown, lastVote, lastMemory]) map.delete(i);
       const batch = batches.get(i); if (batch) { cancel(batch.timer); batches.delete(i); }
       changed();
     },
@@ -433,19 +384,17 @@ function createMonitor({ discarded = () => {}, leitoresEstoque, estoqueResumo = 
         source.wc === wc && source.document === document && source.connection === state.connectionId();
     },
     problemOf: i => active.get(i) ?? null,
-    safeToHibernate: i => debuggers.has(i) && games.get(i)?.safeToHibernate() === true,
     accountState(i) {
       const g = games.get(i);
       if (!g) return null;
-      const place = g.place(), settings = opt().memory;
+      const place = g.place();
       const estoque = estoques.get(i)?.painel(g.entradaEstoque(), now()) ?? painelDe(null);
       return { estoque, nick: g.nick(), place, placeName: place ? PLACE_NAMES[place] : '', hunt: g.hunt(), summary: g.summary(), vote: g.vote(),
         slow: isSlow(g.pace?.()), problem: active.get(i)?.text ?? null, memory: lastMemory.get(i) ?? null,
-        memoryLimit: settings ? memoryLimit(settings.limitMb, baseline.get(i)) : null,
-        reload: reloads.get(i) ? { at: reloads.get(i).at, mb: reloads.get(i).mb } : null, watching: debuggers.has(i), stats: g.stats() };
+        watching: debuggers.has(i), stats: g.stats() };
     },
     state: () => ({ lives: lives.map(l => ({ ...l })), livesKnown: Boolean(livesKnown), recent: recent.map(r => ({ ...r })), recentKick: recentKick.map(r => ({ ...r })), nextDaily: nextDaily(18, now()) })
   };
 }
 
-module.exports = { createMonitor, nextDaily, memoryLimit, PLACE_NAMES };
+module.exports = { createMonitor, nextDaily, PLACE_NAMES };

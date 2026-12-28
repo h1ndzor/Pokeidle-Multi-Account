@@ -240,41 +240,38 @@ test('vigia Windows usa working set privado, ignora leituras ausentes e falhas s
 });
 
 const enabled = { ...v2, mostrarPontos:true, dailyKick:true, autoBau:true };
-test('recompensas independentes por live, sem abrir nada; Daily só na primeira Kick', async () => {
+test('só o saldo é consultado; baú e Daily não disparam mesmo salvos como ligados', async () => {
   const f = fixture(), calls = [];
   f.rows.push({ ...kick, channel:'outra', viewers:0 });
   f.send('config',enabled);
+  const state = f.state();
+  assert.equal(state.autoBau, false);
+  assert.equal(state.dailyKick, false);
+  assert.equal(state.mostrarPontos, true);
   assert.equal(f.windows.length, 0);
   f.send('open');
   f.windows.forEach((w, i) => {
-    w.reward = (action, follow) => {
-      calls.push([i, action, follow]);
-      return action === 'mostrarPontos' ? i : action === 'dailyKick' && !follow ? 'tracker' : 'clicked';
-    };
+    w.reward = (action, follow) => { calls.push([i, action, follow]); return i; };
   });
   f.tick();
   await settle();
-  assert.equal(calls.length, 7);
-  assert.deepEqual(f.state().lives.map(l => l.pontos), [0,1,2]);
-  assert.ok(f.state().lives.every(l => l.bauPronto && l.ultimoResgate === new Date(0).toISOString()));
+  assert.deepEqual(calls.map(x => x[1]), ['mostrarPontos', 'mostrarPontos', 'mostrarPontos']);
+  assert.deepEqual(f.state().lives.map(l => l.pontos), [0, 1, 2]);
+  assert.ok(f.state().lives.every(l => !l.bauPronto && l.ultimoResgate === null));
   f.time = 5000;
   f.tick();
   await settle();
-  assert.equal(calls.length, 8);
-  assert.deepEqual(calls.at(-1), [1,'dailyKick',true]);
-  assert.equal(f.state().lives[1].ultimoResgate, new Date(5000).toISOString());
-  f.send('close', kick);
-  f.send('config', { ...enabled, autoBau:false });
+  assert.equal(calls.length, 3);
   f.time = 600000;
   f.tick();
   await settle();
-  assert.ok(calls.slice(8).every(x => x[1] === 'mostrarPontos'));
-  assert.ok(f.state().lives.every(l => !l.bauPronto));
-  f.send('config',v2);
+  assert.equal(calls.length, 6);
+  assert.ok(calls.every(x => x[1] === 'mostrarPontos'));
+  f.send('config', v2);
   f.time = 80000000;
   f.tick();
   await settle();
-  assert.equal(calls.length, 10);
+  assert.equal(calls.length, 6);
   assert.ok(f.state().lives.every(l => l.pontos === null && l.ultimoResgate === null));
 });
 
@@ -284,8 +281,7 @@ test('pausa e registra somente a ação falha; recarga preserva limite, desligar
   f.send('config',enabled);
   f.send('open');
   let calls = 0;
-  const reward = action => {
-    if (action === 'mostrarPontos') return f.time;
+  const reward = () => {
     calls++;
     throw Error('não publicar');
   };
@@ -294,18 +290,19 @@ test('pausa e registra somente a ação falha; recarga preserva limite, desligar
     f.time = time;
     f.tick();
     await settle();
-    assert.equal(f.state().lives[0].pontos, time);
-    assert.equal(f.state().lives[0].erro, time < 120000 ? 'Baú: falha temporária.' : 'Baú: ação pausada após 3 falhas.');
+    assert.equal(f.state().lives[0].pontos, null);
+    assert.equal(f.state().lives[0].erro, time < 120000 ? 'Saldo: falha temporária.' : 'Saldo: ação pausada após 3 falhas.');
     if (time === 0 || time === 120000) {
       f.send('reload',tw);
       f.windows.at(-1).reward = reward;
     }
   }
   assert.equal(calls, 3);
-  assert.deepEqual(f.logs, ['Baú: ação pausada após 3 falhas.']);
-  f.send('config',{ ...enabled, autoBau:false });
+  assert.deepEqual(f.logs, ['Saldo: ação pausada após 3 falhas.']);
+  f.send('config',{ ...enabled, mostrarPontos:false });
   assert.equal(f.state().lives[0].erro, '');
   f.send('config',enabled);
+  f.time = 240000;
   f.tick();
   await settle();
   assert.equal(calls, 4);
@@ -314,49 +311,63 @@ test('pausa e registra somente a ação falha; recarga preserva limite, desligar
 test('sem duplicar sondagem pendente e sem aceitar retorno tardio após desligar ou bloquear', async () => {
   const f = fixture();
   f.rows = [kick];
-  f.send('config', enabled);
+  f.send('config', { ...v2, mostrarPontos:true });
   f.send('open');
   const pending = [];
   f.windows[0].reward = () => new Promise(resolve => pending.push(resolve));
   f.tick();
-  f.time = 610000;
-  f.tick();
-  assert.equal(pending.length, 3);
-  f.send('config',v2);
-  f.send('config',enabled);
-  pending.forEach(resolve => resolve('clicked'));
   await settle();
-  assert.deepEqual(f.state().lives[0], { ...kick, status:'tocando', ...noRewards });
+  assert.equal(pending.length, 1);
+  f.time = 30000;
   f.tick();
+  await settle();
+  assert.equal(pending.length, 1, 'não duplica enquanto a leitura está pendente');
+  f.send('config', v2);
+  f.send('config', { ...v2, mostrarPontos:true });
+  f.time = 30001;
+  f.tick();
+  await settle();
+  assert.equal(pending.length, 2);
+  pending[0](999);
+  await settle();
+  assert.equal(f.state().lives[0].pontos, null, 'retorno antigo não chega ao novo pedido');
+  pending[1](42);
+  await settle();
+  assert.equal(f.state().lives[0].pontos, 42);
+  f.time = 60001;
+  f.tick();
+  await settle();
+  assert.equal(pending.length, 3);
   f.stop();
-  pending.slice(3).forEach(resolve => resolve('clicked'));
+  pending[2](77);
   await settle();
   assert.deepEqual(f.state().lives, []);
   assert.equal(f.state().acceptedRisk, false);
   assert.deepEqual(f.logs, []);
 });
 
-test('revogar aceite entre rastreador e confirmação fecha a live e cancela o Daily', async () => {
+test('revogar aceite fecha a live e descarta o saldo pendente', async () => {
   const f = fixture();
   f.rows = [kick];
-  f.send('config',{ ...enabled, mostrarPontos:false, autoBau:false });
+  f.send('config', { ...v2, mostrarPontos:true });
   f.send('open');
-  let calls = 0;
-  f.windows[0].reward = () => { calls++; return 'tracker'; };
-  f.tick();
-  await settle();
-  f.send('config',{ ...enabled, enabled:false, acceptedRisk:false });
-  assert.equal(f.tick, null);
-  f.send('config',enabled);
-  f.send('open');
-  f.windows[1].reward = action => {
-    if (action === 'dailyKick') calls++;
-    return 'idle';
-  };
-  f.time = 5000;
+  let calls = 0, resolve;
+  f.windows[0].reward = () => { calls++; return new Promise(done => { resolve = done; }); };
   f.tick();
   await settle();
   assert.equal(calls, 1);
+  f.send('config', { ...enabled, mostrarPontos:true, enabled:false, acceptedRisk:false });
+  assert.equal(f.tick, null);
+  resolve(999);
+  await settle();
+  f.send('config', { ...v2, mostrarPontos:true });
+  f.send('open');
+  f.windows[1].reward = () => { calls++; return 55; };
+  f.time = 30000;
+  f.tick();
+  await settle();
+  assert.equal(calls, 2);
+  assert.equal(f.state().lives[0].pontos, 55);
 });
 
 test('Sair exige confirmação, fecha players e login antes de limpar e impede reabertura', async () => {
@@ -392,48 +403,40 @@ test('Sair limpa apenas a partição compartilhada das Lives e detecta falha par
   assert.deepEqual(calls, ['persist:pokeidle-lives','storage','auth']);
 });
 
-test('ausência repetida do botão avisa uma vez por sequência e se recupera sem pausar a ação', async () => {
+test('baú e Daily não geram busca, aviso nem chamada mesmo salvos como ligados', async () => {
   const f = fixture();
   f.rows = [kick];
-  f.send('config', { ...v2, autoBau:true });
+  f.send('config', { ...v2, autoBau:true, dailyKick:true });
+  assert.equal(f.state().autoBau, false);
+  assert.equal(f.state().dailyKick, false);
   f.send('open');
-  async function check(result, warning, logCount) {
-    f.windows[0].reward = () => result;
-    f.time = (f.time ?? 0) + 30000;
+  let calls = 0;
+  f.windows[0].reward = () => { calls++; return 'missing'; };
+  for (const time of [0,30000,60000,120000,180000,300000,600000,900000]) {
+    f.time = time;
     f.tick();
     await settle();
     const live = f.state().lives[0];
-    assert.equal(live.seletorNaoEncontrado, warning);
-    assert.equal(live.erro, warning ? 'Baú: botão não encontrado em 3 buscas seguidas. Pode não haver prêmio agora.' : '');
-    assert.equal(f.logs.length, logCount);
-    if (warning) assert.equal(f.logs.at(-1), live.erro);
+    assert.equal(live.seletorNaoEncontrado, false);
+    assert.equal(live.erro, '');
   }
-  await check('missing', false, 0);
-  await check('idle', false, 0);
-  await check('missing', false, 0);
-  await check('missing', false, 0);
-  await check('missing', true, 1);
-  await check('missing', true, 1);
-  await check('clicked', false, 1);
-  await check('missing', false, 1);
-  await check('missing', false, 1);
-  await check('missing', true, 2);
-  f.send('config', v2);
-  assert.equal(f.state().lives[0].seletorNaoEncontrado, false);
-  assert.equal(f.state().lives[0].erro, '');
+  assert.equal(calls, 0);
+  assert.deepEqual(f.logs, []);
 });
 
-test('abrir o painel não zera a ausência do botão Daily, que só aparece na primeira Kick', async () => {
+test('Daily não abre painel nem na primeira Kick', async () => {
   const f = fixture();
   f.rows = [kick, { ...kick, channel:'outra' }];
   f.send('config', { ...v2, dailyKick:true });
   f.send('open');
-  f.windows[0].reward = (_, follow) => follow ? 'missing' : 'tracker';
+  let calls = 0;
+  f.windows.forEach(w => { w.reward = () => { calls++; return 'tracker'; }; });
   for (const time of [0,5000,605000,610000,1210000,1215000]) {
     f.time = time;
     f.tick();
     await settle();
   }
-  assert.deepEqual(f.state().lives.map(l => l.seletorNaoEncontrado), [true,false]);
-  assert.deepEqual(f.logs, ['Daily Kick: botão não encontrado em 3 buscas seguidas. Pode não haver prêmio agora.']);
+  assert.deepEqual(f.state().lives.map(l => l.seletorNaoEncontrado), [false,false]);
+  assert.equal(calls, 0);
+  assert.deepEqual(f.logs, []);
 });

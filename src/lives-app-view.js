@@ -11,7 +11,7 @@
   const iso = value => typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : null;
   function configFrom(value = {}) {
     const { acceptedRisk, enabled, maxTwitch, maxKick, quality160, saveData, hideChat, memoryGuard,
-      autoBau, mostrarPontos, dailyKick } = value && typeof value === 'object' ? value : {};
+      mostrarPontos } = value && typeof value === 'object' ? value : {};
     const risk = acceptedRisk === true;
     const on = risk && enabled === true;
     return {
@@ -19,8 +19,8 @@
       maxTwitch: limit(maxTwitch, 2), maxKick: limit(maxKick, 4),
       quality160: quality160 === true, saveData: saveData === true, hideChat: hideChat === true,
       memoryGuard: memoryGuard === true,
-      autoBau: on && autoBau === true, mostrarPontos: on && mostrarPontos === true,
-      dailyKick: on && dailyKick === true
+      autoBau: false, mostrarPontos: on && mostrarPontos === true,
+      dailyKick: false
     };
   }
   const followOf = value => value === 'sim' || value === 'nao' ? value : 'desconhecido';

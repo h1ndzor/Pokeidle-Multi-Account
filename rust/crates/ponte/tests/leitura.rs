@@ -1,6 +1,6 @@
 //! Leitura do jogo: os mesmos roteiros que o `createMonitor` de `src/monitor.js` recebeu, com o mesmo resultado; e o que
 //! não pode acontecer com respostas atrasadas, páginas de login e a hora do voto.
-use ponte::leitura::{como_consultar, como_consultar_com_extensoes, do_jogo, Consulta, CONSULTA, CONSULTA_COM_EXTENSOES, SONDA, SONDA_SEM_EXTENSOES};
+use ponte::leitura::{como_consultar, do_jogo, Consulta, CONSULTA, SONDA};
 use ponte::navegacao::EmCurso;
 use ponte::nucleo::{Efeito, Mundo, Nucleo};
 use ponte::telas::Tela;
@@ -693,7 +693,7 @@ fn consulta_que_falha_ou_nao_responde_fica_no_registro() {
 /// A guarda vem antes de tudo, e o `PROBE` vai inteiro depois dela. O que ela faz é provado em app/ci/sonda.test.cjs.
 #[test]
 fn o_que_roda_na_pagina_comeca_pela_guarda() {
-    let (guarda, resto) = CONSULTA.split_once(SONDA_SEM_EXTENSOES).unwrap();
+    let (guarda, resto) = CONSULTA.split_once(SONDA).unwrap();
     assert!(guarda.contains("location") && guarda.contains("return { inGame: false }"), "{guarda}");
     for acesso in ["localStorage", "document", "window", "addEventListener"] {
         assert!(!guarda.contains(acesso), "{acesso}");
@@ -702,24 +702,17 @@ fn o_que_roda_na_pagina_comeca_pela_guarda() {
     assert_eq!(resto, "\n})()");
 }
 
-/// Entre o começo da navegação e a troca do endereço, o navegador ainda diz que a página é a do jogo.
-/// No uso real as extensões estão desligadas: a sonda não instala ouvinte de mensagens nem fila do Rotom Sniper.
-/// A sonda com o ouvinte continua existindo para os testes e a conferência, quando as extensões podem rodar.
+/// A sonda não instala ouvinte de mensagens, não conhece o Rotom Sniper e não lê compras de extensão.
 #[test]
-fn sonda_do_uso_normal_nao_instala_ouvinte_do_sniper() {
-    for proibido in ["addEventListener", "__pokeMultiRotom", "ROTOM_SNIPER", "SNIPER_LOG"] {
-        assert!(!SONDA_SEM_EXTENSOES.contains(proibido), "a sonda normal não pode ter {proibido}");
-        assert!(!CONSULTA.contains(proibido), "a consulta normal não pode ter {proibido}");
-    }
-    for esperado in ["addEventListener", "__pokeMultiRotom", "ROTOM_SNIPER", "purchases"] {
-        assert!(SONDA.contains(esperado), "a sonda com extensões mantém {esperado}");
+fn sonda_nao_instala_ouvinte_nem_le_compras() {
+    for proibido in ["addEventListener", "__pokeMultiRotom", "ROTOM_SNIPER", "SNIPER_LOG", "purchases"] {
+        assert!(!SONDA.contains(proibido), "a sonda não pode ter {proibido}");
+        assert!(!CONSULTA.contains(proibido), "a consulta não pode ter {proibido}");
     }
     let jogo = "https://pokeidle.io/";
-    assert_eq!(como_consultar_com_extensoes(false, jogo, false), Consulta::Rodar(CONSULTA));
-    assert_eq!(como_consultar_com_extensoes(false, jogo, true), Consulta::Rodar(CONSULTA_COM_EXTENSOES));
-    assert_eq!(como_consultar_com_extensoes(true, jogo, true), Consulta::Abrindo);
-    assert_eq!(como_consultar_com_extensoes(false, "https://exemplo.invalid/", true), Consulta::ForaDoJogo);
-    assert!(SONDA_SEM_EXTENSOES.contains("purchases: []"));
+    assert_eq!(como_consultar(false, jogo), Consulta::Rodar(CONSULTA));
+    assert_eq!(como_consultar(true, jogo), Consulta::Abrindo);
+    assert_eq!(como_consultar(false, "https://exemplo.invalid/"), Consulta::ForaDoJogo);
 }
 
 #[test]

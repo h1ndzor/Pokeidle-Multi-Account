@@ -23,7 +23,7 @@ function setup() {
   events.start(['shiny', 'quedas', 'drop']);
   time = t;
   const gameStates = new Map(four.accounts.map((row, i) => [i, {
-    autoHuntSnapshot: () => ({ frameAt: t - row.ageMs, place: i === 1 ? 'login' : 'hunt', online: i !== 1 }),
+    leituraAtual: () => ({ frameAt: t - row.ageMs, place: i === 1 ? 'login' : 'hunt', online: i !== 1 }),
     probeAge: () => 100,
     summary: () => four.accounts[0].session
   }]));
@@ -98,7 +98,7 @@ test('idade usa o pior sinal, corta em 60 s; frame ausente/futuro e probe invál
     [t - 59999, 42, 59999], [t, 59999, 59999], [t - 60000, 1, 60000], [t, 60000, 60000],
     [t + 1, 1, null], [0, 1, null], [null, 1, null], [t, Infinity, null], [t, -1, null]
   ]) {
-    game.autoHuntSnapshot = () => ({ online: true, place: 'hunt', frameAt });
+    game.leituraAtual = () => ({ online: true, place: 'hunt', frameAt });
     game.probeAge = () => probe;
     const a = first(s);
     assert.equal(a.ageMs, ageMs);
@@ -111,14 +111,14 @@ test('watching não significa online; login, sessão tomada e desconexão têm p
   const s = setup();
   s.monitor.watching = () => true;
   const game = s.gameStates.get(0);
-  game.autoHuntSnapshot = () => ({ frameAt: t, online: false, place: 'hunt' });
+  game.leituraAtual = () => ({ frameAt: t, online: false, place: 'hunt' });
   assert.equal(first(s).presence, 'unknown');
   for (const kind of ['login', 'taken', 'offline']) {
     s.monitor.problemOf = () => ({ kind });
     assert.equal(first(s).presence, 'offline');
   }
   s.monitor.problemOf = () => null;
-  game.autoHuntSnapshot = () => ({ frameAt: t, online: true, problem: 'offline' });
+  game.leituraAtual = () => ({ frameAt: t, online: true, problem: 'offline' });
   assert.equal(first(s).presence, 'offline');
   s.gameStates.clear();
   assert.equal(first(s).presence, 'unknown');
@@ -141,12 +141,12 @@ test('game-watch real: usa summary com divisor mínimo, categorias e campos pró
 test('locais e diárias fechados; desconhecido é null', () => {
   const s = setup();
   for (const place of [...Object.keys(PLACE_NAMES), '__proto__', 'constructor', 1]) {
-    s.gameStates.get(0).autoHuntSnapshot = () => ({ frameAt: t, online: true, place });
+    s.gameStates.get(0).leituraAtual = () => ({ frameAt: t, online: true, place });
     assert.equal(first(s).place, Object.hasOwn(PLACE_NAMES, place) && place !== 'login' ? place : null);
   }
   for (const torre of ['feita', 'andamento', 'livre', 'sem-tokens', 'fechada', 'desconhecida']) {
     s.dailyOf = () => ({ vote: 'desconhecido', passe: 'pendente', torre });
-    assert.deepEqual(first(s).daily, { vote: null, passe: 'pendente', torre: torre === 'desconhecida' ? null : torre });
+    assert.deepEqual(first(s).daily, { vote: null, passe: 'pendente', torre: ['feita', 'andamento'].includes(torre) ? torre : null });
   }
 });
 
@@ -226,7 +226,7 @@ test('canários nunca chegam ao JSON, nem por dados aninhados, enums, toJSON ou 
   s.dailyOf = () => ({ ...trap, vote: secrets.player, passe: secrets.url, torre: secrets.cookie, votedAt: t });
   s.estoque = () => ({ grupos: { bolas: { ...trap, disponivel: true, aviso: secrets.webhook } } });
   const game = s.gameStates.get(0);
-  game.autoHuntSnapshot = () => ({ ...trap, online: true, place: secrets.nick, frameAt: t });
+  game.leituraAtual = () => ({ ...trap, online: true, place: secrets.nick, frameAt: t });
   game.summary = () => ({ ...trap, kills: secrets.id, xpH: secrets.token });
   s.events.push({ ...trap, at: t, type: 'drop', account: 0, text: secrets.webhook });
   const original = s.events;

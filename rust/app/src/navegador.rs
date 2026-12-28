@@ -4,22 +4,19 @@
 //!
 //! As travas vão direto no WebView2, além do on_navigation do Tauri: lá, um endereço que o Tauri não
 //! consegue ler é LIBERADO (tauri-runtime-wry, `unwrap_or(true)`). Aqui o padrão é bloquear.
-use ponte::extensoes::e_nossa;
 use ponte::live::Carga;
-use ponte::leitura::{como_consultar_com_extensoes, Consulta, AVISOS_DE_REDE};
+use ponte::leitura::{como_consultar, Consulta, AVISOS_DE_REDE};
 use ponte::navegacao::{self, EmCurso, Politica};
-use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tauri::webview::PlatformWebview;
 use tauri::Webview;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
-  take_pwstr, BrowserExtensionEnableCompletedHandler, CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler, ExecuteScriptCompletedHandler, FocusChangedEventHandler, GetProcessExtendedInfosCompletedHandler, ClearBrowsingDataCompletedHandler, LaunchingExternalUriSchemeEventHandler,
-  NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler, ProfileAddBrowserExtensionCompletedHandler,
-  ProfileGetBrowserExtensionsCompletedHandler,
+  take_pwstr, CallDevToolsProtocolMethodCompletedHandler, DevToolsProtocolEventReceivedEventHandler, DownloadStartingEventHandler, ExecuteScriptCompletedHandler, FocusChangedEventHandler, GetProcessExtendedInfosCompletedHandler, ClearBrowsingDataCompletedHandler, LaunchingExternalUriSchemeEventHandler,
+  NavigationCompletedEventHandler, NavigationStartingEventHandler, NewWindowRequestedEventHandler, PermissionRequestedEventHandler, ProcessFailedEventHandler,
   ScreenCaptureStartingEventHandler, ServerCertificateErrorDetectedEventHandler, SourceChangedEventHandler, WebResourceRequestedEventHandler,
 };
 use windows::core::{w, Error, Interface, Result as Com, HRESULT, HSTRING, PWSTR};
@@ -358,13 +355,13 @@ pub fn escutar_de_novo(wv: &Webview) {
 /// Consulta a página sem esperar: a resposta chega ao ouvinte. Uma página travada não segura o app.
 /// Fora do endereço do jogo (login do Google, por exemplo), ou com outra página abrindo, nada roda na página. A conferência
 /// é aqui, na thread da janela, onde `em_curso` já sabe de toda navegação avisada; o texto que roda confere de novo.
-pub fn consultar(wv: &Webview, ficha: u64, em_curso: Arc<EmCurso>, ouvinte: Ouvinte, extensoes: bool) {
+pub fn consultar(wv: &Webview, ficha: u64, em_curso: Arc<EmCurso>, ouvinte: Ouvinte) {
   let falhou = ouvinte.clone();
   let r = wv.with_webview(move |pw| {
     let o = ouvinte.clone();
     let rodar = || -> Com<()> {
       let core = nucleo(&pw)?;
-      let consulta = match como_consultar_com_extensoes(em_curso.pendente(), &texto(|t| unsafe { core.Source(t) })?, extensoes) {
+      let consulta = match como_consultar(em_curso.pendente(), &texto(|t| unsafe { core.Source(t) })?) {
         Consulta::Rodar(consulta) => consulta,
         Consulta::ForaDoJogo => {
           ouvinte(Fato::ConsultaForaDoJogo { ficha });
@@ -470,138 +467,6 @@ pub fn processo_do_navegador(wv: &Webview) -> Result<u32, String> {
     let _ = tx.send(Ok(pid));
     Ok(())
   })
-}
-
-// ---- extensões das contas (etapa 5) ----
-
-/// Para tudo que uma conta precisa trocar de uma vez, como os 8 s do app atual.
-const PRAZO_DAS_EXTENSOES: Duration = Duration::from_secs(8);
-
-type Extensao = ICoreWebView2BrowserExtension;
-
-/// Uma extensão instalada no perfil de uma página.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Instalada {
-  pub id: String,
-  pub nome: String,
-  pub ligada: bool,
-}
-
-fn perfil(pw: &PlatformWebview) -> Com<ICoreWebView2Profile7> {
-  unsafe { nucleo(pw)?.cast::<ICoreWebView2_13>()?.Profile()?.cast() }
-}
-
-fn ligada(e: &Extensao) -> Com<bool> {
-  let mut sim = Default::default();
-  unsafe { e.IsEnabled(&mut sim)? };
-  Ok(sim.as_bool())
-}
-
-fn listar(pw: &PlatformWebview, depois: impl FnOnce(Com<Vec<Extensao>>) + 'static) -> Com<()> {
-  let fim = ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(move |r, lista| {
-    let ler = || -> Com<Vec<Extensao>> {
-      r?;
-      let (lista, mut n) = (lista.ok_or(Error::from_hresult(HRESULT(0x80004005u32 as i32)))?, 0u32);
-      unsafe { lista.Count(&mut n)? };
-      (0..n).map(|i| unsafe { lista.GetValueAtIndex(i) }).collect()
-    };
-    depois(ler());
-    Ok(())
-  }));
-  unsafe { perfil(pw)?.GetBrowserExtensions(&fim) }
-}
-
-fn nome_da_extensao(e: &Extensao) -> Com<String> {
-  texto(|t| unsafe { e.Name(t) })
-}
-
-/// Liga ou desliga, no perfil, cada extensão que `quais` escolher. Parte sempre de uma lista nova: medido na CI, o objeto que
-/// o WebView2 devolve ao instalar, ou ao mudar, pode dizer "ligada" com ela desligada. Quem confirma é acertar_extensoes.
-fn mudar_extensoes(wv: &Webview, prazo: Duration, ligar: bool, quais: impl Fn(&Extensao) -> Com<bool> + Send + 'static) -> Result<(), String> {
-  pedir_em(wv, prazo, move |pw, tx| {
-    listar(pw, move |r| {
-      let escolher = |l: Vec<Extensao>| -> Com<Vec<Extensao>> {
-        let mut mudam = Vec::new();
-        for e in l {
-          if quais(&e)? && ligada(&e)? != ligar {
-            mudam.push(e);
-          }
-        }
-        Ok(mudam)
-      };
-      let mudam = match r.and_then(escolher) {
-        Ok(l) if !l.is_empty() => l,
-        r => return drop(tx.send(r.map(drop).map_err(erro))),
-      };
-      // A primeira falha já responde; sem falha, responde a última que terminar.
-      let faltam = std::rc::Rc::new(std::cell::Cell::new(mudam.len()));
-      for e in &mudam {
-        let (fim, faltam) = (tx.clone(), faltam.clone());
-        let fim = BrowserExtensionEnableCompletedHandler::create(Box::new(move |r| {
-          faltam.set(faltam.get() - 1);
-          if r.is_err() || faltam.get() == 0 {
-            let _ = fim.send(r.map_err(erro));
-          }
-          Ok(())
-        }));
-        if let Err(e) = unsafe { e.Enable(ligar, &fim) } {
-          let _ = tx.send(Err(erro(e)));
-        }
-      }
-    })
-  })
-}
-
-/// Instala a pasta no perfil, ou lê de novo a que já estava instalada, e devolve o ID. Uma que estava desligada continua assim.
-fn instalar_extensao(wv: &Webview, pasta: &str, prazo: Duration) -> Result<String, String> {
-  let pasta = HSTRING::from(pasta);
-  pedir_em(wv, prazo, move |pw, tx| {
-    let fim = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(move |r, e: Option<Extensao>| {
-      let id = r.and_then(|_| texto(|t| unsafe { e.ok_or(Error::from_hresult(HRESULT(0x80004005u32 as i32)))?.Id(t) }));
-      let _ = tx.send(id.map_err(erro));
-      Ok(())
-    }));
-    unsafe { perfil(pw)?.AddBrowserExtension(&pasta, &fim) }
-  })
-}
-
-fn extensoes_em(wv: &Webview, prazo: Duration) -> Result<Vec<Instalada>, String> {
-  pedir_em(wv, prazo, |pw, tx| {
-    listar(pw, move |r| {
-      let ler = |e: &Extensao| Ok(Instalada { id: texto(|t| unsafe { e.Id(t) })?, nome: nome_da_extensao(e)?, ligada: ligada(e)? });
-      let _ = tx.send(r.and_then(|l| l.iter().map(ler).collect()).map_err(erro));
-    })
-  })
-}
-
-/// As nossas no perfil desta página, ligadas ou não. Só para a conferência automática.
-pub fn extensoes(wv: &Webview) -> Result<Vec<Instalada>, String> {
-  Ok(extensoes_em(wv, PRAZO)?.into_iter().filter(|e| e_nossa(&e.nome)).collect())
-}
-
-/// Deixa ligadas no perfil desta conta só as extensões destas pastas. `Err`: não se sabe o que ficou, inclusive quando um passo
-/// passou do prazo e ainda pode terminar depois. `Ok`: o navegador confirmou exatamente as que deviam, com uma resposta por pasta.
-/// Nunca chamar com uma página das lives nem com uma tela.
-pub fn acertar_extensoes(wv: &Webview, pastas: &[String]) -> Result<Vec<Result<(), String>>, String> {
-  let fim = Instant::now() + PRAZO_DAS_EXTENSOES;
-  let falta = || fim.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
-  // As internas do navegador ficam como estão. Desligar, e não desinstalar: a documentação não garante que as regras da pessoa
-  // sobrevivam a uma desinstalação.
-  mudar_extensoes(wv, falta(), false, |e| Ok(e_nossa(&nome_da_extensao(e)?)))?;
-  let mut deviam = BTreeSet::new();
-  let mut por = |pasta: &String| {
-    let id = instalar_extensao(wv, pasta, falta())?;
-    let esta = id.clone();
-    mudar_extensoes(wv, falta(), true, move |e| Ok(texto(|t| unsafe { e.Id(t) })? == esta))?;
-    deviam.insert(id);
-    Ok(())
-  };
-  let r: Vec<_> = pastas.iter().map(&mut por).collect();
-  let ha: BTreeSet<_> = extensoes_em(wv, falta())?.into_iter().filter(|e| e.ligada && (e_nossa(&e.nome) || deviam.contains(&e.id))).map(|e| e.id).collect();
-  if Instant::now() >= fim {
-    return Err("tempo esgotado".into());
-  }
-  if ha == deviam { Ok(r) } else { Err(format!("{} ligadas, e deviam ser {}", ha.len(), deviam.len())) }
 }
 
 // ---- só para a conferência automática (autoteste.rs) ----

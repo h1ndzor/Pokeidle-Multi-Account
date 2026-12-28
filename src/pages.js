@@ -1,13 +1,15 @@
 // Cada seção tem uma página dona. Contas é a única página com jogos.
 (() => {
+  const ocultas = Array.isArray(globalThis.__pokeSecoesOcultas) ? globalThis.__pokeSecoesOcultas : [];
   const groups = {
     contas: [], painel: ['summary-panel'], objetivos: ['objectives-panel'], atividade: ['activity-panel'],
     farming: ['twitch-panel', 'lives-app-panel', 'kick-panel', 'lives-panel'],
-    automacao: ['dailies-panel', 'torre-panel', 'passe-panel', 'sniper-panel', 'hunt-panel'],
+    diarias: ['dailies-panel'],
     ajustes: ['appearance-panel', 'identity-panel', 'account-panel', 'health-panel', 'performance', 'links-panel', 'app-updates', 'about-panel', 'log-panel', 'backup-panel', 'password-panel', 'mobile-panel']
   };
-  const labels = { contas: 'Contas', painel: 'Painel', objetivos: 'Objetivos', atividade: 'Atividade', farming: 'Farming', automacao: 'Automação', ajustes: 'Ajustes' };
-  const rail = { contas: 'accounts', painel: 'summary', objetivos: 'objectives', atividade: 'activity', farming: 'twitch', automacao: 'dailies', ajustes: 'settings' };
+  for (const page of Object.keys(groups)) groups[page] = groups[page].filter(id => !ocultas.includes(id));
+  const labels = { contas: 'Contas', painel: 'Painel', objetivos: 'Objetivos', atividade: 'Atividade', farming: 'Farming', diarias: 'Diárias', ajustes: 'Ajustes' };
+  const rail = { contas: 'accounts', painel: 'summary', objetivos: 'objectives', atividade: 'activity', farming: 'twitch', diarias: 'dailies', ajustes: 'settings' };
   const pageOf = panel => Object.keys(groups).find(page => groups[page].includes(panel));
   const panelOf = section => section === 'settings' ? groups.ajustes[0] : section + '-panel';
   const fold = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();

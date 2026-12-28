@@ -1,6 +1,6 @@
 'use strict';
 
-const { FRESH } = require('./auto-hunt');
+const { FRESH } = require('./game-watch');
 const { silences } = require('./quiet-hours');
 
 // Contrato fechado: nem mesmo um novo local do jogo entra automaticamente na API.
@@ -105,9 +105,9 @@ function accountOf(i, asOf, { viewState, gameStates, monitor, dailyOf, estoque }
   row.daily = {
     vote: pick(daily?.vote, ['pendente', 'feito']),
     passe: pick(daily?.passe, ['pendente', 'feito', 'fora']),
-    torre: pick(daily?.torre, ['andamento', 'feita', 'livre', 'sem-tokens', 'fechada'])
+    torre: pick(daily?.torre, ['andamento', 'feita'])
   };
-  const sample = game?.autoHuntSnapshot?.();
+  const sample = game?.leituraAtual?.();
   const probe = game?.probeAge?.();
   if (!sample || !valid(probe) || probe > asOf) return row;
   const frame = sample.frameAt;

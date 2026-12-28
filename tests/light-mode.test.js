@@ -37,7 +37,7 @@ test('cartão completo contém somente os dados previstos', () => {
     summary: { xpH: 12.8, goldH: 9, kills: 8, captures: 7, shinies: 6, drops: 5 },
     vote: true, problem: 'Aviso', memory: 123.9, watching: true
   } }), { id: 2, name: 'Conta', color: '#Ab12EF', nick: 'Ash', place: 'hunt', placeName: 'Caçando', hunt: 'Rota',
-    xpH: 12, goldH: 9, kills: 8, captures: 7, shinies: 6, drops: 5, vote: true, problem: 'Aviso', memoryMb: 123, pulse: 'problem', memoryPct: null, watching: true, waiting: false });
+    xpH: 12, goldH: 9, kills: 8, captures: 7, shinies: 6, drops: 5, vote: true, problem: 'Aviso', memoryMb: 123, pulse: 'problem', watching: true, waiting: false });
 });
 test('estado ausente aguarda com números zerados', () => {
   for (const state of [null, undefined]) {
@@ -61,7 +61,7 @@ test('cartão limpa e limita textos e descarta extras e cor inválida', () => {
   assert.equal(card.hunt, '');
   assert.equal(card.color, '#888888');
   assert.equal(card.id, 0);
-  assert.deepEqual(Object.keys(card).sort(), 'id name color nick place placeName hunt xpH goldH kills captures shinies drops vote problem memoryMb watching waiting pulse memoryPct'.split(' ').sort());
+  assert.deepEqual(Object.keys(card).sort(), 'id name color nick place placeName hunt xpH goldH kills captures shinies drops vote problem memoryMb watching waiting pulse'.split(' ').sort());
   assert.ok(Object.values(card).every(value => value === null || typeof value !== 'object'));
 });
 test('números inválidos não atravessam o cartão', () => {
@@ -86,12 +86,6 @@ test('pulso respeita prioridade e estado ausente', () => {
     assert.equal(cardOf({ state }).pulse, pulse);
   }
 });
-test('memória calcula porcentagem limitada e rejeita valores inválidos', () => {
-  for (const [memory, memoryLimit, expected] of [[0, 100, 0], [33.6, 100, 34], [200, 100, 100], [1, 0, null], [-1, 100, null], [NaN, 100, null], [1, Infinity, null], ['1', 100, null], [1, undefined, null], [undefined, 100, null], [1, -1, null]]) {
-    assert.equal(cardOf({ state: { memory, memoryLimit } }).memoryPct, expected);
-  }
-});
-
 test('fixação rejeita lixo e listas com tamanho errado', () => {
   for (const value of [undefined, null, {}, 'true', 1, [], [true], Array(5).fill(true)]) {
     assert.deepEqual(normalizePinned(value), [false, false, false, false]);

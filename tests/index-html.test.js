@@ -9,17 +9,17 @@ test('ícones declarados existem na tabela fechada', () => {
 });
 test('dependências carregam em ordem antes do renderer', () => {
   const names = [...html.matchAll(/<script src="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(names, ['format.js', 'pulse.js', 'icons.js', 'activity.js', 'objectives-view.js', 'twitch-view.js', 'lives-app-view.js', 'autohunt-v2-view.js', 'estoque-view.js', 'bar.js', 'light-mode.js', 'home-view.js', 'settings-tools.js', 'pages.js', 'commands.js', 'schedule-view.js', 'shortcuts.js', 'setup.js', 'setup-view.js', 'mobile-access-view.js', 'renderer.js', 'palette.js']);
+  assert.deepEqual(names, ['format.js', 'pulse.js', 'icons.js', 'activity.js', 'objectives-view.js', 'twitch-view.js', 'lives-app-view.js', 'estoque-view.js', 'bar.js', 'light-mode.js', 'home-view.js', 'settings-tools.js', 'pages.js', 'commands.js', 'shortcuts.js', 'setup.js', 'setup-view.js', 'mobile-access-view.js', 'renderer.js', 'palette.js']);
 });
 test('CSP permanece exata e não há código inline', () => {
   assert.equal(html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1], "default-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'");
   assert.doesNotMatch(html, /style="|onclick=/i);
 });
 
-test('as 24 abas possuem slots vazios sem emojis e com o mapeamento esperado', () => {
+test('as 20 abas possuem slots vazios sem emojis e com o mapeamento esperado', () => {
   const tabs = [...html.matchAll(/<button[^>]*role="tab"[^>]*>(.*?)<\/button>/g)];
-  assert.equal(tabs.length, 24);
-  const names = 'atividade relogio alvo tarefas engrenagem contas colunas video mira espadas castelo ingresso video video tv sino raio video atualizar tarefas chave escudo escudo tv'.split(' ');
+  assert.equal(tabs.length, 20);
+  const names = 'atividade relogio alvo tarefas engrenagem contas colunas video video video tv sino raio video atualizar tarefas chave escudo escudo tv'.split(' ');
   tabs.forEach((tab, index) => {
     const slots = [...tab[1].matchAll(/<span class="tab-icon icon-slot" aria-hidden="true" data-icon="([^"]+)">([^<]*)<\/span>/g)];
     assert.equal(slots.length, 1);
@@ -54,17 +54,6 @@ test('seletor de visão mantém Grid e oferece três modos com ícones locais', 
   assert.doesNotMatch(html, /style="|onclick=/i);
 });
 
-test('intervalos de recarga no seletor coincidem com as opções aceitas no processo principal', () => {
-  const select = html.match(/<select id="memory-hours">([\s\S]*?)<\/select>/);
-  assert.ok(select);
-  const values = [...select[1].matchAll(/<option value="([^"]+)">/g)].map(match => match[1]);
-  const main = fs.readFileSync(require('node:path').join(__dirname, '../src/main.js'), 'utf8');
-  const hours = main.match(/\bMEMORY_HOURS\s*=\s*\[([^\]]+)\]/);
-  assert.ok(hours);
-  assert.equal(values.join(','), '0,0.5,1,2,4,6,8,12,24');
-  assert.deepEqual(values.map(Number), JSON.parse('[' + hours[1] + ']'));
-});
-
 test('manter o jogo aberto por conta é um controle de marcação', () => {
   assert.match(html, /<input\b(?=[^>]*\bid="pa-light-pin")(?=[^>]*\btype="checkbox")[^>]*>/);
 });
@@ -88,7 +77,7 @@ test('grupos preservam todas as abas, sem repetir ids, e apontam aos respectivos
     assert.ok(html.includes('id="' + m[3] + '" class="settings-section" role="tabpanel" aria-labelledby="tab-' + m[2] + '"'));
     return m[2];
   });
-  assert.deepEqual(structure, ['Visão geral','summary','activity','objectives','dailies','Contas','appearance','identity','account','lives','Automação do jogo','sniper','hunt','torre','passe','Farming','twitch','lives-app','kick','Aplicativo','health','performance','links','updates','about','log','password','backup','mobile']);
+  assert.deepEqual(structure, ['Visão geral','summary','activity','objectives','dailies','Contas','appearance','identity','account','lives','Farming','twitch','lives-app','kick','Aplicativo','health','performance','links','updates','about','log','password','backup','mobile']);
   for (const tag of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
     assert.match(tag[1], /^ src="[\w.-]+\.js"$/);
     assert.equal(tag[2], '');
@@ -99,7 +88,7 @@ test('cada painel existente pertence a exatamente uma página e cada aba tem des
   const pages = require('../src/pages');
   const panels = [...html.matchAll(/id="([^"]+)" class="settings-section" role="tabpanel"/g)].map(m => m[1]);
   assert.deepEqual(Object.values(pages.groups).flat().sort(), panels.sort());
-  assert.deepEqual(Object.keys(pages.groups).sort(), ['ajustes','atividade','automacao','contas','farming','objetivos','painel']);
+  assert.deepEqual(Object.keys(pages.groups).sort(), ['ajustes','atividade','contas','diarias','farming','objetivos','painel']);
   for (const [page, section] of Object.entries(pages.rail)) {
     if (page !== 'contas') assert.equal(pages.pageOf(pages.panelOf(section)), page);
   }
@@ -222,9 +211,10 @@ test('Não incomodar e modo privacidade: dois cartões em Alertas, com o interru
   const panel = html.match(/<section id="health-panel"[^>]*>([\s\S]*?)<\/section>/)[1];
   const at = piece => { const index = panel.indexOf(piece); assert.ok(index > 0, 'falta ' + piece); return index; };
   const remote = at('<div class="card" id="remote-card">'), quiet = at('<div class="card" id="quiet-card">'), privacy = at('<div class="card" id="privacy-card">');
-  const recover = at('<strong>Tentar recuperar automaticamente</strong>');
-  assert.ok(remote < quiet && quiet < privacy && privacy < recover, 'os dois cartões vêm depois do de Avisos no celular e antes do de recuperação');
+  const recover = at('<h3>Estado das contas</h3>');
+  assert.ok(remote < quiet && quiet < privacy && privacy < recover, 'os dois cartões vêm depois do de Avisos no celular e antes do estado das contas');
   const quietCard = panel.slice(quiet, privacy), privacyCard = panel.slice(privacy, recover);
+  assert.doesNotMatch(panel, /id="health-recover"|Tentar recuperar/, 'não existe recuperação automática');
   assert.match(quietCard, /<h3>[^<]*Não incomodar<\/h3>\s*<p class="card-desc">[^<]*<\/p>/);
   for (const word of ['Windows e do celular', 'Atividade', 'silenciado', 'Shiny e lendário sempre avisam']) assert.ok(quietCard.includes(word), word + ': a descrição diz o que acontece com os avisos');
   assert.match(quietCard, /<label class="setting"><span class="setting-text"><strong>Não incomodar<\/strong><small>Pelo relógio deste computador\. A janela pode atravessar a meia-noite\.<\/small><\/span><input type="checkbox" id="quiet-enabled" class="switch"><\/label>/,
@@ -249,7 +239,7 @@ test('Não incomodar e modo privacidade: dois cartões em Alertas, com o interru
 test('a tela do "Não incomodar" manda só a opção que mudou, pelo comando validado no processo principal, e continua sem innerHTML nem estilo inline', () => {
   const read = name => fs.readFileSync(require('node:path').join(__dirname, '../src/' + name), 'utf8');
   const renderer = read('renderer.js'), activity = read('activity.js'), css = read('styles.css');
-  const start = renderer.indexOf('// "Não incomodar" e modo privacidade.'), end = renderer.indexOf('// Diárias.', start);
+  const start = renderer.indexOf('// "Não incomodar" e modo privacidade.'), end = renderer.indexOf('// Diárias: só mostra', start);
   assert.ok(start > 0 && end > start, 'o bloco do Não incomodar existe');
   const block = renderer.slice(start, end);
   for (const piece of ["command('quiet-options', { enabled: quiet.enabled.checked })", "command('quiet-options', { privacy: quiet.privacy.checked })",
@@ -275,29 +265,4 @@ test('histórico em Atividade oferece períodos, conta e exportação sem script
   assert.match(panel, /value="weekly">8 semanas/);
   assert.match(panel, /id="history-account" aria-label="Conta"/);
   assert.match(panel, /id="history-export"[^>]*>Exportar CSV/);
-});
-
-test('barra e Automação usam o Sniper da conta ativa, sem HTML dinâmico nem handlers inline', () => {
-  const top = html.split('<div class="top">')[1].split('<dialog')[0];
-  const panel = html.split('<section id="sniper-panel"')[1].split('</section>')[0];
-  assert.match(top, /<button [^>]*id="sniper-open"[^>]*hidden[^>]*aria-label="[^"]+"[^>]*>[^<]*<span [^>]*data-icon="mira"/);
-  assert.match(panel, /<button [^>]*id="sniper-panel-open"[^>]*>Abrir painel do Sniper<\/button>/);
-  assert.doesNotMatch(top + panel, /\s(?:style|on\w+)\s*=|<script/i);
-  const renderer = fs.readFileSync(require.resolve('../src/renderer'), 'utf8');
-  assert.equal((renderer.match(/innerHTML/g) ?? []).length, 1);
-  const block = renderer.split('function renderSniper(state)')[1].split('function renderHunt')[0];
-  assert.match(block, /state\.accounts\[state\.activeAccount\]/);
-  assert.match(block, /open\.hidden = panelOpen\.hidden = !sniper\.installed/);
-  assert.match(block, /classList\.toggle\('on', Boolean\(account\?\.sniper\.loaded\)\)/);
-  assert.match(block, /open\.setAttribute\('aria-label', open\.title\)/);
-  assert.deepEqual([...block.matchAll(/command\('([^']+)'/g)].map(m => m[1]), ['sniper-cockpit']);
-  assert.match(block, /open\.onclick = panelOpen\.onclick = .*'sniper-cockpit', \{ id: account\.id \}/);
-});
-
-test('cockpit conserva a validação de conta no processo principal e o bloqueio por senha', () => {
-  const main = fs.readFileSync(require.resolve('../src/main'), 'utf8');
-  const handler = main.split("command === 'sniper-cockpit'")[1].split('else if')[0];
-  assert.match(handler, /!Number\.isInteger\(value\?\.id\) \|\| value\.id < 0 \|\| value\.id > 3\) throw [^;]+;\s*sniper\.openCockpit\(value\.id\)/);
-  const { allowed } = require('../src/command-guard');
-  for (const origin of ['ui','lock']) assert.equal(allowed(origin, 'sniper-cockpit', { id: 0 }, true), false);
 });

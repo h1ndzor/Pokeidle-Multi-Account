@@ -1,7 +1,7 @@
 'use strict';
 // O texto que o app roda na página (leitura::CONSULTA, contado pelo exemplo "falar"), em documentos falsos que anotam cada
-// acesso; a resposta vai ao Rust real e o que sai nas telas é conferido. As extensões estão desligadas no uso real: a
-// sonda não pode instalar ouvinte de mensagens nem fila do Rotom Sniper. Sem rede e sem navegador:
+// acesso; a resposta vai ao Rust real e o que sai nas telas é conferido. A sonda não pode instalar ouvinte de mensagens,
+// nem fila do Rotom Sniper, nem ler compras de extensão. Sem rede e sem navegador:
 //   node --test rust/app/ci/sonda.test.cjs
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -62,9 +62,9 @@ test('no jogo a consulta lê como antes', () => {
     assert.equal(resposta.session.abates, 7);
     // Controle: o documento falso enxerga os acessos que o teste de cima diz não existirem.
     for (const a of ['localStorage.getItem', 'document.querySelector']) assert.ok(acessos.includes(a), a);
-    // Sem extensões ligadas, nada de ouvinte de mensagens nem de objeto global do Rotom Sniper.
+    // Nada de ouvinte de mensagens nem de objeto global do Rotom Sniper; e nenhuma compra de extensão.
     assert.deepEqual(acessos.filter(a => a.includes('window') || a.includes('__pokeMultiRotom') || a.includes('addEventListener')), []);
-    assert.deepEqual(resposta.purchases, []);
+    assert.equal('purchases' in resposta, false);
   }
 });
 

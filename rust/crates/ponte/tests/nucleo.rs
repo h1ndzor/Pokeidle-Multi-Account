@@ -1,5 +1,5 @@
 //! Pedidos das telas, estado e desenho, com disco de verdade numa pasta temporária.
-use ponte::catalogo::{FALTAM, FUNCIONAM, NAO_DISPONIVEL};
+use ponte::catalogo::{FALTAM, FUNCIONAM, NAO_DISPONIVEL, PROIBIDO, PROIBIDOS};
 use ponte::desenho::Area;
 use ponte::nucleo::{Efeito, Mundo, Nucleo};
 use ponte::telas::Tela;
@@ -85,8 +85,9 @@ fn contrato(caminho: &str, js: &Value, rust: &Value, erros: &mut Vec<String>) {
             for (k, v) in b {
                 match a.get(k) {
                     Some(x) => contrato(&format!("{caminho}.{k}"), x, v, erros),
-                    // O app em Rust acrescenta no livesApp o modo de troca e os favoritos manuais.
+                    // O app em Rust acrescenta no livesApp o modo de troca e os favoritos manuais, e mantém a opção de memória.
                     None if caminho == ".livesApp" && matches!(k.as_str(), "swap" | "favorites") => {}
+                    None if caminho.is_empty() && k == "memory" => {}
                     None => erros.push(format!("sobra {caminho}.{k}")),
                 }
             }
@@ -122,7 +123,7 @@ fn catalogo_cobre_o_main_js_e_o_plano() {
     let mut unicos = todos.clone();
     unicos.sort();
     unicos.dedup();
-    assert_eq!((unicos.len(), todos.len()), (133, 133));
+    assert_eq!((unicos.len(), todos.len()), (105, 105));
     for t in &todos {
         assert!(plano.contains(&format!("`{t}`")), "{t} não está no plano");
     }
@@ -149,6 +150,24 @@ fn o_que_nao_existe_diz_que_nao_existe() {
     assert_eq!((n.estado(), p.salvo()), (antes, arquivo));
 }
 
+/// Os pedidos que a regra do jogo proíbe não existem no catálogo e são recusados com o motivo, sem gravar nada.
+#[test]
+fn pedidos_proibidos_sao_recusados_e_nao_estao_no_catalogo() {
+    let p = Pasta::nova();
+    let mut n = pronto(&p.0);
+    let (antes, arquivo) = (n.estado(), p.salvo());
+    for nome in PROIBIDOS {
+        assert!(!FUNCIONAM.contains(&nome) && !FALTAM.iter().any(|(_, l)| l.contains(&nome)), "{nome} está no catálogo");
+        for valor in [None, Some(json!(true)), Some(json!({ "id": 0, "enabled": true })), Some(json!("x"))] {
+            for tela in Tela::todas() {
+                assert_eq!(n.comando(tela, nome, valor.as_ref()), Err(PROIBIDO.into()), "{tela:?} {nome}");
+            }
+        }
+    }
+    assert!(n.tomar_efeitos().is_empty());
+    assert_eq!((n.estado(), p.salvo()), (antes, arquivo));
+}
+
 /// Mesmo que o arquivo diga "ligado", a tela mostra desligado, e o valor do arquivo é preservado ao salvar.
 #[test]
 fn automacao_ligada_no_arquivo_aparece_desligada_e_nao_se_perde() {
@@ -164,20 +183,27 @@ fn automacao_ligada_no_arquivo_aparece_desligada_e_nao_se_perde() {
     }).to_string()).unwrap();
     let mut n = abrir(&p.0);
     let e = n.estado();
+    // Opções antigas de automação não aparecem mais na tela, e a leitura não quebra.
     for a in e["accounts"].as_array().unwrap() {
-        for campo in ["/torreAuto/enabled", "/torre/enabled", "/torreEscolha/enabled", "/passeAuto", "/autoHunt/enabled"] {
-            assert_eq!(a.pointer(campo), Some(&json!(false)), "{campo}");
+        for campo in ["torreAuto", "torre", "torreEscolha", "passeAuto", "autoHunt", "ultra", "sniper", "hunt"] {
+            assert!(a.get(campo).is_none(), "{campo} ainda na tela");
         }
+        assert_eq!(a["torreLembrete"], json!({ "remind": true, "remindHour": 16 }));
+        assert_eq!(a["passeRemind"], json!(true));
     }
-    for campo in ["/notify/kick", "/notify/sniper", "/remote/hasSecret", "/remote/types/kick", "/remote/types/torre-dia", "/kick/enabled", "/twitch/enabled", "/livesApp/enabled", "/mobileAccess/available", "/memory/enabled"] {
+    for campo in ["/notify/kick", "/remote/hasSecret", "/remote/types/kick", "/remote/types/torre-dia", "/kick/enabled", "/twitch/enabled", "/livesApp/enabled", "/mobileAccess/available", "/memory/enabled"] {
         assert_eq!(e.pointer(campo), Some(&json!(false)), "{campo}");
     }
-    // As opções do app já valem, e a agenda já se grava pela tela: o que está no arquivo aparece nela.
-    for campo in ["/schedules/0/enabled", "/economy", "/keepAwake", "/trayMode", "/startWithWindows", "/hiddenEconomy"] {
+    for campo in ["schedules", "autoRecover", "sniper", "hunt", "ultra", "passe"] {
+        assert!(e.get(campo).is_none(), "{campo} ainda na tela");
+    }
+    assert!(e["notify"].get("sniper").is_none() && e["remote"]["types"].get("sniper").is_none() && e["shortcuts"].get("ultra").is_none());
+    // As opções do app já valem; o que não é automação aparece como está no arquivo.
+    for campo in ["/economy", "/keepAwake", "/trayMode", "/startWithWindows", "/hiddenEconomy"] {
         assert_eq!(e.pointer(campo), Some(&json!(true)), "{campo}");
     }
     // Os avisos já existem: valem como estão no arquivo. O segredo de outro Windows não abre aqui, e a tela pede outro.
-    for campo in ["/autoRecover", "/alerts", "/privateAlerts", "/quietHours/enabled", "/notify/shiny", "/accounts/0/alerts/windows", "/accounts/0/alerts/remote", "/remote/types/shiny"] {
+    for campo in ["/alerts", "/privateAlerts", "/quietHours/enabled", "/notify/shiny", "/accounts/0/alerts/windows", "/accounts/0/alerts/remote", "/remote/types/shiny"] {
         assert_eq!(e.pointer(campo), Some(&json!(true)), "{campo}");
     }
     assert_eq!((&e["remote"]["channel"], &e["estritoSites"]), (&json!("ntfy"), &json!(true)));
@@ -191,6 +217,36 @@ fn automacao_ligada_no_arquivo_aparece_desligada_e_nao_se_perde() {
         assert_eq!(s.pointer(campo), Some(&valor), "{campo}");
     }
     assert!(s.get("autoHunt").is_none());
+}
+
+/// O lembrete lê a chave nova (torreDia) e grava como lembrete; não confunde com automação.
+#[test]
+fn lembrete_das_diarias_le_torre_dia_e_guarda_sem_agir_no_jogo() {
+    let p = Pasta::nova();
+    std::fs::write(p.arquivo(), json!({
+        "setupDone": true, "torreDia": { "done": ["2026-12-28", "", "", ""], "remind": [false, true, true, true], "remindHour": [9, 15, 16, 17] },
+        "passeRemind": [true, false, true, false]
+    }).to_string()).unwrap();
+    let mut n = abrir(&p.0);
+    let e = n.estado();
+    assert_eq!(e["accounts"][0]["torreLembrete"], json!({ "remind": false, "remindHour": 9 }));
+    assert_eq!(e["accounts"][1]["torreLembrete"], json!({ "remind": true, "remindHour": 15 }));
+    assert_eq!(e["accounts"][0]["passeRemind"], json!(true));
+    assert_eq!(e["accounts"][1]["passeRemind"], json!(false));
+    ui(&mut n, "daily-reminder", Some(json!({ "id": 0, "item": "torre", "remind": true, "hour": 10 }))).unwrap();
+    ui(&mut n, "daily-reminder", Some(json!({ "id": 1, "item": "passe", "remind": true }))).unwrap();
+    let e = n.estado();
+    assert_eq!(e["accounts"][0]["torreLembrete"], json!({ "remind": true, "remindHour": 10 }));
+    assert_eq!(e["accounts"][1]["passeRemind"], json!(true));
+    assert_eq!(p.salvo()["passeRemind"], json!([true, true, true, false]));
+    for (valor, msg) in [
+        (json!({ "id": 0, "item": "torre", "hour": 24 }), "Opção inválida."),
+        (json!({ "id": 0, "item": "passe", "hour": 10 }), "Opção inválida."),
+        (json!({ "id": 0, "item": "outra", "remind": true }), "Opção inválida."),
+        (json!({ "id": 4, "item": "passe", "remind": true }), "Opção inválida."),
+    ] {
+        assert_eq!(ui(&mut n, "daily-reminder", Some(valor)), Err(msg.into()));
+    }
 }
 
 #[test]

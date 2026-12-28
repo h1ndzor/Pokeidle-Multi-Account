@@ -6,6 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { createBackupSession, backupFileName } = require('../src/backup-session');
 const { parseBackup } = require('../src/backup');
+const { paraGravar } = require('../src/automacao-retirada'); // O arquivo sempre leva a automação antiga como desligada.
 const { allowed, BACKUP_COMMANDS } = require('../src/command-guard');
 
 const DIR = '/home/pessoa/Documentos';
@@ -216,7 +217,7 @@ test('apply guarda a cópia de segurança por cima da anterior e só então grav
   session.previewFrom(TARGET); disk.calls.length = 0; lines.length = 0;
   assert.deepEqual(session.apply(memory), { ok: true, reiniciar: true });
   assert.equal(disk.store.get(BEFORE), current(), 'a cópia de segurança é o preferences.json de antes, por cima da antiga');
-  assert.deepEqual(JSON.parse(disk.store.get(FILE)), { ...onDisk(), names: IMPORTED.names, economy: true }, 'chaves do backup por cima; segredo e votos como estavam');
+  assert.deepEqual(JSON.parse(disk.store.get(FILE)), paraGravar({ ...onDisk(), names: IMPORTED.names, economy: true }), 'chaves do backup por cima; segredo e votos como estavam');
   assert.deepEqual(semSufixo(disk.calls), ['exists preferences.json', 'read preferences.json', 'exists preferences.json', 'read preferences.json',
     'write preferences.antes-do-backup.json.tmp', 'rename preferences.antes-do-backup.json', 'write preferences.json.tmp', 'rename preferences.json'],
   'cópia primeiro, preferências depois, cada uma pelo temporário novo');
@@ -229,7 +230,7 @@ test('apply sem preferences.json no disco grava só o que veio do backup e não 
   const { session, disk } = setup({ [TARGET]: backupText(IMPORTED) });
   session.previewFrom(TARGET); disk.calls.length = 0;
   assert.deepEqual(session.apply(), { ok: true, reiniciar: true });
-  assert.deepEqual(JSON.parse(disk.store.get(FILE)), { names: IMPORTED.names, economy: true });
+  assert.deepEqual(JSON.parse(disk.store.get(FILE)), paraGravar({ names: IMPORTED.names, economy: true }));
   assert.equal(disk.calls.includes('copy'), false);
   assert.deepEqual(semSufixo(disk.calls), ['exists preferences.json', 'exists preferences.json', 'write preferences.json.tmp', 'rename preferences.json']);
   assert.equal(disk.store.has(BEFORE), false);
@@ -256,7 +257,7 @@ test('apply que falha deixa as preferências como estavam, limpa os temporários
     assert.equal(session.applied, null, 'sem backup aplicado');
     disk.deny.clear();
     assert.deepEqual(session.apply(), { ok: true, reiniciar: true }, 'a prévia continua valendo para tentar de novo');
-    assert.deepEqual(JSON.parse(disk.store.get(FILE)), { ...onDisk(), names: IMPORTED.names, economy: true });
+    assert.deepEqual(JSON.parse(disk.store.get(FILE)), paraGravar({ ...onDisk(), names: IMPORTED.names, economy: true }));
     assert.equal(disk.store.get(BEFORE), current());
   }
   const unreadable = setup({ [FILE]: '{quebrado', [TARGET]: backupText(IMPORTED) });
@@ -271,19 +272,19 @@ test('dois backups aplicados sem reiniciar se somam: o segundo não desfaz o que
   const { session, disk } = setup({ [FILE]: current(), [TARGET]: backupText(IMPORTED), [second]: backupText({ alerts: false }) });
   session.previewFrom(TARGET); session.apply();
   session.previewFrom(second); session.apply();
-  assert.deepEqual(JSON.parse(disk.store.get(FILE)), { ...onDisk(), names: IMPORTED.names, economy: true, alerts: false });
+  assert.deepEqual(JSON.parse(disk.store.get(FILE)), paraGravar({ ...onDisk(), names: IMPORTED.names, economy: true, alerts: false }));
   assert.deepEqual(session.applied, { names: IMPORTED.names, economy: true, alerts: false });
-  assert.equal(disk.store.get(BEFORE), JSON.stringify({ ...onDisk(), names: IMPORTED.names, economy: true }, null, 2), 'a cópia de segurança é de antes do último backup');
+  assert.equal(disk.store.get(BEFORE), JSON.stringify(paraGravar({ ...onDisk(), names: IMPORTED.names, economy: true }), null, 2), 'a cópia de segurança é de antes do último backup');
 });
 
 test('pin: depois de aplicar, gravar mantém o backup por cima da memória, menos o que nela mudou depois de aplicar', () => {
-  const memory = { names: ['Principal', 'Farm', 'Conta 3', 'Conta 4'], economy: false, alerts: true, votedAt: [1, 0, 0, 0], remote: { secret: CIPHER }, torreAuto: { done: ['2026-12-10', '', '', ''] } };
-  const { session } = setup({ [TARGET]: backupText({ names: IMPORTED.names, economy: true, torreAuto: { done: ['', '', '', ''] } }) });
+  const memory = { names: ['Principal', 'Farm', 'Conta 3', 'Conta 4'], economy: false, alerts: true, votedAt: [1, 0, 0, 0], remote: { secret: CIPHER }, torreDia: { done: ['2026-12-10', '', '', ''] } };
+  const { session } = setup({ [TARGET]: backupText({ names: IMPORTED.names, economy: true, torreDia: { done: ['', '', '', ''] } }) });
   for (const value of [memory, null, undefined, 'lixo', 7]) assert.equal(session.pin(value), value, 'sem backup aplicado, devolve a própria memória');
   session.previewFrom(TARGET);
   assert.deepEqual(session.apply(memory), { ok: true, reiniciar: true });
-  assert.deepEqual(session.pin(memory), { ...memory, names: IMPORTED.names, economy: true, torreAuto: { done: ['', '', '', ''] } }, 'chaves do backup por cima; o resto da memória como está');
-  memory.alerts = false; memory.votedAt[0] = 99; memory.torreAuto.done[0] = '2026-12-11';
+  assert.deepEqual(session.pin(memory), { ...memory, names: IMPORTED.names, economy: true, torreDia: { done: ['', '', '', ''] } }, 'chaves do backup por cima; o resto da memória como está');
+  memory.alerts = false; memory.votedAt[0] = 99; memory.torreDia.done[0] = '2026-12-11';
   assert.deepEqual(session.pin(memory), { ...memory, names: IMPORTED.names, economy: true }, 'o que mudou depois de aplicar fica com o valor novo');
   assert.deepEqual([memory.names, memory.economy], [['Principal', 'Farm', 'Conta 3', 'Conta 4'], false], 'pin não altera a memória');
   for (const value of [null, undefined, 'lixo', 7]) assert.equal(session.pin(value), value);
@@ -295,7 +296,7 @@ function saveWithMain(disk, config, backup) {
   const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
   const start = main.indexOf('function save() {');
   assert.ok(start > 0);
-  const context = { profiles: require('../src/performance-profiles'), mobilePolicy: require('../src/mobile-policy'), crypto: require('node:crypto'), describe: require('../src/app-log').describe, fs: disk, path, configPath: FILE, config, backup,
+  const context = { ...require('../src/automacao-retirada'), profiles: require('../src/performance-profiles'), mobilePolicy: require('../src/mobile-policy'), crypto: require('node:crypto'), describe: require('../src/app-log').describe, fs: disk, path, configPath: FILE, config, backup,
     prefsGuard: { canSave: () => true }, prefsRefusalLogged: false,
     appLog: { error: (origin, text) => assert.fail('o salvar comum falhou: ' + text) } };
   vm.runInNewContext(main.slice(start, main.indexOf('// Pasta de Downloads', start)), context);
@@ -389,7 +390,7 @@ function normalFlowBackup(disk) {
   const config = loadMain(disk);
   const main = fs.readFileSync(path.join(__dirname, '../src/main.js'), 'utf8');
   const start = main.indexOf('function save() {');
-  const context = { profiles: require('../src/performance-profiles'), mobilePolicy: require('../src/mobile-policy'), crypto: require('node:crypto'), describe: require('../src/app-log').describe, fs: disk, path, configPath: FILE, config,
+  const context = { ...require('../src/automacao-retirada'), profiles: require('../src/performance-profiles'), mobilePolicy: require('../src/mobile-policy'), crypto: require('node:crypto'), describe: require('../src/app-log').describe, fs: disk, path, configPath: FILE, config,
     prefsGuard: { canSave: () => true }, prefsRefusalLogged: false,
     backup: { pin: memory => memory }, appLog: { error: (origin, text) => assert.fail('o salvar comum falhou: ' + text) } };
   vm.runInNewContext(main.slice(start, main.indexOf('// Pasta de Downloads', start)), context);
@@ -398,9 +399,11 @@ function normalFlowBackup(disk) {
   return JSON.stringify(exportOf(JSON.parse(disk.store.get(FILE)), { version: '1.3.0-beta.1', now: NOW }), null, 2) + '\n';
 }
 
-test('amostra do fluxo normal de salvar: a fixture congelada é exatamente o backup que o próprio app produz hoje e passa na prévia', () => {
+test('amostra do fluxo normal de salvar: a fixture da 1.3 é o que o app produz hoje, tirando só a automação retirada, e passa na prévia', () => {
   const text = fs.readFileSync(path.join(__dirname, 'fixtures', 'backup', 'normal-v1.3.0-beta.1.json'), 'utf8');
-  assert.equal(normalFlowBackup(fakeDisk({ [FILE]: JSON.stringify(NORMAL_LOCAL, null, 2) })), text, 'a amostra congelada é a saída atual do fluxo normal');
+  const sample = JSON.parse(text), today = JSON.parse(normalFlowBackup(fakeDisk({ [FILE]: JSON.stringify(NORMAL_LOCAL, null, 2) })));
+  assert.deepEqual(today, { ...sample, preferencias: require('../src/automacao-retirada').semAutomacao(sample.preferencias) }, 'mesma saída, sem as opções de automação');
+  assert.ok(Object.hasOwn(sample.preferencias, 'memory') && !Object.hasOwn(today.preferencias, 'memory'), 'a amostra antiga trazia a recarga; a de hoje não');
   const back = parseBackup(text, { strict: true });
   assert.equal(back.ok, true, back.erro);
   const prefs = JSON.parse(text).preferencias;
@@ -416,9 +419,10 @@ test('amostra do fluxo normal de salvar: a fixture congelada é exatamente o bac
   memory.votedAt = [3, 0, 0, 0];
   saveWithMain(disk, memory, session);
   const saved = JSON.parse(disk.store.get(FILE));
-  assert.deepEqual([saved.names, saved.notify], [prefs.names, prefs.notify], 'o salvar comum mantém o que a importação trouxe');
+  const { sniper: _retirado, ...notify } = prefs.notify;
+  assert.deepEqual([saved.names, saved.notify], [prefs.names, notify], 'o salvar comum mantém o que a importação trouxe');
   const loaded = loadMain(disk);
-  assert.deepEqual([loaded.names, loaded.notify], [prefs.names, prefs.notify], 'nada vira padrão ao recarregar');
+  assert.deepEqual([loaded.names, loaded.notify], [prefs.names, notify], 'nada vira padrão ao recarregar');
 });
 
 test('no processo principal, salvar passa pelo que a sessão do backup decidir: depois de aplicar, o backup fica por cima da memória', () => {
@@ -427,18 +431,18 @@ test('no processo principal, salvar passa pelo que a sessão do backup decidir: 
   assert.ok(start > 0 && end > start);
   const file = '/dados/pokeidle/preferences.json', disk = fakeDisk();
   const config = { names: ['Na memória', 'B', 'C', 'D'], economy: false, remote: { secret: CIPHER }, window: null };
-  const context = { profiles: require('../src/performance-profiles'), fs: disk, path, configPath: file, config, crypto: require('node:crypto'), appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory },
+  const context = { ...require('../src/automacao-retirada'), profiles: require('../src/performance-profiles'), fs: disk, path, configPath: file, config, crypto: require('node:crypto'), appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory },
     // Guarda liberada: neste teste a leitura da abertura foi boa; a recusa é da abertura com arquivo ruim.
     prefsGuard: { canSave: () => true }, prefsRefusalLogged: false, describe: () => 'x' };
   vm.runInNewContext(main.slice(start, end), context);
   const saved = () => JSON.parse(disk.store.get(file));
   context.save();
-  assert.deepEqual(saved(), config, 'sem backup aplicado, grava a memória como sempre');
+  assert.deepEqual(saved(), paraGravar(config), 'sem backup aplicado, grava a memória como sempre');
   const imported = { names: IMPORTED.names, economy: true };
   context.backup.pin = memory => ({ ...memory, ...imported });
   config.window = { bounds: { x: 1 } }; // Mudou na memória depois de aplicar.
   context.save();
-  assert.deepEqual(saved(), { ...config, ...imported });
+  assert.deepEqual(saved(), paraGravar({ ...config, ...imported }));
   assert.deepEqual([config.names, config.economy], [['Na memória', 'B', 'C', 'D'], false], 'a memória do app não muda');
   const semHex = call => call.replace(/\.tmp-[0-9a-f]+/, '.tmp-<exclusivo>');
   assert.deepEqual(disk.calls.map(semHex), ['open preferences.json.tmp-<exclusivo>', 'write preferences.json.tmp-<exclusivo>', 'rename preferences.json', 'open preferences.json.tmp-<exclusivo>', 'write preferences.json.tmp-<exclusivo>', 'rename preferences.json'], 'temporário novo e exclusivo a cada gravação, troca no fim');
@@ -541,21 +545,21 @@ function loadMain(disk, extra = {}) {
   const copyStart = main.indexOf('function writeExclusive(target, data) {');
   const copyEnd = main.indexOf('\n}\n', copyStart) + 3;
   assert.ok(copyStart > start && copyEnd > copyStart, 'writeExclusive está onde se espera');
-  const layout = require('../src/ui-layout'), torre = require('../src/torre-auto');
+  const layout = require('../src/ui-layout'), torre = require('../src/torre-dia');
   // O JSON e o validador usam o mesmo Object.prototype, como no processo principal.
-  const context = { JSON, structuredClone, mobilePolicy: require('../src/mobile-policy'), huntV2:require('../src/hunt-v2'), autoHunt: require('../src/auto-hunt'), setup: require('../src/setup'), shortcuts: require('../src/shortcuts'), channels: require('../src/update-channel'), alertRules: require('../src/alert-rules'), periods: require('../src/period-summary'), validPriority: require('../src/kick-priority').validPriority, schedule: require('../src/schedule'), profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
+  const context = { JSON, structuredClone, mobilePolicy: require('../src/mobile-policy'), setup: require('../src/setup'), shortcuts: require('../src/shortcuts'), channels: require('../src/update-channel'), alertRules: require('../src/alert-rules'), periods: require('../src/period-summary'), validPriority: require('../src/kick-priority').validPriority, ...require('../src/automacao-retirada'), profiles: require('../src/performance-profiles'), fs: disk, configPath: FILE, URL, appearanceOf: require('../src/appearance').appearanceOf, normalizeRail: layout.normalizeRail,
     // Guarda das preferências de verdade (preferences-guard.js) e o registro substituto: o carregamento roda como está.
     createPreferencesGuard: require('../src/preferences-guard').createPreferencesGuard, startRead: require('../src/preferences-guard').startRead,
     localStamp: require('../src/app-log').localStamp, describe: require('../src/app-log').describe, appLog: { error() {}, info() {}, warn() {} }, path,
     hiddenEconomy: require('../src/hidden-economy'),
-    choicePrefs: require("../src/torre-escolha-pref").choicePrefs,
     seenVersionOf: require('../src/release-notes').seenVersionOf, // A versão já vista das novidades (release-notes.js).
     QUIET_DEFAULTS: require('../src/quiet-hours').DEFAULTS, // A janela do "Não incomodar" e o modo privacidade (quiet-hours.js).
     quietOf: require('../src/quiet-hours').quietOf, privacyOf: require('../src/quiet-hours').privacyOf,
     normalizeViewMode: layout.normalizeViewMode, normalizeConfig: require('../src/twitch-farm').normalizeConfig, normalizeLight: require('../src/light-mode').normalizeLight,
     normalizePinned: require('../src/light-mode').normalizePinned, sanitizeTasks: require('../src/objectives').sanitizeTasks, browserIds: require('../src/browser-links').browserIds,
-    TORRE_TARGETS: torre.TARGETS, validHour: torre.validHour, ENTRY_HOUR: torre.ENTRY_HOUR, TORRE_REMIND_HOUR: torre.REMIND_HOUR,
-    REMOTE_DEFAULT_TYPES: require('../src/remote-alerts').DEFAULT_TYPES, REMOTE_CHANNELS: require('../src/remote-alerts').CHANNELS, ...extra };
+    validHour: torre.validHour, TORRE_REMIND_HOUR: torre.REMIND_HOUR,
+    REMOTE_DEFAULT_TYPES: require('../src/remote-alerts').DEFAULT_TYPES, REMOTE_CHANNELS: require('../src/remote-alerts').CHANNELS,
+    savedAddress: require('../src/site-policy').savedAddress, ...extra }; // Endereço lido pela função única (game-address.js).
   vm.runInNewContext(main.slice(copyStart, copyEnd) + '\n' + main.slice(start, end + tail.length) + '\nglobalThis.loaded = config;', context); // \`let\` no topo do script não vira propriedade do contexto.
   return JSON.parse(JSON.stringify(context.loaded));
 }
@@ -574,6 +578,18 @@ test('abertura: erro tardio no carregamento não aplica meia carga e suspende co
   assert.ok([...disk.store.keys()].some(name => name.includes('.quebrado-')), 'o original foi preservado na cópia');
 });
 
+test('carregamento real: opções de clique salvas como ligadas voltam desligadas', () => {
+  const disk = fakeDisk({ [FILE]: JSON.stringify({
+    kick: { enabled: true, dailyReward: true },
+    twitch: { acceptedRisk: true, enabled: true, autoClaim: true, channel: 'abc' }
+  }) });
+  const loaded = loadMain(disk);
+  assert.equal(loaded.kick.dailyReward, false, 'Daily Reward da Kick sempre desligado');
+  assert.equal(loaded.twitch.autoClaim, false, 'baú da Twitch sempre desligado');
+  assert.equal(loaded.kick.enabled, true);
+  assert.equal(loaded.twitch.enabled, true);
+});
+
 test('ponta a ponta: o que o backup exporta e aplica passa pelo carregamento real das preferências (src/main.js) quando o app reinicia', () => {
   // Duas máquinas: a que exporta (A) e a que recebe o backup (B). Cada uma com os próprios segredos e dados.
   const A = { appearance: { palette: 'brasa', density: 'compact' }, rail: { collapsed: true }, names: ['Principal', 'Farm', 'Conta 3', 'Conta 4'], url: 'https://beta.pokeidle.io/',
@@ -589,20 +605,20 @@ test('ponta a ponta: o que o backup exporta e aplica passa pelo carregamento rea
   assert.ok(!text.includes(CIPHER) && !text.includes('chat-da-maquina-A') && !text.includes('a'.repeat(32)), 'nada de A que é segredo ou da máquina vai no arquivo');
   // 1. Backup intacto: B reinicia com as opções de A e continua com os próprios segredos e dados.
   const { session, disk } = setup({ [FILE]: JSON.stringify(B), [TARGET]: text });
-  assert.deepEqual(session.previewFrom(TARGET), { ok: true, quantas: 14, descartadas: 0, erro: '' }, '14 chaves da lista; segredos, votos e janela de A nem entram no arquivo');
+  assert.deepEqual(session.previewFrom(TARGET), { ok: true, quantas: 13, descartadas: 0, erro: '' }, '13 chaves da lista; segredos, votos e janela de A nem entram no arquivo');
   const memory = structuredClone(B);
   assert.deepEqual(session.apply(memory), { ok: true, reiniciar: true });
   assert.deepEqual(memory, B, 'nada é aplicado na memória: só o arquivo muda');
   const loaded = loadMain(disk);
-  assert.deepEqual([loaded.appearance.palette, loaded.appearance.density, loaded.rail.collapsed, loaded.url, loaded.alerts, loaded.autoRecover, loaded.economy, loaded.keepAwake],
-    ['brasa', 'compact', true, 'https://beta.pokeidle.io/', false, true, true, true]);
+  assert.deepEqual([loaded.appearance.palette, loaded.appearance.density, loaded.rail.collapsed, loaded.url, loaded.alerts, Object.hasOwn(loaded, 'autoRecover'), loaded.economy, loaded.keepAwake],
+    ['brasa', 'compact', true, 'https://pokeidle.io/', false, false, true, true], 'a recuperação automática ligada em A não existe mais em B; o endereço do jogo sai limpo');
   assert.deepEqual([loaded.names, loaded.accountCount, loaded.enabled, loaded.zoom, loaded.zoomFull, loaded.accountAlerts, loaded.order],
     [A.names, 3, [true, false, true, false], A.zoom, A.zoomFull, A.accountAlerts, A.order], 'com 3 contas, a quarta fica desligada como o carregamento sempre fez');
   assert.deepEqual([loaded.remote.channel, loaded.remote.secret, loaded.remote.chat, loaded.kick.token, loaded.kick.enabled, loaded.votedAt, loaded.window],
     ['telegram', B.remote.secret, 'chat-da-maquina-B', B.kick.token, false, B.votedAt, null], 'segredos e dados de B continuam sendo de B');
   assert.ok(!JSON.stringify(loaded).includes(CIPHER) && !JSON.stringify(loaded).includes('a'.repeat(32)));
   // 2. Backup adulterado para apontar as contas para outro site: a prévia recusa o backup inteiro e B segue no jogo.
-  const evil = setup({ [FILE]: JSON.stringify(B), [TARGET]: text.replace('https://beta.pokeidle.io/', 'https://pokeidle.io.evil.com/') });
+  const evil = setup({ [FILE]: JSON.stringify(B), [TARGET]: text.replace('https://pokeidle.io/', 'https://pokeidle.io.evil.com/') });
   const refused = evil.session.previewFrom(TARGET);
   assert.deepEqual(refused, { ok: false, quantas: 0, descartadas: 0, erro: 'Backup recusado: a configuração "Endereço do jogo" está com um valor fora do limite permitido.' });
   assert.ok(!refused.erro.includes('evil.com'), 'a mensagem não repete o valor do arquivo');
@@ -727,44 +743,6 @@ test('main: assistente só inicia automaticamente sem arquivo ou com marca false
   }
 });
 
-test('auto-hunt desligado por padrão e em listas inválidas; backup nunca ativa execução', () => {
-  const off = Array(4).fill(false), autoHunt = [true, false, true, false];
-  assert.deepEqual(loadMain(fakeDisk({})).autoHunt, off);
-  for (const invalid of [undefined, null, true, [true], [...autoHunt, false], {enabled:autoHunt},
-    [true, 'false', true, true], [1, false, false, true], [true, false, null, false], [true, {slug:'rota'}, true, false]]) {
-    const prefs = { names: IMPORTED.names, autoHunt:invalid };
-    const a = setup({[FILE]:JSON.stringify(prefs)});
-    assert.deepEqual(loadMain(a.disk).autoHunt,off);
-    a.session.exportTo(TARGET);
-    for (const text of [a.disk.store.get(TARGET), backupText(prefs)])
-      assert.deepEqual(parseBackup(text).preferencias, {names:IMPORTED.names});
-  }
-  const a = setup({[FILE]:JSON.stringify({autoHunt, lastHunt:'rota', autoHuntMemory:{xp:123}})});
-  a.session.exportTo(TARGET);
-  const text = a.disk.store.get(TARGET);
-  assert.deepEqual(parseBackup(text).preferencias,{autoHunt:off});
-  assert.deepEqual(parseBackup(backupText({autoHunt})).preferencias,{autoHunt:off});
-  assert.deepEqual(loadMain(a.disk).autoHunt,off);
-  const b = setup({[FILE]:current(), [TARGET]:text});
-  b.session.previewFrom(TARGET);
-  b.session.apply();
-  assert.deepEqual(loadMain(b.disk).autoHunt,off);
-});
-
-test('hunt v2 é local; reinício restaura preferências e intervalo, mas não autorização',()=>{
-  const huntV2=require('../src/hunt-v2').carregar();
-  Object.assign(huntV2[0].pref,{modo:'trocar',sugerirHunt:true,carencia:1234});
-  huntV2[0].intervalo.aceitas=[NOW];
-  const a=setup({[FILE]:JSON.stringify({huntV2,names:IMPORTED.names})});
-  const loaded=loadMain(a.disk);
-  assert.equal(loaded.huntV2[0].pref.modo,'sugerir');
-  assert.equal(loaded.huntV2[0].pref.carencia,1234);
-  assert.deepEqual(loaded.huntV2[0].intervalo.aceitas,[NOW]);
-  a.session.exportTo(TARGET);
-  assert.ok(!a.disk.store.get(TARGET).includes('huntV2'));
-  assert.deepEqual(parseBackup(backupText({huntV2,names:IMPORTED.names})).preferencias,{names:IMPORTED.names});
-});
-
 test('modo estrito só aceita true local e não via backup', () => {
   for (const estritoSites of [undefined, 'true', 1, false, true]) {
     assert.equal(loadMain(fakeDisk({[FILE]:JSON.stringify({estritoSites})})).estritoSites, estritoSites === true);
@@ -813,7 +791,7 @@ test('no processo principal, save() grava preferences.json com modo restrito (qu
   const start = main.indexOf('function save() {');
   const file = path.join(dir, 'preferences.json');
   const config = { names: ['A', 'B', 'C', 'D'], remote: { secret: CIPHER }, window: null };
-  const context = { profiles: require('../src/performance-profiles'), mobilePolicy: require('../src/mobile-policy'), crypto: require('node:crypto'), describe: require('../src/app-log').describe, fs, path, configPath: file, config,
+  const context = { ...require('../src/automacao-retirada'), profiles: require('../src/performance-profiles'), mobilePolicy: require('../src/mobile-policy'), crypto: require('node:crypto'), describe: require('../src/app-log').describe, fs, path, configPath: file, config,
     prefsGuard: { canSave: () => true }, prefsRefusalLogged: false,
     appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory } };
   vm.runInNewContext(main.slice(start, main.indexOf('// Pasta de Downloads', start)), context);
@@ -854,7 +832,7 @@ test('save() normal não reaproveita .tmp antigo 0644 e grava preferences.json r
   fs.writeFileSync(file, JSON.stringify({ names: ['Antiga', 'B', 'C', 'D'] }), { mode: 0o644 }); fs.chmodSync(file, 0o644);
   fs.writeFileSync(file + '.tmp', 'antigo', { mode: 0o644 }); fs.chmodSync(file + '.tmp', 0o644);
   const config = { names: ['A', 'B', 'C', 'D'], remote: { secret: CIPHER }, window: null };
-  const context = { profiles: require('../src/performance-profiles'), mobilePolicy: require('../src/mobile-policy'), crypto: require('node:crypto'), describe: require('../src/app-log').describe, fs, path, configPath: file, config,
+  const context = { ...require('../src/automacao-retirada'), profiles: require('../src/performance-profiles'), mobilePolicy: require('../src/mobile-policy'), crypto: require('node:crypto'), describe: require('../src/app-log').describe, fs, path, configPath: file, config,
     prefsGuard: { canSave: () => true }, prefsRefusalLogged: false,
     appLog: { error: () => assert.fail('sem falha para registrar') }, backup: { pin: memory => memory } };
   vm.runInNewContext(main.slice(start, main.indexOf('// Pasta de Downloads', start)), context);

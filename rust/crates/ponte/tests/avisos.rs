@@ -147,7 +147,7 @@ fn valores_ruins_e_falha_de_disco_nao_mudam_nada() {
     let mut a = App::novo(json!({}));
     let antes = a.n.estado();
     for (nome, valores) in [
-        ("health-options", vec![json!(null), json!({ "alerts": true }), json!({ "alerts": 1, "autoRecover": true })]),
+        ("health-options", vec![json!(null), json!({ "alerts": 1 }), json!({ "alerts": 1, "autoRecover": true }), json!({ "alerts": true, "autoRecover": "x" })]),
         ("notify-options", vec![json!(null), json!([]), json!({ "shiny": 1 }), json!({ "outro": true }), json!({ "constructor": true }), json!({ "shiny": false, "outro": true })]),
         ("quiet-options", vec![json!({}), json!({ "start": "25:00" }), json!({ "enabled": "sim" }), json!({ "x": true }), json!({ "start": "07:00" })]),
         ("alert-rules", vec![json!(null), json!([{}]), json!([{ "enabled": true, "type": "xpH", "account": 4, "limit": 1, "minutes": 5 }])]),

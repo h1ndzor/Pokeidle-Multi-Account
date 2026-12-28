@@ -747,10 +747,16 @@ impl Nucleo {
         let permitido = command_guard::allowed("ui", &nome.into(), valor, false);
         match nome {
             "health-options" => {
-                if !v["alerts"].is_boolean() || !v["autoRecover"].is_boolean() {
+                if !v["alerts"].is_boolean() || (v.get("autoRecover").is_some() && !v["autoRecover"].is_boolean()) {
                     return Err(OPCOES_INVALIDAS.into());
                 }
-                self.mudar(|c| ["alerts", "autoRecover"].into_iter().for_each(|k| c[k] = v[k].clone()))?;
+                // A tela limpa manda só `alerts`. Um pedido antigo com `autoRecover` continua valendo.
+                self.mudar(|c| {
+                    c["alerts"] = v["alerts"].clone();
+                    if let Some(auto) = v.get("autoRecover") {
+                        c["autoRecover"] = auto.clone();
+                    }
+                })?;
                 for i in (0..CONTAS).filter(|&i| self.contas[i].aberta).collect::<Vec<_>>() {
                     self.cuidar(i, |s, ctx| s.configurar(ctx));
                 }

@@ -134,7 +134,7 @@ test('IPC de recompensas: flags exatas, sem autorização herdada nem modo parci
   const full = { ...v2, ...flags };
   const accepts = value => allowed('ui', 'lives-app-config', value);
   assert.ok(accepts(full));
-  assert.deepEqual(p.normalizeConfig(full), full);
+  assert.deepEqual(p.normalizeConfig(full), { ...full, autoBau:false, mostrarPontos:true, dailyKick:false });
   assert.ok(!allowed('ui', 'lives-app-config', full, true));
   assert.ok(!accepts({ ...full, resgatarBonus:true }));
   assert.ok(!accepts({ ...full, acceptedRisk:false }));
@@ -150,4 +150,8 @@ test('IPC de recompensas: flags exatas, sem autorização herdada nem modo parci
       assert.equal(p.normalizeConfig(value)[k], false);
     }
   }
+  // Opção antiga salva como ligada vale como desligada; só o saldo continua opcional.
+  assert.equal(p.normalizeConfig({ ...full, autoBau: true }).autoBau, false);
+  assert.equal(p.normalizeConfig({ ...full, dailyKick: true }).dailyKick, false);
+  assert.equal(p.normalizeConfig({ ...full, mostrarPontos: true }).mostrarPontos, true);
 });

@@ -101,9 +101,10 @@ test('a pasta do usuário do Windows vira %USERPROFILE%: qualquer usuário em C:
   assert.equal(cleaned('já no registro: <usuario>' + win('', 'AppData', 'x')), 'já no registro: ' + PROFILE + win('', 'AppData', 'x'), 'uma notação só no relatório');
   assert.equal(cleaned('em ' + win('D:', 'Perfis', 'João da Silva', 'AppData', 'x'), { home: joao }), 'em ' + PROFILE + win('', 'AppData', 'x'), 'perfil fora de Users, pela pasta real');
   assert.equal(cleaned('em D:/Perfis/João da Silva/AppData/x', { home: joao }), 'em ' + PROFILE + '/AppData/x', 'a pasta real também aceita a outra barra');
-  // A pasta informada nunca corta o começo de outra pasta parecida.
-  assert.equal(cleaned('em ' + win('D:', 'Perfis', 'João da Silva Junior', 'x'), { home: joao }), 'em ' + win('D:', 'Perfis', 'João da Silva Junior', 'x'));
-  assert.equal(cleaned('em ' + win('E:', 'Perfis', 'João da Silva', 'x'), { home: joao }), 'em ' + win('E:', 'Perfis', 'João da Silva', 'x'), 'outra unidade não é a pasta do perfil');
+  // Letra ou número colado diz que é outra pasta. Com espaço não dá para saber ("João da Silva ao abrir x/y"): na dúvida, apaga.
+  assert.equal(cleaned('em ' + win('D:', 'Perfis', 'João da Silva2', 'x'), { home: joao }), 'em ' + win('D:', 'Perfis', 'João da Silva2', 'x'));
+  assert.equal(cleaned('em ' + win('D:', 'Perfis', 'João da Silva Junior', 'x'), { home: joao }), 'em ' + PROFILE + win(' Junior', 'x'));
+  assert.equal(cleaned('em ' + win('E:', 'Perfis', 'João da Silva', 'x'), { home: joao }), 'em ' + win('E:', 'Perfis', '<nome>', 'x'), 'em outra unidade some só o nome');
   // Pasta informada que não parece uma pasta com nome é ignorada; o C:\\Users continua sendo escondido pelo padrão.
   for (const bad of ['', 'C:', 'C' + B, win('C:', 'Users', 'Yuri Silva') + B, '/', '/home/', 'pasta', undefined, null, 42, { pasta: 'x' }]) {
     assert.equal(cleaned('em ' + win('C:', 'Users', 'Yuri Silva', 'x'), { home: bad }), 'em ' + PROFILE + win('', 'x'), 'home: ' + String(bad));
@@ -121,6 +122,12 @@ test('nome escolhido e nick somem das linhas do registro quando estão na lista 
   assert.equal(cleaned('nick quebrado ' + String.fromCharCode(0xD83D) + ' fim', { private: [String.fromCharCode(0xD83D), 'quebrado'] }), 'nick <conta> ' + String.fromCharCode(0xD83D) + ' fim',
     'metade de par substituto não quebra a limpeza');
   assert.equal(cleaned('DarkSlayer continua', { private: 'não é lista' }), 'DarkSlayer continua', 'lista que não é lista não apaga nada');
+});
+
+test('nome ou apelido entre sinais de menor e maior é apagado como qualquer outro, sem confundir com as marcas do filtro', () => {
+  assert.equal(cleaned('falha <Drago>', { private: ['<Drago>'] }), 'falha <conta>');
+  assert.equal(cleaned('falha <DRAGO> de novo', { private: ['<Drago>'] }), 'falha <conta> de novo');
+  assert.equal(cleaned('falha <Drago> e <usuario>', { private: ['<Drago>'] }), 'falha <conta> e ' + PROFILE);
 });
 
 test('vão só os últimos 50 eventos do registro, na ordem em que estão; o que não é texto fica de fora', () => {
@@ -436,15 +443,12 @@ test('o relatório omite eventos do bloqueio e nomes dos canais prioritários at
   assert.match(text,/ficou offline/);
 });
 
-test('processo principal: opções, pausas e forma do estoque sem chaves/valores privados, nem no objeto de suporte', () => {
+test('processo principal: opções e forma do estoque sem chaves/valores privados, nem no objeto de suporte', () => {
   const {handed} = mainWorld(ctx => {
     Object.assign(ctx.config, {estritoSites:true,hiddenEconomy:false,notify:{estoque:true}});
     ctx.config.remote.types = {estoque:false};
     ctx.livesApp = {state:()=>({enabled:true,maxTwitch:2,maxKick:4,memoryGuard:true,memoryWarning:true,
       lives:[{name:'CanalPrivado',erro:'https://url.privada',token:'MeuToken'}],error:'MeuToken'})};
-    ctx.huntExecutor = {pauseReason:id=>id===0?'Falha ao navegar. Confira e desligue/ligue a opção.':null};
-    ctx.huntMotor = {estado:()=>({modo:'trocar',plano:'xp',sugerirHunt:true,leiturasNulas:7,
-      melhorHunt:{motivo:'MeuToken',destino:'DestinoPrivado'}})};
     const game = require('../src/game-watch').createGameState();
     game.socketOpened();
     game.onFrame(JSON.stringify({t:'welcome',estado:{nick:'NickPrivado',balls:{9876543:457891,NickPrivado:123456},
@@ -458,10 +462,10 @@ test('processo principal: opções, pausas e forma do estoque sem chaves/valores
   const report = buildProblemReport(handed);
   for (const part of ['Modo estrito: sim; ocultar jogos: não','Lives no app: ligado: sim','limites Twitch/Kick: 2/4',
     'memoryWarning: sim; abertas: 1; com erro: 1; erro geral: sim','Windows: sim; remoto: não','tipos desconhecidos: 1',
-    'modo: trocar; plano: xp; pausa: sim; motivo: Falha ao navegar.','leituras nulas da /hunt: 7',
     'bolas ativo: sim; pocoes indisponível','Formato do estoque (amostra)','balls: objeto{chaves:3, valores:número}',
     'items: lista{chaves:1, valores:objeto}','ballIds: lista','potionIds: lista','reviveIds: lista','autoCatch: booleano','usarPocoes: booleano'])
     assert.ok(report.includes(part),part);
+  assert.doesNotMatch(report,/Auto hunt|Escolha da Torre|pausa:/);
   assert.doesNotMatch(report + JSON.stringify(handed.diagnostics),
     /CanalPrivado|MeuToken|DestinoPrivado|NickPrivado|TipoPrivado|OutroNick|accountIds|9876543|457891|123456|876543|url\.privada|https:|Conta 4:/);
 });

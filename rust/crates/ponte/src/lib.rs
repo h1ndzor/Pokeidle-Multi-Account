@@ -13,7 +13,6 @@ pub mod desenho;
 pub mod disco;
 pub mod envio;
 pub mod estado;
-pub mod extensoes;
 mod guardados;
 pub mod js;
 pub mod leitura;

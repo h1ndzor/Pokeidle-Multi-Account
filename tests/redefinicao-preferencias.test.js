@@ -81,7 +81,7 @@ function runReset(t, { response = 0, copyName = 'preferences.quebrado-teste.json
     path, fs: fsWith(fsOverride), crypto, structuredClone, configPath, prefsFolder: dir,
     dialog: { showMessageBox: async () => ({ response }) }, win: {},
     prefsGuard: guardOf(copyName), appLog: appLogFake(), describe: describeFake,
-    backup: { pin: value => value }, mobilePolicy: { preferences: value => value }, profiles: { active: () => 'equilibrado' },
+    backup: { pin: value => value }, mobilePolicy: { preferences: value => value }, ...require('../src/automacao-retirada'), profiles: { active: () => 'equilibrado' },
     config: { estritoSites: true, marca: 'meia-carga', notify: { enabled: true } },
     factoryConfig: { estritoSites: false, marca: 'fabrica', notify: { enabled: false } }
   };
@@ -103,7 +103,7 @@ function runResetReal(t, { response = 0, guardExists, fsOverride } = {}) {
     path, fs: fsWith(fsOverride), crypto, structuredClone, configPath, prefsFolder: dir,
     dialog: { showMessageBox: async () => ({ response }) }, win: {},
     prefsGuard, appLog: appLogFake(), describe: describeFake,
-    backup: { pin: value => value }, mobilePolicy: { preferences: value => value }, profiles: { active: () => 'equilibrado' },
+    backup: { pin: value => value }, mobilePolicy: { preferences: value => value }, ...require('../src/automacao-retirada'), profiles: { active: () => 'equilibrado' },
     config: { estritoSites: true, marca: 'meia-carga', notify: { enabled: true } },
     factoryConfig: { estritoSites: false, marca: 'fabrica', notify: { enabled: false } }
   };
@@ -285,7 +285,7 @@ test('save real: falha no rename ou na escrita limpa o temporário e mantém o d
     const dir = folder(t), configPath = path.join(dir, 'preferences.json');
     fs.writeFileSync(configPath, '{"antes":true}');
     const context = { path, fs: fsWith(fsOverride), crypto, configPath, config: { alerts: true }, prefsGuard: { canSave: () => true }, prefsRefusalLogged: false,
-      appLog: appLogFake(), describe: describeFake, backup: { pin: v => v }, mobilePolicy: { preferences: v => v }, profiles: { active: () => 'equilibrado' } };
+      appLog: appLogFake(), describe: describeFake, backup: { pin: v => v }, mobilePolicy: { preferences: v => v }, ...require('../src/automacao-retirada'), profiles: { active: () => 'equilibrado' } };
     vm.runInNewContext(slice('function save() {', '// Pasta de Downloads'), context);
     return { dir, configPath, context };
   };
@@ -298,7 +298,7 @@ test('save real: falha no rename ou na escrita limpa o temporário e mantém o d
   }
   const { dir, configPath, context } = runSave({});
   context.save();
-  assert.deepEqual(JSON.parse(fs.readFileSync(configPath, 'utf8')), { alerts: true, performanceProfile: 'equilibrado' }, 'save bem-sucedido grava o conteúdo');
+  assert.deepEqual(JSON.parse(fs.readFileSync(configPath, 'utf8')), { alerts: true, performanceProfile: 'equilibrado', ...require('../src/automacao-retirada').DESLIGADO }, 'save bem-sucedido grava o conteúdo');
   if (process.platform !== 'win32') assert.equal(modeOf(configPath), 0o600, 'destino restrito');
   assert.deepEqual(filesIn(dir), ['preferences.json'], 'save bem-sucedido não deixa temporário');
 });
@@ -492,13 +492,13 @@ test('writeExclusive fecha o descritor uma única vez (sucesso, erro de gravaç�
 test('writeAtomic grava de uma vez, restrito, e limpa o temporário quando a gravação falha', t => {
   const dir = folder(t);
   const target = path.join(dir, 'alvo.json');
-  const context = { path, fs: fsWith(), crypto, backup: { pin: v => v }, mobilePolicy: { preferences: v => v }, profiles: { active: () => 'equilibrado' } };
+  const context = { path, fs: fsWith(), crypto, backup: { pin: v => v }, mobilePolicy: { preferences: v => v }, ...require('../src/automacao-retirada'), profiles: { active: () => 'equilibrado' } };
   vm.runInNewContext(SLICE_TEMP, context);
   context.writeAtomic(target, '{"ok":true}');
   assert.equal(fs.readFileSync(target, 'utf8'), '{"ok":true}');
   if (process.platform !== 'win32') assert.equal(modeOf(target), 0o600);
   const broken = { ...fs, writeFileSync: (p, ...rest) => { if (typeof p === 'number') throw Error('ENOSPC'); return fs.writeFileSync(p, ...rest); } };
-  const context2 = { path, fs: broken, crypto, backup: { pin: v => v }, mobilePolicy: { preferences: v => v }, profiles: { active: () => 'equilibrado' } };
+  const context2 = { path, fs: broken, crypto, backup: { pin: v => v }, mobilePolicy: { preferences: v => v }, ...require('../src/automacao-retirada'), profiles: { active: () => 'equilibrado' } };
   vm.runInNewContext(SLICE_TEMP, context2);
   assert.throws(() => context2.writeAtomic(target, '{"outra":1}'), /ENOSPC/);
   assert.equal(fs.readFileSync(target, 'utf8'), '{"ok":true}', 'o destino continua com o conteúdo anterior');

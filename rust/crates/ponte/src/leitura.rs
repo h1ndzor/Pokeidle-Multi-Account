@@ -3,30 +3,18 @@
 use crate::js::numero;
 use dados::estoque_monitor::{painel_de, Estoque, Resumo};
 use dados::js::Js;
-use monitor::game_watch::{purchase_text, EstadoJogo};
+use monitor::game_watch::EstadoJogo;
 use monitor::monitor::{is_slow, place_name};
 use regras::jsurl;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
-/// O `PROBE` de `src/game-watch.js`, letra por letra (há teste). Só lê a página; não clica nem escreve no jogo.
-/// Tem o ouvinte de mensagens do Rotom Sniper, que só é usado quando as extensões estão ligadas (testes/conferência).
+/// O `PROBE` de `src/game-watch.js`, letra por letra (há teste). Só lê a página; não clica, não instala ouvinte nem escreve no jogo.
 pub const SONDA: &str = include_str!("sonda.js");
-/// A mesma leitura SEM o ouvinte de mensagens do Rotom Sniper nem a fila de compras: é a sonda do uso normal, em que as
-/// extensões estão desligadas nas contas. Assim a página não ganha ouvinte nem objeto global do app.
-pub const SONDA_SEM_EXTENSOES: &str = include_str!("sonda_sem_extensoes.js");
-/// O que roda na página no uso normal: a sonda sem extensões atrás de uma guarda. Quem consulta confere o endereço antes,
-/// mas a página pode trocar entre a conferência e a execução; por isso o próprio documento confere onde está, antes de ler
-/// ou guardar qualquer coisa. Fora do jogo a resposta é só "fora do jogo". Mesma regra de [`do_jogo`].
+/// O que roda na página: a sonda atrás de uma guarda. Quem consulta confere o endereço antes, mas a página pode trocar
+/// entre a conferência e a execução; por isso o próprio documento confere onde está, antes de ler ou guardar qualquer coisa.
+/// Fora do jogo a resposta é só "fora do jogo". Mesma regra de [`do_jogo`].
 pub const CONSULTA: &str = concat!(
-    "(() => { const { protocol, hostname } = location; ",
-    "if (protocol !== 'https:' || (hostname !== 'pokeidle.io' && !hostname.endsWith('.pokeidle.io'))) return { inGame: false }; return ",
-    include_str!("sonda_sem_extensoes.js"),
-    "\n})()"
-);
-/// A consulta com as extensões ligadas (só testes e conferência automática): a sonda do app atual, com o ouvinte do
-/// Rotom Sniper. No uso real as extensões estão desligadas, e o app usa [`CONSULTA`].
-pub const CONSULTA_COM_EXTENSOES: &str = concat!(
     "(() => { const { protocol, hostname } = location; ",
     "if (protocol !== 'https:' || (hostname !== 'pokeidle.io' && !hostname.endsWith('.pokeidle.io'))) return { inGame: false }; return ",
     include_str!("sonda.js"),
@@ -43,7 +31,6 @@ pub const CONSULTA_MS: f64 = 20_000.0;
 /// A resposta da consulta é escrita pela página: maior que isto não é o jogo.
 const CONSULTA_MAX: usize = 1_000_000;
 const RITMO_A_CADA_MS: f64 = 3_600_000.0;
-const COMPRAS_POR_CONSULTA: usize = 20;
 
 /// Algo que aconteceu no jogo, para a lista de Atividade.
 #[derive(Debug, Clone, PartialEq)]
@@ -73,18 +60,12 @@ pub enum Consulta {
 }
 
 /// `abrindo`: ver [`crate::navegacao::EmCurso`]. `endereco`: o da página, segundo o navegador.
-/// `extensoes`: as extensões podem rodar nas contas? No uso real, não: a sonda não instala ouvinte.
-pub fn como_consultar_com_extensoes(abrindo: bool, endereco: &str, extensoes: bool) -> Consulta {
+pub fn como_consultar(abrindo: bool, endereco: &str) -> Consulta {
     match (abrindo, do_jogo(endereco)) {
         (true, _) => Consulta::Abrindo,
-        (false, true) => Consulta::Rodar(if extensoes { CONSULTA_COM_EXTENSOES } else { CONSULTA }),
+        (false, true) => Consulta::Rodar(CONSULTA),
         (false, false) => Consulta::ForaDoJogo,
     }
-}
-
-/// Como no uso real (extensões desligadas nas contas): usa [`CONSULTA`].
-pub fn como_consultar(abrindo: bool, endereco: &str) -> Consulta {
-    como_consultar_com_extensoes(abrindo, endereco, false)
 }
 
 /// O `Js` do crate `dados` a partir do JSON comum, e de volta.
@@ -282,9 +263,7 @@ impl Leitura {
         self.voto = voto;
         let entrada = self.jogo.entrada_estoque(agora).and_then(|e| para_dados(&e));
         let estoque = self.estoque.ler(entrada.as_ref(), agora, avisar_estoque, Some(resumo));
-        let compras = r["purchases"].as_array().into_iter().flatten().take(COMPRAS_POR_CONSULTA);
-        let mut novos: Vec<_> = compras.filter_map(purchase_text).map(|t| aconteceu("sniper", t)).collect();
-        novos.extend(self.conferir_problema(agora));
+        let mut novos: Vec<_> = self.conferir_problema(agora).into_iter().collect();
         novos.extend(self.conferir_ritmo(agora));
         Lida::Nova { estoque, novos }
     }

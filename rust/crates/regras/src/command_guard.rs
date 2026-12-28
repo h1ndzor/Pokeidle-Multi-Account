@@ -45,7 +45,20 @@ pub fn allowed(origin: &str, command: &Value, value: Option<&Value>, locked: boo
     };
     let eh_ui = origin == "ui";
 
-    if let Some(resto) = comando.strip_prefix("mobile-") {
+    if comando == "daily-reminder" {
+        if !eh_ui { return false; }
+        let Some(x) = v else { return false };
+        let Some(map) = x.as_object() else { return false };
+        let id_ok = map.get("id").and_then(|i| i.as_i64()).is_some_and(|i| (0..=3).contains(&i));
+        let item = map.get("item").and_then(|i| i.as_str());
+        if !id_ok || !matches!(item, Some("passe" | "torre")) { return false; }
+        let campos: Vec<&String> = map.keys().filter(|k| k.as_str() != "id" && k.as_str() != "item").collect();
+        return !campos.is_empty() && campos.iter().all(|k| match k.as_str() {
+            "remind" => map.get(*k).is_some_and(|x| x.is_boolean()),
+            "hour" => item == Some("torre") && map.get(*k).and_then(|x| x.as_i64()).is_some_and(|h| (0..=23).contains(&h)),
+            _ => false,
+        });
+    } else if let Some(resto) = comando.strip_prefix("mobile-") {
         return eh_ui && crate::mobile_rules::valid_command(&("mobile-".to_string() + resto), v);
     }
     if let Some(resto) = comando.strip_prefix("lives-app-") {

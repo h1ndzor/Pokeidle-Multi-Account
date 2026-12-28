@@ -39,3 +39,22 @@ test('detecção verifica instalações nos diretórios conhecidos', () => {
   assert(result.find(b => b.id === 'chrome').executable);
   assert.equal(result.find(b => b.id === 'firefox').executable, null);
 });
+test('navegador externo também passa pela função única: jogo vira endereço limpo; dúvida não abre', async () => {
+  for (const [raw, clean] of [
+    ['https://pokeidle.io/?hunt=rota-9', 'https://pokeidle.io/'], ['http://pokeidle.io/?hunt=rota-9', 'https://pokeidle.io/'],
+    ['pokeidle.io', 'https://pokeidle.io/'], ['www.pokeidle.io/?hunt=x', 'https://pokeidle.io/'], ['https://pokeidle.io./?hunt=x', 'https://pokeidle.io/'],
+    ['https://pokeidle.io:8443/?hunt=x', 'https://pokeidle.io/'], ['HTTPS://POKEIDLE.IO/?HUNT=X', 'https://pokeidle.io/'],
+    ['https://user:senha@pokeidle.io/x', 'https://pokeidle.io/'], ['https://%70okeidle.io/?x=1', 'https://pokeidle.io/'],
+    ['https://pokeidle.io/%3Fhunt%3Dx', 'https://pokeidle.io/'], ['https://beta.pokeidle.io/torre?lang=pt', 'https://pokeidle.io/'],
+    ['https://idlehub.io/votar/x?jogador=Nick', 'https://idlehub.io/votar/x?jogador=Nick'],
+    ['https://www.twitch.tv/canal?a=1', 'https://www.twitch.tv/canal?a=1'],
+    ['https://accounts.google.com/o/oauth2/auth?state=xyz', 'https://accounts.google.com/o/oauth2/auth?state=xyz']
+  ]) {
+    const calls = [];
+    await openBrowserLink(raw, 'default', { browsers: [], openExternal: async url => calls.push(url) });
+    assert.deepEqual(calls, [clean], raw);
+  }
+  for (const raw of ['https://pokeidle.io.evil.example/?hunt=x', 'https://evil-pokeidle.io/', 'https://pоkeidle.io/', 'https://user:senha@exemplo.example/', 'lixo', 'file:///C:/x', 'javascript:alert(1)']) {
+    await assert.rejects(openBrowserLink(raw, 'default', { browsers: [], openExternal: async () => assert.fail('não deveria abrir: ' + raw) }), raw);
+  }
+});

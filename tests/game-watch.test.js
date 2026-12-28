@@ -1,14 +1,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
-const { createGameState, PROBE, purchaseText } = require('../src/game-watch');
+const { createGameState, PROBE } = require('../src/game-watch');
 
 function clock(start = 1_000_000) {
   let t = start;
   return { now: () => t, advance: ms => { t += ms; } };
 }
 const frame = message => JSON.stringify(message);
-const inGame = (extra = {}) => ({ inGame: true, taken: false, alert: null, vote: false, nick: 'Ash', session: null, purchases: [], ...extra });
+const inGame = (extra = {}) => ({ inGame: true, taken: false, alert: null, vote: false, nick: 'Ash', session: null, ...extra });
 
 test('welcome e estado em delta definem onde a conta está', () => {
   const c = clock(), g = createGameState({ now: c.now });
@@ -21,13 +21,10 @@ test('welcome e estado em delta definem onde a conta está', () => {
   assert.equal(g.hunt(), 'rota-1', 'o delta não apaga os outros campos');
   g.onFrame(frame({ t: 'estado', estado: { noCentro: false, boss: { arena: 'mewtwo' } } }));
   assert.equal(g.place(), 'arena');
-  assert.equal(g.safeToReload(), false);
   g.onFrame(frame({ t: 'estado', estado: { boss: { arena: null } } }));
   assert.equal(g.place(), 'hunt');
-  assert.equal(g.safeToReload(), true);
   g.onFrame(frame({ t: 'estado', estado: { cheio: true, nick: 'Ash', torre: { andar: 3 } } }));
   assert.equal(g.place(), 'torre', '"cheio" recomeça do zero');
-  assert.equal(g.safeToReload(), false);
   g.setProbe(inGame({ inGame: false }));
   assert.equal(g.place(), 'login');
 });
@@ -61,7 +58,6 @@ test('problemas: sessão tomada, login, conexão, silêncio e parada no Centro',
   assert.equal(g.problem(), null);
   g.setProbe(inGame({ taken: true }));
   assert.equal(g.problem().kind, 'taken');
-  assert.equal(g.safeToReload(), false);
   g.setProbe(inGame({ alert: 'Muitas contas online neste IP' }));
   assert.equal(g.problem().kind, 'alert');
   g.setProbe(inGame({ inGame: false }));
@@ -96,8 +92,9 @@ test('resumo da sessão e lives oficiais', () => {
   assert.deepEqual(g.lives(), { twitch: [{ name: 'streamer_e', viewers: 900 }, { name: 'streamer_a', viewers: 50 }], kick: [{ name: 'kicker', viewers: 0 }] });
 });
 
-test('consulta à página lê sessão, voto, telas de aviso e compras do Rotom Sniper', () => {
-  const listeners = [];
+test('consulta à página só lê sessão, voto e telas de aviso: não instala ouvinte, não escreve e não clica', () => {
+  const touched = [];
+  const forbidden = name => (...args) => { touched.push([name, ...args]); };
   const classes = (...names) => ({ contains: name => names.includes(name) });
   const elements = {
     '#app': { classList: classes() },
@@ -106,9 +103,10 @@ test('consulta à página lê sessão, voto, telas de aviso e compras do Rotom S
     '#btn-votar.tem-voto': {}
   };
   const store = { nick: '"Ash"', 'sessao-hunt:ash': JSON.stringify({ xpTreinador: 10 }), 'chave-sessao': 'segredo' };
-  const window = { addEventListener: (type, fn) => listeners.push(fn) };
-  const context = vm.createContext({ window, document: { querySelector: sel => elements[sel] ?? null },
-    localStorage: { getItem: key => store[key] ?? null } });
+  const window = { addEventListener: forbidden('addEventListener'), postMessage: forbidden('postMessage') };
+  for (const el of Object.values(elements)) Object.assign(el, { click: forbidden('click'), dispatchEvent: forbidden('dispatchEvent') });
+  const context = vm.createContext({ window, fetch: forbidden('fetch'), WebSocket: forbidden('WebSocket'), document: { querySelector: sel => elements[sel] ?? null, addEventListener: forbidden('addEventListener') },
+    localStorage: { getItem: key => store[key] ?? null, setItem: forbidden('setItem'), removeItem: forbidden('removeItem') } });
   window.window = window;
   const first = vm.runInContext(PROBE, context);
   assert.equal(first.inGame, true);
@@ -118,15 +116,11 @@ test('consulta à página lê sessão, voto, telas de aviso e compras do Rotom S
   assert.equal(first.nick, 'Ash');
   assert.deepEqual(JSON.parse(JSON.stringify(first.session)), { xpTreinador: 10 });
   assert.ok(!JSON.stringify(first).includes('segredo'), 'não lê a chave da sessão');
-  assert.equal(listeners.length, 1);
-  listeners[0]({ source: window, data: { source: 'ROTOM_SNIPER', type: 'SNIPER_LOG', log: { status: 'CONFIRMADO', targetName: 'Ultra Ball', qty: 10, price: 1500, currency: 'gold' } } });
-  listeners[0]({ source: window, data: { source: 'ROTOM_SNIPER', type: 'SNIPER_LOG', log: { status: 'TENTANDO', targetName: 'x' } } });
-  listeners[0]({ source: {}, data: { source: 'ROTOM_SNIPER', type: 'SNIPER_LOG', log: { status: 'CONFIRMADO', targetName: 'falso' } } });
-  const second = vm.runInContext(PROBE, context);
-  assert.equal(listeners.length, 1, 'o ouvinte é instalado uma vez por página');
-  assert.equal(second.purchases.length, 1);
-  assert.equal(purchaseText(second.purchases[0]), '🎯 Sniper comprou 10× Ultra Ball por 1.500 Coins');
-  assert.equal(vm.runInContext(PROBE, context).purchases.length, 0, 'cada compra é entregue uma vez');
+  const names = Object.keys(window);
+  vm.runInContext(PROBE, context);
+  assert.deepEqual(touched, []);
+  assert.deepEqual(Object.keys(window), names, 'nada fica guardado na página');
+  assert.deepEqual(Object.keys(first).sort(), ['alert', 'inGame', 'nick', 'session', 'taken', 'vote']);
 });
 
 test('ritmo de abates: avisa da conta sem abates na hunt e compara os últimos 15 min com a hora anterior', () => {
@@ -153,10 +147,6 @@ test('ritmo de abates: avisa da conta sem abates na hunt e compara os últimos 1
   assert.equal(g.idleFor(), 0);
 });
 
-test('compra do Sniper com a quantidade no nome e sem preço não repete "1× 1×" nem mostra "por 0"', () => {
-  assert.equal(purchaseText({ item: '1× Boss Token', qty: 1, price: 0, currency: '' }), '🎯 Sniper comprou 1× Boss Token');
-  assert.equal(purchaseText({ item: '3x Boss Token', qty: 3, price: 18, currency: 'gemas' }), '🎯 Sniper comprou 3× Boss Token por 18 Gemas');
-});
 test('entradaEstoque: confirmação recente por campo; delta alheio não ressuscita estoque', () => {
   const c = clock(), g = createGameState({ now: c.now });
   const campos = { balls: { 1: 10 }, items: { 7: 3 }, automation: { ballIds: [1], lancar: true } };
@@ -185,4 +175,50 @@ test('entradaEstoque: confirmação recente por campo; delta alheio não ressusc
   assert.equal(g.entradaEstoque(), null, 'sessão nova não herda a confirmação antiga');
   g.onFrame(frame({ t: 'welcome', estado: { nick: 'Ash', ...campos } }));
   assert.notEqual(g.entradaEstoque(), null, 'welcome com os campos confirma do zero');
+});
+
+test('tower() só vale com conexão viva: campo de conexão caída não é evidência da Torre', () => {
+  const c = clock(), g = createGameState({ now: c.now });
+  assert.equal(g.tower(), null);
+  g.socketOpened();
+  g.onFrame(frame({ t: 'welcome', estado: { nick: 'Ash', torre: { andar: 3, alvo: 10 } } }));
+  assert.deepEqual(g.tower(), { andar: 3, alvo: 10 });
+  g.socketClosed();
+  assert.equal(g.tower(), null, 'desconectada: o que foi visto antes não marca a Torre');
+  g.socketOpened(); // reconectou, sem boas-vindas novas
+  assert.equal(g.tower(), null);
+  g.onFrame(frame({ t: 'welcome', estado: { nick: 'Ash', huntSlug: 'rota-1' } }));
+  assert.equal(g.tower(), null, 'fora da Torre de verdade');
+  g.onFrame(frame({ t: 'estado', estado: { torre: { andar: 5, alvo: 10 } } }));
+  assert.deepEqual(g.tower(), { andar: 5, alvo: 10 }, 'conexão viva volta a valer');
+});
+
+test('welcome sem estado válido não confirma nada; torre só vale no dia corrente e dentro da janela de leitura', () => {
+  let now = Date.parse('2026-12-05T20:58:00Z'); // 17h58 de Brasília: dia da Torre 2026-12-04
+  const g = createGameState({ now: () => now });
+  g.socketOpened();
+  g.onFrame(frame({ t: 'welcome', estado: { nick: 'Ash', torre: { andar: 3, alvo: 10 } } }));
+  assert.deepEqual(g.tower(), { andar: 3, alvo: 10 });
+  // Sem frame novo, a evidência envelhece e deixa de valer como leitura atual.
+  now += 60001;
+  assert.equal(g.tower(), null, 'leitura velha não vale como atual');
+  // Nova confirmação do campo na mesma conexão vale de novo.
+  g.onFrame(frame({ t: 'estado', estado: { torre: { andar: 3, alvo: 10 } } }));
+  assert.deepEqual(g.tower(), { andar: 3, alvo: 10 });
+  // Virada das 18h: a leitura de antes não marca o dia novo como feito.
+  now += 60000; // 18h00:01 de Brasília de 05/12: dia da Torre 2026-12-05
+  assert.equal(g.tower(), null, 'observação de ontem não vale hoje');
+  g.onFrame(frame({ t: 'estado', estado: { torre: { andar: 4, alvo: 10 } } }));
+  assert.deepEqual(g.tower(), { andar: 4, alvo: 10 }, 'confirmação nova no dia novo vale');
+  // Conexão nova sem confirmação: desconhecida, mesmo com o campo antigo guardado.
+  g.socketOpened();
+  assert.equal(g.tower(), null, 'conexão mudou: sem confirmação nesta conexão');
+  g.onFrame(frame({ t: 'estado', estado: { torre: { andar: 4, alvo: 10 } } }));
+  assert.equal(g.tower(), null, 'delta sem boas-vindas válidas não confirma');
+  g.onFrame(frame({ t: 'welcome', estado: null }));
+  assert.equal(g.tower(), null, 'boas-vindas sem estado válido não confirmam');
+  g.onFrame(frame({ t: 'estado', estado: { torre: { andar: 4, alvo: 10 } } }));
+  assert.equal(g.tower(), null, 'welcomed continua falso até boas-vindas válidas');
+  g.onFrame(frame({ t: 'welcome', estado: { nick: 'Ash', torre: { andar: 5, alvo: 10 } } }));
+  assert.deepEqual(g.tower(), { andar: 5, alvo: 10 }, 'boas-vindas válidas com estado e torre confirmam');
 });

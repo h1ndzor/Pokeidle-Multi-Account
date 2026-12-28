@@ -16,7 +16,7 @@
       "o trilho abre os Ajustes",
       "com painel aberto, ele fica por cima do jogo",
       "painel fechado, o jogo recebe o clique de novo",
-      "automação responde que ainda não está disponível",
+      "pedidos proibidos são recusados e nada é gravado",
       "desligar a conta 3 fecha o jogo dela",
       "conta sem proteção aparece no título da janela",
       "conta sem proteção aparece numa mensagem na tela",
@@ -56,17 +56,6 @@
       "fechar a entrada várias vezes não deixa janela para trás nem vira erro",
       "com uma janela presa, sair das lives diz que não conseguiu, e ela fica fora da tela",
       "sair das lives fecha a janela, apaga os dados delas e não mexe nos das contas",
-      "sem importar, nenhuma conta tem extensão, e não dá para ligar",
-      "importar do navegador não liga a extensão em nenhuma conta",
-      "escolher a pasta da extensão abre a janela do Windows, e desistir não muda nada",
-      "ligada na conta 4, a extensão roda só nela, com os dados e o trabalhador dela",
-      "a extensão não entra na página de login nem no navegador das lives",
-      "com a extensão em uso, ninguém troca nem apaga os arquivos dela",
-      "a versão nova toma o lugar da antiga e mantém os dados da conta",
-      "a versão que pede as páginas de login é recusada, e a boa continua",
-      "desligar tira a extensão da conta, e ligar de novo traz os dados dela",
-      "remover tira a extensão da conta e do disco, e importar de novo não a liga",
-      "cada extensão roda só na conta em que foi ligada",
       "a senha trava o app, e só a tela dela recebe o clique",
       "travado, a senha errada não abre e a certa abre",
       "travar fecha a janela de salvar que ainda ia aparecer",
@@ -84,10 +73,7 @@
     "reler": [
       "preferências voltam na segunda abertura",
       "o link cifrado abre na segunda abertura, e o aviso sai",
-      "novidades dispensadas não voltam na segunda abertura",
-      "no uso real, a extensão que ficou ligada no perfil não roda, e não dá para ligar",
-      "a extensão com um arquivo trocado não carrega",
-      "a extensão recusada aparece numa mensagem na tela"
+      "novidades dispensadas não voltam na segunda abertura"
     ]
   },
   "telas": [

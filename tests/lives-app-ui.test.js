@@ -29,10 +29,12 @@ test('a seção fica em Farming, logo após a Twitch, com os ids do contrato', (
   assert.equal(panel.split(WARNING).length - 1, 1);
   assert.ok(panel.indexOf(WARNING) < panel.indexOf('id="livesAppRisk"'));
   for (const text of [RISK, WARNING, 'Poupar dados', 'Bloqueia imagens sem alterar o vídeo.',
-    'Ocultar o chat', 'Pode ocultar o botão do baú e impedir o resgate automático.',
+    'Ocultar o chat', 'Pode ocultar o botão do baú na página. O saldo de pontos não depende dele.',
     'Monitorar a memória', 'Recarrega lives que usam mais de 500 MB e avisa se o uso de memória do PC passar de 85%.',
     'Resgatar o Baú de pontos automaticamente', 'Mostrar o Saldo de pontos',
     'Resgatar o Daily Kick (recompensa diária da Kick)',
+    'Indisponível: o app não clica no baú. O saldo de pontos continua sendo lido.',
+    'Indisponível: o app não clica no Daily Reward da Kick.',
     'O uso de memória do PC passou de 85%.']) assert.ok(panel.includes(text), text);
   assert.doesNotMatch(panel, /resgatar b[oô]nus|b[oô]nus do jogo/i);
   assert.ok(panel.includes('<p id="livesAppError" role="alert"></p>'));
@@ -65,7 +67,7 @@ test('a configuração sempre leva os 11 campos do contrato e exige risco para l
     autoBau: false, mostrarPontos: false, dailyKick: false });
   const allOn = { acceptedRisk: true, enabled: true, maxTwitch: 2, maxKick: 4, quality160: true,
     saveData: true, hideChat: true, memoryGuard: true, autoBau: true, mostrarPontos: true, dailyKick: true };
-  assert.deepEqual(configFrom(allOn), allOn);
+  assert.deepEqual(configFrom(allOn), { ...allOn, autoBau: false, dailyKick: false });
   assert.deepEqual(configFrom({ acceptedRisk: 1, enabled: true, maxTwitch: 3, maxKick: '4', quality160: 'sim',
     autoBau: true, max: 2 }),
   { acceptedRisk: false, enabled: false, maxTwitch: 1, maxKick: 1, quality160: false, saveData: false,
@@ -104,6 +106,9 @@ test('estado da tela traduz status, números, horário e protege campos inespera
       ultimoResgate: 'x', erro: 'Daily Kick: ação pausada após 3 falhas.' },
     { platform: 'outra', channel: 'x', status: 'tocando' }] });
   assert.equal(view.canUse, true);
+  assert.equal(view.autoBau, false);
+  assert.equal(view.dailyKick, false);
+  assert.equal(view.mostrarPontos, true);
   assert.equal(view.memoryWarning, true);
   assert.equal(view.error, 'Aumente o limite de uma plataforma com live ativa.');
   assert.equal(view.swap, null);
@@ -144,6 +149,8 @@ test('o renderer usa o contrato de comandos e não cria innerHTML novo', () => {
   for (const field of ['quality160', 'saveData', 'hideChat', 'memoryGuard', 'autoBau', 'mostrarPontos', 'dailyKick']) {
     assert.ok(block.includes(`'${field}'`), field);
   }
+  assert.match(block, /livesAppAutoBau\.disabled = true/);
+  assert.match(block, /livesAppDailyKick\.disabled = true/);
   assert.doesNotMatch(block, /\bmax:\s*livesAppMax/);
   assert.match(block, /command\('lives-app-login', 'twitch'\)/);
   assert.match(block, /command\('lives-app-login', 'kick'\)/);

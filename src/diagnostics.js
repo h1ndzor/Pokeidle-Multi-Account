@@ -1,28 +1,11 @@
 'use strict';
 
 // Só constantes locais e contadores. Nunca encaminhar tipos de mensagem,
-// exceções, destinos da hunt, nomes de canal ou textos de erro externos.
+// exceções, nomes de canal ou textos de erro externos.
 const count = n => Number.isSafeInteger(n) && n >= 0 ? n : '?';
 const flag = b => b === true ? 'sim' : b === false ? 'não' : '?';
 const frames = s => 'quadros: ' + count(s?.frames) + '; ignorados: ' + count(s?.ignored) +
   '; JSON inválido: ' + count(s?.invalidJson) + '; tipos desconhecidos: ' + count(s?.unknownTypes);
-
-const reasons = new Set([
-  'Limite de três retornos por hora', 'Limite de trocas', 'Carência entre trocas',
-  'Aguardando leitura segura', 'Sem evento ou ranking confiável', 'Sem destino confiável',
-  'Troca sem confirmação suficiente', 'Confirmando sinais da /hunt', 'Já está na hunt de destino',
-  'Sem hunt liberada para XP', 'Sem Outland liberada no ranking', 'Confirmando retorno',
-  'Endereço inesperado.', 'Limpeza não confirmada.', 'Falha na limpeza.', 'Falha ao navegar.',
-  'Origem inesperada.', 'Documento substituído.', 'Recarga durante o retorno.', 'Recarga protegida.',
-  'Falha no temporizador de confirmação.',
-  'Troca interrompida.', 'Retorno interrompido.', 'XP não aumentou em cinco minutos.',
-  'Retorno não confirmado em 60 s.', 'Hunt diferente da solicitada.', 'Saiu da hunt após o retorno.',
-  'Conexão substituída.', 'Retorno cancelado após a reserva.', 'Falha ao salvar a troca.'
-]);
-function reason(text) {
-  const short = typeof text === 'string' ? text.replace(/ Confira e desligue\/ligue a opção\.$/, '') : '';
-  return reasons.has(short) ? short : 'Sem confirmação';
-}
 
 function createDiagnostics(log, now = Date.now) {
   const last = new Map();
@@ -38,18 +21,6 @@ function createDiagnostics(log, now = Date.now) {
       if (expected) {
         if (due(id, 'filtro', 3600000)) log.info('vigia', 'Conta ' + (id + 1) + ': filtro normal; ' + frames(stats));
       } else if (due(id, 'formato')) log.warn('vigia', 'Conta ' + (id + 1) + ': ' + frames(stats));
-    },
-    pause(id, text) {
-      const message = reason(text);
-      if (due(id, message)) log.warn('auto-hunt', 'Conta ' + (id + 1) + ': pausa: ' + message);
-    },
-    hunt(id, kind, total) {
-      const message = {
-        nula: 'leituras nulas da /hunt: ' + count(total),
-        falha: 'falha no ciclo de leitura', limite: 'pausa: limite de trocas',
-        temporizador: 'falha no temporizador'
-      }[kind];
-      if (message && due(id, kind)) log.warn('auto-hunt', 'Conta ' + (id + 1) + ': ' + message);
     }
   };
 }
@@ -89,18 +60,6 @@ function stockShape(stock) {
     '; automation: ' + shape(a) + (keys.length ? ' [' + keys.join(', ') + ']' : '');
 }
 
-function huntLine(hunt, pause) {
-  if (!hunt) return 'indisponível';
-  const decision = hunt.melhorHunt;
-  const mode = hunt.modo === 'trocar' ? 'trocar' : hunt.modo === 'sugerir' ? 'sugerir' : '?';
-  const plan = hunt.plano === 'farm' ? 'farm' : hunt.plano === 'xp' ? 'xp' : '?';
-  const enabled = hunt.sugerirHunt === true;
-  const paused = enabled && (!!pause || decision?.motivo === 'Limite de trocas');
-  const action = decision?.acao === 'sugerir' ? 'sugestão disponível' : decision?.acao === 'trocar' ? 'troca solicitada' : null;
-  const why = !enabled ? 'desligado' : pause ? reason(pause) : action || reason(decision?.motivo);
-  return 'ligado: ' + flag(enabled) + '; modo: ' + mode + '; plano: ' + plan + '; pausa: ' + flag(paused) +
-    '; motivo: ' + why + '; leituras nulas da /hunt: ' + count(hunt.leiturasNulas);
-}
 function supportLines({strict, hidden, windows, remote, lives, rows}) {
   const open = lives?.lives ?? [];
   const lines = [
@@ -111,10 +70,9 @@ function supportLines({strict, hidden, windows, remote, lives, rows}) {
       '; abertas: ' + open.length + '; com erro: ' + open.filter(l => l?.erro).length + '; erro geral: ' + flag(!!lives?.error),
     'Avisos de estoque — Windows: ' + flag(windows) + '; remoto: ' + flag(remote)
   ];
-  rows.forEach(({stats, groups, hunt, pause, choiceEnabled, choiceSummary}, i) => {
+  rows.forEach(({stats, groups}, i) => {
     const label = 'Conta ' + (i + 1) + ': ';
-    lines.push(label + 'Escolha da Torre ligada: ' + flag(choiceEnabled) + '; motivos e sinais nesta sessão: ' + (choiceSummary ?? '?'));
-    lines.push(label + frames(stats), label + 'Auto hunt v2: ' + huntLine(hunt, pause));
+    lines.push(label + frames(stats));
     lines.push(label + 'estoque: ' + ['bolas','pocoes','revives'].map(k => {
       const g = groups?.[k];
       return k + ' ' + (g?.disponivel ? 'ativo: ' + flag(g.ativo) : 'indisponível');

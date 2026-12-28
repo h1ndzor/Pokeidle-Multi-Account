@@ -17,29 +17,10 @@
    "contas": "Ctrl+Alt+N",
    "atividade": "Ctrl+Alt+A",
    "ajustes": "Ctrl+Alt+T",
-   "ultra": "Ctrl+Alt+U",
    "global": "Ctrl+Alt+M",
    "enabled": false
   },
   "shortcutWarning": "",
-  "schedules": [
-   {
-    "enabled": false,
-    "ranges": []
-   },
-   {
-    "enabled": false,
-    "ranges": []
-   },
-   {
-    "enabled": false,
-    "ranges": []
-   },
-   {
-    "enabled": false,
-    "ranges": []
-   }
-  ],
   "passwordLock": {
    "enabled": false,
    "minutes": 0
@@ -57,12 +38,6 @@
     ]
    },
    {
-    "id": "Máximo",
-    "changes": [
-     "Desligar: Recarga por memória"
-    ]
-   },
-   {
     "id": "Noite",
     "changes": [
      "Ligar: Modo leve",
@@ -73,8 +48,7 @@
    {
     "id": "Jogando",
     "changes": [
-     "Ligar: Modo leve",
-     "Desligar: Recarga por memória"
+     "Ligar: Modo leve"
     ]
    }
   ],
@@ -142,7 +116,7 @@
    "account": 3,
    "autoSwitch": true,
    "autoReload": true,
-   "dailyReward": true,
+   "dailyReward": false,
    "bridge": {
     "listening": false,
     "error": "",
@@ -182,7 +156,6 @@
   "viewMode": "grid",
   "accountCount": 4,
   "alerts": true,
-  "autoRecover": false,
   "economy": false,
   "trayMode": false,
   "startWithWindows": false,
@@ -195,64 +168,12 @@
    false
   ],
   "keepAwake": false,
-  "sniper": {
-   "installed": false,
-   "version": "",
-   "cockpit": false,
-   "busy": false,
-   "message": "",
-   "autoUpdate": true,
-   "enabled": [
-    true,
-    true,
-    true,
-    true
-   ],
-   "loaded": [
-    false,
-    false,
-    false,
-    false
-   ]
-  },
-  "hunt": {
-   "installed": false,
-   "version": "",
-   "cockpit": false,
-   "busy": false,
-   "message": "",
-   "autoUpdate": true,
-   "enabled": [
-    true,
-    true,
-    true,
-    true
-   ],
-   "loaded": [
-    false,
-    false,
-    false,
-    false
-   ]
-  },
-  "ultra": {
-   "total": 0,
-   "on": 0,
-   "saved": 0,
-   "busy": false
-  },
-  "passe": {
-   "total": 0,
-   "ready": 0,
-   "busy": false
-  },
   "notify": {
    "quedas": true,
    "lenta": true,
    "shiny": true,
    "p5": true,
    "drop": true,
-   "sniper": true,
    "reminders": true,
    "lives": false,
    "liveEnded": false,
@@ -315,7 +236,6 @@
     "drop": true,
     "reminders": true,
     "torre-dia": true,
-    "sniper": false,
     "lives": false,
     "liveEnded": false,
     "estoque": false,
@@ -330,11 +250,6 @@
    }
   },
   "rareLines": [],
-  "memory": {
-   "enabled": true,
-   "limitMb": 500,
-   "hours": 0
-  },
   "game": {
    "lives": [],
    "livesKnown": false,
@@ -362,7 +277,6 @@
    {
     "id": 0,
     "manualEnabled": true,
-    "hibernated": false,
     "name": "Conta 1",
     "color": "#6ee7b7",
     "recovery": null,
@@ -379,21 +293,7 @@
     "status": "Pronta",
     "linkStatus": "",
     "browser": "default",
-    "sniper": {
-     "enabled": true,
-     "loaded": false
-    },
-    "hunt": {
-     "enabled": true,
-     "loaded": false
-    },
-    "autoHunt": {
-     "enabled": false
-    },
-    "autoHuntV2": null,
-    "ultra": "unknown",
     "passe": "unknown",
-    "passeAuto": false,
     "passeRemind": true,
     "daily": {
      "vote": "desconhecido",
@@ -402,32 +302,19 @@
      "torre": "desconhecida"
     },
     "game": null,
-    "torreAuto": {
-     "enabled": false,
-     "alvo": 10,
-     "hour": 18,
+    "torreLembrete": {
      "remind": true,
-     "remindHour": 16,
-     "status": ""
+     "remindHour": 16
     },
     "alerts": {
      "windows": true,
      "remote": true
     },
-    "position": 0,
-    "torreEscolha": {
-     "enabled": false,
-     "status": ""
-    },
-    "torre": {
-     "enabled": false,
-     "status": ""
-    }
+    "position": 0
    },
    {
     "id": 1,
     "manualEnabled": true,
-    "hibernated": false,
     "name": "Conta 2",
     "color": "#60a5fa",
     "recovery": null,
@@ -444,21 +331,7 @@
     "status": "Pronta",
     "linkStatus": "",
     "browser": "default",
-    "sniper": {
-     "enabled": true,
-     "loaded": false
-    },
-    "hunt": {
-     "enabled": true,
-     "loaded": false
-    },
-    "autoHunt": {
-     "enabled": false
-    },
-    "autoHuntV2": null,
-    "ultra": "unknown",
     "passe": "unknown",
-    "passeAuto": false,
     "passeRemind": true,
     "daily": {
      "vote": "desconhecido",
@@ -467,32 +340,19 @@
      "torre": "desconhecida"
     },
     "game": null,
-    "torreAuto": {
-     "enabled": false,
-     "alvo": 10,
-     "hour": 18,
+    "torreLembrete": {
      "remind": true,
-     "remindHour": 16,
-     "status": ""
+     "remindHour": 16
     },
     "alerts": {
      "windows": true,
      "remote": true
     },
-    "position": 1,
-    "torreEscolha": {
-     "enabled": false,
-     "status": ""
-    },
-    "torre": {
-     "enabled": false,
-     "status": ""
-    }
+    "position": 1
    },
    {
     "id": 2,
     "manualEnabled": true,
-    "hibernated": false,
     "name": "Conta 3",
     "color": "#fbbf24",
     "recovery": null,
@@ -509,21 +369,7 @@
     "status": "Pronta",
     "linkStatus": "",
     "browser": "default",
-    "sniper": {
-     "enabled": true,
-     "loaded": false
-    },
-    "hunt": {
-     "enabled": true,
-     "loaded": false
-    },
-    "autoHunt": {
-     "enabled": false
-    },
-    "autoHuntV2": null,
-    "ultra": "unknown",
     "passe": "unknown",
-    "passeAuto": false,
     "passeRemind": true,
     "daily": {
      "vote": "desconhecido",
@@ -532,32 +378,19 @@
      "torre": "desconhecida"
     },
     "game": null,
-    "torreAuto": {
-     "enabled": false,
-     "alvo": 10,
-     "hour": 18,
+    "torreLembrete": {
      "remind": true,
-     "remindHour": 16,
-     "status": ""
+     "remindHour": 16
     },
     "alerts": {
      "windows": true,
      "remote": true
     },
-    "position": 2,
-    "torreEscolha": {
-     "enabled": false,
-     "status": ""
-    },
-    "torre": {
-     "enabled": false,
-     "status": ""
-    }
+    "position": 2
    },
    {
     "id": 3,
     "manualEnabled": true,
-    "hibernated": false,
     "name": "Conta 4",
     "color": "#c084fc",
     "recovery": null,
@@ -574,21 +407,7 @@
     "status": "Pronta",
     "linkStatus": "",
     "browser": "default",
-    "sniper": {
-     "enabled": true,
-     "loaded": false
-    },
-    "hunt": {
-     "enabled": true,
-     "loaded": false
-    },
-    "autoHunt": {
-     "enabled": false
-    },
-    "autoHuntV2": null,
-    "ultra": "unknown",
     "passe": "unknown",
-    "passeAuto": false,
     "passeRemind": true,
     "daily": {
      "vote": "desconhecido",
@@ -597,27 +416,15 @@
      "torre": "desconhecida"
     },
     "game": null,
-    "torreAuto": {
-     "enabled": false,
-     "alvo": 10,
-     "hour": 18,
+    "torreLembrete": {
      "remind": true,
-     "remindHour": 16,
-     "status": ""
+     "remindHour": 16
     },
     "alerts": {
      "windows": true,
      "remote": true
     },
-    "position": 3,
-    "torreEscolha": {
-     "enabled": false,
-     "status": ""
-    },
-    "torre": {
-     "enabled": false,
-     "status": ""
-    }
+    "position": 3
    }
   ]
  }

@@ -221,12 +221,14 @@ pub fn atalho_normalizado(s: &str) -> Option<String> {
 /// valid de shortcuts.js sobre JSON: objeto com exatamente as 12 chaves.
 pub fn atalhos_validos(p: &Value) -> bool {
     let Some(m) = p.as_object() else { return false };
-    // Object.keys(p).length === Object.keys(defaults).length === 12; enabled booleana.
-    if m.len() != 12 || !m.contains_key("enabled") || !m["enabled"].is_boolean() {
+    // O atalho do ULTRA saiu: a lista nova tem 10 teclas e a antiga 11. As duas são aceitas (preferência antiga não quebra).
+    let antiga = m.contains_key("ultra");
+    let chaves: Vec<(&str, &str)> = ATALHOS.iter().copied().filter(|(id, _)| antiga || *id != "ultra").collect();
+    if m.len() != chaves.len() + 1 || !m.contains_key("enabled") || !m["enabled"].is_boolean() {
         return false;
     }
     let mut usados: Vec<String> = Vec::new();
-    for (id, def) in ATALHOS {
+    for (id, def) in &chaves {
         let Some(c) = m.get(*id) else { return false };
         let Some(cs) = c.as_str() else { return false };
         if cs.is_empty() {
@@ -239,7 +241,7 @@ pub fn atalhos_validos(p: &Value) -> bool {
         if usados.contains(&cs.to_string()) {
             return false;
         }
-        if cs != *def && ATALHOS.iter().any(|(_, d2)| cs == *d2) {
+        if cs != *def && chaves.iter().any(|(_, d2)| cs == *d2) {
             return false;
         }
         usados.push(cs.to_string());

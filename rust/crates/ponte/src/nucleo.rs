@@ -7,7 +7,6 @@ use crate::bloqueio::{self, CofreDoApp, BLOQUEADO};
 use crate::catalogo::{self, NAO_DISPONIVEL};
 use crate::config;
 use crate::disco::Disco;
-use crate::extensoes::{self, ContarNomes, Extensoes, Qual};
 use crate::guardados::Guardados;
 use crate::js::{conta, numero, sim};
 use crate::leitura::{self, Leitura, Lida};
@@ -74,9 +73,8 @@ pub enum Efeito {
     Recarregar { conta: usize, sem_cache: bool },
     Som { conta: usize, mudo: bool },
     Zoom { conta: usize, fator: f64 },
-    /// Ler a página da conta com [`leitura::CONSULTA`] (ou a que tem o ouvinte do Sniper, se as extensões puderem rodar
-    /// nas contas) e devolver o resultado com a mesma ficha.
-    Consultar { conta: usize, ficha: u64, extensoes: bool },
+    /// Ler a página da conta com [`leitura::CONSULTA`] e devolver o resultado com a mesma ficha.
+    Consultar { conta: usize, ficha: u64 },
     FocarConta(usize),
     FocarTela(Tela),
     /// Trazer a janela para a frente.
@@ -141,18 +139,6 @@ pub enum Efeito {
     /// Perguntar na janela do Windows se sai da Twitch e da Kick; a resposta volta em confirmou_saida_lives.
     /// A tela que pediu só recebe a resposta depois disso.
     PerguntarSaidaLives { espera: u64 },
-    /// Fora da fila do app: escolher a pasta (com `escolher`), rodar [`extensoes::preparar`] e chamar
-    /// [`Nucleo::extensao_preparada`], sempre.
-    PrepararExtensao { operacao: u64, qual: Qual, escolher: bool },
-    /// Deixar ligadas no perfil da conta SÓ as extensões destas pastas e chamar [`Nucleo::extensoes_acertadas`], antes do efeito
-    /// seguinte. Só existe para as contas do jogo, e só com [`Nucleo::extensoes_ligadas`].
-    AcertarExtensoes { conta: usize, pastas: Vec<(Qual, String)>, recarregar: bool },
-    /// As contas soltaram a versão antiga: chamar [`Nucleo::trocar_extensao`].
-    TrocarExtensao(Qual),
-    /// Depois da troca, com as contas já carregadas: chamar [`Nucleo::concluir_extensao`], que responde à tela.
-    ConcluirExtensao(Qual),
-    /// As contas a soltaram: chamar [`Nucleo::apagar_extensao`].
-    ApagarExtensao(Qual),
     /// Apagar os dados de login das Lives (perfil separado do das contas) e chamar lives_limpo: com sucesso, só depois de o
     /// Windows confirmar que nenhuma janela delas existe e que os dados saíram.
     LimparLives,
@@ -185,16 +171,6 @@ pub trait Mundo: Send {
     }
     /// O início com o Windows existe neste programa? (Só no app instalado, não na conferência automática.)
     fn inicio_windows_suportado(&self) -> bool {
-        false
-    }
-    /// Quantos nomes um arquivo tem no disco. O programa pergunta ao Windows.
-    fn contar_nomes(&self) -> ContarNomes {
-        extensoes::nomes_do_arquivo
-    }
-    /// Extensões podem rodar nas contas do jogo? NÃO, até o Yuri decidir: o jogo mostra a tela de login na mesma página em que se
-    /// joga, e quem lê o jogo lê também a entrada da conta (ver "Etapa 5" em `rust/montagem-plano.md`). Só os testes e a
-    /// primeira fase da conferência automática, com páginas sintéticas, respondem que sim.
-    fn extensoes_nas_contas(&self) -> bool {
         false
     }
     /// Registra ou tira o programa do início do Windows. O app real usa o registro do usuário; os testes guardam o pedido.
@@ -322,7 +298,6 @@ pub struct Nucleo {
     preferencias: Preferencias,
     registro: Registro<Disco>,
     pub(crate) avisos: Avisos,
-    pub(crate) extensoes: Extensoes,
     pub(crate) avisador: Avisador,
     pub(crate) celular: Celular,
     /// Retrato das preferências antes de um perfil aplicado (`profileUndo`).
@@ -391,7 +366,7 @@ fn pagina_da_secao(secao: &str) -> &'static str {
         "summary" => "painel",
         "objectives" => "objetivos",
         "activity" => "atividade",
-        "twitch" | "kick" | "lives" => "farming",
+        "twitch" | "kick" | "lives" | "lives-app" => "farming",
         "dailies" => "automacao",
         _ => "ajustes",
     }
@@ -414,7 +389,6 @@ impl Nucleo {
         let registro = Registro::abrir(pasta.join("logs"), Disco, Opcoes::default());
         let aberta = Preferencias::abrir(pasta, &carimbo, agora);
         let (ajustes_lives, aviso_lives) = carregar(pasta);
-        let (extensoes, recusadas) = Extensoes::abrir(pasta, mundo.contar_nomes(), mundo.extensoes_nas_contas());
         let arquivo_backup = aberta.preferencias.caminho().to_string_lossy().into_owned();
         let mut n = Nucleo {
             assistente: !sim(&aberta.config["setupDone"]),
@@ -453,7 +427,6 @@ impl Nucleo {
             preferencias: aberta.preferencias,
             registro,
             avisos: Avisos::default(),
-            extensoes,
             avisador: Avisador::novo(agora),
             celular: Celular::novo(),
             bloqueio: bloqueio::abrir(pasta),
@@ -496,7 +469,6 @@ impl Nucleo {
             n.anotar("aviso", "lives", &aviso);
         }
         n.anotar_bloqueio();
-        n.avisar_extensoes(recusadas);
         n.preparar_celular();
         for i in 0..CONTAS {
             let ligada = sim(&n.config["enabled"][i]);
@@ -843,9 +815,7 @@ impl Nucleo {
         if self.contas[i].aberta {
             self.pedir(Efeito::Som { conta: i, mudo: self.bloqueado() || sim(&self.config["muted"][i]) });
         }
-        // Antes de o jogo abrir: o que elas põem na página só entra em página nova, e sem saber o que o perfil tem ligado o jogo
-        // não abre. O perfil de uma conta desligada também é conferido.
-        if !self.acertar_antes_de_abrir(i) && self.contas[i].aberta {
+        if self.contas[i].aberta {
             self.pedir(Efeito::Abrir(i));
         }
     }
@@ -858,7 +828,6 @@ impl Nucleo {
         }
         self.nao_abrir(i, "Não abri o jogo: as proteções não ligaram.");
         self.avisos.sem_protecao(i);
-        self.acertar_conta(i, None, false);
         self.pedir(Efeito::Publicar);
     }
 
@@ -1111,8 +1080,7 @@ impl Nucleo {
         self.fichas += 1;
         let livre = self.contas[i].leitura.consultar(self.fichas);
         if livre {
-            let extensoes = self.extensoes_ligadas();
-            self.pedir(Efeito::Consultar { conta: i, ficha: self.fichas, extensoes });
+            self.pedir(Efeito::Consultar { conta: i, ficha: self.fichas });
         }
         livre
     }
@@ -1454,6 +1422,9 @@ impl Nucleo {
         if catalogo::falta(nome) {
             return invalido(NAO_DISPONIVEL);
         }
+        if catalogo::proibido(nome) {
+            return invalido(catalogo::PROIBIDO);
+        }
         if !catalogo::funciona(nome) {
             return invalido(INVALIDO);
         }
@@ -1501,6 +1472,11 @@ impl Nucleo {
 
     fn abrir_secao(&mut self, secao: &str) {
         self.menu = None;
+        // O trilho "Farming" abre as lives no app: o vigia da Kick/Twitch no navegador não existe nesta versão.
+        let secao = match secao {
+            "twitch" | "kick" | "farming" => "lives-app",
+            outra => outra,
+        };
         self.pagina = pagina_da_secao(secao);
         let serie = self.pedido_secao.as_ref().map_or(0, |p| p.serie) + 1;
         self.pedido_secao = Some(PedidoDeSecao { secao: secao.into(), serie });
@@ -1880,6 +1856,27 @@ impl Nucleo {
                 }
                 self.mudou_a_tela();
             }
+            "daily-reminder" => {
+                if !permitido("ui") {
+                    return invalido("Opção inválida.");
+                }
+                let Some(i) = conta(&v["id"]) else { return invalido("Opção inválida.") };
+                if i >= self.quantas() {
+                    return invalido("Conta inválida");
+                }
+                match v["item"].as_str() {
+                    Some("passe") => self.mudar(|c| c["passeRemind"][i] = v["remind"].clone())?,
+                    Some("torre") => self.mudar(|c| {
+                        if let Some(remind) = v.get("remind") {
+                            c["torreAuto"]["remind"][i] = remind.clone();
+                        }
+                        if let Some(hour) = v.get("hour") {
+                            c["torreAuto"]["remindHour"][i] = hour.clone();
+                        }
+                    })?,
+                    _ => return invalido("Opção inválida."),
+                }
+            }
             "schedule-save" => {
                 if !permitido("ui") {
                     return invalido("Agenda inválida.");
@@ -1921,7 +1918,6 @@ impl Nucleo {
                 }
                 return self.do_backup(nome);
             }
-            nome if nome.starts_with("sniper-") || nome.starts_with("hunt-") => return self.da_extensao(nome, valor),
             nome if nome.starts_with("lives-app-") => {
                 // O formato já foi conferido por `command_guard` com a política das lives (`validCommand`).
                 if !command_guard::allowed("ui", &nome.into(), valor, false) {
@@ -2122,7 +2118,6 @@ impl Nucleo {
                 self.conta_pronta(i);
             } else {
                 self.pedir(Efeito::Fechar(i));
-                self.acertar_conta(i, None, false); // Conta desligada não fica com extensão rodando por trás.
             }
             self.esquecer_avisos(i);
         }

@@ -183,11 +183,11 @@ fn linha_da_janela(limites: &Value) -> String {
 const NIVEIS: [&str; 3] = ["info", "aviso", "erro"];
 
 /// As partes do app que escrevem no registro.
-const ORIGENS: [&str; 16] = ["app", "avisos", "bandeja", "conta", "desempenho", "energia", "extensoes", "historico", "janela", "memoria", "preferencias", "processo", "resumo", "sites", "vigia", "windows"];
+const ORIGENS: [&str; 15] = ["app", "avisos", "bandeja", "conta", "desempenho", "energia", "historico", "janela", "memoria", "preferencias", "processo", "resumo", "sites", "vigia", "windows"];
 
 /// (origem, começo do evento depois do número da conta, frase que sai). O começo só escolhe a frase: o resto da linha, onde
 /// ficam motivos, nomes e caminhos, nunca é copiado.
-const FRASES: [(&str, &str, &str); 50] = [
+const FRASES: [(&str, &str, &str); 42] = [
     ("app", "Início do PokeIdle Multi", "o app abriu"),
     ("app", "Fim", "o app fechou"),
     ("avisos", "O link ou token", "o link dos avisos no celular não pôde ser cifrado ou aberto"),
@@ -208,14 +208,6 @@ const FRASES: [(&str, &str, &str); 50] = [
     ("energia", "Não foi possível impedir a suspensão do Windows", "o Windows recusou impedir a suspensão; a opção voltou a ficar desligada"),
     ("energia", "Não foi possível soltar o impedimento de suspensão", "o Windows recusou soltar o impedimento de suspensão; o app continua tentando"),
     ("energia", "O Windows soltou o impedimento de suspensão", "o Windows soltou o impedimento de suspensão"),
-    ("extensoes", "A conferência recusou", "uma extensão não passou na conferência e não foi carregada"),
-    ("extensoes", "as extensões não foram conferidas", "o navegador embutido não disse quais extensões estão ligadas"),
-    ("extensoes", "uma extensão não carregou", "uma extensão não carregou"),
-    ("extensoes", "Extensão importada", "uma extensão foi importada"),
-    ("extensoes", "Extensão removida", "uma extensão foi removida"),
-    ("extensoes", "A extensão não foi importada", "uma extensão não foi importada"),
-    ("extensoes", "A extensão não foi removida", "uma extensão não foi removida por inteiro"),
-    ("extensoes", "A conferência não foi guardada", "a conferência de uma extensão não foi guardada por inteiro"),
     ("historico", "O CSV não foi gravado", "o CSV não foi gravado"),
     ("janela", "O relatório flutuante não abriu", "o relatório flutuante não abriu"),
     ("janela", "O relatório de problema não foi copiado", "o relatório de problema não foi copiado"),

@@ -30,8 +30,8 @@ test('a lista tem exatamente os passos do autoteste.rs, sem nome repetido', () =
   const { gerais, porConta, porTela } = LISTA;
   const daLista = [...Object.values(gerais).flat(), ...Object.values(porConta).flat().map(p => 'CONTA ' + p), ...porTela.map(p => 'TELA ' + p)];
   assert.deepEqual(nomes.sort(), daLista.sort());
-  // Conta feita à mão: gravar 76 gerais + 10 telas × 2 + 4 contas × 14; reler 12 + 10 × 2 + 4 × 13.
-  for (const [fase, total] of [['gravar', 152], ['reler', 84]]) {
+  // Conta feita à mão: gravar 65 gerais + 10 telas × 2 + 4 contas × 14; reler 9 + 10 × 2 + 4 × 13.
+  for (const [fase, total] of [['gravar', 141], ['reler', 81]]) {
     assert.equal(passos(fase).length, total);
     assert.equal(new Set(passos(fase).map(p => p.passo)).size, total);
   }
@@ -75,7 +75,7 @@ test('a CI publica o .exe e o guia por último, e só se tudo passou', () => {
   const guia = ler('../LEIA-ME.md');
   for (const t of ['pokeidle-multi-rust.exe', '**Artifacts**, clique em **pokeidle-multi-rust**', '**PokeIdleMultiRust**', 'Feche o PokeIdle Multi', 'entrar de novo nas 4 contas', 'Não desligue essa proteção', 'Nunca mande a pasta de dados',
     // O que ainda não avisa, para não virar defeito anotado; e o que o programa deixa fora da pasta dele.
-    'Avisos do Rotom Sniper, da Kick, do Passe e da Torre automática', 'AppUserModelId\\PokeIdleMultiRust'])
+    'Toda automação do jogo', 'AppUserModelId\\PokeIdleMultiRust'])
     assert.ok(guia.includes(t), t);
 });
 

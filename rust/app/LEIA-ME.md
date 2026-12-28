@@ -1,4 +1,4 @@
-# PokeIdle Multi em Rust, etapas 1 a 3, boa parte da 4 e o começo das extensões e das lives (para o Yuri testar)
+# PokeIdle Multi em Rust, etapas 1 a 4 e as lives no app (para o Yuri testar)
 
 Este é o começo do novo PokeIdle Multi. Ele **ainda não substitui** o programa que você usa. O teste responde oito perguntas:
 
@@ -140,19 +140,14 @@ Fica em **Ajustes > Farming > Lives no app (experimental)**. A ideia: assistir �
 
 O **Monitorar a memória** recarrega sozinho uma live pesada (mais de 500 MB no processo dela) e avisa se o uso de RAM do PC passar de 85%. O **Ocultar o chat** e o **Poupar dados** são tentativas: se um dos dois não fizer efeito num site, me diga em qual.
 
-### 7c. Extensões: Rotom Sniper e /hunt (desligadas nas contas)
+### 7c. Extensões, automações e celular: retirados
 
-Nesta versão, **nenhuma extensão roda nas contas**, e não dá para ligar. O jogo pede o login na mesma página em que se joga: uma extensão ligada poderia ler essa tela. Se elas voltam ou não, é uma decisão sua, e o relatório explica o risco.
+Nesta versão **não existem** Rotom Sniper, /hunt, ULTRA, Passe automático, Torre automática, auto-hunt, diárias que agem nem ações pelo celular. A regra do jogo proíbe. As telas não mostram esses botões, e um pedido antigo é recusado com **"Não disponível: a regra do jogo não permite esta função."**
 
-O que dá para testar, em **Automação**, no trilho da esquerda, páginas **Rotom Sniper** e **/hunt**:
-
-1. Com a extensão instalada no seu navegador, clique em **Importar do navegador**. Aparece a versão, ou uma frase que começa com "Recusada"? Copie a frase inteira para mim: ela diz se a extensão de verdade seria aceita.
-2. Marque uma conta. A caixa volta sozinha e aparece o motivo?
-3. Clique em **Remover**. A cópia do programa é apagada.
-
-**Apareceu "Não carreguei"?** Algum arquivo dela mudou depois de importado. Se não foi você, me conte antes de importar de novo.
-
-Conferir os arquivos não prova que a extensão é segura: importe só a que você já usa.
+- As pastas `extensoes` que uma versão antiga deixou na pasta de dados ficam paradas, sem serem lidas. Não há como importar nem ligar extensão.
+- Preferências e backups antigos com essas chaves continuam abrindo sem erro e não religam nada.
+- Os painéis do vigia da Kick/Twitch no navegador (Firefox) e o painel de acesso pelo celular ficam escondidos: o trilho **Farming** abre **Lives no app**.
+- O que ficou no lugar: leitura do jogo, avisos, lembretes da Torre e do Passe, saldo das lives (só leitura) e o botão **Marcar favorito** nas lives abertas. O baú e o Daily da Kick continuam apagados, para depois.
 
 ### 8. Opções do Windows (novas)
 
@@ -180,14 +175,11 @@ O backup fica em **Ajustes > Backup** e usa o mesmo arquivo do app atual.
 ## O que ainda não existe
 
 Isto **não é defeito**. O lugar aparece apagado ou com o aviso "Ainda não disponível nesta versão em Rust":
-- **Toda automação do jogo**: ULTRA, Passe, caça e Torre. No jogo, o programa não clica, não compra, não vota e não troca de caça.
-- Avisos do Rotom Sniper, da Kick, do Passe e da Torre automática. Eles aparecem apagados em Alertas, ou só chegam junto com essas partes.
-- Das extensões: rodar nas contas (veja 7c), o cockpit do Rotom Sniper, copiar regras entre contas e atualizar sozinho.
-- Acesso pelo celular e atualização automática. Com o programa fechado, nenhum aviso sai.
+- **Toda automação do jogo** (ULTRA, Passe, caça e Torre), extensões e ações pelo celular: retirados de propósito, não são defeito. No jogo, o programa não clica, não compra, não vota e não troca de caça. Veja 7c.
+- Atualização automática. Com o programa fechado, nenhum aviso sai.
 - Nas lives no app (experimental), pegar o baú e o Daily da Kick, e trocar os pontos do canal por bônus do jogo. A leitura automática do botão Seguir foi removida (só o favorito manual conta como seguida), e a notificação com botão Trocar ainda não foi testada no Windows; se o botão não aparecer, use **Trocar sozinha e avisar**. A parte do Twitch farming e a ponte da Kick do app atual também não existem aqui.
 - As partes que faltam da etapa 4: a opção **Liberar memória recarregando a conta** (os perfis e as prévias não a mencionam), abrir o jogo no navegador por conta e o modo estrito de sites configurável. O que esta versão já tem está no roteiro acima.
 - **Copiar o relatório de problema** (Ajustes > Registro de erros): se o Windows recusar a cópia no último passo, a mensagem de erro aparece e a área de transferência pode ficar vazia; o texto que estava lá antes não é guardado nem devolvido.
-- **Agenda** (Ajustes > Contas): os horários podem ser salvos, mas só ficam guardados. Nenhuma conta liga ou desliga por eles ainda.
 
 Outras diferenças:
 - **Liberar memória recarregando a conta** ainda não existe neste programa: a opção aparece apagada e nenhuma conta é recarregada por causa da memória. No app atual ela existe e vem ligada. Se uma conta ficar pesada, use o botão ↻ dela.
@@ -205,7 +197,7 @@ Outras diferenças:
 - O que estranhou nas telas. Foto ajuda, mas confira antes se ela não mostra e-mail ou outro dado seu.
 - Os números de memória: o do rodapé e os dois do Gerenciador de Tarefas. O do rodapé fica perto do Gerenciador?
 - A senha: em qual passo apareceu uma conta, se apareceu, e se alguma vez a senha de teste certa não abriu.
-- As extensões: importou? Alguma mensagem "Recusada" ou "Não carreguei"?
+- Sobrou algum botão de extensão, automação ou celular nas telas? (Não deve haver nenhum.)
 - As opções do Windows: alguma não fez o que dizia? O ícone da bandeja apareceu? O app abriu sozinho depois de reiniciar o Windows?
 
 **Nunca mande a pasta de dados, nem parte dela.** A pasta **PokeIdleMultiRust** guarda os seus logins: quem tiver uma cópia pode conseguir entrar nas suas contas.

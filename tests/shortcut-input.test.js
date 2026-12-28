@@ -15,8 +15,8 @@ function setup() {
     game, ui, uiView:{webContents:ui}, gate:{locked:false}, lockView:null, win:{isFocused:()=>true},
     config:{shortcuts:{...shortcuts.defaults, palette:'Ctrl+Alt+V'}, focusColumn:{collapsed:false}},
     setupOpen:false, page:'contas', selected:1, headerHidden:false, capturingShortcut:false, shortcuts,
-    toggleUltra:()=>calls.push('ultra'), collapseFocus:v=>calls.push(['collapse',v]),
-    claimPasse:()=>calls.push('passe'), refreshAccount:(...args)=>calls.push(args)
+    collapseFocus:v=>calls.push(['collapse',v]),
+    refreshAccount:(...args)=>calls.push(args)
   };
   vm.runInNewContext(listener + '\ninstallReloadKeys(game, 1); installReloadKeys(ui);',ctx);
   function press(key, wc=game, options={}) {
@@ -39,24 +39,25 @@ test('jogo: paleta remapeada, foco, repetição, bloqueio e global fora do despa
   assert.equal(press('v'),true);
   assert.deepEqual(calls,['focus',['command-shortcut','palette']]);
 });
-test('coluna e ULTRA não roubam foco; barra oculta preserva ULTRA e recarga', () => {
+test('coluna não rouba foco; barra oculta preserva a recarga; Ctrl+Alt+U, P e S não fazem mais nada', () => {
   const {ctx,calls,press} = setup();
   press('j');
   ctx.headerHidden = true;
   press('j');
-  press('u');
+  ctx.headerHidden = false;
+  for (const gone of ['u','p','s']) assert.equal(press(gone),false,gone);
   press('F5',undefined,{alt:false});
-  assert.deepEqual(calls,[['collapse',true],'ultra',[1,true]]);
+  assert.deepEqual(calls,[['collapse',true],[1,true]]);
 });
 test('em Ajustes a captura não aciona comandos fixos e a UI recebe seus próprios atalhos', () => {
   const {ctx,calls,press,ui} = setup();
   ctx.page = 'ajustes';
   ctx.capturingShortcut = true;
-  assert.equal(press('p',ui),false);
+  assert.equal(press('F5',ui,{alt:false}),false);
   ctx.capturingShortcut = false;
-  assert.equal(press('p',ui),true);
+  assert.equal(press('F5',ui,{alt:false}),true);
   assert.equal(press('v',ui),false);
-  assert.deepEqual(calls,['passe']);
+  assert.deepEqual(calls,[[1,true]]);
 });
 
 test('assistente não dispara ações do jogo', () => {

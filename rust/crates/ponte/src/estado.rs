@@ -4,7 +4,6 @@
 //! O valor guardado no arquivo não muda. A exceção é a agenda, que já se grava pela tela: ela aparece como está guardada.
 use crate::avisador::TIPOS_QUE_FALTAM;
 use crate::catalogo::NAO_DISPONIVEL;
-use crate::extensoes::Qual;
 use crate::js::{numero, sim};
 use crate::nucleo::{Conta, Nucleo, CONTAS};
 use crate::relatorio;
@@ -14,7 +13,7 @@ use lives::twitch_farm::TwitchFarm;
 use regras::{objectives, pulse};
 use serde_json::{json, Value};
 use updates::release_notes::Linha;
-use util::{format, light_mode, performance_profiles, schedule};
+use util::{format, light_mode, performance_profiles};
 
 const KICK_PORTA: u16 = 38617;
 
@@ -43,6 +42,15 @@ fn saude(c: &Conta) -> Value {
 
 fn pulso(c: &Conta, jogo: &Value) -> &'static str {
     if c.saude.estado().problem { "problem" } else { pulse::pulse_of(Some(jogo)) }
+}
+
+/// Os atalhos sem o do ULTRA, que saiu das telas e da lista fechada.
+fn sem_ultra(v: &Value) -> Value {
+    let mut v = v.clone();
+    if let Some(o) = v.as_object_mut() {
+        o.remove("ultra");
+    }
+    v
 }
 
 impl Nucleo {
@@ -83,16 +91,14 @@ impl Nucleo {
     fn conta_na_tela(&self, i: usize) -> Value {
         let (c, f) = (&self.contas[i], &self.config);
         let mut v = json!({
-            "id": i, "manualEnabled": f["enabled"][i], "hibernated": false, "name": f["names"][i], "color": f["colors"][i],
+            "id": i, "manualEnabled": f["enabled"][i], "name": f["names"][i], "color": f["colors"][i],
             "recovery": self.caidas[i].as_ref().map(|(motivo, desde)| json!({ "reason": motivo, "since": numero(*desde) })),
             "health": saude(c), "enabled": c.aberta, "muted": f["muted"][i], "zoom": numero(self.zoom_de(i)),
             "zoomMode": if self.selecionada.is_none() { "grid" } else { "ampliada" }, "status": c.situacao, "linkStatus": c.aviso, "browser": "default",
-            "sniper": self.extensoes.na_conta(Qual::Sniper, i, f), "hunt": self.extensoes.na_conta(Qual::Hunt, i, f),
-            "autoHunt": { "enabled": false }, "autoHuntV2": null, "ultra": "unknown", "passe": "unknown", "passeAuto": false, "passeRemind": false,
+            "passe": "unknown", "passeRemind": sim(&f["passeRemind"][i]),
             "daily": { "vote": self.voto(i), "votedAt": f["votedAt"][i], "passe": "desconhecido", "torre": "desconhecida" }, "game": self.jogo(i),
-            "torreAuto": { "enabled": false, "alvo": f["torreAuto"]["alvo"][i], "hour": f["torreAuto"]["hour"][i], "remind": false,
-                "remindHour": f["torreAuto"]["remindHour"][i], "status": NAO_DISPONIVEL },
-            "alerts": { "windows": f["accountAlerts"]["windows"][i], "remote": f["accountAlerts"]["remote"][i] }, "torreEscolha": { "enabled": false, "status": "" }, "torre": { "enabled": false, "status": "" },
+            "torreLembrete": { "remind": sim(&f["torreAuto"]["remind"][i]), "remindHour": f["torreAuto"]["remindHour"][i] },
+            "alerts": { "windows": f["accountAlerts"]["windows"][i], "remote": f["accountAlerts"]["remote"][i] },
         });
         v["position"] = f["order"].as_array().and_then(|o| o.iter().position(|x| *x == i)).into();
         v
@@ -112,16 +118,15 @@ impl Nucleo {
         let avisos = |v: &Value| {
             let mut v = v.clone();
             TIPOS_QUE_FALTAM.iter().filter(|k| v.get(**k).is_some()).collect::<Vec<_>>().into_iter().for_each(|k| v[*k] = false.into());
+            if let Some(o) = v.as_object_mut() { o.remove("sniper"); }
             v
         };
         let diarias: Vec<Value> = (0..CONTAS)
             .map(|i| json!({ "enabled": self.contas[i].aberta, "inMode": i < self.quantas(), "daily": { "vote": self.voto(i), "passe": "desconhecido", "torre": "desconhecida" } }))
             .collect();
         json!({
-            "mobileAccess": { "available": false, "enabled": false }, "estritoSites": true, "setupOpen": self.assistente, "shortcuts": c["shortcuts"],
-            // A agenda só guarda os horários: nenhuma conta acorda ou dorme por eles. A tela mostra o que está guardado, e a
-            // ponte.js diz isso no cartão.
-            "shortcutWarning": "", "schedules": schedule::normalize(&c["schedules"]), "passwordLock": self.estado_do_bloqueio(),
+            "mobileAccess": { "available": false, "enabled": false }, "estritoSites": true, "setupOpen": self.assistente, "shortcuts": sem_ultra(&c["shortcuts"]),
+            "shortcutWarning": "", "passwordLock": self.estado_do_bloqueio(),
             // Prévias e perfil ativo sem a recarga por memória: a opção não existe neste app, então nenhuma prévia
             // promete ligá-la e o perfil vale quando o que age de verdade bate com o preset.
             "performanceProfiles": performance_profiles::describe_sem_memoria(&vigente).unwrap_or_default(),
@@ -133,9 +138,8 @@ impl Nucleo {
             // As lives no app têm estado próprio nesta versão: o que aparece é o que está rodando.
             "releaseNotes": novidades_na_tela(versao, &self.novidades), "twitch": TwitchFarm::novo().state().valor(), "livesApp": self.lives_estado(), "kick": self.kick(),
             "reportOpen": self.relatorio.is_some(), "miniReport": c["miniReport"], "order": self.ordem(), "viewMode": c["viewMode"], "accountCount": self.quantas(), "alerts": c["alerts"],
-            "autoRecover": c["autoRecover"], "economy": c["economy"], "trayMode": c["trayMode"], "startWithWindows": c["startWithWindows"], "startWithWindowsSupported": self.mundo.inicio_windows_suportado(),
-            "lightMode": c["lightMode"], "lightPinned": c["lightPinned"], "keepAwake": self.acordado(), "sniper": self.extensoes.estado(Qual::Sniper, c), "hunt": self.extensoes.estado(Qual::Hunt, c),
-            "ultra": { "total": 0, "on": 0, "saved": 0, "busy": false }, "passe": { "total": 0, "ready": 0, "busy": false },
+            "economy": c["economy"], "trayMode": c["trayMode"], "startWithWindows": c["startWithWindows"], "startWithWindowsSupported": self.mundo.inicio_windows_suportado(),
+            "lightMode": c["lightMode"], "lightPinned": c["lightPinned"], "keepAwake": self.acordado(),
             "notify": avisos(&c["notify"]), "quietHours": silencio, "privateAlerts": c["privateAlerts"], "hiddenEconomy": c["hiddenEconomy"],
             "objectives": objectives::view_of(&c["objectives"]["tasks"], &objectives::autos_of(&diarias.into()).into(), agora),
             "alertRules": c["alertRules"], "periodSummary": c["periodSummary"],

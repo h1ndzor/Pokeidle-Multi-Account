@@ -1,9 +1,9 @@
 const test=require('node:test'), assert=require('node:assert/strict');
 const {catalog,filter}=require('../src/commands'), pages=require('../src/pages');
 test('Catálogo inclui destinos e ordena rótulos antes das palavras da busca de Ajustes',()=>{
-  const rows=catalog(pages,id=>[{label:id},{label:'automação'}],{accounts:[{enabled:true,id:2}]});
-  assert.equal(filter(rows,' AUTOMACAO ')[0].value,'automacao');
-  assert.equal(filter(rows,'automacao').length,1+pages.groups.ajustes.length);
+  const rows=catalog(pages,id=>[{label:id},{label:'diárias'}],{accounts:[{enabled:true,id:2}]});
+  assert.equal(filter(rows,' DIARIAS ')[0].value,'diarias');
+  assert.equal(filter(rows,'diarias').length,1+pages.groups.ajustes.length);
   assert.equal(rows.filter(r=>r.action==='page').length,7);
   assert.equal(filter(rows,'conta 03')[0].value,2);
 });
@@ -19,18 +19,15 @@ test('Paleta alterna o relatório mini com comando booleano e rótulo do modo de
 
 test('Cada fluxo mantém todas as seções em abas que apontam para o painel correto',()=>{
   const html=require('node:fs').readFileSync(require.resolve('../src/index.html'),'utf8');
-  for(const [page,sections] of Object.entries({farming:['twitch','lives-app','kick','lives'],automacao:['dailies','torre','passe','sniper','hunt']})){
+  for(const [page,sections] of Object.entries({farming:['twitch','lives-app','kick','lives'],diarias:['dailies']})){
     assert.deepEqual(pages.groups[page],sections.map(id=>id+'-panel'));
     for(const id of sections) { assert.ok(html.includes('data-panel="'+id+'-panel"')); assert.ok(html.includes('aria-labelledby="tab-'+id+'"')); }
   }
 });
 
-test('Rotom Sniper aparece por nome ou mira e reutiliza o botão da barra só após a instalação',()=>{
-  const rows=installed=>catalog(pages,()=>[],{accounts:[],sniper:{installed}});
-  for(const query of ['sniper','mira']){
-    assert.deepEqual(filter(rows(false),query),[]);
-    assert.deepEqual(filter(rows(true),query),[
-      {label:'Rotom Sniper: abrir painel',action:'button',value:'sniper-open',keywords:'mira'}
-    ]);
-  }
+test('nenhum comando da busca age no jogo, mesmo com um estado antigo que diga ter extensão instalada',()=>{
+  const rows=catalog(pages,()=>[],{accounts:[{enabled:true,id:0}],sniper:{installed:true},hunt:{installed:true}});
+  assert.deepEqual([...new Set(rows.map(r=>r.action))].sort(),['button','focus-collapse','page','profile-preview','rail-collapse','report-focus','report-mini','report-toggle','set-palette','settings','view-mode'].filter(a=>rows.some(r=>r.action===a)));
+  assert.deepEqual(rows.filter(r=>r.action==='button').map(r=>r.value),['mute-all']);
+  for(const query of ['ultra','sniper','mira','torre','pegar','recarregar']) assert.deepEqual(filter(rows,query),[],query);
 });

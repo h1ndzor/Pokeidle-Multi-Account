@@ -5,9 +5,11 @@ Levantado em 25/12 no commit `3ae68a8` (versão 1.4.0-beta.1). As telas não sã
 
 ## Em linguagem simples
 
-- As telas fazem **131 pedidos** diferentes. Hoje **89** funcionam; os outros **42** respondem "ainda não disponível".
+- As telas fazem **105 pedidos** diferentes. Hoje **88** funcionam; os outros **17** respondem "ainda não disponível".
 - A maior parte das regras já está pronta nos crates. O que falta é a "cola": janelas, rede, disco e página do jogo.
-- Nada que clica, gasta, troca de caça ou entra na Torre foi escrito no app até aqui. As extensões poderiam fazer isso por conta própria, como no navegador; por isso, e pelo login, elas estão desligadas nas contas. A única ação automática é recarregar a página que falhou, desligada de fábrica.
+- **Não há extensões nem automações no jogo.** A regra do jogo (Termos, seção 5) proíbe que outro programa clique, envie comandos ou carregue extensões. Por isso o app não importa nem carrega extensões, não tem botões de ULTRA, Passe, Torre automática, auto-hunt ou diárias que agem, e não abre acesso remoto pelo celular. Pedidos antigos dessas funções são recusados com `Não disponível: a regra do jogo não permite esta função.`
+- **Extensões antigas no disco não são lidas.** Preferências e backups antigos que tragam essas chaves continuam abrindo sem erro: as chaves são ignoradas e não ligam nada.
+- **Sem scripts que ajam no jogo.** A única ação automática que sobrou é recarregar a página que falhou, desligada de fábrica.
 
 ## Como uma tela fala com o Rust
 
@@ -59,7 +61,8 @@ janela das telas, então a permissão cita as telas pelo nome e nunca a janela. 
 | `problem-report-copy` (etapa 4) | Copia o relatório de problema, só com campos de uma lista de permissão | `ponte` (`problema`, `area`) |
 | `password-save`, `password-remove`, `password-now`, `password-unlock` (etapa 4) | Senha do app, bloqueio na hora, por inatividade e ao abrir. O `password-lock.json` é o mesmo do app atual | `preferencias` (`bloqueio`, `senha`), `ponte` (`bloqueio`) |
 | `backup-export`, `backup-preview`, `backup-apply`, `backup-restart` (etapa 4) | Backup das configurações no mesmo formato do app atual: exporta só campos da lista de permissão, inclusive dentro de objetos aninhados; confere, aplica tudo ou nada com cópia de volta e reinicia. Ao restaurar, só entram aparência, nomes, cores e disposição; o resto fica como está no computador, e a prévia diz o que vem e o que não vem (a ordem não é só posição: com contas fechadas, decide também quem vem primeiro); prévia sem nada restaurável não fica pendente — aplicar direto recusa sem gravar; extensões e lives não entram | `preferencias` (`backup`, `backup_session`), `ponte` |
-| `sniper-import`, `sniper-folder`, `sniper-enabled`, `sniper-remove`, `hunt-import`, `hunt-folder`, `hunt-enabled`, `hunt-remove` (etapa 5) | Copiar o Rotom Sniper e a /hunt do navegador ou de uma pasta e remover. Ligar numa conta é recusado, com o motivo. Ver "Diferenças da etapa 5" | `suporte` (`rotom_sniper`, `extension_check`), `ponte` (`extensoes`), `app` (WebView2) |
+| `lives-app-config`, `lives-app-login`, `lives-app-logout`, `lives-app-open`, `lives-app-close`, `lives-app-reload`, `lives-app-favorite`, `lives-app-swap` (etapa 6) | Lives oficiais da Twitch e da Kick em janelas escondidas e mudas do app, com saldo, favoritos manuais e troca quando cai ou encerra. Baú e Daily da Kick continuam indisponíveis; nada clica na página. Ver "Diferenças da etapa 6" | `lives`, `regras` (`lives_policy`), `ponte` (`live`, `lives_app`), `app` |
+| `daily-reminder` (etapa 4) | Guarda o lembrete da Torre e do Passe por conta: só texto, no horário escolhido. O app não entra na Torre nem pega o Passe. | `ponte` (`nucleo`, `config`) |
 
 Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de uma vez vêm de `preferencias`
 (`guarda`, `gravacao`). A validação campo a campo de `main.js` está em `ponte/src/config.rs`, chamando o crate de cada campo.
@@ -71,10 +74,8 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 | Etapa | Pedidos | Pronto | Falta |
 | --- | --- | --- | --- |
 | 4. App no Windows | `memory-options`, `browsers`, `estrito-sites`, `open-live`, `close-popups` | `suporte`* (relatório) | abrir navegador por conta, janelas de votação, atalhos dentro do jogo e global, a tela de `memory-options` |
-| 5. Extensões | `sniper-auto-update`, `sniper-cockpit`, `sniper-copy`, `hunt-auto-update` | `suporte` (conferência, busca nos navegadores e `rules_for_copy`); importar, conferir e remover feitos; ligar por conta feito e **desligado** | A janela do cockpit, ler e gravar regras por ela, e a importação sozinha na abertura |
-| 6. Lives | `lives-app-config`, `lives-app-login`, `lives-app-logout`, `lives-app-open`, `lives-app-close`, `lives-app-reload`, `lives-app-favorite`, `lives-app-swap`, `twitch-config`, `twitch-login`, `twitch-logout`, `twitch-watch`, `kick-options`, `kick-install`, `kick-violentmonkey`, `kick-copy` | `lives`, `kick`, `regras` (`lives_policy`); as janelas escondidas e mudas, com o saldo (`lives-app-*`); baú e Daily indisponíveis | Servidor local da Kick; `kick-userscript.js`; os pedidos `twitch-*` e `kick-*`; os cliques de recompensa |
-| 7. Automações | `ultra`, `passe`, `daily`, `passe-auto`, `auto-hunt`, `auto-hunt-v2-config`, `torre-swap`, `torre-escolha`, `torre-auto` | `jogo`, `hunt`, `torre` (`torre2`* refeita) | Executar na página, uma automação por vez; `torre-swap.js` |
-| 8. Celular | `mobile-status`, `mobile-serve-check`, `mobile-start`, `mobile-stop`, `mobile-set-origin`, `mobile-actions-opt-in`, `mobile-pair-open`, `mobile-pair-approve`, `mobile-revoke`, `mobile-revoke-all` | `remoto` (autenticação e cripto), `suporte`* | Servidor; tratar falha do sorteio do sistema sem derrubar o app |
+| 6. Lives no navegador | `twitch-config`, `twitch-login`, `twitch-logout`, `twitch-watch`, `kick-options`, `kick-install`, `kick-violentmonkey`, `kick-copy` | — | Painéis do vigia da Kick/Twitch no navegador (Firefox). **Escondidos na versão Rust**: as lives usam o painel "Lives no app" |
+| 8. Celular (só status) | `mobile-status`, `mobile-serve-check` | — | Só consulta, sem ações remotas; o painel fica escondido na versão Rust |
 | 9. Trocar de app | `update`, `update-channel` | `updates` | Instalador, atualizador e trazer as preferências do app atual |
 
 \* Aprovado ou em revisão em outra branch; ainda não está na base `3ae68a8`.
@@ -85,12 +86,9 @@ Preferências: leitura com guarda, cópia do arquivo quebrado e gravação de um
 2. **Ler o jogo, sem agir** (feita: leitura, relatório flutuante, CPU e memória, exportar e abrir no navegador). Tudo que vem depois depende dessa leitura. Dá para comparar os números com o app atual.
 3. **Avisos** (feita). Usam só leitura e já dão utilidade diária. Os do Sniper, da Kick, do Passe e da Torre chegam com as etapas deles.
 4. **App no Windows** (em parte: bandeja, opções do Windows, perfis, senha e backup feitos; falta o que está na tabela acima). Fecha o que a pessoa espera de um programa.
-5. **Extensões** (primeira parte feita: importar e remover; ligar por conta existe, mas está desligado até o Yuri decidir). Falta o cockpit, sem o qual as regras do Sniper só mudam pelos controles que ele puser no jogo.
-6. **Lives.** Independente das contas do jogo.
-7. **Automações**, da mais segura para a mais arriscada: ULTRA, Passe, voltar à hunt, troca de hunt, Torre.
-   Entrada paga da Torre só depois de conferida no jogo real.
-8. **Celular.** Expõe um servidor; precisa de tudo acima estável.
-9. **Atualização e troca de app.**
+5. ~~Extensões~~, ~~automações~~ e ~~ações remotas pelo celular~~: **não serão feitas**. A regra do jogo proíbe. As telas e os pedidos antigos foram retirados; o que existia para ler e avisar continua.
+6. **Lives no app.** As lives oficiais da Twitch e da Kick abrem em janelas escondidas e mudas do próprio app. O vigia da Kick/Twitch no navegador (Firefox) não é usado nesta versão e seus painéis ficam escondidos.
+7. **Atualização e troca de app.**
 
 ## Decisões que vão precisar do dono
 
@@ -135,31 +133,15 @@ Já decidido: a biblioteca `scrypt` da RustCrypto pode entrar (26/12). Porquê e
 - **O que tem prova.** No núcleo: testes por pedido (`estapa6.rs`), a política (`navegacao.rs`) e a janela inteira com navegador e Windows falsos (`ponte/tests/live.rs`). No `.exe`, na CI: as páginas falsas da Twitch e da Kick passam pelo caminho completo, da tela ao WebView2, inclusive as três recompensas, com botões errados à vista. O script delas também roda num Chromium com dezenas de páginas (`app/ci/recompensas.test.cjs`, fora da CI). Os servidores da lista são desviados para uma porta local que anota quem foi procurado, e os de fora não são encontrados, como no uso real.
 - **O que não tem prova:** as páginas de verdade (login, vídeo, 160p, chat); a regra de rede com o texto exato de uso real, que libera os servidores de verdade (a conferência usa a mesma lista, desviada); redirecionamento feito pelo servidor (30x), porque a conferência só redireciona por script; e o áudio que sai na placa de som (o que se confere é a resposta do WebView2).
 
-## Diferenças da etapa 5 (extensões) para o app atual
+## Extensões, automações e celular: retirados
 
-- **Desligadas nas contas, à espera de decisão do Yuri.** O jogo mostra a tela de login na mesma página em que se joga (é assim que o app reconhece "na tela de login": `inGame` em `src/game-watch.js`), e a volta do Google, Discord, Kick ou Twitch termina nela. Uma extensão que lê o jogo lê também essa tela. O WebView2 não oferece ligar uma extensão "só depois do login": o escopo dela é o site. Por isso não há garantia de que ela não observe a entrada da conta.
-  - O que o app faz: o navegador das contas nasce com `AreBrowserExtensionsEnabled = FALSE`. A documentação da Microsoft diz que, assim, nem a extensão já instalada no perfil fica disponível, e a CI confere isso com um perfil em que ela estava ligada e rodando. Ligar devolve o motivo e não grava nada. As escolhas antigas são apagadas.
-  - A chave é `Mundo::extensoes_nas_contas` (`ponte/src/nucleo.rs`): `false` por padrão. Só os testes e a fase "gravar" da conferência automática, com páginas sintéticas e sem internet, respondem `true`, para o caminho abaixo continuar provado.
-  - Risco que sobraria se fossem ligadas: com acesso ao jogo, a extensão pode ler o que se digita na tela de entrada dele, o conteúdo da página e a sessão guardada nela. Com `tabs` ou `webNavigation`, se o WebView2 as oferecer às extensões (não medido), pode ver também os endereços da navegação do login, que podem levar códigos. A senha digitada na página do Google, Discord, Kick ou Twitch fica fora do alcance declarado, porque a conferência recusa esses sites.
-  - O app atual tem esse mesmo risco: carrega as duas, ligadas de fábrica nas 4 contas, na mesma sessão e página do login, e não recusa nenhum site nem permissão (`src/extension-check.js` só confere o formato). Em troca, o Electron documenta menos APIs para extensões do que o Chromium inteiro.
-
-O que segue vale para quando, e se, a chave for ligada:
-
-- **O jogo só abre com certeza.** Antes de abrir o jogo, cada perfil confirma o que está ligado, inclusive o de conta desligada. Sem resposta, com um passo fora do prazo ou com IDs diferentes dos esperados, o jogo não abre naquela conta (ou é fechado), com o motivo na conta, até fechar e abrir o app: um pedido atrasado ainda pode terminar depois de uma conferência boa. Nessa dúvida nada é trocado nem apagado, e a tela não diz "removido".
-- **Ligar que dá erro não fica salvo.** A escolha só é gravada depois de a extensão carregar.
-- **Pasta sem registro, ou recusada que não sai do lugar.** A primeira é tratada como recusada. Na segunda, o navegador das contas nasce sem extensões até a abertura seguinte.
-- **Começam desligadas.** No app atual, as duas vêm ligadas nas 4 contas e se importam sozinhas. Aqui a pessoa importa e depois liga, conta por conta. Um arquivo de preferências que diga "ligada" sem haver nada importado não liga nada, e remover e importar de novo recomeça do zero.
-- **Conferência antes de cada carga, e não só ao importar.** O app guarda em `extensoes/<nome>.json` a impressão digital (SHA-256 dos nomes e conteúdos) do que foi importado. Ela é comparada na abertura, antes de o navegador nascer, porque o WebView2 carrega sozinho o que ficou instalado no perfil, e de novo a cada conta que recebe a extensão. Arquivo trocado, a mais ou a menos: não carrega, a pasta vira `<nome>.recusada`, e a pessoa vê uma mensagem. O jogo abre sem ela. Isto detecta troca e estrago; não prova quem fez a extensão nem segura quem já controla a pasta do usuário, que também pode trocar a impressão.
-- **Arquivos trancados.** Com o app aberto, o Windows não deixa outro programa gravar, apagar nem renomear os arquivos conferidos.
-- **Páginas de login.** As contas entram pelo Google, Discord, Kick e Twitch na mesma página em que jogam. A extensão que declarar acesso a um desses sites, a todos os sites ou a arquivos é recusada, e também a que pedir uma permissão que não depende de site (`debugger`, `nativeMessaging`, `proxy`, `declarativeNetRequest` e outras, em `PROIBIDAS`). O app atual aceita todas. **O pacote verdadeiro das duas não foi visto:** se um deles pedir um acesso desses, a importação é recusada com o nome do site, e a decisão volta para o Yuri. A permissão `tabs` é aceita: ela mostra à extensão o endereço das abas, inclusive o do login, mas não o que se digita.
-- **Só nas contas.** As telas ficam em outro perfil, onde nada é instalado. As lives e as janelas de entrada usam outro navegador, criado sem suporte a extensões. Todo perfil do WebView2 já traz duas extensões internas da Microsoft (leitor de PDF e área de transferência), que não se deixam desligar; o app não mexe nelas.
-- **Desligar não desinstala.** O WebView2 oferece desligar e desinstalar. O app só desliga, porque a documentação não garante que os dados sobrevivam a uma desinstalação. Desligar uma conta também desliga as extensões dela.
-- **Travado pela senha:** os oito pedidos são recusados, e uma importação em andamento é descartada, mesmo que termine depois de destravar. As contas continuam jogando com as extensões que já tinham, também se o app abrir travado, como no app atual.
-- **Falha do WebView2:** a carga tem 8 s por conta. Se ele recusar a extensão e confirmar que nada ficou ligado, o jogo abre sem ela, com o motivo. Se não responder, vale "O jogo só abre com certeza".
-- **Se a troca falhar no meio,** a versão anterior continua. Durante a troca valem as duas impressões, para uma queda de energia não invalidar nenhuma. A única cópia boa guardada em `.antigo` nunca é apagada pelo app (regra do crate `suporte`).
-- **Compras do Sniper** ainda não viram aviso (o tipo aparece apagado em Alertas).
-- **O que tem prova.** No núcleo: cada pedido com arquivos de verdade e navegador falso, incluindo pacotes hostis, pasta trocada, falha de disco e app travado (`ponte/tests/extensoes.rs`). No `.exe`, na CI: uma extensão de mentira, num Chrome de mentira, passa pelo caminho inteiro no WebView2 (ver `app/ci/passos.json`), e na segunda abertura, com a chave desligada, não roda.
-- **O que não tem prova:** o Rotom Sniper e a /hunt verdadeiros, no jogo; se as regras sobrevivem a remover, fechar e importar de novo; e o que uma extensão consegue fazer com as APIs do WebView2 que o Electron não oferecia.
+- **Extensões (Rotom Sniper e /hunt) não existem neste app.** O navegador das contas nasce sem suporte a extensões; nada é importado, copiado, conferido ou carregado. Os pedidos antigos de importar, ligar, remover ou abrir o cockpit são recusados, e as pastas `extensoes` que versões antigas deixaram na pasta de dados ficam paradas, sem serem lidas.
+- **Automações do jogo não existem.** ULTRA, Passe, Torre automática, troca e escolha da Torre, auto-hunt, auto-hunt v2 e as diárias que agiam saíram das telas e do catálogo. O app só mostra, avisa e guarda lembretes (Torre e Passe), além do voto que a própria pessoa faz no jogo.
+- **Celular só para receber avisos.** O painel de acesso e as ações pelo celular foram retirados do app em Rust; os pedidos antigos `mobile-*` são recusados. Os avisos por Discord, Telegram e ntfy continuam, só de saída.
+- **Telas diferentes na versão Rust.** Os painéis do vigia da Kick/Twitch no navegador (Firefox) e o painel do celular ficam escondidos; o trilho "Farming" abre "Lives no app". O painel "Lives e links" continua marcado como indisponível. As outras telas seguem as mesmas de `src/`, já limpas pelo commit `5920253`.
+- **Preferências e backups antigos.** Chaves como `autoHunt`, `torreAuto`, `torreSwap`, `torreEscolha`, `passeAuto`, `sniper`, `hunt`, `schedules`, `autoRecover`, `mobileActionsEnabled` e o atalho `ultra` continuam sendo lidos sem erro e não religam nada; a tela não as mostra. Um backup antigo com essas chaves é aceito, e a restauração só altera aparência, nomes, cores e disposição.
+- **Lembrete das diárias.** `daily-reminder` guarda os lembretes da Torre e do Passe por conta e aparece em "Por conta". Ele não confere nem entra na Torre nem pega o Passe.
+- **O que não tem prova no Windows:** o comportamento das páginas de verdade das lives; o resto tem teste no núcleo e nas telas em Chromium.
 
 ## Diferenças da etapa 4 para o app atual
 
@@ -218,7 +200,7 @@ O que segue vale para quando, e se, a chave for ligada:
 
 - **Relatório em dois monitores:** trocar entre normal e mini mantém a janela no monitor em que ela estava. No app atual, perto da borda, ela pode pular para o vizinho.
 - **CPU que o Windows não informou** aparece como "—" ou "indisponível", e o total também. Zero é só zero medido.
-- **Sonda sem o ouvinte do Rotom Sniper quando as extensões estão desligadas.** No uso normal as extensões não rodam nas contas, e a consulta da página usa `sonda_sem_extensoes.js`: não instala ouvinte de mensagens nem a fila `window.__pokeMultiRotom`, e devolve `purchases: []`. A sonda do app atual (`sonda.js`, com o ouvinte) só é usada quando `Mundo::extensoes_nas_contas` responde verdadeiro (testes e primeira fase da conferência). O texto original continua no repositório e há teste de que ele é igual ao do app atual.
+- **Sonda sem ouvinte nem compras.** A consulta à página não instala ouvinte de mensagens, não cria `window.__pokeMultiRotom` e não lê compras de extensão; só lê o que o jogo mostra. O texto é igual ao `PROBE` de `src/game-watch.js` (há teste).
 - **Endereço do jogo sem consulta nem fragmento ao abrir.** `game_url_clean` tira `?…` e `#…` do endereço do jogo; `navegacao::inicio` usa essa forma ao abrir e recarregar contas (também no link aberto no navegador do computador), e o pedido `url` guarda o endereço já limpo. Um arquivo antigo com `?hunt=…` ou `#…` também abre limpo. `url_policy::game_url` e `game_start` continuam iguais aos do app atual (há teste de paridade).
 
 ## Diferenças da etapa 1 para o app atual

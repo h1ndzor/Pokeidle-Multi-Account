@@ -30,6 +30,13 @@ pub fn permitida(chave: &str) -> bool {
     ALLOWED.contains(&chave)
 }
 
+/// Chaves de automação e extensão que versões antigas podiam trazer: são aceitas para descarte, nunca restauradas.
+const LEGADO: [&str; 7] = ["sniper", "hunt", "huntV2", "huntAttempts", "torreEscolha", "mobileActionsEnabled", "torreDia"];
+
+fn legado(chave: &str) -> bool {
+    LEGADO.contains(&chave)
+}
+
 fn proibida(chave: &str) -> bool {
     matches!(chave, "__proto__" | "constructor" | "prototype")
 }
@@ -672,10 +679,13 @@ pub fn validate_preferences(preferencias: &Js) -> String {
     if !preferencias.is_obj() {
         return "Backup recusado: a lista de preferências está em um formato inválido.".into();
     }
-    if preferencias.entradas().iter().any(|(k, _)| !permitida(k)) {
+    if preferencias.entradas().iter().any(|(k, _)| !permitida(k) && !legado(k)) {
         return DESCONHECIDA.into();
     }
     for (chave, valor) in preferencias.entradas() {
+        if legado(chave) {
+            continue;
+        }
         if let Err(problema) = conferir(chave, valor) {
             let o_que = match problema {
                 Tipo => "está com um valor de tipo inválido.",

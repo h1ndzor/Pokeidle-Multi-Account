@@ -153,9 +153,10 @@ fn agenda_salva_e_nada_dispara_na_conta() {
     let efeitos = n.tomar_efeitos();
     assert!(efeitos.iter().all(|e| matches!(e, Efeito::Publicar | Efeito::Organizar)), "{efeitos:?}");
     assert!(n.conta_aberta(0) && n.conta_aberta(2), "a conta não liga nem desliga sozinha");
-    // A tela mostra o que foi guardado, também depois de reabrir: senão salvar de novo apagaria os horários.
-    assert_eq!(n.estado()["schedules"][2], pref);
-    assert_eq!(abrir(&p.0).estado()["schedules"][2], pref);
+    // A agenda antiga não aparece mais na tela; o valor continua guardado no arquivo sem agir.
+    assert!(n.estado().get("schedules").is_none());
+    assert_eq!(p.salvo()["schedules"][2], pref);
+    assert!(abrir(&p.0).estado().get("schedules").is_none());
     ui(&mut n, "account-count", Some(json!(3))).unwrap();
     n.tomar_efeitos();
     assert_eq!(ui(&mut n, "schedule-save", Some(json!({ "id": 3, "pref": pref }))), Err("Agenda inválida.".into()));

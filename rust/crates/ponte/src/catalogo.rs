@@ -2,9 +2,11 @@
 //! [`NAO_DISPONIVEL`]: nada é gravado nem fingido. A ordem das etapas está em `rust/montagem-plano.md`.
 
 pub const NAO_DISPONIVEL: &str = "Ainda não disponível nesta versão em Rust.";
+/// O jogo proíbe estas funções (Termos do jogo, seção 5): a tela não as mostra, e um pedido antigo não as religa.
+pub const PROIBIDO: &str = "Não disponível: a regra do jogo não permite esta função.";
 
 /// Já atendidos. Nenhum clica, gasta, troca de caça ou mexe na Torre.
-pub const FUNCIONAM: [&str; 95] = [
+pub const FUNCIONAM: [&str; 88] = [
     "state", "open-section", "close-panels", "address", "account-menu", "command-overlay", "rail-indicators", "toggle-header", "back-grid",
     "grid", "view-mode", "focus", "focus-switch", "report-focus", "rail-collapse", "focus-collapse", "light-mode", "light-pin", "light-focus",
     "set-palette", "set-density", "set-text", "set-motion", "identity", "order", "account-count", "enabled", "url", "refresh", "refresh-active",
@@ -17,9 +19,6 @@ pub const FUNCIONAM: [&str; 95] = [
     // Etapa 4: opções do Windows, perfis de desempenho, agenda, novidades da versão e relatório de problema.
     "profile-apply", "profile-undo", "schedule-save", "release-notes-dismiss", "problem-report-copy",
     "password-save", "password-remove", "password-now", "password-unlock",
-    // Etapa 5: as extensões que a pessoa importa e liga nas contas do jogo. O app só as carrega: o que elas fazem é delas.
-    // (Desde a revisão de 27/12: nas contas comuns elas ficam DESLIGADAS; o modo experimental não volta sem ordem nova.)
-    "sniper-import", "sniper-folder", "sniper-enabled", "sniper-remove", "hunt-import", "hunt-folder", "hunt-enabled", "hunt-remove",
     // Etapa 4: backup das configurações (exportar, conferir, aplicar e reiniciar), com a mesma regra do app atual.
     "backup-export", "backup-preview", "backup-apply", "backup-restart",
     // Etapa 6: as janelas escondidas e mudas das lives oficiais. O saldo vem desligado e só lê. Ligar o baú ou
@@ -27,20 +26,29 @@ pub const FUNCIONAM: [&str; 95] = [
     "lives-app-config", "lives-app-login", "lives-app-logout", "lives-app-open", "lives-app-close", "lives-app-reload",
     // Preferência pelas seguidas e troca automática: favorito manual e modo (trocar sozinha ou só avisar).
     "lives-app-favorite", "lives-app-swap",
+    // Lembretes das diárias (só texto, no horário escolhido): o app não faz nada no jogo.
+    "daily-reminder",
 ];
 
 /// (etapa do plano, pedidos)
-pub const FALTAM: [(u8, &[&str]); 6] = [
+pub const FALTAM: [(u8, &[&str]); 4] = [
     (4, &["memory-options",
         "browsers", "estrito-sites", "open-live",
         "close-popups"]),
-    (5, &["sniper-auto-update", "sniper-cockpit", "sniper-copy", "hunt-auto-update"]),
     (6, &["twitch-config",
         "twitch-login", "twitch-logout", "twitch-watch", "kick-options", "kick-install", "kick-violentmonkey", "kick-copy"]),
-    (7, &["ultra", "passe", "daily", "passe-auto", "auto-hunt", "auto-hunt-v2-config", "torre-swap", "torre-escolha", "torre-auto"]),
-    (8, &["mobile-status", "mobile-serve-check", "mobile-start", "mobile-stop", "mobile-set-origin", "mobile-actions-opt-in", "mobile-pair-open",
-        "mobile-pair-approve", "mobile-revoke", "mobile-revoke-all"]),
+    (8, &["mobile-status", "mobile-serve-check"]),
     (9, &["update", "update-channel"]),
+];
+
+/// Funções que a regra do jogo proíbe: extensões, automações e ações remotas pelo celular. Nenhuma existe no app, e um pedido
+/// antigo é recusado sem gravar nem agir. A lista fica aqui para o teste e para o plano não as prometerem de novo.
+pub const PROIBIDOS: [&str; 29] = [
+    "sniper-import", "sniper-folder", "sniper-enabled", "sniper-remove", "sniper-auto-update", "sniper-cockpit", "sniper-copy",
+    "hunt-import", "hunt-folder", "hunt-enabled", "hunt-remove", "hunt-auto-update",
+    "ultra", "passe", "daily", "passe-auto", "auto-hunt", "auto-hunt-v2-config", "torre-swap", "torre-escolha", "torre-auto",
+    "mobile-start", "mobile-stop", "mobile-set-origin", "mobile-actions-opt-in", "mobile-pair-open",
+    "mobile-pair-approve", "mobile-revoke", "mobile-revoke-all",
 ];
 
 pub fn funciona(pedido: &str) -> bool {
@@ -49,4 +57,8 @@ pub fn funciona(pedido: &str) -> bool {
 
 pub fn falta(pedido: &str) -> bool {
     FALTAM.iter().any(|(_, l)| l.contains(&pedido))
+}
+
+pub fn proibido(pedido: &str) -> bool {
+    PROIBIDOS.contains(&pedido)
 }

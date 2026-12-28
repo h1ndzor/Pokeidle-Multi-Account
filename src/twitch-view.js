@@ -8,9 +8,9 @@
     ['leitura-falhou', 'Não foi possível ler os sinais da live.']
   ]);
   const messageOf = error => errors.get(error) ?? 'Erro desconhecido na Twitch.';
-  function configFrom({ acceptedRisk, enabled, channel, autoClaim } = {}) {
+  function configFrom({ acceptedRisk, enabled, channel } = {}) {
     return { acceptedRisk: acceptedRisk === true, enabled: acceptedRisk === true && enabled === true,
-      autoClaim: acceptedRisk === true && enabled === true && autoClaim === true,
+      autoClaim: false,
       channel: typeof channel === 'string' && /^[a-zA-Z0-9_]{3,25}$/.test(channel) ? channel.toLowerCase() : '' };
   }
   function viewOf(state = {}) {

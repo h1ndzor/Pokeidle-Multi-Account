@@ -35,16 +35,15 @@ function allowed(origin, command, value, locked = false) {
     return Object.keys(value).length === keys.length && keys.every(k => k === 'minutes'
       ? [0,5,15,30,60].includes(value[k]) : typeof value[k] === 'string' && value[k].length <= 256);
   }
-  if (command === 'schedule-save') return origin === 'ui' && value && Object.keys(value).length === 2 &&
-    Number.isInteger(value.id) && value.id >= 0 && value.id < 4 && require('./schedule').valid(value.pref);
   if (command === 'release-notes-dismiss') return origin === 'ui' && value === undefined;
   if (command === 'profile-apply') return origin === 'ui' && require('./performance-profiles').valid(value);
   if (command === 'profile-undo') return origin === 'ui' && value === undefined;
-  if (command === 'auto-hunt-v2-config') return origin === 'ui' && require('./hunt-v2').comando(value);
-  if (command === 'auto-hunt') return origin === 'ui' && !!value && typeof value === 'object' &&
-    !Array.isArray(value) && Object.keys(value).length === 2 && Object.hasOwn(value, 'id') && Object.hasOwn(value, 'enabled') &&
-    Number.isInteger(value.id) && value.id >= 0 && value.id < 4 && typeof value.enabled === 'boolean';
-  if (command === 'torre-escolha') return origin === 'ui' && Number.isInteger(value?.id) && value.id >= 0 && value.id < 4 && typeof value.enabled === 'boolean';
+  if (command === 'daily-reminder') {
+    if (origin !== 'ui' || !value || typeof value !== 'object' || Array.isArray(value) || !Number.isInteger(value.id) || value.id < 0 || value.id > 3) return false;
+    const fields = Object.keys(value).filter(key => key !== 'id' && key !== 'item');
+    const known = { remind: v => typeof v === 'boolean', hour: v => value.item === 'torre' && require('./torre-dia').validHour(v) };
+    return ['passe', 'torre'].includes(value.item) && fields.length > 0 && fields.every(key => Object.hasOwn(known, key) && known[key](value[key]));
+  }
   if (origin === 'recovery') return value === undefined && ['recovery-refresh', 'recovery-browser'].includes(command);
   if (origin === 'focus-column') return command === 'focus-collapse' ? typeof value === 'boolean' : command === 'focus-switch' && Number.isInteger(value) && value >= 0 && value < 4;
   if (origin === 'ui' && ['command-overlay','focus-collapse','rail-collapse'].includes(command)) return typeof value === 'boolean';

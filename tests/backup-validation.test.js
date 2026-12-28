@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { exportOf, parseBackup, validatePreferences, MAX_BYTES } = require('../src/backup');
+const { RETIRED } = require('../src/automacao-retirada');
 const { createBackupSession } = require('../src/backup-session');
 const { defaults: SHORTCUT_DEFAULTS } = require('../src/shortcuts');
 
@@ -107,6 +108,7 @@ test('backup válido (exportado do app) passa na validação, preserva o antes-d
   assert.ok(!text.includes('enc:QUJD') && !text.includes('votedAt') && !text.includes('"window"'));
   const strict = parseBackup(text, { strict: true });
   assert.deepEqual([strict.ok, strict.erro, strict.descartadas], [true, '', 0]);
+  for (const key of RETIRED) assert.equal(Object.hasOwn(exported.preferencias, key), false, key + ' não sai no backup');
   assert.equal(validatePreferences(exported.preferencias), '');
   const current = JSON.stringify({ names: ['Antiga 1', 'Antiga 2', 'Antiga 3', 'Antiga 4'], alerts: true, remote: { secret: 'enc:LOCAL' } });
   const { session, disk } = setup({ [FILE]: current, [TARGET]: text });
@@ -129,9 +131,9 @@ test('valores com cara de segredo dentro de um campo válido continuam sendo des
 test('tipos errados são recusados com mensagem em português e sem gravar nada', () => {
   const cases = [
     { names: 'não é uma lista' }, { names: ['A', 'B', 'C', 7] }, { alerts: 'sim' },
-    { notify: { quedas: 'sim' } }, { memory: { limitMb: '500' } }, { memory: { enabled: 'sim' } },
+    { notify: { quedas: 'sim' } }, { notify: { sniper: true, quedas: 1 } },
     { zoom: [1, '2', 1, 1] }, { order: [0, 1, 2, '3'] }, { colors: ['#000000', 7, '#000000', '#000000'] },
-    { schedules: {} }, { torreAuto: { enabled: [true, true, true, 'sim'] } }, { kick: { priorityEnabled: 'sim' } },
+    { torreAuto: { remind: [true, true, true, 'sim'] } }, { kick: { priorityEnabled: 'sim' } },
     { objectives: { tasks: 'não' } }, { quietHours: { enabled: 'sim', start: '23:00', end: '07:00' } },
     { url: 7 }, { appearance: 'gelo' }, { appearance: { palette: 1 } }, { accountAlerts: { windows: 'sim' } }
   ];
@@ -145,16 +147,15 @@ test('valores fora de faixa ou de tamanho são recusados sem gravar nada', () =>
   const longName = 'n'.repeat(25);
   const cases = [
     { accountCount: 7 }, { zoom: [1, 9, 1, 1] }, { zoomFull: [1, 0.1, 1, 1] },
-    { memory: { limitMb: 999 } }, { memory: { hours: 7 } }, { memory: { enabled: true, limitMb: 500, hours: 0, extra: 1 } },
-    { order: [0, 0, 1, 2] }, { torreAuto: { alvo: [10, 10, 3, 10] } }, { torreAuto: { hour: [18, 18, 25, 18] } },
+    { order: [0, 0, 1, 2] }, { torreAuto: { remindHour: [18, 18, 25, 18] } },
     { torreAuto: { done: ['31/12/2026', '', '', ''] } }, { names: [longName, 'B', 'C', 'D'] }, { names: ['', 'B', 'C', 'D'] },
     { colors: ['#12345g', '#000000', '#000000', '#000000'] }, { url: 'https://outro-site.example/' },
     { quietHours: { enabled: true, start: '25:00', end: '07:00' } }, { quietHours: { enabled: true, start: '07:00', end: '07:00' } },
     { kick: { priorityEnabled: true, priority: ['Canal Inválido'] } }, { performanceProfile: 'Perfil-inexistente' },
     { updateChannel: 'latest' }, { periodSummary: { daily: 'sim', weekly: false, hour: 22 } },
     { alertRules: [{ enabled: true, type: 'xpH', account: 0, limit: 10, minutes: 5, extra: 1 }] },
-    { shortcuts: { ...SHORTCUT_DEFAULTS, extra: 'x' } }, { schedules: [{ enabled: true, ranges: [] }, { enabled: false, ranges: [] }, { enabled: false, ranges: [] }, { enabled: false, ranges: [] }] },
-    { torreSwap: { enabled: [true, true, true] } }, { autoHunt: [true, false, true] }, { objectives: { tasks: [{ id: 'id-com-espaco inválido', text: 'Oi', period: 'diaria', doneAt: 0 }] } }
+    { shortcuts: { ...SHORTCUT_DEFAULTS, extra: 'x' } },
+    { objectives: { tasks: [{ id: 'id-com-espaco inválido', text: 'Oi', period: 'diaria', doneAt: 0 }] } }
   ];
   for (const bad of cases) {
     const out = refused(backupText({ names: ['Fictícia 1', 'Fictícia 2', 'Fictícia 3', 'Fictícia 4'], ...bad }));
@@ -166,11 +167,10 @@ test('chaves desconhecidas em qualquer nível são recusadas, sem ecoar nomes ou
   const cases = [
     backupText({ names: ['Fictícia 1', 'Fictícia 2', 'Fictícia 3', 'Fictícia 4'], futureOption: MARK }),
     backupText({ notify: { quedas: true, inventada: MARK } }),
-    backupText({ memory: { limitMb: 500, segredo: MARK } }),
     backupText({ kick: { token: MARK } }),
     backupText({ remote: { secret: MARK } }),
     backupText({ objectives: { tasks: [{ id: 'tarefa-1', text: 'Objetivo fictício', period: 'diaria', doneAt: 0, extra: MARK }] } }),
-    backupText({ torreAuto: { enabled: [false, false, false, false], extra: MARK } }),
+    backupText({ torreDia: { remind: [false, false, false, false], extra: MARK } }),
     backupText({ appearance: { palette: 'gelo', extra: MARK } })
   ];
   for (const text of cases) {
@@ -201,13 +201,10 @@ test('null legado em nome de conta e tarefa é aceito; null em qualquer outra po
     { zoom: [null, 1, 1, 1] }, { zoomFull: [null, 1, 1, 1] }, { muted: [null, false, false, false] },
     { lightPinned: [null, false, false, false] }, { enabled: [null, true, true, true] },
     { browsers: [null, 'default', 'default', 'default'] }, { order: [null, 1, 2, 3] },
-    { torreSwap: { enabled: [null, false, false, false] } }, { passeAuto: [null, false, false, false] },
     { passeRemind: [null, true, true, true] }, { accountAlerts: { windows: [null, true, true, true] } },
-    { torreAuto: { enabled: [null, false, false, false] } }, { torreAuto: { alvo: [null, 10, 10, 10] } },
-    { torreAuto: { done: [null, '', '', ''] } }, { torreAuto: { hour: [null, 18, 18, 18] } },
+    { torreAuto: { done: [null, '', '', ''] } },
     { torreAuto: { remind: [null, true, true, true] } }, { torreAuto: { remindHour: [null, 16, 16, 16] } },
     { kick: { priority: [null] } }, { alertRules: [null] },
-    { schedules: [null, { enabled: false, ranges: [] }, { enabled: false, ranges: [] }, { enabled: false, ranges: [] }] },
     { objectives: { tasks: [42] } }, { objectives: { tasks: [{ id: 'tarefa-1', text: null, period: 'diaria', doneAt: 0 }] } }
   ];
   for (const bad of cases) {
@@ -225,4 +222,23 @@ test('campo desconhecido no envelope recusa o arquivo inteiro; os metadados hist
   assert.equal(parseBackup(backupText({ alerts: false }), { strict: true }).ok, true);
   // Em preferencias a regra continua como antes: desconhecida recusa no modo estrito.
   assert.match(refused(backupText({ alerts: false, futureOption: MARK })), /configuração que esta versão do app não conhece/);
+});
+
+test('automação retirada num backup antigo: ligada, desligada ou quebrada, é contada e descartada sem recusar o resto', () => {
+  const on = [true, true, true, true];
+  const antigo = { alerts: false, autoHunt: on, passeAuto: on, torreSwap: { enabled: on }, autoRecover: true, memory: { enabled: true, limitMb: 400, hours: 0.5 },
+    schedules: 'qualquer coisa', huntV2: [{ pref: { modo: 'trocar' } }], hunt: { enabled: on }, sniper: { enabled: on, autoUpdate: true }, torreEscolha: on, huntAttempts: [], mobileActionsEnabled: true,
+    torreAuto: { enabled: on, alvo: [100, 100, 100, 100], hour: [18, 18, 18, 18], remind: [false, true, true, true] }, notify: { sniper: true, quedas: true } };
+  const back = parseBackup(backupText(antigo), { strict: true });
+  assert.equal(back.ok, true, back.erro);
+  assert.equal(back.descartadas, RETIRED.length, 'a prévia mostra quantas foram ignoradas');
+  assert.deepEqual(back.preferencias, { alerts: false, torreDia: { remind: [false, true, true, true] }, notify: { quedas: true } });
+  const { session, disk } = setup({ [FILE]: JSON.stringify({ ...antigo, alerts: true }), [TARGET]: backupText(antigo) });
+  assert.equal(session.previewFrom(TARGET).ok, true);
+  session.apply({});
+  const written = disk.store.get(FILE);
+  const { DESLIGADO } = require('../src/automacao-retirada');
+  for (const key of [...RETIRED.filter(key => !(key in DESLIGADO)), 'alvo', 'trocar']) assert.ok(!written.includes('"' + key + '"'), key + ' não fica nem no arquivo');
+  for (const [key, value] of Object.entries(DESLIGADO)) assert.deepEqual(JSON.parse(written)[key], value, key + ' fica gravada como desligada');
+  assert.match(parseBackup(backupText({ memory: JSON.parse('{"__proto__":{"x":1}}') })).erro, /chave proibida/, 'conteúdo hostil dentro da chave retirada continua recusado');
 });

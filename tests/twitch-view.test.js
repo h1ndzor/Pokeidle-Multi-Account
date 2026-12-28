@@ -12,6 +12,9 @@ test('configuração completa exige booleanos e canal válido', () => {
     { acceptedRisk: false, enabled: false, autoClaim: false, channel: '' });
   assert.deepEqual(configFrom({ acceptedRisk: true, enabled: 'true', channel: 'ABC_9' }),
     { acceptedRisk: true, enabled: false, autoClaim: false, channel: 'abc_9' });
+  assert.deepEqual(configFrom({ acceptedRisk: true, enabled: true, autoClaim: true, channel: 'ABC_9' }),
+    { acceptedRisk: true, enabled: true, autoClaim: false, channel: 'abc_9' });
+  assert.equal(viewOf({ acceptedRisk: true, enabled: true, autoClaim: true }).autoClaim, false);
 });
 test('assistir exige aceite, ligação, conexão e canal; parar usa a ação inversa', () => {
   const ready = { acceptedRisk: true, enabled: true, connected: true, channel: 'abc' };

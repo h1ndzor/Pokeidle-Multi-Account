@@ -71,15 +71,18 @@ pub fn normalize(s: &Value) -> Option<String> {
 /// A preferência inteira é válida: chaves exatas, acordes distintos e sem roubar o padrão dos outros.
 pub fn valid(p: &Value) -> bool {
     let Some(mapa) = p.as_object() else { return false };
-    if mapa.len() != KEYS.len() + 1 {
+    // O atalho do ULTRA saiu: a lista nova tem 10 teclas e a antiga 11. As duas são aceitas (preferência antiga não quebra).
+    let antiga = mapa.contains_key("ultra");
+    let chaves: Vec<(&str, &str)> = KEYS.iter().copied().filter(|(id, _)| antiga || *id != "ultra").collect();
+    if mapa.len() != chaves.len() + 1 {
         return false;
     }
     if mapa.get("enabled") != Some(&Value::Bool(true)) && mapa.get("enabled") != Some(&Value::Bool(false)) {
         return false;
     }
     let mut usados: Vec<String> = Vec::new();
-    for (id, padrao) in KEYS {
-        let Some(c) = mapa.get(id) else { return false };
+    for (id, padrao) in &chaves {
+        let Some(c) = mapa.get(*id) else { return false };
         if !js_truthy(c) {
             return false;
         }
@@ -90,7 +93,7 @@ pub fn valid(p: &Value) -> bool {
         if usados.contains(&canônico) {
             return false;
         }
-        if c.as_str() != Some(padrao) && KEYS.iter().any(|(_, outro)| *outro == c) {
+        if c.as_str() != Some(*padrao) && chaves.iter().any(|(_, outro)| *outro == c.as_str().unwrap_or("")) {
             return false;
         }
         usados.push(canônico);

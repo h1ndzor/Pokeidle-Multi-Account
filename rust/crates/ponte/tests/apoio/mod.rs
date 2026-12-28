@@ -2,7 +2,6 @@
 #![allow(dead_code)] // Cada arquivo de teste usa uma parte.
 use ponte::avisador::Notificacao;
 use ponte::celular::{Despacho, RespostaLeitura};
-use ponte::extensoes::{self, ContarNomes};
 use ponte::nucleo::{Efeito, Mundo, Nucleo};
 use ponte::telas::Tela;
 use serde_json::{json, Value};
@@ -12,8 +11,6 @@ use std::sync::{Arc, Mutex};
 
 /// 24/12/2025, 15:13 em Brasília.
 pub const INICIO: u64 = 1_766_600_000_000;
-
-pub const CONTAR: ContarNomes = if cfg!(windows) { |_| Some(1) } else { extensoes::nomes_do_arquivo };
 
 #[derive(Clone)]
 pub struct Falso {
@@ -25,8 +22,6 @@ pub struct Falso {
     pub mente: Arc<AtomicBool>,
     /// Segundos sem ninguém mexer no computador. O maior número: o Windows não responde.
     pub ocioso: Arc<AtomicU64>,
-    /// Extensões podem rodar nas contas. Como no programa, começa em "não".
-    pub extensoes: Arc<AtomicBool>,
     /// Pasta de Downloads que o Windows informa.
     pub downloads: Arc<Mutex<Option<String>>>,
     /// O Windows aceita o início com o Windows, e o que foi pedido a ele.
@@ -34,13 +29,6 @@ pub struct Falso {
     pub inicio_pedidos: Arc<Mutex<Vec<bool>>>,
 }
 impl Mundo for Falso {
-    fn extensoes_nas_contas(&self) -> bool {
-        self.extensoes.load(Ordering::SeqCst)
-    }
-    /// No Windows quem conta os nomes é o programa, que não está aqui.
-    fn contar_nomes(&self) -> ContarNomes {
-        CONTAR
-    }
     fn agora(&self) -> f64 {
         self.relogio.load(Ordering::SeqCst) as f64
     }
@@ -100,7 +88,6 @@ impl App {
             cofre: Arc::new(AtomicBool::new(true)),
             mente: Arc::default(),
             ocioso: Arc::default(),
-            extensoes: Arc::default(),
             downloads: Arc::default(),
             inicio_windows: Arc::default(),
             inicio_pedidos: Arc::default(),

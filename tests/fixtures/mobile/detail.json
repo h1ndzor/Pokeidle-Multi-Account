@@ -8,7 +8,7 @@
       "place": "hunt",
       "ageMs": 1000,
       "session": { "minutes": 2, "xpH": 3000, "goldH": 600, "kills": 40, "shinies": 1, "drops": 7 },
-      "daily": { "vote": "feito", "passe": "pendente", "torre": "livre" },
+      "daily": { "vote": "feito", "passe": "pendente", "torre": "feita" },
       "stock": null,
       "detail": {
         "lastFrameAt": 1799999999000,

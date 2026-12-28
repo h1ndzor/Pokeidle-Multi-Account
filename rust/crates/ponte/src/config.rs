@@ -221,7 +221,9 @@ pub fn montar(salvo: &Value, agora: f64) -> Value {
         }
         booleanos(&mut destino["types"], &r["types"], &DEFAULT_TYPES.map(|(k, _)| k));
     }
-    let (t, destino) = (s("torreAuto"), &mut c["torreAuto"]);
+    // Preferência antiga: torreAuto. A versão limpa grava torreDia com os mesmos três campos do lembrete.
+    let torre_lida = if s("torreAuto").is_object() { s("torreAuto") } else { s("torreDia") };
+    let (t, destino) = (torre_lida, &mut c["torreAuto"]);
     por_conta(&mut destino["enabled"], &t["enabled"], so_verdadeiro);
     por_conta(&mut destino["alvo"], &t["alvo"], |v, _| if um_de(v, &TORRE_TARGETS) { v.clone() } else { json!(10) });
     por_conta(&mut destino["done"], &t["done"], |v, _| if dia_iso(v) { v.clone() } else { json!("") });
