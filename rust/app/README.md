@@ -1,7 +1,7 @@
 # PokeIdle Multi em Rust (etapas 1 a 4 e as lives no app)
 
 Janela com as telas atuais, 4 contas do jogo separadas, preferências, leitura do jogo, avisos, senha do app, perfis e as primeiras opções do Windows (manter
-acordado, bandeja, início com o Windows, modo econômico e ocultar jogos). **Não tem extensões, automações do jogo nem ações pelo celular.**
+acordado, bandeja, início com o Windows, modo econômico e ocultar jogos). **Não tem automações do jogo, Rotom Sniper nem ações pelo celular; a única extensão é a /hunt, só para consulta.**
 O que falta aparece como "Ainda não disponível nesta versão em Rust"; a ordem das próximas etapas está em `../montagem-plano.md`.
 
 | Arquivo | O que faz |
@@ -36,7 +36,7 @@ o Windows não mostra as notificações. Com "Iniciar com o Windows" ligado no a
 
 **Modo econômico:** os argumentos do WebView2 são fixados na abertura; a opção é gravada na hora e passa a valer ao reabrir o programa.
 
-**Sem extensões:** o WebView2 das contas e o das lives nascem com `browser_extensions_enabled(false)`. Nenhuma extensão é importada, copiada, conferida ou carregada, e os pedidos antigos (`sniper-*`, `hunt-*`) são recusados pelo catálogo. As pastas `extensoes` deixadas por versões antigas não são lidas.
+**Só a /hunt, para consulta:** o WebView2 das contas só nasce com `browser_extensions_enabled(true)` se, ao abrir, a /hunt for PokeIdle já estava importada e conferida (`ponte::extensoes`); aí as telas e o relatório vão para um navegador só deles (`navegador-telas`), sempre sem extensões, e as lives continuam no delas, também sem. Importar (navegador ou pasta, só o ID da loja `mhnplloljgchpfpcpbhmcokmnefodjnh`), ligar por conta, desligar e remover usam a conferência de `suporte` (nome, ID, permissões, sites, árvore e impressão SHA-256 antes de cada carga). Não há atualização sozinha (`hunt-auto-update` é recusado), e nada lê a /hunt. Os pedidos `sniper-*` são recusados pelo catálogo, e a cópia do Rotom Sniper que uma versão antiga deixou é apagada antes de o navegador nascer.
 
 **Lives no app (experimental):** as lives oficiais da Twitch e da Kick abrem em janelas escondidas e sem som, num navegador só delas (pasta `navegador-lives`). Quem decide é `ponte/src/live.rs`, em cima do modelo de `crates/lives`; `src/app.rs` só executa. A janela nasce vazia e o endereço só abre depois de o WebView2 confirmar as travas e o silêncio; página, quadros e pedidos seguem as listas de `regras::lives_policy`. O saldo vem desligado e só lê (`ponte/src/recompensas.js`). O baú e o Daily da Kick estão indisponíveis: não há script que clique. O bloqueio fecha todas, e sair da Twitch e da Kick só confirma com as janelas fechadas e o perfil apagado. A ordem com seguidas primeiro, o favorito manual, o fechamento manual, o modo de troca e os avisos com botão ficam em `ponte/src/lives_app.rs` e `crates/lives/src/lives_troca.rs`; favoritos e modo de troca persistem em `lives-app.json` e a leitura automática do botão Seguir foi removida (`ponte/src/seguir.js` só devolve `desconhecido`). As diferenças e o que não tem prova estão em `../montagem-plano.md`.
 

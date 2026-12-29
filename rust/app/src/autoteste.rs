@@ -8,13 +8,14 @@ use crate::{internet, navegador, notificacoes, sistema::{self, Dona}};
 use ponte::catalogo::{NAO_DISPONIVEL, PROIBIDO};
 use ponte::celular::{Despacho, Pedido, RespostaLeitura};
 use ponte::envio::Linha;
+use ponte::extensoes::ID_DA_HUNT;
 use ponte::live::{Licenca, Quadro};
 use ponte::nucleo::{Dialogo, CONTAS};
 use ponte::telas::Tela;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -602,7 +603,96 @@ fn abrir_entrada(ctx: &Contexto, principal: &Vista, plataforma: &str) -> Result<
   Ok((ficha, wv, quadro))
 }
 
+const HUNT: (&str, &str, &str) = ("hunt", "/hunt for PokeIdle", ID_DA_HUNT);
+/// O Rotom Sniper de mentira: no Chrome, no ID dele, mas com o nome da /hunt (o app não pode aceitá-lo).
+const SNIPER_DISFARCADO: (&str, &str, &str) = ("sniper", "/hunt for PokeIdle", "olccbpdjdkbfgondiiaicmlifhbcggmk");
+const SO_O_JOGO: [&str; 1] = ["https://pokeidle.io/*"];
+
+/// Um pedido da /hunt pela tela, e o que ela mostra depois. O erro vem no campo `erro`.
+fn pedir_extensao(principal: &Vista, nome: &str, valor: Value) -> Result<Value, String> {
+  let valor = if valor.is_null() { String::new() } else { format!(", {valor}") };
+  avaliar(principal, &format!("poke.command('{nome}'{valor}).then(s => s.hunt, e => ({{ erro: e.message }}))"))
+}
+
+/// O que a extensão de mentira deixou na página: a versão, quantas vezes ela já rodou nesta conta e se o trabalhador respondeu.
+fn rastro(wv: &Webview, chave: &str) -> Value {
+  avaliar_em(wv, &format!("(d => [d.{chave} ?? '', Number(d.{chave}Vezes ?? 0), d.{chave}Trabalhador ?? ''])(document.documentElement.dataset)")).unwrap_or_default()
+}
+
+/// Espera a página da conta ter o rastro inteiro desta versão ("" = nenhum rastro, com a página já carregada). Devolve as vezes.
+fn ate_a_versao(v: &Vista, chave: &str, versao: &str) -> Result<i64, String> {
+  let mut r = Value::Null;
+  let ok = esperar(|| {
+    let pronta = avaliar(v, "document.readyState === 'complete' && document.body?.dataset.sintetica === 'sim'") == Ok(true.into());
+    r = rastro(&v.webview, chave);
+    pronta && r[0] == versao && (versao.is_empty() || (r[1].as_i64() > Some(0) && r[2] == "sim"))
+  });
+  let _ = avaliar(v, "document.querySelector('#app')?.remove(); 1"); // Sem conexão aqui, o jogo na página viraria "Sem sinal".
+  exigir(ok, format!("esperava {chave} {versao:?}, veio {r}; {:?}", navegador::extensoes(&v.webview)))?;
+  Ok(r[1].as_i64().unwrap_or(0))
+}
+
+/// Nenhuma extensão ligada no perfil desta página.
+fn sem_extensao(wv: &Webview) -> Result<(), String> {
+  let l = navegador::extensoes(wv)?;
+  exigir(!l.iter().any(|e| e.ligada), format!("{l:?}")).map(drop)
+}
+
+/// Uma tela, ou uma live: o navegador dela nem aceita extensões. Listar dá erro ou vem vazio, e forçar uma carga é recusado.
+fn sem_suporte_a_extensoes(wv: &Webview, pasta: &Path) -> Result<String, String> {
+  let lista = navegador::extensoes(wv);
+  let forcada = navegador::acertar_extensoes(wv, &[pasta.to_string_lossy().into_owned()]);
+  let recusou = forcada.as_ref().map_or(true, |r| r[0].is_err());
+  exigir(lista.as_ref().map_or(true, |l| l.is_empty()) && recusou, format!("{lista:?} forçada={forcada:?}"))
+}
+
+/// Grava uma extensão de mentira nesta pasta. Ela marca a página, conta as vezes em que rodou e fala com o trabalhador dela.
+fn escrever_extensao(pasta: &Path, (chave, nome, _): (&str, &str, &str), versao: &str, sites: &[&str]) -> Result<(), String> {
+  let _ = std::fs::remove_dir_all(pasta);
+  let manifesto = json!({ "manifest_version": 3, "name": nome, "version": versao, "permissions": ["storage"], "background": { "service_worker": "trabalhador.js" },
+    "content_scripts": [{ "matches": sites, "js": ["contexto.js"], "run_at": "document_start" }] });
+  let contexto = r#"(() => { const d = document.documentElement.dataset; d.CHAVE = chrome.runtime.getManifest().version;
+    chrome.storage.local.get({ vezes: 0 }, r => chrome.storage.local.set({ vezes: r.vezes + 1 }, () => { d.CHAVEVezes = String(r.vezes + 1); }));
+    chrome.runtime.sendMessage('ola', r => { d.CHAVETrabalhador = chrome.runtime.lastError?.message ?? String(r); }); })();"#;
+  let gravar = |nome: &str, texto: String| std::fs::write(pasta.join(nome), texto);
+  std::fs::create_dir_all(pasta.join("_metadata"))
+    .and_then(|_| gravar("manifest.json", manifesto.to_string()))
+    .and_then(|_| gravar("contexto.js", contexto.replace("CHAVE", chave)))
+    .and_then(|_| gravar("trabalhador.js", "chrome.runtime.onMessage.addListener((m, quem, responder) => { responder('sim'); });".into()))
+    .map_err(|e| e.to_string())
+}
+
+/// Um Rotom Sniper de versão antiga do app: a cópia dele na pasta do app, posta no perfil desta conta e ligada por fora do app.
+fn sniper_antigo_no_perfil(ctx: &Contexto, v: &Vista) -> Result<String, String> {
+  let pasta = ctx.base.join(r"extensoes\rotom-sniper");
+  // Já escrita (e talvez presa pelo navegador, mesmo desligada): só liga de novo.
+  if !pasta.join("manifest.json").exists() {
+    escrever_extensao(&pasta, ("sniper", "Rotom Sniper - Assistente PokéIdle", ""), "1.5.0", &SO_O_JOGO)?;
+  }
+  let r = navegador::acertar_extensoes(&v.webview, &[pasta.to_string_lossy().into_owned()])?;
+  r.into_iter().next().unwrap_or(Err("sem resposta".into()))?;
+  avaliar(v, "location.reload(); 1")?;
+  ate_a_versao(v, "sniper", "1.5.0").map(|vezes| format!("rodou {vezes} vez(es)"))
+}
+
 impl Auto {
+  /// A primeira fase prova o caminho inteiro da /hunt numa abertura só (o navegador das contas aceita extensões desde o
+  /// início). A segunda é como o uso real: aceita porque a /hunt já estava importada e conferida. A medição fica sem nenhuma.
+  pub fn com_extensoes(&self) -> bool {
+    !self.reler && self.memoria.is_none()
+  }
+  /// Os navegadores da pessoa, na conferência: só há um Chrome de mentira.
+  pub fn navegadores(&self) -> PathBuf {
+    self.saida.join("navegadores")
+  }
+
+  /// Instala uma extensão de mentira nesse Chrome.
+  fn instalar(&self, quem: (&str, &str, &str), versao: &str, sites: &[&str]) -> Result<(), String> {
+    let pasta = self.navegadores().join(r"LOCALAPPDATA\Google\Chrome\User Data\Default\Extensions").join(quem.2);
+    let _ = std::fs::remove_dir_all(&pasta);
+    escrever_extensao(&pasta.join(format!("{versao}_0")), quem, versao, sites)
+  }
+
   fn fase(&self) -> &'static str {
     match self.memoria {
       Some(false) => MEMORIA_ANTES,
@@ -787,6 +877,29 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     let r = r.and_then(|r| exigir(r["status"]["ok"] == true && auto.servico.recebeu("POST / ", "SEGREDO-do-teste").is_some(), r.to_string()));
     passo("o link cifrado abre na segunda abertura, e o aviso sai".into(), r);
     passo("novidades dispensadas não voltam na segunda abertura".into(), ate(principal, "document.querySelector('#about-news').hidden"));
+    // Esta abertura é como o uso real: o navegador das contas aceita extensões porque a /hunt já estava importada e conferida.
+    let r = ate_a_versao(&ctx.contas[1], "hunt", "1.1.0").and_then(|vezes| {
+      for i in [0, 2, 3] {
+        ate_a_versao(&ctx.contas[i], "hunt", "")?;
+      }
+      let e = avaliar(principal, "poke.command('state').then(s => s.hunt)")?;
+      let tela = ate(principal, "document.querySelector('#hunt-conta-1').checked && document.querySelector('#hunt-version').textContent === 'v1.1.0'")?;
+      exigir(e["loaded"] == json!([false, true, false, false]) && e["enabled"] == json!([false, true, false, false]), format!("{vezes} {e} {tela}"))
+    });
+    passo("no uso real, a /hunt importada e ligada na conta 2 volta só nela".into(), r);
+    let r = ate_a_versao(&ctx.contas[2], "sniper", "").and_then(|_| {
+      let lista = navegador::extensoes(&ctx.contas[2].webview)?;
+      let pasta = ctx.base.join(r"extensoes\rotom-sniper").exists();
+      let ligado = lista.iter().any(|e| e.nome.starts_with("Rotom Sniper") && e.ligada);
+      let registro = avaliar(principal, "poke.command('log-read')")?;
+      let anotou = registro.as_str().is_some_and(|t| t.contains("cópia antiga do Rotom Sniper saiu"));
+      exigir(!pasta && !ligado && anotou, format!("pasta={pasta} ligado={ligado} anotou={anotou} {lista:?}"))
+    });
+    passo("a cópia antiga do Rotom Sniper sai da pasta do app e não roda no perfil em que ficou".into(), r);
+    let instalada = ctx.base.join(r"extensoes\hunt-for-pokeidle");
+    let r = ctx.telas.iter().map(|(_, v)| sem_suporte_a_extensoes(&v.webview, &instalada)).collect::<Result<Vec<_>, _>>();
+    let r = r.and_then(|_| exigir(ctx.base.join("navegador-telas").is_dir(), "sem a pasta das telas"));
+    passo("com a /hunt nas contas, as telas ficam num navegador sem extensões".into(), r);
   } else {
     // 2. Cliques nas telas chegam ao Rust e ao arquivo.
     let aberto = ate(principal, "document.querySelector('#setup').open");
@@ -1269,6 +1382,138 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     let _ = pedir_lives(principal, "lives-app-config", json!({ "acceptedRisk": false, "enabled": false, "quality160": false, "max": 1 }));
     ctx.nucleo().rede(0, "Network.webSocketClosed", r#"{"requestId":"autoteste-lives"}"#);
 
+    // A /hunt de mentira num Chrome de mentira: importar, ligar numa conta pela tela, trocar de versão à mão, desligar e
+    // remover. O Rotom Sniper é recusado em todos os caminhos.
+    let (conta4, conta2, conta3) = (&ctx.contas[3], &ctx.contas[1], &ctx.contas[2]);
+    let instalada = ctx.base.join(r"extensoes\hunt-for-pokeidle");
+    let ligar = |id: usize, liga: bool| {
+      let r = pedir_extensao(principal, "hunt-enabled", json!({ "id": id, "enabled": liga }))?;
+      exigir(r["erro"].is_null(), r.to_string())
+    };
+    let importar = |versao: &str| auto.instalar(HUNT, versao, &SO_O_JOGO).and_then(|_| pedir_extensao(principal, "hunt-import", Value::Null));
+    let r = ctx.contas.iter().try_for_each(|v| navegador::extensoes(&v.webview).and_then(|l| exigir(l.is_empty(), format!("{l:?}")).map(drop)));
+    let r = r.and_then(|_| pedir_extensao(principal, "hunt-enabled", json!({ "id": 3, "enabled": true })));
+    passo("sem importar, nenhuma conta tem extensão, e não dá para ligar".into(), r.and_then(|r| exigir(r["erro"].as_str().is_some_and(|e| e.contains("Importe")), r.to_string())));
+    // No mesmo Chrome, um Sniper com o nome da /hunt e versão maior: só a do ID da loja da /hunt entra.
+    let r = auto.instalar(SNIPER_DISFARCADO, "9.9.0", &SO_O_JOGO).and_then(|_| importar("1.0.0")).and_then(|r| {
+      ctx.contas.iter().try_for_each(|v| sem_extensao(&v.webview))?;
+      let nenhuma = Value::from(vec![false; 4]);
+      exigir(r["installed"] == true && r["version"] == "1.0.0" && r["enabled"] == nenhuma && r["loaded"] == nenhuma, r.to_string())
+    });
+    passo("importar do navegador pega só a /hunt da loja e não a liga em nenhuma conta".into(), r);
+    let r = avaliar(principal, "window.__pasta = null; poke.command('hunt-folder').then(s => { window.__pasta = s.hunt.version; }, e => { window.__pasta = e.message; }); 1").and_then(|_| {
+      let (mut abriu, mut resposta) = (false, Value::Null);
+      esperar(|| {
+        abriu |= sistema::fechar_dialogo("Pasta da extensão /hunt for PokeIdle (com manifest.json)");
+        resposta = avaliar(principal, "window.__pasta").unwrap_or_default();
+        !resposta.is_null()
+      });
+      exigir(abriu && resposta == "1.0.0", format!("abriu={abriu} resposta={resposta}"))
+    });
+    passo("escolher a pasta da extensão abre a janela do Windows, e desistir não muda nada".into(), r);
+    let antes = preferencias();
+    let r = avaliar(principal, "Promise.all(['sniper-import', 'sniper-folder', 'sniper-enabled', 'sniper-remove', 'sniper-cockpit', 'hunt-auto-update'].map(n => poke.command(n, n === 'sniper-enabled' ? { id: 3, enabled: true } : undefined).then(() => n + ':ACEITOU', e => n + ':' + e.message))).then(r => r.join('|'))");
+    let r = r.and_then(|r| {
+      let recusados = r.as_str().is_some_and(|t| t.split('|').all(|x| x.ends_with(PROIBIDO)));
+      exigir(recusados && preferencias() == antes && !ctx.base.join(r"extensoes\rotom-sniper").exists(), r.to_string())
+    });
+    passo("o Rotom Sniper é recusado: os pedidos dele não existem, e nada muda".into(), r);
+    // Pela tela: o interruptor da conta 4 no painel da /hunt.
+    let r = clicar(principal, "#hunt-conta-3").and_then(|_| ate_a_versao(conta4, "hunt", "1.0.0")).and_then(|vezes| {
+      for v in &ctx.contas[..3] {
+        sem_extensao(&v.webview)?;
+        exigir(rastro(&v.webview, "hunt")[0] == "", "entrou em outra conta")?;
+      }
+      let tela = ate(principal, "document.querySelector('#hunt-conta-3').checked && document.querySelector('#hunt-conta-3 ~ small').textContent === 'carregada nesta conta'")?;
+      Ok(format!("{vezes} {tela} {:?}", navegador::extensoes(&conta4.webview)))
+    });
+    passo("ligada na conta 4 pela tela, a extensão roda só nela, com os dados e o trabalhador dela".into(), r);
+    let r = avaliar(conta4, "location.href = 'https://accounts.google.com/entrar'; 1").and_then(|_| {
+      ate(conta4, "location.host === 'accounts.google.com' && document.readyState === 'complete' && document.body?.dataset.sintetica === 'sim'")?;
+      std::thread::sleep(Duration::from_secs(1));
+      let no_login = rastro(&conta4.webview, "hunt");
+      avaliar(conta4, "location.href = 'https://pokeidle.io/'; 1")?;
+      // As telas: num navegador (pasta) só delas, criado sem suporte a extensões.
+      let telas = ctx.base.join("navegador-telas").is_dir();
+      let nas_telas = ctx.telas.iter().map(|(_, v)| sem_suporte_a_extensoes(&v.webview, &instalada)).collect::<Result<Vec<_>, _>>();
+      let (_, wv, quadro) = abrir_entrada(ctx, principal, "kick")?;
+      let (na_entrada, na_live) = (rastro(&wv, "hunt"), sem_suporte_a_extensoes(&wv, &instalada));
+      pedir_lives(principal, "lives-app-config", json!({ "acceptedRisk": false, "enabled": false, "quality160": false, "max": 1 }))?;
+      let fechou = ctx.lives().is_empty() || {
+        ctx.app.get_window(&format!("live-janela-{}", quadro.ficha)).map(|j| j.close());
+        esperar(|| ctx.lives().is_empty())
+      };
+      exigir(no_login[0] == "" && na_entrada[0] == "" && telas && nas_telas.is_ok() && na_live.is_ok() && fechou,
+        format!("login={no_login} entrada={na_entrada} telas={telas} {nas_telas:?} live={na_live:?} fechou={fechou}"))
+    });
+    passo("a extensão não entra na página de login, nem nas telas, nem no navegador das lives".into(), r);
+    let r = ate_a_versao(conta4, "hunt", "1.0.0").and_then(|_| {
+      let r = [
+        std::fs::write(instalada.join("contexto.js"), "x"),
+        std::fs::remove_file(instalada.join("manifest.json")),
+        std::fs::rename(&instalada, ctx.base.join("levada")),
+      ];
+      exigir(r.iter().all(|r| r.is_err()), format!("{r:?}"))
+    });
+    passo("com a extensão em uso, ninguém troca nem apaga os arquivos dela".into(), r);
+    let r = ate_a_versao(conta4, "hunt", "1.0.0").and_then(|antes| {
+      let r = importar("1.1.0")?;
+      let depois = ate_a_versao(conta4, "hunt", "1.1.0")?;
+      exigir(depois > antes && r["loaded"][3] == true, format!("rodou {antes} e depois {depois} vezes; {r}"))
+    });
+    passo("a versão nova, importada à mão, toma o lugar da antiga e mantém os dados da conta".into(), r);
+    let r = auto.instalar(HUNT, "1.2.0", &["https://pokeidle.io/*", "https://accounts.google.com/*"]).and_then(|_| pedir_extensao(principal, "hunt-import", Value::Null)).and_then(|r| {
+      ate_a_versao(conta4, "hunt", "1.1.0")?;
+      exigir(r["erro"].as_str().is_some_and(|e| e.starts_with("Recusada: ") && e.contains("accounts.google.com")), r.to_string())
+    });
+    passo("a versão que pede as páginas de login é recusada, e a boa continua".into(), r);
+    // Pelo painel "Por conta", com a conta 4 escolhida nele.
+    let por_conta = |liga: bool| -> Result<String, String> {
+      clicar(principal, "#pa-picker > :nth-child(4)")?;
+      ate(principal, &format!("document.querySelector('#pa-picker > :nth-child(4)').getAttribute('aria-pressed') === 'true' && document.querySelector('#rust-hunt-conta').checked === {}", !liga))?;
+      clicar(principal, "#rust-hunt-conta")?;
+      ate(principal, &format!("document.querySelector('#rust-hunt-conta').checked === {liga} && !document.querySelector('#rust-hunt-conta').disabled"))
+    };
+    let r = ate_a_versao(conta4, "hunt", "1.1.0").and_then(|antes| {
+      por_conta(false)?;
+      ate_a_versao(conta4, "hunt", "")?;
+      sem_extensao(&conta4.webview)?;
+      exigir(preferencias()["hunt"]["enabled"][3] == false, preferencias()["hunt"].to_string())?;
+      por_conta(true)?;
+      let depois = ate_a_versao(conta4, "hunt", "1.1.0")?;
+      exigir(depois > antes && preferencias()["hunt"]["enabled"][3] == true, format!("rodou {antes} e depois {depois} vezes"))
+    });
+    passo("desligar pelo painel Por conta tira a extensão da conta, e ligar de novo traz os dados dela".into(), r);
+    let r = ate_a_versao(conta4, "hunt", "1.1.0").and_then(|antes| {
+      let r = pedir_extensao(principal, "hunt-remove", Value::Null)?;
+      ate_a_versao(conta4, "hunt", "")?;
+      sem_extensao(&conta4.webview)?;
+      let sumiu = !instalada.exists();
+      let de_novo = importar("1.1.0")?;
+      let desligada = de_novo["enabled"][3] == false && rastro(&conta4.webview, "hunt")[0] == "";
+      ligar(3, true)?;
+      let depois = ate_a_versao(conta4, "hunt", "1.1.0")?;
+      // Com o programa ainda aberto, os dados desta extensão de mentira voltam. Depois de fechar, não foi medido.
+      exigir(r["installed"] == false && sumiu && desligada && depois > antes, format!("sumiu={sumiu} volta desligada={desligada}; rodou {antes} e depois {depois} vezes"))
+    });
+    passo("remover tira a extensão da conta e do disco, e importar de novo não a liga".into(), r);
+    let r = sniper_antigo_no_perfil(ctx, conta3).and_then(|antes| {
+      ligar(2, true)?;
+      ate_a_versao(conta3, "sniper", "")?;
+      ate_a_versao(conta3, "hunt", "1.1.0")?;
+      let lista = navegador::extensoes(&conta3.webview)?;
+      let desligado = lista.iter().any(|e| e.nome.starts_with("Rotom Sniper") && !e.ligada);
+      ligar(2, false)?;
+      exigir(desligado, format!("antes: {antes}; {lista:?}"))
+    });
+    passo("um Rotom Sniper que ficou no perfil da conta é desligado ao acertar a /hunt nela".into(), r);
+    let r = ligar(3, false).and_then(|_| ligar(1, true)).and_then(|_| ate_a_versao(conta2, "hunt", "1.1.0")).and_then(|_| {
+      ate_a_versao(conta4, "hunt", "")?;
+      let (na_1, na_3) = (rastro(&ctx.contas[0].webview, "hunt"), rastro(&conta3.webview, "hunt"));
+      exigir(na_1[0] == "" && na_3[0] == "" && preferencias()["hunt"]["enabled"] == json!([false, true, false, false]), format!("{na_1} {na_3} {}", preferencias()["hunt"]))
+    });
+    passo("cada conta tem a sua escolha: ligada só na conta 2".into(), r);
+
     // 18. Senha do app: trava, recusa a errada, abre com a certa e sai. Termina sem senha, para a segunda abertura.
     let porta = ctx.tela(Tela::Bloqueio);
     let quadros = navegador::quadro(&ctx.contas[0].webview).and_then(|(conta, lugar)| Ok((conta, navegador::quadro(&porta.webview)?.0, (lugar.left + lugar.right) / 2, (lugar.top + lugar.bottom) / 2)));
@@ -1453,6 +1698,8 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     let certo = |p: &Value| p["names"] == json!(NOMES) && p["viewMode"] == "colunas" && p["muted"][1] == true && p["order"] == json!([1, 0, 2, 3]);
     let gravou = r.and_then(|_| exigir(esperar(|| certo(&preferencias())), preferencias().to_string()));
     passo("mudanças nas telas vão para o arquivo".into(), gravou);
+    // Para a segunda abertura: um Rotom Sniper de uma versão antiga do app, na pasta do app e ligado no perfil da conta 3.
+    passo("um Rotom Sniper antigo fica na pasta do app e ligado no perfil da conta 3".into(), sniper_antigo_no_perfil(ctx, &ctx.contas[2]));
   }
 
   for (t, v) in &ctx.telas {

@@ -16,6 +16,7 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::Networking::WinInet::{InternetGetConnectedState, INTERNET_CONNECTION};
 use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
+use windows::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
 use windows::Win32::System::Com::{
   CoCreateInstance, CoGetApartmentType, CoInitializeEx, CoTaskMemFree, CoUninitialize, APTTYPE, APTTYPEQUALIFIER, APTTYPE_MAINSTA, APTTYPE_STA, CLSCTX_INPROC_SERVER,
   COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
@@ -286,15 +287,32 @@ pub fn definir_inicio_com_windows(ligado: bool) -> Result<(), String> {
 }
 
 /// Relógio do computador e sorteio de nomes (arquivo temporário, identificador de objetivo). Não serve para senha.
+/// Quantos nomes (hardlinks) o arquivo tem. None: o Windows não disse.
+pub fn nomes_do_arquivo(arquivo: &Path) -> Option<u64> {
+  let f = std::fs::File::open(arquivo).ok()?;
+  let mut info = BY_HANDLE_FILE_INFORMATION::default();
+  // SAFETY: o arquivo fica aberto durante a chamada, e `info` é desta função.
+  unsafe { GetFileInformationByHandle(HANDLE(std::os::windows::io::AsRawHandle::as_raw_handle(&f)), &mut info).ok()? };
+  Some(info.nNumberOfLinks.into())
+}
+
 pub struct MundoReal {
   /// Só no app instalado (fora de desenvolvimento e da conferência automática).
   pub inicio_windows: bool,
+  /// Falso no uso real: ver [`Mundo::extensoes_desde_o_inicio`].
+  pub extensoes: bool,
   /// As alavancas de memória do app (`ponte::memoria`): ligadas, a menos que `POKEIDLE_RAM=padrao`.
   pub ram: bool,
   /// As das lives escondidas (160p, sem imagens, sem chat). No uso real, iguais a `ram`; ver `autoteste::Auto::alavancas`.
   pub ram_lives: bool,
 }
 impl Mundo for MundoReal {
+  fn extensoes_desde_o_inicio(&self) -> bool {
+    self.extensoes
+  }
+  fn contar_nomes(&self) -> ponte::extensoes::ContarNomes {
+    nomes_do_arquivo
+  }
   fn economia_de_ram(&self) -> bool {
     self.ram_lives
   }
@@ -511,6 +529,11 @@ pub fn com_ligado() -> bool {
 /// Janela de salvar do Windows. Bloqueia até a pessoa responder: chamar numa thread só para isto.
 pub fn escolher_arquivo(dona: Dona, d: &Dialogo) -> Result<Escolha, String> {
   escolher(dona, d.titulo, Some(d)).map_err(|e| format!("a janela de salvar falhou, código {:#010x}", e.code().0))
+}
+
+/// Janela de escolher uma pasta. None: a pessoa desistiu. Bloqueia como a de salvar.
+pub fn escolher_pasta(dona: Dona, titulo: &str) -> Result<Option<String>, String> {
+  escolher(dona, titulo, None).map(|e| e.caminho).map_err(|e| format!("A janela de escolher a pasta falhou (código {:#010x}).", e.code().0))
 }
 
 /// Janela de abrir do Windows (um arquivo). Bloqueia até a pessoa responder: chamar numa thread só para isto.

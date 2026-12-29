@@ -19,8 +19,8 @@ const TELAS = { 'tela-trilho': ['rail.html', 208, 900], 'tela-rodape': ['status.
 const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.png': 'image/png' };
 
 let aoResponder; // Quem quiser ver o que o Rust mandou a janela fazer.
-async function abrirTudo(usar) {
-  const dados = fs.mkdtempSync(path.join(os.tmpdir(), 'telas-'));
+async function abrirTudo(usar, dadosFixos) {
+  const dados = dadosFixos ?? fs.mkdtempSync(path.join(os.tmpdir(), 'telas-'));
   const rust = spawn('cargo', ['run', '-q', '--offline', '--locked', '-p', 'ponte', '--example', 'falar', '--', dados], { cwd: path.join(raiz, 'rust'), stdio: ['pipe', 'pipe', 'inherit'] });
   const linhas = readline.createInterface({ input: rust.stdout })[Symbol.asyncIterator]();
   const ler = async () => JSON.parse((await linhas.next()).value);
@@ -59,7 +59,7 @@ async function abrirTudo(usar) {
       await pedir('tela-principal', 'rail-indicators', { activity: 0 });
       await usar({ paginas, pedir, mandar, naoDisponivel, proibido, dados, principal: paginas['tela-principal'] });
     });
-  } finally { rust.kill(); fs.rmSync(dados, { recursive: true, force: true }); }
+  } finally { rust.kill(); if (!dadosFixos) fs.rmSync(dados, { recursive: true, force: true }); }
 }
 const quieto = p => p.waitForTimeout(150);
 async function foto(p, nome) {
@@ -126,11 +126,13 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
       await foto(principal, 'painel-' + id);
     }
   }
-  assert.deepEqual(semAviso, ['summary-panel', 'objectives-panel', 'activity-panel', 'dailies-panel', 'identity-panel', 'about-panel', 'backup-panel']);
+  assert.deepEqual(semAviso, ['summary-panel', 'objectives-panel', 'activity-panel', 'dailies-panel', 'identity-panel', 'hunt-panel', 'about-panel', 'backup-panel']);
   assert.deepEqual(clicaveis, []);
-  // Painéis do vigia no navegador e do celular ficam escondidos; os de extensão/automação não existem.
+  // Painéis do vigia no navegador e do celular ficam escondidos; os do Sniper e das automações não existem. A /hunt (só
+  // consulta) tem aba e painel próprios, montados pela ponte.js.
   assert.deepEqual(await principal.evaluate(() => ['tab-twitch', 'twitch-panel', 'tab-kick', 'kick-panel', 'tab-mobile', 'mobile-panel'].map(id => document.getElementById(id)?.hidden ?? 'ausente')), [true, true, true, true, true, true]);
-  assert.deepEqual(await principal.evaluate(() => ['tab-sniper', 'sniper-panel', 'tab-hunt', 'hunt-panel', 'tab-torre', 'torre-panel', 'tab-passe', 'passe-panel'].map(id => document.getElementById(id))), [null, null, null, null, null, null, null, null]);
+  assert.deepEqual(await principal.evaluate(() => ['tab-sniper', 'sniper-panel', 'tab-torre', 'torre-panel', 'tab-passe', 'passe-panel'].map(id => document.getElementById(id))), [null, null, null, null, null, null]);
+  assert.deepEqual(await principal.evaluate(() => ['tab-hunt', 'hunt-panel', 'rust-hunt-conta'].map(id => Boolean(document.getElementById(id)))), [true, true, true]);
 
   // Desempenho: as opções do Windows funcionam. Quando ele recusa uma, a caixa desmarca e a tela diz por quê.
   await pedir('tela-trilho', 'open-section', 'settings'); await quieto(principal);
@@ -402,3 +404,85 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
 
   for (const [t, p] of Object.entries(paginas)) assert.deepEqual(await p.evaluate(() => window.__pokeErros), [], t);
 }));
+
+// A /hunt pelas telas reais, com o Rust de verdade e um Chrome de mentira na pasta de dados. Duas aberturas na mesma pasta:
+// na primeira o navegador das contas nasce sem extensões (nada importado), e ligar pede para reabrir; na segunda, ligar e
+// desligar por conta funcionam, no painel da /hunt e no "Por conta". O WebView2 de verdade fica para a CI do Windows.
+test('a /hunt: importar, reabrir, ligar e desligar por conta e remover, pelas telas', { skip, timeout: 300000 }, async () => {
+  const dados = fs.mkdtempSync(path.join(os.tmpdir(), 'telas-hunt-'));
+  const salvo = () => JSON.parse(fs.readFileSync(path.join(dados, 'preferences.json'), 'utf8'));
+  const ID = 'mhnplloljgchpfpcpbhmcokmnefodjnh';
+  const pasta = path.join(dados, 'navegadores/LOCALAPPDATA/Google/Chrome/User Data/Default/Extensions', ID, '1.0.36_0');
+  fs.mkdirSync(path.join(pasta, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(pasta, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: '/hunt for PokeIdle', version: '1.0.36',
+    content_scripts: [{ matches: ['https://pokeidle.io/*'], js: ['src/hook.js'], world: 'MAIN', run_at: 'document_start' }] }));
+  fs.writeFileSync(path.join(pasta, 'src/hook.js'), '// de mentira');
+  const abrirHunt = async (principal, pedir) => {
+    await pedir('tela-trilho', 'open-section', 'settings'); await quieto(principal);
+    await principal.click('[data-panel="hunt-panel"]'); await quieto(principal);
+  };
+  const estado = (p, s) => p.evaluate(s => document.querySelector(s).textContent, s);
+  try {
+    await abrirTudo(async ({ pedir, principal, proibido }) => {
+      await principal.evaluate(() => document.querySelector('#setup-skip')?.click()); await quieto(principal);
+      await abrirHunt(principal, pedir);
+      assert.equal(await principal.locator('#hunt-panel').isVisible(), true);
+      const aviso = await estado(principal, '#hunt-aviso');
+      for (const t of ['página do jogo', 'login', 'servidor do autor', 'Vem desligada']) assert.ok(aviso.includes(t), t);
+      assert.equal(await estado(principal, '#hunt-version'), 'não importada');
+      assert.equal(await principal.locator('#hunt-accounts-card').isVisible(), false);
+      assert.equal(await principal.locator('#hunt-remove').isVisible(), false);
+      await foto(principal, '20-hunt-nao-importada');
+      // O Sniper não existe: nem o pedido dele, nem a atualização sozinha da /hunt.
+      for (const n of ['sniper-import', 'sniper-enabled', 'hunt-auto-update']) {
+        assert.equal(await principal.evaluate(n => window.poke.command(n, n === 'sniper-enabled' ? { id: 0, enabled: true } : undefined).then(() => 'ACEITOU', e => e.message), n), proibido, n);
+      }
+      await principal.click('#hunt-import');
+      await principal.waitForFunction(() => document.querySelector('#hunt-version').textContent === 'v1.0.36');
+      const msg = await estado(principal, '#hunt-status');
+      assert.match(msg, /^v1\.0\.36 importada de Google Chrome \(Default\)\. Para ligar nas contas, feche e abra o app/);
+      assert.deepEqual(salvo().hunt.enabled, [false, false, false, false]);
+      await principal.locator('#hunt-conta-1').evaluate(e => e.click()); await quieto(principal);
+      await principal.waitForFunction(() => /feche e abra o app/.test(document.querySelector('#hunt-status').textContent) && !document.querySelector('#hunt-conta-1').checked);
+      assert.deepEqual(salvo().hunt.enabled, [false, false, false, false], 'ligar sem reabrir não grava');
+      await foto(principal, '21-hunt-importada-reabrir');
+    }, dados);
+    await abrirTudo(async ({ pedir, mandar, principal }) => {
+      await abrirHunt(principal, pedir);
+      assert.equal(await estado(principal, '#hunt-version'), 'v1.0.36');
+      assert.equal(await estado(principal, '#hunt-status'), 'Falta ligar: marque as contas em que deve rodar.');
+      const efeitos = [];
+      aoResponder = r => efeitos.push(...r.efeitos.filter(e => /^(AcertarExtensoes|Recarregar)/.test(e)));
+      await principal.locator('#hunt-conta-1').evaluate(e => e.click());
+      await principal.waitForFunction(() => document.querySelector('#hunt-conta-1 ~ small').textContent === 'carregada nesta conta');
+      assert.equal(await principal.isChecked('#hunt-conta-1'), true);
+      assert.deepEqual(salvo().hunt.enabled, [false, true, false, false]);
+      assert.ok(efeitos.some(e => e.startsWith('AcertarExtensoes { conta: 1,') && e.includes('hunt-for-pokeidle')), efeitos.join(' | '));
+      assert.ok(efeitos.includes('Recarregar { conta: 1, sem_cache: false }'), efeitos.join(' | '));
+      assert.ok(!efeitos.some(e => /conta: [023],.*hunt-for-pokeidle/.test(e)), 'só a conta 2 recebe a /hunt');
+      await foto(principal, '22-hunt-ligada-conta-2');
+      // No painel "Por conta", com a conta 2 escolhida: o interruptor mostra e desliga só ela.
+      await pedir('tela-trilho', 'open-section', 'settings'); await principal.click('[data-panel="account-panel"]'); await quieto(principal);
+      await principal.click('#pa-picker > :nth-child(2)'); await quieto(principal);
+      assert.equal(await principal.isChecked('#rust-hunt-conta'), true);
+      assert.equal(await estado(principal, '#rust-hunt-conta-nota'), 'carregada nesta conta');
+      await principal.click('#pa-picker > :nth-child(1)'); await quieto(principal);
+      assert.equal(await principal.isChecked('#rust-hunt-conta'), false);
+      await principal.click('#pa-picker > :nth-child(2)'); await quieto(principal);
+      await principal.locator('#rust-hunt-conta').evaluate(e => e.click());
+      await principal.waitForFunction(() => !document.querySelector('#rust-hunt-conta').checked && document.querySelector('#rust-hunt-conta-nota').textContent === 'desligada');
+      assert.deepEqual(salvo().hunt.enabled, [false, false, false, false]);
+      await foto(principal, '23-hunt-por-conta');
+      // Remover pede confirmação (dois cliques), e tira a cópia do disco.
+      await abrirHunt(principal, pedir);
+      await principal.click('#hunt-remove'); await quieto(principal);
+      assert.equal(await estado(principal, '#hunt-version'), 'v1.0.36', 'o primeiro clique só arma a confirmação');
+      await principal.click('#hunt-remove');
+      await principal.waitForFunction(() => document.querySelector('#hunt-version').textContent === 'não importada');
+      assert.equal(fs.existsSync(path.join(dados, 'extensoes/hunt-for-pokeidle')), false);
+      assert.match(await estado(principal, '#hunt-status'), /removida do app\./);
+      aoResponder = undefined;
+      void mandar;
+    }, dados);
+  } finally { aoResponder = undefined; fs.rmSync(dados, { recursive: true, force: true }); }
+});

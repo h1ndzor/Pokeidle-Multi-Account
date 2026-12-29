@@ -1,6 +1,6 @@
 # PokeIdle Multi em Rust, etapas 1 a 4 e as lives no app (para o Yuri testar)
 
-Este é o começo do novo PokeIdle Multi. Ele **ainda não substitui** o programa que você usa. O teste responde oito perguntas:
+Este é o começo do novo PokeIdle Multi. Ele **ainda não substitui** o programa que você usa. O teste responde nove perguntas:
 
 1. Dá para entrar no jogo nas 4 contas, cada uma separada?
 2. Os logins continuam depois de fechar e abrir?
@@ -10,6 +10,7 @@ Este é o começo do novo PokeIdle Multi. Ele **ainda não substitui** o program
 6. Quanta memória ele gasta?
 7. As opções do Windows (bandeja, iniciar com o Windows, manter acordado, modo econômico e ocultar jogos) fazem o que dizem?
 8. Com a senha ligada, alguma conta aparece com o programa travado?
+9. A /hunt (só para consulta) aparece só na conta em que você a ligou?
 
 ## Antes de começar
 
@@ -156,12 +157,29 @@ Fica em **Ajustes > Farming > Lives no app (experimental)**. A ideia: assistir �
 
 O **Monitorar a memória** recarrega sozinho uma live pesada (mais de 500 MB no processo dela) e avisa se o uso de RAM do PC passar de 85%. O **Ocultar o chat** e o **Poupar dados** são tentativas: se um dos dois não fizer efeito num site, me diga em qual.
 
-### 7c. Extensões, automações e celular: retirados
+### 7c. A /hunt, só para consulta (nova)
 
-Nesta versão **não existem** Rotom Sniper, /hunt, ULTRA, Passe automático, Torre automática, auto-hunt, diárias que agem nem ações pelo celular. A regra do jogo proíbe. As telas não mostram esses botões, e um pedido antigo é recusado com **"Não disponível: a regra do jogo não permite esta função."**
+A **/hunt for PokeIdle** é uma extensão de outro autor. Ela mostra, na página do jogo, as melhores hunts por XP/h e ouro/h. Ela não joga, não clica e não troca de caça. O programa também não lê nada dela: só a importa, liga, desliga e remove. As regras do jogo (revisão de 28/12/2026) permitem consultar dados assim, citando a /hunt.
 
-- As pastas `extensoes` que uma versão antiga deixou na pasta de dados ficam paradas, sem serem lidas. Não há como importar nem ligar extensão.
-- Preferências e backups antigos com essas chaves continuam abrindo sem erro e não religam nada.
+**Antes de ligar, saiba:** ela roda dentro da página do jogo, a mesma em que você faz login, e envia medições das suas caças (mapa, abates por hora, tempo de caça) a um servidor do autor dela. Por isso ela vem **desligada** em todas as contas.
+
+1. Instale a **/hunt for PokeIdle** pela Chrome Web Store no Chrome, Edge, Brave, Opera ou Vivaldi.
+2. No programa, abra **Ajustes > /hunt (consulta)** e clique em **Importar do navegador** (ou **Escolher pasta…**). O programa confere o nome, o ID da loja, as permissões e os sites. A tela diz a versão importada.
+3. **Feche e abra o programa.** Na primeira vez é obrigatório: o navegador das contas só aceita a /hunt se ela já estiver importada quando o programa abre.
+4. Ligue a /hunt **só na conta que quiser**: na lista de contas do painel da /hunt, ou em **Ajustes > Por conta**, no cartão **/hunt for PokeIdle (consulta)**. A página daquela conta recarrega e a /hunt aparece só nela. Desligar faz o mesmo ao contrário.
+5. Ela **não se atualiza sozinha**. Para usar uma versão nova, atualize no navegador e clique de novo em **Importar do navegador**.
+6. **Remover** (dois cliques, para confirmar) tira a /hunt de todas as contas e apaga a cópia da pasta do programa. Os dados que ela guardou dentro do jogo não são apagados.
+
+Se alguém mexer nos arquivos dela com o programa fechado, ela não carrega, fica desligada em todas as contas e o programa avisa. Importe de novo e ligue outra vez, se quiser. Uma versão que peça acesso a páginas de login ou permissões maiores é recusada, e a que já estava continua.
+
+**Não confirmado (só o Windows de verdade diz):** a /hunt de verdade da loja rodando dentro do programa; ela carregar, ligar e desligar na conta certa no WebView2; as telas do programa num navegador separado (sem extensões) quando a /hunt está importada; e a memória gasta com ela. A CI do Windows confere tudo isso com uma extensão de mentira, não com a /hunt de verdade.
+
+### 7d. Rotom Sniper, automações e celular: retirados
+
+Nesta versão **não existem** Rotom Sniper, ULTRA, Passe automático, Torre automática, auto-hunt, diárias que agem nem ações pelo celular. A regra do jogo proíbe (o Rotom Sniper compra sozinho). As telas não mostram esses botões, e um pedido antigo é recusado com **"Não disponível: a regra do jogo não permite esta função."**
+
+- Uma cópia do Rotom Sniper que uma versão antiga tenha deixado na pasta de dados é apagada quando o programa abre, e ele é desligado se tiver ficado ligado numa conta. Uma pasta do Sniper não passa como /hunt.
+- Preferências e backups antigos com essas chaves (inclusive `hunt` e `sniper`) continuam abrindo sem erro e não religam nada. Restaurar um backup nunca liga a /hunt.
 - Os painéis do vigia da Kick/Twitch no navegador (Firefox) e o painel de acesso pelo celular ficam escondidos: o trilho **Farming** abre **Lives no app**.
 - O que ficou no lugar: leitura do jogo, avisos, lembretes da Torre (no horário escolhido, se o app não viu a conta na Torre hoje) e do Passe (às 21h, pelo selo do botão lido a partir das 21h em todas as contas abertas; por isso pode sair alguns segundos depois da hora), saldo das lives (só leitura) e o botão **Marcar favorito** nas lives abertas. Os lembretes só notificam, uma vez por dia e por conta, mesmo fechando e abrindo o app de novo no mesmo dia: as preferências guardam só a data do último lembrete de cada conta (`lembretesAvisados`), sem nome nem dado do jogo. Se o disco falhar, o app lembra disso até ser fechado. O app não entra na Torre nem pega o Passe. O baú e o Daily da Kick continuam apagados, para depois.
 
@@ -191,7 +209,7 @@ O backup fica em **Ajustes > Backup** e usa o mesmo arquivo do app atual.
 ## O que ainda não existe
 
 Isto **não é defeito**. O lugar aparece apagado ou com o aviso "Ainda não disponível nesta versão em Rust":
-- **Toda automação do jogo** (ULTRA, Passe, caça e Torre), extensões e ações pelo celular: retirados de propósito, não são defeito. No jogo, o programa não clica, não compra, não vota e não troca de caça. Veja 7c.
+- **Toda automação do jogo** (ULTRA, Passe, caça e Torre), o Rotom Sniper e ações pelo celular: retirados de propósito, não são defeito. No jogo, o programa não clica, não compra, não vota e não troca de caça. A única extensão é a /hunt, só para consulta (veja 7c e 7d).
 - Atualização automática. Com o programa fechado, nenhum aviso sai.
 - Nas lives no app (experimental), pegar o baú e o Daily da Kick, e trocar os pontos do canal por bônus do jogo. A leitura automática do botão Seguir foi removida (só o favorito manual conta como seguida), e a notificação com botão Trocar ainda não foi testada no Windows; se o botão não aparecer, use **Trocar sozinha e avisar**. A parte do Twitch farming e a ponte da Kick do app atual também não existem aqui.
 - As partes que faltam da etapa 4: a opção **Liberar memória recarregando a conta** (os perfis e as prévias não a mencionam), abrir o jogo no navegador por conta e o modo estrito de sites configurável. O que esta versão já tem está no roteiro acima.
@@ -214,7 +232,8 @@ Outras diferenças:
 - Os números de memória: o do rodapé e os dois do Gerenciador de Tarefas. O do rodapé fica perto do Gerenciador?
 - Os relatórios de memória, com e sem a economia, e se as lives continuaram contando pontos.
 - A senha: em qual passo apareceu uma conta, se apareceu, e se alguma vez a senha de teste certa não abriu.
-- Sobrou algum botão de extensão, automação ou celular nas telas? (Não deve haver nenhum.)
+- Sobrou algum botão de automação, celular ou do Rotom Sniper nas telas? (Não deve haver nenhum; o da /hunt é o único de extensão.)
+- A /hunt: importou? Depois de fechar e abrir, apareceu só na conta em que você ligou? Desligar e remover tiraram ela da conta?
 - As opções do Windows: alguma não fez o que dizia? O ícone da bandeja apareceu? O app abriu sozinho depois de reiniciar o Windows?
 
 **Nunca mande a pasta de dados, nem parte dela.** A pasta **PokeIdleMultiRust** guarda os seus logins: quem tiver uma cópia pode conseguir entrar nas suas contas.

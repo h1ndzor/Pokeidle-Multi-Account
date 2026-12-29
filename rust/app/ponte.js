@@ -62,7 +62,7 @@
 
   // Painel → aviso e o que fica parado. Sem lista, o painel inteiro fica parado.
   const PAINEIS = {
-    'account-panel': ['Funcionam: nome, cor, lugar, ligar, som, modo leve, estoque, lembretes e avisos. O navegador dos links ainda não está disponível em Rust.',
+    'account-panel': ['Funcionam: nome, cor, lugar, ligar, som, modo leve, estoque, lembretes, avisos e a /hunt (só consulta). O navegador dos links ainda não está disponível em Rust.',
       ['#pa-browser < label']],
     'health-panel': ['Os avisos do Windows e do celular funcionam. O aviso do vigia da Kick no navegador ainda não está disponível em Rust.',
       ['#notify-options [data-key=kick] < label', '#remote-types [data-key=kick] < label']],
@@ -163,9 +163,132 @@
     uso.after(cartao);
   }
 
+  // ---- /hunt for PokeIdle (só consulta) ----
+  // A aba e o painel entram no instante em que pages.js publica window.PokePages: o HTML de src/ já está todo na página, e
+  // renderer.js ainda não leu as abas. Assim a aba é uma aba como as outras (mostrar, esconder, buscar), sem mexer em src/.
+  // O app não lê nada da /hunt e não age pelo que ela mostra: estes controles só importam, ligam, desligam e removem.
+  const HUNT_AVISO = 'Atenção: a /hunt roda dentro da página do jogo, onde você também faz login, e envia medições das suas caças (mapa, abates por hora, tempo de caça) a um servidor do autor dela. Vem desligada: ligue só nas contas em que quiser.';
+  let huntErro = null; // { texto, ate }: o último erro de um pedido da /hunt, mostrado no painel por 20 s.
+  function criarHunt() {
+    const abas = document.getElementById('settings-tabs'), porConta = document.getElementById('account-panel');
+    const vizinhoAba = document.getElementById('tab-account'), vizinhoPainel = porConta;
+    if (!abas || !porConta || !vizinhoAba || document.getElementById('hunt-panel')) { if (abas && !document.getElementById('hunt-panel')) erros.push('/hunt sem lugar'); return; }
+    const novo = (tag, dados = {}, filhos = []) => { const el = Object.assign(document.createElement(tag), dados); el.append(...filhos); return el; };
+    const aba = novo('button', { type: 'button', id: 'tab-hunt', title: '/hunt (consulta)' }, [
+      novo('span', { className: 'tab-icon icon-slot' }), novo('span', { className: 'tab-label', textContent: '/hunt (consulta)' })]);
+    aba.setAttribute('role', 'tab'); aba.dataset.panel = 'hunt-panel';
+    aba.setAttribute('aria-label', '/hunt (consulta)'); aba.setAttribute('aria-controls', 'hunt-panel');
+    aba.firstChild.dataset.icon = 'espadas'; aba.firstChild.setAttribute('aria-hidden', 'true');
+    vizinhoAba.after(aba);
+    const botao = (id, texto, classe = '') => novo('button', { type: 'button', id, textContent: texto, className: classe });
+    const situacao = novo('div', { id: 'hunt-status', className: 'status-box' }); situacao.setAttribute('role', 'status');
+    const aviso = novo('p', { id: 'hunt-aviso', className: 'status-box', textContent: HUNT_AVISO }); aviso.setAttribute('role', 'note'); aviso.style.color = '#ecc079';
+    const painel = novo('section', { id: 'hunt-panel', className: 'settings-section', tabIndex: -1, hidden: true }, [
+      novo('div', { className: 'section-head' }, [novo('h2', { textContent: '🗡 /hunt for PokeIdle' }), novo('span', { id: 'hunt-version', className: 'pill' })]),
+      novo('p', { className: 'section-desc', textContent: 'Extensão de outro autor, só para consulta: mostra na página do jogo as melhores hunts por XP/h e ouro/h. Ela não joga, não clica e não troca de caça; o app também não lê nada dela.' }),
+      aviso,
+      novo('div', { className: 'card' }, [
+        novo('h3', { textContent: 'Extensão' }),
+        novo('p', { textContent: 'O app copia a /hunt instalada no seu Chrome, Edge, Brave, Opera ou Vivaldi (ou de uma pasta) e confere nome, ID da loja, permissões e sites. Ela não se atualiza sozinha: para trocar de versão, importe de novo.' }),
+        Object.assign(novo('div', { className: 'hunt-acoes' }, [botao('hunt-import', 'Importar do navegador', 'action-primary'), botao('hunt-folder', 'Escolher pasta…'), botao('hunt-remove', 'Remover', 'action-danger')]),
+          { style: 'display:flex;flex-wrap:wrap;gap:8px;margin:8px 0' }),
+        situacao,
+        novo('small', { textContent: 'Sem a extensão no navegador: instale "/hunt for PokeIdle" pela Chrome Web Store e clique em Importar. Depois da primeira importação, feche e abra o app para poder ligar nas contas.' })]),
+      novo('div', { className: 'card', id: 'hunt-accounts-card' }, [
+        novo('h3', { textContent: 'Contas' }),
+        novo('p', { textContent: 'Ligar ou desligar recarrega só a página daquela conta.' }),
+        novo('div', { id: 'hunt-accounts', className: 'account-grid' })])]);
+    painel.setAttribute('role', 'tabpanel'); painel.setAttribute('aria-labelledby', 'tab-hunt');
+    vizinhoPainel.after(painel);
+    for (let id = 0; id < 4; id++) {
+      const entrada = novo('input', { type: 'checkbox', className: 'switch', id: 'hunt-conta-' + id });
+      const linha = novo('label', { className: 'hunt-conta' }, [novo('strong', { textContent: 'Conta ' + (id + 1) }), entrada, novo('small')]);
+      linha.style.cssText = 'display:flex;flex-direction:column;gap:4px';
+      linha.htmlFor = entrada.id;
+      entrada.addEventListener('change', () => ligarHunt(id, entrada.checked, entrada));
+      document.getElementById('hunt-accounts').append(linha);
+    }
+    // No painel "Por conta", para a conta escolhida nele.
+    const chave = novo('input', { type: 'checkbox', className: 'switch', id: 'rust-hunt-conta' });
+    const nota = novo('small', { id: 'rust-hunt-conta-nota' });
+    const linha = novo('label', { className: 'setting' }, [novo('span', { className: 'setting-text' }, [novo('strong', { textContent: 'Ligar a /hunt nesta conta' }), nota]), chave]);
+    linha.htmlFor = chave.id;
+    porConta.append(novo('div', { className: 'card', id: 'rust-hunt-conta-card' }, [novo('h3', { textContent: '🗡 /hunt for PokeIdle (consulta)' }), linha]));
+    chave.addEventListener('change', () => { const id = contaDoPainel(); if (id !== null) ligarHunt(id, chave.checked, chave); });
+    document.getElementById('pa-picker')?.addEventListener('click', () => setTimeout(() => desenharHunt(ultimo)));
+    for (const [id, nome] of [['hunt-import', 'hunt-import'], ['hunt-folder', 'hunt-folder'], ['hunt-remove', 'hunt-remove']]) {
+      document.getElementById(id).addEventListener('click', async e => {
+        const b = e.currentTarget; b.disabled = true;
+        try { await pedirHunt(nome); } finally { b.disabled = false; desenharHunt(ultimo); }
+      });
+    }
+  }
+  // A conta que o painel "Por conta" mostra agora (o botão marcado na escolha), ou null.
+  function contaDoPainel() {
+    const i = [...(document.getElementById('pa-picker')?.children ?? [])].findIndex(b => b.getAttribute('aria-pressed') === 'true');
+    return i >= 0 ? i : null;
+  }
+  async function pedirHunt(nome, valor) {
+    try { const r = await command(nome, valor); huntErro = null; return r; }
+    catch (e) { huntErro = { texto: e.message, ate: Date.now() + 20000 }; desenharHunt(ultimo); return null; }
+  }
+  async function ligarHunt(id, liga, entrada) {
+    entrada.disabled = true;
+    try { await pedirHunt('hunt-enabled', { id, enabled: liga }); } finally { entrada.disabled = false; desenharHunt(ultimo); }
+  }
+  function textoDaConta(conta, hunt) {
+    if (!hunt?.installed) return 'Não importada: veja Ajustes → /hunt (consulta).';
+    if (!conta.enabled) return 'conta desligada';
+    return !conta.hunt?.enabled ? 'desligada' : conta.hunt.loaded ? 'carregada nesta conta' : 'aguardando';
+  }
+  function desenharHunt(estado) {
+    const hunt = estado?.hunt, painel = document.getElementById('hunt-panel');
+    if (!hunt || !painel || !Array.isArray(estado.accounts)) return;
+    document.getElementById('hunt-version').textContent = hunt.installed ? 'v' + hunt.version : 'não importada';
+    document.getElementById('hunt-import').textContent = hunt.installed ? 'Importar de novo do navegador' : 'Importar do navegador';
+    document.getElementById('hunt-remove').hidden = !hunt.installed;
+    for (const id of ['hunt-import', 'hunt-folder', 'hunt-remove']) if (hunt.busy) document.getElementById(id).disabled = true;
+    const recente = huntErro && Date.now() < huntErro.ate ? huntErro.texto : '';
+    const situacao = document.getElementById('hunt-status');
+    situacao.textContent = hunt.busy ? 'Trabalhando…' : recente || hunt.message || (hunt.installed ? '' : 'Não importada.');
+    situacao.classList.toggle('error', !hunt.busy && Boolean(recente));
+    document.getElementById('hunt-accounts-card').hidden = !hunt.installed;
+    const quantas = Number(estado.accountCount) || 4;
+    estado.accounts.forEach((conta, id) => {
+      const entrada = document.getElementById('hunt-conta-' + id);
+      if (!entrada) return;
+      const linha = entrada.closest('label');
+      linha.hidden = id >= quantas;
+      linha.querySelector('strong').textContent = conta.name || 'Conta ' + (id + 1);
+      entrada.checked = Boolean(conta.hunt?.enabled);
+      entrada.disabled = Boolean(hunt.busy) || !hunt.installed;
+      linha.querySelector('small').textContent = textoDaConta(conta, hunt);
+    });
+    const id = contaDoPainel(), chave = document.getElementById('rust-hunt-conta');
+    if (id !== null && chave && estado.accounts[id]) {
+      chave.checked = Boolean(estado.accounts[id].hunt?.enabled);
+      chave.disabled = Boolean(hunt.busy) || !hunt.installed;
+      document.getElementById('rust-hunt-conta-nota').textContent = (recente ? recente + ' ' : '') + textoDaConta(estado.accounts[id], hunt);
+    }
+  }
+  let paginas;
+  Object.defineProperty(window, 'PokePages', {
+    configurable: true,
+    get: () => paginas,
+    set(v) {
+      paginas = v;
+      if (v?.groups?.ajustes && document.getElementById('settings-tabs')) {
+        const i = v.groups.ajustes.indexOf('account-panel');
+        if (!v.groups.ajustes.includes('hunt-panel')) v.groups.ajustes.splice(i < 0 ? v.groups.ajustes.length : i + 1, 0, 'hunt-panel');
+        criarHunt();
+      }
+    }
+  });
+
   function receber(canal, dado) {
     if (canal === 'state') ultimo = preparar(dado);
     for (const f of ouvintes[canal] ?? []) f(dado);
+    if (canal === 'state') desenharHunt(ultimo);
   }
   Object.defineProperty(window, '__pokeReceber', { value: receber });
   Object.defineProperty(window, '__pokeErros', { value: erros });

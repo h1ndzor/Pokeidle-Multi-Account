@@ -56,6 +56,19 @@
       "fechar a entrada várias vezes não deixa janela para trás nem vira erro",
       "com uma janela presa, sair das lives diz que não conseguiu, e ela fica fora da tela",
       "sair das lives fecha a janela, apaga os dados delas e não mexe nos das contas",
+      "sem importar, nenhuma conta tem extensão, e não dá para ligar",
+      "importar do navegador pega só a /hunt da loja e não a liga em nenhuma conta",
+      "escolher a pasta da extensão abre a janela do Windows, e desistir não muda nada",
+      "o Rotom Sniper é recusado: os pedidos dele não existem, e nada muda",
+      "ligada na conta 4 pela tela, a extensão roda só nela, com os dados e o trabalhador dela",
+      "a extensão não entra na página de login, nem nas telas, nem no navegador das lives",
+      "com a extensão em uso, ninguém troca nem apaga os arquivos dela",
+      "a versão nova, importada à mão, toma o lugar da antiga e mantém os dados da conta",
+      "a versão que pede as páginas de login é recusada, e a boa continua",
+      "desligar pelo painel Por conta tira a extensão da conta, e ligar de novo traz os dados dela",
+      "remover tira a extensão da conta e do disco, e importar de novo não a liga",
+      "um Rotom Sniper que ficou no perfil da conta é desligado ao acertar a /hunt nela",
+      "cada conta tem a sua escolha: ligada só na conta 2",
       "a senha trava o app, e só a tela dela recebe o clique",
       "travado, a senha errada não abre e a certa abre",
       "travar fecha a janela de salvar que ainda ia aparecer",
@@ -68,12 +81,16 @@
       "travar com a entrada das lives aberta a tira da tela e a fecha",
       "travado, nada lê o saldo nem clica, e destravar não religa nada",
       "remover a senha apaga o arquivo, e ela não aparece nele nem no registro",
-      "mudanças nas telas vão para o arquivo"
+      "mudanças nas telas vão para o arquivo",
+      "um Rotom Sniper antigo fica na pasta do app e ligado no perfil da conta 3"
     ],
     "reler": [
       "preferências voltam na segunda abertura",
       "o link cifrado abre na segunda abertura, e o aviso sai",
-      "novidades dispensadas não voltam na segunda abertura"
+      "novidades dispensadas não voltam na segunda abertura",
+      "no uso real, a /hunt importada e ligada na conta 2 volta só nela",
+      "a cópia antiga do Rotom Sniper sai da pasta do app e não roda no perfil em que ficou",
+      "com a /hunt nas contas, as telas ficam num navegador sem extensões"
     ]
   },
   "telas": [

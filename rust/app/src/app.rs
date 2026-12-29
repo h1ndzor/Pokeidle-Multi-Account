@@ -10,6 +10,7 @@ use ponte::bandeja::{self, AcaoDaBandeja};
 use ponte::catalogo::NAO_DISPONIVEL;
 use ponte::celular::RespostaLeitura;
 use ponte::desenho::{Area, JanelaSalva};
+use ponte::extensoes::{self, Origem, Pronta, Qual};
 use ponte::js::sim;
 use ponte::live::{self, Aberta, Carga, Licenca, Passo, Quadro, Quadros, Saindo};
 use ponte::memoria::{self, Amostra, Dono, LiveMedida, Nivel, Origem as DeOnde, Peca, Tipo};
@@ -71,7 +72,9 @@ type MedidaLives = (Vec<u32>, Vec<(u64, Option<u32>)>, Vec<(u32, Option<i32>, Ve
 /// vencem como os outros.
 const DEMORADOS: [&str; 4] = ["history-export", "backup-export", "backup-preview", "recovery-browser"];
 /// Pedidos que esperam o Windows ou a internet: o núcleo diz quando responder (`Efeito::Responder`).
-const ESPERAM: [&str; 6] = ["notify-test", "remote-test", "remote-discover", "period-test", "problem-report-copy", "lives-app-logout"];
+const ESPERAM: [&str; 10] = ["notify-test", "remote-test", "remote-discover", "period-test", "problem-report-copy", "lives-app-logout",
+  // Copiar a /hunt, ou trocá-la nas 4 contas, pode passar do prazo comum.
+  "hunt-import", "hunt-folder", "hunt-enabled", "hunt-remove"];
 /// Perfil do WebView2 só das Lives: cookies e armazenamento separados das contas do jogo.
 const PERFIL_LIVES: u8 = 5;
 /// As janelas de limpeza usam fichas acima desta, para não se confundirem com as do núcleo.
@@ -96,6 +99,8 @@ pub enum Pedido {
   Enviado(u64, RespostaLeitura),
   /// O Windows aceitou, ou não, o texto para a área de transferência.
   Copiou(u64, Result<(), String>),
+  /// A cópia da /hunt ficou pronta, falhou, ou a pessoa desistiu de escolher a pasta (`Ok(None)`).
+  ExtensaoPreparada(u64, Result<Option<Box<Pronta>>, String>),
   /// A janela do relatório mudou de tamanho ou lugar.
   RelatorioMudou,
   /// A pessoa fechou o relatório pelo X.
@@ -244,6 +249,10 @@ pub struct Contexto {
   /// A última medida do navegador das lives, e quando chegou.
   medida_lives: Mutex<Option<(Instant, MedidaLives)>>,
   ensaio: Option<Ensaio>,
+  /// Só na conferência automática: onde procurar os navegadores instalados, no lugar das pastas da pessoa.
+  navegadores: Option<PathBuf>,
+  /// A pasta do navegador das telas (e do relatório): a das contas, ou uma só delas se as contas aceitam extensões.
+  pasta_telas: &'static str,
   /// As alavancas de memória valem nesta abertura (`ponte::memoria`; desligadas por `POKEIDLE_RAM=padrao`).
   alavancas: bool,
   /// O WebView2 já recusou um nível de memória: o registro avisa uma vez só.
@@ -449,8 +458,31 @@ impl Contexto {
     self.adiada.lock().ok().and_then(|mut a| a.take())
   }
 
+  /// Escolhe a pasta, se for o caso, e copia a /hunt, fora da fila: o app continua funcionando.
+  fn preparar_extensao(&self, operacao: u64, qual: Qual, escolher: bool) {
+    let (dona, trava, base, navegadores) = (self.dona(), self.trava.clone(), self.base.clone(), self.navegadores.clone());
+    let fila = self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    std::thread::spawn(move || {
+      let env = |nome: &str| match &navegadores {
+        Some(p) => Some(p.join(nome).to_string_lossy().into_owned()),
+        None => std::env::var(nome).ok(),
+      };
+      let titulo = format!("Pasta da extensão {} (com manifest.json)", qual.titulo());
+      let origem = if escolher {
+        // Travado, ou com a janela fechada pelo bloqueio, é como desistir.
+        let escolha = trava.prometer().and_then(|p| sistema::cumprir(&p, || sistema::escolher_pasta(dona, &titulo)));
+        escolha.unwrap_or(Ok(None)).map(|p| p.map(Origem::Pasta))
+      } else {
+        Ok(Some(Origem::Navegador))
+      };
+      let r = origem.and_then(|o| o.map(|o| extensoes::preparar(&base, qual, o, &env, sistema::nomes_do_arquivo).map(Box::new)).transpose());
+      let _ = fila.send(Pedido::ExtensaoPreparada(operacao, r));
+    });
+  }
+
   /// Executa o que o núcleo decidiu. Só a thread de trabalho chama.
   fn aplicar(&self) {
+    let mut de_novo = false;
     let (efeitos, travado) = {
       let mut n = self.nucleo();
       (n.tomar_efeitos(), n.bloqueado())
@@ -571,7 +603,30 @@ impl Contexto {
         Efeito::RecarregarLive(janela) => self.na_live(janela, |l, agora| l.aberta.recarregar(agora)),
         Efeito::PerguntarSaidaLives { espera } => self.perguntar_saida_lives(espera),
         Efeito::LimparLives => self.limpar_lives(),
+        Efeito::PrepararExtensao { operacao, qual, escolher } => self.preparar_extensao(operacao, qual, escolher),
+        // Cada um destes decide o passo seguinte: a tela só recebe a resposta com todos feitos.
+        Efeito::AcertarExtensoes { conta, pastas, recarregar } => {
+          let (quais, pastas): (Vec<_>, Vec<_>) = pastas.into_iter().unzip();
+          let r = navegador::acertar_extensoes(&self.contas[conta].webview, &pastas);
+          self.nucleo().extensoes_acertadas(conta, &quais, recarregar, r);
+          de_novo = true;
+        }
+        Efeito::TrocarExtensao(qual) => {
+          self.nucleo().trocar_extensao(qual);
+          de_novo = true;
+        }
+        Efeito::ConcluirExtensao(qual) => {
+          self.nucleo().concluir_extensao(qual);
+          de_novo = true;
+        }
+        Efeito::ApagarExtensao(qual) => {
+          self.nucleo().apagar_extensao(qual);
+          de_novo = true;
+        }
       }
+    }
+    if de_novo {
+      self.aplicar();
     }
   }
 
@@ -607,7 +662,7 @@ impl Contexto {
     let quadro = janela.hwnd().map(|h| Quadro { janela: h.0 as isize, ficha }).map_err(e).and_then(|q| sistema::marcar_live(q).map(|_| q));
     let quadro = quadro.inspect_err(|_| drop(janela.destroy()))?;
     let montar = || -> Result<Vista, String> {
-      let molde = Molde { janela: &janela, base: &self.base, pasta: PASTA_LIVES, argumentos: &self.argumentos_lives, tamanho };
+      let molde = Molde { janela: &janela, base: &self.base, pasta: PASTA_LIVES, extensoes: false, argumentos: &self.argumentos_lives, tamanho };
       let vista = molde.vista(&format!("live-{ficha}"), vazia(), PERFIL_LIVES, Politica::Vazia, |b| b).map_err(e)?;
       if let Ok(mut p) = self.processo_lives.lock() {
         *p = navegador::processo_do_navegador(&vista.webview).ok().and_then(sistema::Espera::de);
@@ -1034,9 +1089,28 @@ impl Contexto {
     let relatorio = self.relatorio();
     let paginas: Vec<&Webview> = self.contas.iter().chain(self.telas.iter().map(|(_, v)| v)).chain(relatorio.as_ref().map(|r| &r.vista)).map(|v| &v.webview).collect();
     let da_janela = fila();
-    navegador::processos(&paginas, &self.tela(Tela::Principal).webview, move |r| {
-      let _ = da_janela.lock().map(|f| f.send(Pedido::Processos(r)));
-    });
+    if self.pasta_telas == PASTA {
+      navegador::processos(&paginas, &self.tela(Tela::Principal).webview, move |r| {
+        let _ = da_janela.lock().map(|f| f.send(Pedido::Processos(r)));
+      });
+    } else {
+      // Contas e telas em navegadores separados (a /hunt nas contas): cada um diz os dele, e a medida junta os dois, na
+      // ordem de sempre (contas primeiro).
+      let (contas, telas) = paginas.split_at(CONTAS);
+      let juntar = Arc::new(Mutex::new(Juntar::default()));
+      let (j, f) = (juntar.clone(), Arc::new(da_janela));
+      let f2 = f.clone();
+      navegador::processos(contas, &self.contas[0].webview, move |r| {
+        if let Some(m) = j.lock().ok().and_then(|mut j| j.chegou(0, r)) {
+          let _ = f.lock().map(|f| f.send(Pedido::Processos(m)));
+        }
+      });
+      navegador::processos(telas, &self.tela(Tela::Principal).webview, move |r| {
+        if let Some(m) = juntar.lock().ok().and_then(|mut j| j.chegou(1, r)) {
+          let _ = f2.lock().map(|f| f.send(Pedido::Processos(m)));
+        }
+      });
+    }
     // As lives têm um navegador só delas. A resposta entra na próxima medida.
     let lives = self.lives();
     let Some(quem) = lives.values().next() else { return };
@@ -1114,7 +1188,7 @@ impl Contexto {
 
     let fila = self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let dentro = janela.inner_size().map_err(e)?.to_logical(escala);
-    let vista = Molde { janela, base: &self.base, pasta: PASTA, argumentos: &self.argumentos, tamanho: dentro }.tela(Tela::Relatorio, &fila).map_err(e)?;
+    let vista = Molde { janela, base: &self.base, pasta: self.pasta_telas, extensoes: false, argumentos: &self.argumentos, tamanho: dentro }.tela(Tela::Relatorio, &fila).map_err(e)?;
     navegador::proteger(&vista.webview, vista.politica.clone(), vista.em_curso.clone(), Arc::new(|_| {}))?;
     vista.protegida.store(true, Ordering::SeqCst);
     Ok(vista)
@@ -1325,6 +1399,10 @@ impl Contexto {
           *guardada = Some((Instant::now(), m));
         }
       }
+      Pedido::ExtensaoPreparada(operacao, r) => {
+        self.nucleo().extensao_preparada(operacao, r);
+        self.aplicar();
+      }
       Pedido::RelatorioMudou => self.relatorio_mudou(),
       Pedido::FecharRelatorio => {
         self.relatorio_mudou();
@@ -1417,6 +1495,37 @@ impl Contexto {
   }
 }
 
+/// As duas metades da medida quando contas e telas estão em navegadores diferentes. A primeira falha vale pelas duas.
+#[derive(Default)]
+struct Juntar {
+  partes: [Option<Result<navegador::Processos, String>>; 2],
+}
+
+impl Juntar {
+  /// Guarda a metade `qual` (0 = contas, 1 = telas). Com as duas, devolve a medida inteira, uma vez só.
+  fn chegou(&mut self, qual: usize, r: Result<navegador::Processos, String>) -> Option<Result<navegador::Processos, String>> {
+    self.partes[qual] = Some(r);
+    if self.partes.iter().any(Option::is_none) {
+      return None;
+    }
+    let [Some(a), Some(b)] = std::mem::take(&mut self.partes) else {
+      return None;
+    };
+    Some(a.and_then(|(mut pids, mut paginas, mut detalhes)| {
+      let (outros, mais, deles) = b?;
+      let antes = paginas.len();
+      let novos: Vec<u32> = outros.into_iter().filter(|p| !pids.contains(p)).collect();
+      pids.extend(novos);
+      paginas.extend(mais);
+      detalhes.extend(deles.into_iter().map(|mut d| {
+        d.paginas.iter_mut().for_each(|i| *i += antes);
+        d
+      }));
+      Ok((pids, paginas, detalhes))
+    }))
+  }
+}
+
 // Os argumentos confirmados na prova sintética, menos um: o wry também desliga por padrão o SmartScreen, e aqui ele fica
 // LIGADO porque há login de verdade. Todas as webviews precisam de argumentos iguais para usar um só navegador.
 const ARGUMENTOS: &str = "--disable-features=msWebOOUI,msPdfOOUI,CalculateNativeWinOcclusion,IntensiveWakeUpThrottling \
@@ -1433,6 +1542,14 @@ fn argumentos_das_lives(servidores: &str) -> String {
 }
 const PASTA: &str = "navegador";
 const PASTA_LIVES: &str = "navegador-lives";
+/// Com as contas aceitando extensões (a /hunt importada), as telas e o relatório ficam num navegador só deles, que nunca
+/// aceita extensões: o WebView2 exige as mesmas opções em todas as páginas da mesma pasta.
+const PASTA_TELAS: &str = "navegador-telas";
+
+/// Onde ficam as telas: no navegador das contas, como sempre, ou num só delas quando as contas aceitam extensões.
+fn pasta_das_telas(extensoes: bool) -> &'static str {
+  if extensoes { PASTA_TELAS } else { PASTA }
+}
 const VAZIA: &str = "about:blank";
 
 fn vazia() -> WebviewUrl {
@@ -1447,7 +1564,9 @@ struct Molde<'a> {
   base: &'a Path,
   /// Pasta do navegador, dentro da base. Toda webview da mesma pasta precisa dos mesmos argumentos.
   pasta: &'a str,
-  /// O navegador não aceita extensões: nenhuma é instalada, carregada ou conferida.
+  /// O navegador aceita extensões? Sem isto, nem as já instaladas no perfil funcionam. Igual para toda webview da mesma pasta, e
+  /// verdadeiro só no das contas, com a /hunt conferida (`Nucleo::extensoes_ligadas`).
+  extensoes: bool,
   argumentos: &'a str,
   tamanho: LogicalSize<f64>,
 }
@@ -1465,7 +1584,8 @@ impl Molde<'_> {
       .data_directory(self.base.join(self.pasta))
       .profile_identifier(id)
       .devtools(false)
-      .browser_extensions_enabled(false)
+      // Ligar aqui não instala nenhuma: quem faz isso é navegador::acertar_extensoes, e só com as contas.
+      .browser_extensions_enabled(self.extensoes)
       .background_color(FUNDO)
       // O Tauri não recebe o que for arrastado. Quem recusa é o WebView2, em navegador::proteger (AllowExternalDrop).
       .disable_drag_drop_handler()
@@ -1546,15 +1666,19 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'sta
     janela.show()?;
   }
 
-  let molde = Molde { janela: &janela, base, pasta: PASTA, argumentos, tamanho: LogicalSize::new(400.0, 300.0) };
+  // O navegador das contas só aceita extensões com a /hunt conferida ao abrir (ver `ponte::extensoes`). As telas nunca.
+  let extensoes = nucleo.extensoes_ligadas();
+  let pasta_telas = pasta_das_telas(extensoes);
+  let das_contas = Molde { janela: &janela, base, pasta: PASTA, extensoes: nucleo.extensoes_ligadas(), argumentos, tamanho: LogicalSize::new(400.0, 300.0) };
+  let das_telas = Molde { janela: &janela, base, pasta: pasta_telas, extensoes: false, argumentos, tamanho: LogicalSize::new(400.0, 300.0) };
   // A ordem de criação é a de empilhamento: as contas embaixo e as telas por cima.
   let mut contas = Vec::new();
   for i in 0..CONTAS {
-    contas.push(molde.vista(&format!("conta-{i}"), vazia(), i as u8 + 1, Politica::Vazia, |b| b)?);
+    contas.push(das_contas.vista(&format!("conta-{i}"), vazia(), i as u8 + 1, Politica::Vazia, |b| b)?);
   }
   let mut telas = Vec::new();
   for t in Tela::DA_JANELA {
-    telas.push((t, molde.tela(t, fila)?));
+    telas.push((t, das_telas.tela(t, fila)?));
   }
   let para_a_fila = fila.clone();
   let (trava, internet) = (nucleo.trava().clone(), Arc::new(internet));
@@ -1593,6 +1717,8 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'sta
     limpezas: AtomicU64::default(),
     medida_lives: Mutex::default(),
     ensaio: None,
+    navegadores: None,
+    pasta_telas,
     alavancas,
     nivel_recusado: AtomicBool::new(false),
     inicio: Instant::now(),
@@ -1748,6 +1874,8 @@ pub fn fechar(ctx: &Contexto, codigo: i32) {
 fn soltar_janelas(ctx: &Contexto) {
   sistema::liberar_quadros();
   let espera = navegador::processo_do_navegador(&ctx.contas[0].webview).ok().and_then(sistema::Espera::de);
+  // Com a /hunt nas contas, as telas têm um navegador só delas.
+  let espera_telas = if ctx.pasta_telas == PASTA { None } else { navegador::processo_do_navegador(&ctx.tela(Tela::Principal).webview).ok().and_then(sistema::Espera::de) };
   let lives: Vec<Live> = ctx.lives().drain().map(|(_, l)| l).collect();
   let espera_lives = ctx.processo_lives.lock().ok().and_then(|mut p| p.take());
   // Aberto, ele seguraria o navegador. Um que ainda está sendo criado não entra mais: abrir_relatorio() o destrói.
@@ -1764,6 +1892,9 @@ fn soltar_janelas(ctx: &Contexto) {
     None => std::thread::sleep(Duration::from_secs(5)),
   }
   if let Some(e) = espera_lives {
+    e.sair(5_000);
+  }
+  if let Some(e) = espera_telas {
     e.sair(5_000);
   }
 }
@@ -1863,12 +1994,14 @@ pub fn rodar() {
       // As alavancas de memória valem, a menos que POKEIDLE_RAM=padrao. Na conferência, quem decide é a fase.
       let ligadas = memoria::alavancas_ligadas(std::env::var(memoria::VARIAVEL).ok().as_deref());
       let (ram, ram_lives) = auto.as_ref().map_or((ligadas, ligadas), |a| a.alavancas());
-      let mundo = MundoReal { inicio_windows: auto.is_none() && !cfg!(debug_assertions), ram, ram_lives };
+      // A porta desde o início só se abre na primeira fase da conferência automática, com páginas sintéticas e sem internet.
+      let mundo = MundoReal { inicio_windows: auto.is_none() && !cfg!(debug_assertions), extensoes: auto.as_ref().is_some_and(|a| a.com_extensoes()), ram, ram_lives };
       let para_fora = auto.as_ref().map_or_else(|| (ID_DO_PROGRAMA, Internet::nova(None)), |a| (autoteste::ID, Internet::nova(Some(a.servico.porta))));
       let ctx = match abrir(app, &base, &argumentos, para_fora, &do_setup, mundo) {
         Ok(mut c) => {
           if let Some(a) = &auto {
             (c.argumentos_lives, c.ensaio) = (argumentos_das_lives(&a.servidores_das_lives()), Some(a.ensaio_das_lives()));
+            c.navegadores = Some(a.navegadores());
           }
           Arc::new(c)
         }
