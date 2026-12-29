@@ -141,6 +141,17 @@ fn chaves(v: &Value) -> Vec<String> {
     v.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default()
 }
 
+/// O ÚNICO lugar em que a escolha da /hunt por conta é lida do disco: a impressão da cópia em que a pessoa a ligou, só se
+/// `hunt.enabled` salvo for exatamente quatro booleanos. Qualquer outra forma (ausente, null, curta, longa, com um item que
+/// não seja `true`/`false`) invalida a escolha inteira, inclusive as contas com `true`: sem a impressão, `hunt.enabled` não
+/// liga nada (o `true` de fábrica e o das versões antigas ficam como no app atual, pela paridade do arquivo). Ver
+/// `extensoes::ligada`, que só a compara.
+fn escolha_da_hunt(salvo: &Value) -> Option<&str> {
+    let quatro_booleanos = quatro(&salvo["enabled"]).is_some_and(|l| l.iter().all(Value::is_boolean));
+    let impressao = salvo["impressao"].as_str().filter(|x| x.len() == 64 && x.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)));
+    impressao.filter(|_| quatro_booleanos)
+}
+
 /// Monta as preferências a partir do objeto salvo. O que não serve fica no padrão; chaves de versões mais novas do app
 /// passam como estão, para não se perderem ao salvar.
 pub fn montar(salvo: &Value, agora: f64) -> Value {
@@ -186,9 +197,7 @@ pub fn montar(salvo: &Value, agora: f64) -> Value {
             c[k]["autoUpdate"] = (s(k)["autoUpdate"] != Value::Bool(false)).into();
         }
     }
-    // Só deste app: a impressão da cópia da /hunt em que a pessoa a ligou. Sem ela, `hunt.enabled` não liga nada (o `true` de
-    // fábrica e o das versões antigas ficam como no app atual, pela paridade do arquivo). Ver `extensoes::ligada`.
-    if let Some(x) = s("hunt")["impressao"].as_str().filter(|x| x.len() == 64 && x.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))) {
+    if let Some(x) = escolha_da_hunt(s("hunt")) {
         c["hunt"]["impressao"] = x.into();
     }
     if let Some(n) = presente("notify") {

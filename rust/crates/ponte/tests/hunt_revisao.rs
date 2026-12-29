@@ -7,7 +7,8 @@
 //!    com um comentário diferente) volta desligada em todas as contas. Uma cópia antiga aprovada que a regra de hoje recusa
 //!    não carrega.
 //! 2. Sem uma escolha válida da pessoa, nada é pedido ao navegador: sem preferências, com elas estragadas, pela metade, de
-//!    versões antigas, com a escolha de outra cópia ou depois de um backup antigo.
+//!    versões antigas, com a escolha de outra cópia ou depois de um backup antigo. E, da R2 (revisao-29-12-rust-hunt1-r2.md),
+//!    com a impressão legítima mas `hunt.enabled` que não seja exatamente quatro booleanos.
 mod apoio;
 use apoio::{App, CONTAR};
 use ponte::catalogo::PROIBIDO;
@@ -371,4 +372,73 @@ fn os_manifestos_de_verdade() {
     instalar(&m, ID_DA_HUNT, &hunt, citados(&hunt));
     let e = m.pedir("hunt-import", None).unwrap();
     assert_eq!((&e["hunt"]["version"], &e["hunt"]["enabled"]), (&json!("1.0.36"), &json!(NADA)));
+}
+
+/// R2 (revisao-29-12-rust-hunt1-r2.md), bloqueio 2: a pessoa ligou só a conta 2 e desligou; o app gravou quatro `false` com a
+/// impressão da cópia. Com a impressão legítima preservada e SÓ `hunt.enabled` mexido, a escolha só vale com exatamente
+/// quatro booleanos; qualquer outra forma deixa as quatro desligadas, sem nenhum pedido de carga ao reabrir.
+#[test]
+fn escolha_so_vale_com_quatro_booleanos() {
+    let mut m = Mesa::importada();
+    m.ligar(1).unwrap();
+    m.pedir("hunt-enabled", Some(json!({ "id": 1, "enabled": false }))).unwrap();
+    m.fechar();
+    let gravado: Value = serde_json::from_str(&fs::read_to_string(m.preferencias()).unwrap()).unwrap();
+    assert_eq!(gravado["hunt"]["enabled"], json!(NADA), "o próprio app gravou quatro false");
+    let impressao = gravado["hunt"]["impressao"].as_str().expect("e manteve a impressão").to_string();
+    let invalidas: Vec<(&str, Option<Value>)> = vec![
+        ("enabled ausente", None),
+        ("null", Some(Value::Null)),
+        ("true solto", Some(json!(true))),
+        ("texto", Some(json!("false"))),
+        ("objeto", Some(json!({ "0": false, "1": true }))),
+        ("lista vazia", Some(json!([]))),
+        ("[false,false]", Some(json!([false, false]))),
+        ("três itens", Some(json!([false, true, false]))),
+        ("cinco itens", Some(json!([false, true, false, false, false]))),
+        ("[false,false,false,null]", Some(json!([false, false, false, null]))),
+        ("último \"false\"", Some(json!([false, false, false, "false"]))),
+        ("último 0", Some(json!([false, false, false, 0]))),
+        ("último 1", Some(json!([false, false, false, 1]))),
+        ("último lista", Some(json!([false, false, false, []]))),
+        ("último objeto", Some(json!([false, false, false, {}]))),
+        ("conta 2 ligada, mas null na 4", Some(json!([false, true, false, null]))),
+        ("conta 2 ligada em texto", Some(json!([false, "true", false, false]))),
+        ("todas null", Some(json!([null, null, null, null]))),
+    ];
+    let escrever_com = |m: &Mesa, enabled: Option<Value>| {
+        let mut p = gravado.clone();
+        match enabled {
+            Some(v) => p["hunt"]["enabled"] = v,
+            None => drop(p["hunt"].as_object_mut().unwrap().remove("enabled")),
+        }
+        assert_eq!(p["hunt"]["impressao"], json!(impressao));
+        fs::write(m.preferencias(), p.to_string()).unwrap();
+    };
+    // Todas as formas são medidas antes de falhar, para a lista dizer quais passaram e quais não.
+    let mut erros = Vec::new();
+    for (caso, enabled) in invalidas {
+        escrever_com(&m, enabled);
+        m.abrir();
+        let contas: Vec<Value> = (0..4).map(|i| m.a.n.estado()["accounts"][i]["hunt"]["enabled"].clone()).collect();
+        let primeira = (m.a.n.extensoes_ligadas(), m.cargas.clone(), m.hunt()["enabled"].clone(), m.hunt()["loaded"].clone(), contas);
+        // Abrir de novo (o app pode ter regravado) também não liga nada.
+        m.abrir();
+        let segunda = m.cargas.clone();
+        m.fechar();
+        if primeira != (true, vec![], json!(NADA), json!(NADA), vec![json!(false); 4]) || !segunda.is_empty() {
+            erros.push(format!("{caso}: cargas {:?} e depois {segunda:?}, enabled {}", primeira.1, primeira.2));
+        }
+    }
+    assert!(erros.is_empty(), "pediu a carga sem escolha válida:\n{}", erros.join("\n"));
+    // O controle: com a mesma impressão, quatro booleanos valem como estão, de uma abertura para a outra.
+    for (enabled, esperadas) in [(json!(NADA), vec![]), (json!([false, true, false, false]), vec![1]), (json!([true, false, false, true]), vec![0, 3])] {
+        escrever_com(&m, Some(enabled.clone()));
+        for _ in 0..2 {
+            m.abrir();
+            assert_eq!(m.cargas, esperadas, "{enabled}");
+            assert_eq!(m.hunt()["enabled"], enabled);
+        }
+        m.fechar();
+    }
 }

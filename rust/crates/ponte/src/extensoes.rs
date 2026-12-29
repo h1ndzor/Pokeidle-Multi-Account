@@ -592,7 +592,8 @@ impl Extensoes {
 
     /// Ligada nesta conta: só com a escolha que a pessoa fez NESTE app, para ESTA cópia. A escolha vale com a impressão gravada
     /// junto (`hunt.impressao`); sem ela (preferências que faltam, estragadas, pela metade, de versões antigas, o padrão de
-    /// fábrica, um backup) ou com a de outra cópia, ela está desligada.
+    /// fábrica, um backup) ou com a de outra cópia, ela está desligada. A impressão só é lida do disco com `hunt.enabled` de
+    /// exatamente quatro booleanos (`config::escolha_da_hunt`, o único ponto de leitura); aqui ela só é comparada.
     fn ligada(&self, qual: Qual, i: usize, config: &Value) -> bool {
         let Some(impressao) = self.impressao(qual).filter(|_| self.desligadas.is_none()) else { return false };
         let escolha = &config[qual.chave()];
