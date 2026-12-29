@@ -189,8 +189,8 @@
       aviso,
       novo('div', { className: 'card' }, [
         novo('h3', { textContent: 'Extensão' }),
-        novo('p', { textContent: 'O app copia a /hunt instalada no seu Chrome, Edge, Brave, Opera ou Vivaldi (ou de uma pasta) e confere nome, ID da loja, permissões e sites. Ela não se atualiza sozinha: para trocar de versão, importe de novo.' }),
-        Object.assign(novo('div', { className: 'hunt-acoes' }, [botao('hunt-import', 'Importar do navegador', 'action-primary'), botao('hunt-folder', 'Escolher pasta…'), botao('hunt-remove', 'Remover', 'action-danger')]),
+        novo('p', { textContent: 'O app copia a /hunt que a Chrome Web Store instalou no seu Chrome, Edge, Brave, Opera ou Vivaldi (só a do ID da loja) e só aceita uma versão que peça o mesmo que a da loja: nenhuma permissão e só a página do jogo. Uma pasta copiada à mão não é aceita. Ela não se atualiza sozinha: para trocar de versão, importe de novo, e ligue de novo nas contas.' }),
+        Object.assign(novo('div', { className: 'hunt-acoes' }, [botao('hunt-import', 'Importar do navegador', 'action-primary'), botao('hunt-remove', 'Remover', 'action-danger')]),
           { style: 'display:flex;flex-wrap:wrap;gap:8px;margin:8px 0' }),
         situacao,
         novo('small', { textContent: 'Sem a extensão no navegador: instale "/hunt for PokeIdle" pela Chrome Web Store e clique em Importar. Depois da primeira importação, feche e abra o app para poder ligar nas contas.' })]),
@@ -216,7 +216,7 @@
     porConta.append(novo('div', { className: 'card', id: 'rust-hunt-conta-card' }, [novo('h3', { textContent: '🗡 /hunt for PokeIdle (consulta)' }), linha]));
     chave.addEventListener('change', () => { const id = contaDoPainel(); if (id !== null) ligarHunt(id, chave.checked, chave); });
     document.getElementById('pa-picker')?.addEventListener('click', () => setTimeout(() => desenharHunt(ultimo)));
-    for (const [id, nome] of [['hunt-import', 'hunt-import'], ['hunt-folder', 'hunt-folder'], ['hunt-remove', 'hunt-remove']]) {
+    for (const [id, nome] of [['hunt-import', 'hunt-import'], ['hunt-remove', 'hunt-remove']]) {
       document.getElementById(id).addEventListener('click', async e => {
         const b = e.currentTarget; b.disabled = true;
         try { await pedirHunt(nome); } finally { b.disabled = false; desenharHunt(ultimo); }
@@ -247,7 +247,7 @@
     document.getElementById('hunt-version').textContent = hunt.installed ? 'v' + hunt.version : 'não importada';
     document.getElementById('hunt-import').textContent = hunt.installed ? 'Importar de novo do navegador' : 'Importar do navegador';
     document.getElementById('hunt-remove').hidden = !hunt.installed;
-    for (const id of ['hunt-import', 'hunt-folder', 'hunt-remove']) if (hunt.busy) document.getElementById(id).disabled = true;
+    for (const id of ['hunt-import', 'hunt-remove']) if (hunt.busy) document.getElementById(id).disabled = true;
     const recente = huntErro && Date.now() < huntErro.ate ? huntErro.texto : '';
     const situacao = document.getElementById('hunt-status');
     situacao.textContent = hunt.busy ? 'Trabalhando…' : recente || hunt.message || (hunt.installed ? '' : 'Não importada.');

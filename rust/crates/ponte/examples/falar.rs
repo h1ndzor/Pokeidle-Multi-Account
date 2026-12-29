@@ -119,11 +119,11 @@ fn main() {
                 match e {
                     Efeito::ManterAcordado(ligado) => n.manter_acordado_resultado(ligado, recusa.clone().map_or(Ok(()), Err)),
                     Efeito::Bandeja(ligada) => n.bandeja_resultado(ligada, recusa.clone().map_or(Ok(()), Err)),
-                    // Os navegadores instalados são os da pasta de dados, e ninguém escolhe pasta nenhuma.
-                    Efeito::PrepararExtensao { operacao, qual, escolher } => {
+                    // Os navegadores instalados são os da pasta de dados.
+                    Efeito::PrepararExtensao { operacao, qual } => {
                         let env = |nome: &str| Some(format!("{pasta}/navegadores/{nome}"));
-                        let copiar = || extensoes::preparar(pasta.as_ref(), qual, Origem::Navegador, &env, extensoes::nomes_do_arquivo).map(Box::new);
-                        n.extensao_preparada(operacao, (!escolher).then(copiar).transpose());
+                        let r = extensoes::preparar(pasta.as_ref(), qual, Origem::Navegador, &env, extensoes::nomes_do_arquivo);
+                        n.extensao_preparada(operacao, r.map(|p| Some(Box::new(p))));
                     }
                     Efeito::AcertarExtensoes { conta, pastas, recarregar } => {
                         let quais: Vec<_> = pastas.iter().map(|p| p.0).collect();

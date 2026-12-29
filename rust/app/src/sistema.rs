@@ -531,11 +531,6 @@ pub fn escolher_arquivo(dona: Dona, d: &Dialogo) -> Result<Escolha, String> {
   escolher(dona, d.titulo, Some(d)).map_err(|e| format!("a janela de salvar falhou, código {:#010x}", e.code().0))
 }
 
-/// Janela de escolher uma pasta. None: a pessoa desistiu. Bloqueia como a de salvar.
-pub fn escolher_pasta(dona: Dona, titulo: &str) -> Result<Option<String>, String> {
-  escolher(dona, titulo, None).map(|e| e.caminho).map_err(|e| format!("A janela de escolher a pasta falhou (código {:#010x}).", e.code().0))
-}
-
 /// Janela de abrir do Windows (um arquivo). Bloqueia até a pessoa responder: chamar numa thread só para isto.
 pub fn abrir_arquivo(dona: Dona, d: &Dialogo) -> Result<Escolha, String> {
   abrir_dialogo(dona, d).map_err(|e| format!("a janela de abrir falhou, código {:#010x}", e.code().0))

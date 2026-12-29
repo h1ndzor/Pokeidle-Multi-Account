@@ -186,6 +186,11 @@ pub fn montar(salvo: &Value, agora: f64) -> Value {
             c[k]["autoUpdate"] = (s(k)["autoUpdate"] != Value::Bool(false)).into();
         }
     }
+    // Só deste app: a impressão da cópia da /hunt em que a pessoa a ligou. Sem ela, `hunt.enabled` não liga nada (o `true` de
+    // fábrica e o das versões antigas ficam como no app atual, pela paridade do arquivo). Ver `extensoes::ligada`.
+    if let Some(x) = s("hunt")["impressao"].as_str().filter(|x| x.len() == 64 && x.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))) {
+        c["hunt"]["impressao"] = x.into();
+    }
     if let Some(n) = presente("notify") {
         // Tipos de aviso de versões mais novas também ficam guardados, se forem liga/desliga.
         for (k, v) in n.as_object().into_iter().flatten().filter(|(k, v)| v.is_boolean() && !HERDADOS.contains(&k.as_str())) {

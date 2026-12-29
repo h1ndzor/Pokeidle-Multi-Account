@@ -614,9 +614,9 @@ fn pedir_extensao(principal: &Vista, nome: &str, valor: Value) -> Result<Value, 
   avaliar(principal, &format!("poke.command('{nome}'{valor}).then(s => s.hunt, e => ({{ erro: e.message }}))"))
 }
 
-/// O que a extensão de mentira deixou na página: a versão, quantas vezes ela já rodou nesta conta e se o trabalhador respondeu.
+/// O que a extensão de mentira deixou na página: a versão, quantas vezes ela já rodou nesta conta e se rodou como extensão.
 fn rastro(wv: &Webview, chave: &str) -> Value {
-  avaliar_em(wv, &format!("(d => [d.{chave} ?? '', Number(d.{chave}Vezes ?? 0), d.{chave}Trabalhador ?? ''])(document.documentElement.dataset)")).unwrap_or_default()
+  avaliar_em(wv, &format!("(d => [d.{chave} ?? '', Number(d.{chave}Vezes ?? 0), d.{chave}Extensao ?? ''])(document.documentElement.dataset)")).unwrap_or_default()
 }
 
 /// Espera a página da conta ter o rastro inteiro desta versão ("" = nenhum rastro, com a página já carregada). Devolve as vezes.
@@ -646,19 +646,24 @@ fn sem_suporte_a_extensoes(wv: &Webview, pasta: &Path) -> Result<String, String>
   exigir(lista.as_ref().map_or(true, |l| l.is_empty()) && recusou, format!("{lista:?} forçada={forcada:?}"))
 }
 
-/// Grava uma extensão de mentira nesta pasta. Ela marca a página, conta as vezes em que rodou e fala com o trabalhador dela.
-fn escrever_extensao(pasta: &Path, (chave, nome, _): (&str, &str, &str), versao: &str, sites: &[&str]) -> Result<(), String> {
-  let _ = std::fs::remove_dir_all(pasta);
-  let manifesto = json!({ "manifest_version": 3, "name": nome, "version": versao, "permissions": ["storage"], "background": { "service_worker": "trabalhador.js" },
+/// Grava uma extensão de mentira nesta pasta, no formato que a /hunt da loja tem (sem permissões nem trabalhador, com o
+/// endereço de atualização da loja). Ela marca a página, conta na página da conta as vezes em que rodou e diz se rodou como
+/// extensão (com o ID dela).
+fn escrever_extensao(pasta: &Path, quem: (&str, &str, &str), versao: &str, sites: &[&str]) -> Result<(), String> {
+  let manifesto = json!({ "update_url": "https://clients2.google.com/service/update2/crx", "manifest_version": 3, "name": quem.1, "version": versao,
     "content_scripts": [{ "matches": sites, "js": ["contexto.js"], "run_at": "document_start" }] });
-  let contexto = r#"(() => { const d = document.documentElement.dataset; d.CHAVE = chrome.runtime.getManifest().version;
-    chrome.storage.local.get({ vezes: 0 }, r => chrome.storage.local.set({ vezes: r.vezes + 1 }, () => { d.CHAVEVezes = String(r.vezes + 1); }));
-    chrome.runtime.sendMessage('ola', r => { d.CHAVETrabalhador = chrome.runtime.lastError?.message ?? String(r); }); })();"#;
+  escrever_manifesto(pasta, quem, &manifesto)
+}
+
+fn escrever_manifesto(pasta: &Path, (chave, _, _): (&str, &str, &str), manifesto: &Value) -> Result<(), String> {
+  let _ = std::fs::remove_dir_all(pasta);
+  let contexto = r#"(() => { const d = document.documentElement.dataset, k = 'rastro-CHAVE', vezes = Number(localStorage.getItem(k) || 0) + 1;
+    localStorage.setItem(k, String(vezes)); d.CHAVE = chrome.runtime.getManifest().version; d.CHAVEVezes = String(vezes);
+    d.CHAVEExtensao = chrome.runtime.id ? 'sim' : ''; })();"#;
   let gravar = |nome: &str, texto: String| std::fs::write(pasta.join(nome), texto);
   std::fs::create_dir_all(pasta.join("_metadata"))
     .and_then(|_| gravar("manifest.json", manifesto.to_string()))
     .and_then(|_| gravar("contexto.js", contexto.replace("CHAVE", chave)))
-    .and_then(|_| gravar("trabalhador.js", "chrome.runtime.onMessage.addListener((m, quem, responder) => { responder('sim'); });".into()))
     .map_err(|e| e.to_string())
 }
 
@@ -1401,16 +1406,22 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       exigir(r["installed"] == true && r["version"] == "1.0.0" && r["enabled"] == nenhuma && r["loaded"] == nenhuma, r.to_string())
     });
     passo("importar do navegador pega só a /hunt da loja e não a liga em nenhuma conta".into(), r);
-    let r = avaliar(principal, "window.__pasta = null; poke.command('hunt-folder').then(s => { window.__pasta = s.hunt.version; }, e => { window.__pasta = e.message; }); 1").and_then(|_| {
-      let (mut abriu, mut resposta) = (false, Value::Null);
-      esperar(|| {
-        abriu |= sistema::fechar_dialogo("Pasta da extensão /hunt for PokeIdle (com manifest.json)");
-        resposta = avaliar(principal, "window.__pasta").unwrap_or_default();
-        !resposta.is_null()
-      });
-      exigir(abriu && resposta == "1.0.0", format!("abriu={abriu} resposta={resposta}"))
+    // A pasta escolhida à mão não existe mais; no Chrome, na pasta do ID da /hunt e com o nome dela, um Sniper com as permissões
+    // e o trabalhador dele é recusado, e a 1.0.0 continua.
+    let r = avaliar(principal, "poke.command('hunt-folder').then(() => 'ACEITOU', e => e.message)").and_then(|pasta| {
+      let disfarce = json!({ "update_url": "https://clients2.google.com/service/update2/crx", "manifest_version": 3, "name": HUNT.1, "version": "1.0.1",
+        "permissions": ["storage", "tabs"], "host_permissions": SO_O_JOGO, "background": { "service_worker": "contexto.js" },
+        "content_scripts": [{ "matches": SO_O_JOGO, "js": ["contexto.js"], "run_at": "document_start" }] });
+      let onde = auto.navegadores().join(r"LOCALAPPDATA\Google\Chrome\User Data\Default\Extensions").join(HUNT.2);
+      let _ = std::fs::remove_dir_all(&onde);
+      escrever_manifesto(&onde.join("1.0.1_0"), HUNT, &disfarce)?;
+      let r = pedir_extensao(principal, "hunt-import", Value::Null)?;
+      ctx.contas.iter().try_for_each(|v| sem_extensao(&v.webview))?;
+      let recusado = r["erro"].as_str().is_some_and(|e| e.starts_with("Recusada: "));
+      let ficou = avaliar(principal, "poke.command('state').then(s => s.hunt.version)")?;
+      exigir(pasta == PROIBIDO && recusado && ficou == "1.0.0", format!("pasta={pasta} sniper={r} ficou={ficou}"))
     });
-    passo("escolher a pasta da extensão abre a janela do Windows, e desistir não muda nada".into(), r);
+    passo("a pasta escolhida à mão não existe mais, e um Sniper com o ID e o nome da /hunt é recusado".into(), r);
     let antes = preferencias();
     let r = avaliar(principal, "Promise.all(['sniper-import', 'sniper-folder', 'sniper-enabled', 'sniper-remove', 'sniper-cockpit', 'hunt-auto-update'].map(n => poke.command(n, n === 'sniper-enabled' ? { id: 3, enabled: true } : undefined).then(() => n + ':ACEITOU', e => n + ':' + e.message))).then(r => r.join('|'))");
     let r = r.and_then(|r| {
@@ -1427,7 +1438,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       let tela = ate(principal, "document.querySelector('#hunt-conta-3').checked && document.querySelector('#hunt-conta-3 ~ small').textContent === 'carregada nesta conta'")?;
       Ok(format!("{vezes} {tela} {:?}", navegador::extensoes(&conta4.webview)))
     });
-    passo("ligada na conta 4 pela tela, a extensão roda só nela, com os dados e o trabalhador dela".into(), r);
+    passo("ligada na conta 4 pela tela, a extensão roda só nela, como extensão e com o rastro na página dela".into(), r);
     let r = avaliar(conta4, "location.href = 'https://accounts.google.com/entrar'; 1").and_then(|_| {
       ate(conta4, "location.host === 'accounts.google.com' && document.readyState === 'complete' && document.body?.dataset.sintetica === 'sim'")?;
       std::thread::sleep(Duration::from_secs(1));
@@ -1458,10 +1469,16 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     passo("com a extensão em uso, ninguém troca nem apaga os arquivos dela".into(), r);
     let r = ate_a_versao(conta4, "hunt", "1.0.0").and_then(|antes| {
       let r = importar("1.1.0")?;
+      // A escolha era da 1.0.0: a nova volta desligada, e a página da conta 4 recarrega sem a antiga.
+      ate_a_versao(conta4, "hunt", "")?;
+      sem_extensao(&conta4.webview)?;
+      let nenhuma = Value::from(vec![false; 4]);
+      let desligada = r["version"] == "1.1.0" && r["enabled"] == nenhuma && r["loaded"] == nenhuma && preferencias()["hunt"]["enabled"][3] == false;
+      ligar(3, true)?;
       let depois = ate_a_versao(conta4, "hunt", "1.1.0")?;
-      exigir(depois > antes && r["loaded"][3] == true, format!("rodou {antes} e depois {depois} vezes; {r}"))
+      exigir(desligada && depois > antes, format!("rodou {antes} e depois {depois} vezes; {r}"))
     });
-    passo("a versão nova, importada à mão, toma o lugar da antiga e mantém os dados da conta".into(), r);
+    passo("a versão nova, importada à mão, toma o lugar da antiga e volta desligada até ligar de novo".into(), r);
     let r = auto.instalar(HUNT, "1.2.0", &["https://pokeidle.io/*", "https://accounts.google.com/*"]).and_then(|_| pedir_extensao(principal, "hunt-import", Value::Null)).and_then(|r| {
       ate_a_versao(conta4, "hunt", "1.1.0")?;
       exigir(r["erro"].as_str().is_some_and(|e| e.starts_with("Recusada: ") && e.contains("accounts.google.com")), r.to_string())
@@ -1483,7 +1500,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       let depois = ate_a_versao(conta4, "hunt", "1.1.0")?;
       exigir(depois > antes && preferencias()["hunt"]["enabled"][3] == true, format!("rodou {antes} e depois {depois} vezes"))
     });
-    passo("desligar pelo painel Por conta tira a extensão da conta, e ligar de novo traz os dados dela".into(), r);
+    passo("desligar pelo painel Por conta tira a extensão da conta, e ligar de novo a traz de volta".into(), r);
     let r = ate_a_versao(conta4, "hunt", "1.1.0").and_then(|antes| {
       let r = pedir_extensao(principal, "hunt-remove", Value::Null)?;
       ate_a_versao(conta4, "hunt", "")?;
@@ -1493,7 +1510,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       let desligada = de_novo["enabled"][3] == false && rastro(&conta4.webview, "hunt")[0] == "";
       ligar(3, true)?;
       let depois = ate_a_versao(conta4, "hunt", "1.1.0")?;
-      // Com o programa ainda aberto, os dados desta extensão de mentira voltam. Depois de fechar, não foi medido.
+      // O rastro fica na página da conta (localStorage do jogo), não na extensão: remover não o apaga.
       exigir(r["installed"] == false && sumiu && desligada && depois > antes, format!("sumiu={sumiu} volta desligada={desligada}; rodou {antes} e depois {depois} vezes"))
     });
     passo("remover tira a extensão da conta e do disco, e importar de novo não a liga".into(), r);

@@ -17,12 +17,12 @@ const app = ler('rust/app/src/app.rs');
 const navegador = ler('rust/app/src/navegador.rs');
 const lista = nome => catalogo.split(`pub const ${nome}:`)[1].split('];')[0];
 
-test('só os quatro pedidos da /hunt funcionam; o Sniper e a atualização sozinha são proibidos', () => {
-  for (const nome of ['hunt-import', 'hunt-folder', 'hunt-enabled', 'hunt-remove']) {
+test('só os três pedidos da /hunt funcionam; o Sniper, a pasta escolhida e a atualização sozinha são proibidos', () => {
+  for (const nome of ['hunt-import', 'hunt-enabled', 'hunt-remove']) {
     assert.match(lista('FUNCIONAM'), new RegExp(`"${nome}"`), nome);
     assert.doesNotMatch(lista('PROIBIDOS'), new RegExp(`"${nome}"`), nome);
   }
-  for (const nome of ['sniper-import', 'sniper-folder', 'sniper-enabled', 'sniper-remove', 'sniper-auto-update', 'sniper-cockpit', 'sniper-copy', 'hunt-auto-update']) {
+  for (const nome of ['sniper-import', 'sniper-folder', 'sniper-enabled', 'sniper-remove', 'sniper-auto-update', 'sniper-cockpit', 'sniper-copy', 'hunt-auto-update', 'hunt-folder']) {
     assert.match(lista('PROIBIDOS'), new RegExp(`"${nome}"`), nome);
     assert.doesNotMatch(lista('FUNCIONAM'), new RegExp(`"${nome}"`), nome);
   }
@@ -32,14 +32,21 @@ test('só os quatro pedidos da /hunt funcionam; o Sniper e a atualização sozin
   assert.match(extensoes, /let Some\(acao\) = nome\.strip_prefix\("hunt-"\) else \{ return Err\(crate::catalogo::PROIBIDO\.into\(\)\) \};/);
 });
 
-test('a única extensão aceita é a /hunt, pelo nome e pelo ID da loja', () => {
+test('a única extensão aceita é a /hunt da loja, do navegador, e só com o que a loja declara', () => {
   assert.match(extensoes, /pub enum Qual \{\s*Hunt,\s*\}/);
   assert.match(extensoes, /pub const ID_DA_HUNT: &str = "mhnplloljgchpfpcpbhmcokmnefodjnh";/);
   assert.match(extensoes, /Alvo \{ store_id: Some\(ID_DA_HUNT\), nome: copia::HUNT\.nome \}/);
   assert.doesNotMatch(extensoes, /copia::ROTOM\b|Qual::Sniper/);
-  // As permissões que passam por cima das proteções e os sites de login continuam recusados.
-  for (const p of ['debugger', 'nativeMessaging', 'proxy', 'declarativeNetRequest', 'management']) assert.match(extensoes, new RegExp(`"${p}"`), p);
-  assert.match(extensoes, /PROVEDORES_DE_LOGIN/);
+  // Só do navegador: a pasta escolhida à mão saiu.
+  assert.match(extensoes, /pub enum Origem \{[^}]*Navegador,\s*\}/);
+  assert.doesNotMatch(extensoes + app, /Origem::Pasta|escolher_pasta/);
+  // Nenhuma permissão, scripts só no jogo, o endereço de atualização da loja; marcas do Sniper recusam.
+  assert.match(extensoes, /const LOJA: &str = "https:\/\/clients2\.google\.com\/service\/update2\/crx";/);
+  assert.match(extensoes, /const SITE_DO_JOGO: &str = "https:\/\/pokeidle\.io\/\*";/);
+  assert.match(extensoes, /const SEM_PERMISSAO: \[&str; 4\] = \["permissions", "optional_permissions", "host_permissions", "optional_host_permissions"\];/);
+  assert.match(extensoes, /const CODIGO_DO_SNIPER: \[&\[u8\]; 2\] = \[b"rotom sniper", b"market\.comprar"\];/);
+  // A escolha por conta só vale presa à impressão da cópia.
+  assert.match(extensoes, /escolha\["impressao"\]\.as_str\(\) == Some\(impressao\)/);
 });
 
 test('sem atualização sozinha e sem ler a /hunt: o app só importa, liga, desliga e remove', () => {
@@ -56,8 +63,10 @@ test('a tela avisa o risco, vem desligada e é montada só pela ponte.js do Rust
   assert.match(ponte, /roda dentro da página do jogo, onde você também faz login/);
   assert.match(ponte, /envia medições das suas caças .* a um servidor do autor dela/);
   assert.match(ponte, /Vem desligada: ligue só nas contas em que quiser\./);
-  assert.match(ponte, /Ela não se atualiza sozinha: para trocar de versão, importe de novo\./);
-  for (const id of ['tab-hunt', 'hunt-panel', 'hunt-import', 'hunt-folder', 'hunt-remove', 'rust-hunt-conta']) assert.ok(ponte.includes(`'${id}'`), id);
+  assert.match(ponte, /Ela não se atualiza sozinha: para trocar de versão, importe de novo, e ligue de novo nas contas\./);
+  assert.match(ponte, /Uma pasta copiada à mão não é aceita\./);
+  for (const id of ['tab-hunt', 'hunt-panel', 'hunt-import', 'hunt-remove', 'rust-hunt-conta']) assert.ok(ponte.includes(`'${id}'`), id);
+  assert.ok(!ponte.includes('hunt-folder') && !ponte.includes('Escolher pasta'), 'sem o botão da pasta escolhida');
   // As telas de src/ (compartilhadas com o app Electron) não ganham a /hunt.
   for (const arquivo of ['src/index.html', 'src/renderer.js', 'src/pages.js']) assert.doesNotMatch(ler(arquivo), /hunt-panel|tab-hunt|hunt-import/, arquivo);
 });
@@ -79,5 +88,6 @@ test('extensão só no navegador das contas: telas, relatório e lives sempre se
 
 test('o guia diz em português simples o que a /hunt faz e o que não foi provado', () => {
   const guia = ler('rust/app/LEIA-ME.md');
-  for (const t of ['/hunt', 'só para consulta', 'Rotom Sniper', 'faz login', 'servidor do autor', 'Feche e abra o programa', 'não se atualiza sozinha', 'Não confirmado']) assert.ok(guia.includes(t), t);
+  for (const t of ['/hunt', 'só para consulta', 'Rotom Sniper', 'faz login', 'servidor do autor', 'Feche e abra o programa', 'não se atualiza sozinha', 'Não confirmado',
+    'Escolher pasta', 'volta desligada', 'assinatura da loja']) assert.ok(guia.includes(t), t);
 });

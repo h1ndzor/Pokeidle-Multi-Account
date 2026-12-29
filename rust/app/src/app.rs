@@ -72,9 +72,9 @@ type MedidaLives = (Vec<u32>, Vec<(u64, Option<u32>)>, Vec<(u32, Option<i32>, Ve
 /// vencem como os outros.
 const DEMORADOS: [&str; 4] = ["history-export", "backup-export", "backup-preview", "recovery-browser"];
 /// Pedidos que esperam o Windows ou a internet: o núcleo diz quando responder (`Efeito::Responder`).
-const ESPERAM: [&str; 10] = ["notify-test", "remote-test", "remote-discover", "period-test", "problem-report-copy", "lives-app-logout",
+const ESPERAM: [&str; 9] = ["notify-test", "remote-test", "remote-discover", "period-test", "problem-report-copy", "lives-app-logout",
   // Copiar a /hunt, ou trocá-la nas 4 contas, pode passar do prazo comum.
-  "hunt-import", "hunt-folder", "hunt-enabled", "hunt-remove"];
+  "hunt-import", "hunt-enabled", "hunt-remove"];
 /// Perfil do WebView2 só das Lives: cookies e armazenamento separados das contas do jogo.
 const PERFIL_LIVES: u8 = 5;
 /// As janelas de limpeza usam fichas acima desta, para não se confundirem com as do núcleo.
@@ -99,7 +99,7 @@ pub enum Pedido {
   Enviado(u64, RespostaLeitura),
   /// O Windows aceitou, ou não, o texto para a área de transferência.
   Copiou(u64, Result<(), String>),
-  /// A cópia da /hunt ficou pronta, falhou, ou a pessoa desistiu de escolher a pasta (`Ok(None)`).
+  /// A cópia da /hunt (do navegador) ficou pronta ou falhou.
   ExtensaoPreparada(u64, Result<Option<Box<Pronta>>, String>),
   /// A janela do relatório mudou de tamanho ou lugar.
   RelatorioMudou,
@@ -458,24 +458,16 @@ impl Contexto {
     self.adiada.lock().ok().and_then(|mut a| a.take())
   }
 
-  /// Escolhe a pasta, se for o caso, e copia a /hunt, fora da fila: o app continua funcionando.
-  fn preparar_extensao(&self, operacao: u64, qual: Qual, escolher: bool) {
-    let (dona, trava, base, navegadores) = (self.dona(), self.trava.clone(), self.base.clone(), self.navegadores.clone());
+  /// Copia a /hunt do navegador (só da pasta do ID da loja), fora da fila: o app continua funcionando.
+  fn preparar_extensao(&self, operacao: u64, qual: Qual) {
+    let (base, navegadores) = (self.base.clone(), self.navegadores.clone());
     let fila = self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone();
     std::thread::spawn(move || {
       let env = |nome: &str| match &navegadores {
         Some(p) => Some(p.join(nome).to_string_lossy().into_owned()),
         None => std::env::var(nome).ok(),
       };
-      let titulo = format!("Pasta da extensão {} (com manifest.json)", qual.titulo());
-      let origem = if escolher {
-        // Travado, ou com a janela fechada pelo bloqueio, é como desistir.
-        let escolha = trava.prometer().and_then(|p| sistema::cumprir(&p, || sistema::escolher_pasta(dona, &titulo)));
-        escolha.unwrap_or(Ok(None)).map(|p| p.map(Origem::Pasta))
-      } else {
-        Ok(Some(Origem::Navegador))
-      };
-      let r = origem.and_then(|o| o.map(|o| extensoes::preparar(&base, qual, o, &env, sistema::nomes_do_arquivo).map(Box::new)).transpose());
+      let r = extensoes::preparar(&base, qual, Origem::Navegador, &env, sistema::nomes_do_arquivo).map(|p| Some(Box::new(p)));
       let _ = fila.send(Pedido::ExtensaoPreparada(operacao, r));
     });
   }
@@ -603,7 +595,7 @@ impl Contexto {
         Efeito::RecarregarLive(janela) => self.na_live(janela, |l, agora| l.aberta.recarregar(agora)),
         Efeito::PerguntarSaidaLives { espera } => self.perguntar_saida_lives(espera),
         Efeito::LimparLives => self.limpar_lives(),
-        Efeito::PrepararExtensao { operacao, qual, escolher } => self.preparar_extensao(operacao, qual, escolher),
+        Efeito::PrepararExtensao { operacao, qual } => self.preparar_extensao(operacao, qual),
         // Cada um destes decide o passo seguinte: a tela só recebe a resposta com todos feitos.
         Efeito::AcertarExtensoes { conta, pastas, recarregar } => {
           let (quais, pastas): (Vec<_>, Vec<_>) = pastas.into_iter().unzip();

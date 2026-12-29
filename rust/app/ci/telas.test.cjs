@@ -414,8 +414,8 @@ test('a /hunt: importar, reabrir, ligar e desligar por conta e remover, pelas te
   const ID = 'mhnplloljgchpfpcpbhmcokmnefodjnh';
   const pasta = path.join(dados, 'navegadores/LOCALAPPDATA/Google/Chrome/User Data/Default/Extensions', ID, '1.0.36_0');
   fs.mkdirSync(path.join(pasta, 'src'), { recursive: true });
-  fs.writeFileSync(path.join(pasta, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: '/hunt for PokeIdle', version: '1.0.36',
-    content_scripts: [{ matches: ['https://pokeidle.io/*'], js: ['src/hook.js'], world: 'MAIN', run_at: 'document_start' }] }));
+  fs.writeFileSync(path.join(pasta, 'manifest.json'), JSON.stringify({ update_url: 'https://clients2.google.com/service/update2/crx', manifest_version: 3,
+    name: '/hunt for PokeIdle', version: '1.0.36', content_scripts: [{ matches: ['https://pokeidle.io/*'], js: ['src/hook.js'], world: 'MAIN', run_at: 'document_start' }] }));
   fs.writeFileSync(path.join(pasta, 'src/hook.js'), '// de mentira');
   const abrirHunt = async (principal, pedir) => {
     await pedir('tela-trilho', 'open-section', 'settings'); await quieto(principal);
@@ -432,6 +432,8 @@ test('a /hunt: importar, reabrir, ligar e desligar por conta e remover, pelas te
       assert.equal(await estado(principal, '#hunt-version'), 'não importada');
       assert.equal(await principal.locator('#hunt-accounts-card').isVisible(), false);
       assert.equal(await principal.locator('#hunt-remove').isVisible(), false);
+      assert.equal(await principal.locator('#hunt-folder').count(), 0, 'sem o botão da pasta escolhida');
+      assert.equal(await principal.evaluate(() => window.poke.command('hunt-folder').then(() => 'ACEITOU', e => e.message)), proibido);
       await foto(principal, '20-hunt-nao-importada');
       // O Sniper não existe: nem o pedido dele, nem a atualização sozinha da /hunt.
       for (const n of ['sniper-import', 'sniper-enabled', 'hunt-auto-update']) {
@@ -473,6 +475,19 @@ test('a /hunt: importar, reabrir, ligar e desligar por conta e remover, pelas te
       await principal.waitForFunction(() => !document.querySelector('#rust-hunt-conta').checked && document.querySelector('#rust-hunt-conta-nota').textContent === 'desligada');
       assert.deepEqual(salvo().hunt.enabled, [false, false, false, false]);
       await foto(principal, '23-hunt-por-conta');
+      // A reprodução da revisão de 29/12: ligada na conta 2, a origem muda só no comentário e se importa de novo. A cópia nova
+      // não herda a escolha: volta desligada, e nenhuma conta recebe carga dela.
+      await abrirHunt(principal, pedir);
+      await principal.locator('#hunt-conta-1').evaluate(e => e.click());
+      await principal.waitForFunction(() => document.querySelector('#hunt-conta-1 ~ small').textContent === 'carregada nesta conta');
+      fs.writeFileSync(path.join(pasta, 'src/hook.js'), '// de mentira, B');
+      efeitos.length = 0;
+      await principal.click('#hunt-import');
+      await principal.waitForFunction(() => /^Atualizado|importada/.test(document.querySelector('#hunt-status').textContent) || /Falta ligar/.test(document.querySelector('#hunt-status').textContent));
+      await principal.waitForFunction(() => !document.querySelector('#hunt-conta-1').checked);
+      assert.deepEqual(salvo().hunt.enabled, [false, false, false, false]);
+      assert.ok(!efeitos.some(e => /^AcertarExtensoes.*hunt-for-pokeidle/.test(e)), efeitos.join(' | '));
+      assert.ok(efeitos.includes('Recarregar { conta: 1, sem_cache: false }'), 'a conta 2 recarrega sem a cópia anterior: ' + efeitos.join(' | '));
       // Remover pede confirmação (dois cliques), e tira a cópia do disco.
       await abrirHunt(principal, pedir);
       await principal.click('#hunt-remove'); await quieto(principal);

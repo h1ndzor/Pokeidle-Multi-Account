@@ -3,7 +3,8 @@
 //!
 //! No programa o navegador das contas só aceita extensões se a /hunt já estava importada e conferida ao abrir
 //! (`regra_real_*`). Os outros testes abrem essa porta desde o início (`Mundo::extensoes_desde_o_inicio`), para provar o
-//! caminho inteiro numa abertura só. O Rotom Sniper é recusado em todos os caminhos (`sniper_*`).
+//! caminho inteiro numa abertura só. O Rotom Sniper é recusado em todos os caminhos (`sniper_*`). A /hunt só vem do navegador
+//! (do Chrome de mentira, na pasta do ID da loja). As reproduções da revisão de 29/12 estão em `hunt_revisao.rs`.
 mod apoio;
 use apoio::{App, CONTAR};
 use ponte::catalogo::{FUNCIONAM, PROIBIDO, PROIBIDOS};
@@ -17,18 +18,20 @@ use std::sync::atomic::Ordering;
 
 const HUNT: Qual = Qual::Hunt;
 const ID_DO_SNIPER: &str = "olccbpdjdkbfgondiiaicmlifhbcggmk";
-const QUATRO: [&str; 4] = ["hunt-import", "hunt-folder", "hunt-enabled", "hunt-remove"];
+const TRES: [&str; 3] = ["hunt-import", "hunt-enabled", "hunt-remove"];
+const LOJA: &str = "https://clients2.google.com/service/update2/crx";
 const DO_SNIPER: [&str; 7] = ["sniper-import", "sniper-folder", "sniper-enabled", "sniper-remove", "sniper-auto-update", "sniper-cockpit", "sniper-copy"];
 const NADA: [bool; 4] = [false; 4];
 
+/// Do jeito que a loja publica a /hunt: o endereço de atualização dela, nenhuma permissão, scripts só no jogo.
 fn manifesto(versao: &str) -> Value {
-    json!({ "manifest_version": 3, "name": "/hunt for PokeIdle", "version": versao, "permissions": ["storage"],
+    json!({ "update_url": LOJA, "manifest_version": 3, "name": "/hunt for PokeIdle", "version": versao,
         "content_scripts": [{ "matches": ["https://pokeidle.io/*"], "js": ["js/contexto.js"] }] })
 }
 
 /// Como o manifesto da /hunt 1.0.36 da loja (analise-27-12-extensoes.md): sem permissões, scripts só no jogo, no mundo da página.
 fn manifesto_da_loja() -> Value {
-    json!({ "manifest_version": 3, "name": "/hunt for PokeIdle", "version": "1.0.36",
+    json!({ "update_url": LOJA, "manifest_version": 3, "name": "/hunt for PokeIdle", "version": "1.0.36",
         "content_scripts": [{ "matches": ["https://pokeidle.io/*"], "js": ["js/contexto.js"], "world": "MAIN", "run_at": "document_start", "all_frames": true },
             { "matches": ["https://pokeidle.io/*"], "js": ["js/contexto.js"], "run_at": "document_idle" }] })
 }
@@ -54,8 +57,6 @@ struct Mesa {
     perfis: [Option<String>; 4],
     /// O que a janela fez com cada conta, na ordem.
     feito: Vec<String>,
-    /// A pasta que a pessoa escolhe. None: ela desiste.
-    escolha: Option<PathBuf>,
     /// O WebView2 responde isto às cargas.
     recusa: Option<&'static str>,
     /// O WebView2 não responde, e o que estava ligado continua.
@@ -64,7 +65,7 @@ struct Mesa {
     jogo: [bool; 4],
     /// Importação que ficou pela metade: a cópia só termina quando o teste mandar.
     segurar: bool,
-    presa: Option<(u64, Qual, bool)>,
+    presa: Option<(u64, Qual)>,
 }
 
 impl Mesa {
@@ -78,7 +79,7 @@ impl Mesa {
 
     /// Como o programa: o navegador das contas só aceita extensões se a /hunt já estava importada e conferida ao abrir.
     fn real(preferencias: Value) -> Mesa {
-        let mut m = Mesa { a: App::novo(preferencias), jogo: [false; 4], perfis: Default::default(), feito: vec![], escolha: None, recusa: None, mudo: false, segurar: false, presa: None };
+        let mut m = Mesa { a: App::novo(preferencias), jogo: [false; 4], perfis: Default::default(), feito: vec![], recusa: None, mudo: false, segurar: false, presa: None };
         m.reabrir();
         m
     }
@@ -109,8 +110,8 @@ impl Mesa {
             }
             for e in efeitos {
                 match &e {
-                    Efeito::PrepararExtensao { operacao, qual, escolher } => {
-                        self.presa = Some((*operacao, *qual, *escolher));
+                    Efeito::PrepararExtensao { operacao, qual } => {
+                        self.presa = Some((*operacao, *qual));
                         if !self.segurar {
                             self.soltar();
                         }
@@ -155,11 +156,10 @@ impl Mesa {
 
     /// A cópia termina, na thread dela.
     fn soltar(&mut self) {
-        let (operacao, qual, escolher) = self.presa.take().unwrap();
-        let origem = if escolher { self.escolha.clone().map(|p| Origem::Pasta(p.to_string_lossy().into())) } else { Some(Origem::Navegador) };
+        let (operacao, qual) = self.presa.take().unwrap();
         let navegadores = self.navegadores();
         let env = |n: &str| Some(navegadores.join(n).to_string_lossy().into_owned());
-        let r = origem.map(|o| extensoes::preparar(&self.a.pasta, qual, o, &env, CONTAR).map(Box::new)).transpose();
+        let r = extensoes::preparar(&self.a.pasta, qual, Origem::Navegador, &env, CONTAR).map(|p| Some(Box::new(p)));
         self.a.n.extensao_preparada(operacao, r);
     }
 
@@ -169,8 +169,12 @@ impl Mesa {
 
     /// Instala no Chrome de mentira, como a Web Store faz.
     fn no_chrome(&self, id: &str, perfil: &str, manifesto: &Value) {
-        let versao = format!("{}_0", manifesto["version"].as_str().unwrap());
-        escrever(&self.navegadores().join("LOCALAPPDATA/Google/Chrome/User Data").join(perfil).join("Extensions").join(id).join(versao), manifesto);
+        escrever(&self.pasta_no_chrome(id, perfil, manifesto), manifesto);
+    }
+
+    fn pasta_no_chrome(&self, id: &str, perfil: &str, manifesto: &Value) -> PathBuf {
+        let versao = format!("{}_0", manifesto["version"].as_str().unwrap_or("x"));
+        self.navegadores().join("LOCALAPPDATA/Google/Chrome/User Data").join(perfil).join("Extensions").join(id).join(versao)
     }
 
     /// O pedido como a tela o vê: a resposta só chega com tudo feito.
@@ -193,12 +197,11 @@ impl Mesa {
         self.pedir("hunt-enabled", Some(json!({ "id": i, "enabled": liga })))
     }
 
+    /// A pessoa atualiza a /hunt no Chrome (só esta versão fica lá) e clica em "Importar do navegador".
     fn importar(&mut self, manifesto: &Value) -> Result<Value, String> {
-        let origem = self.a.pasta.join("escolhida");
-        let _ = fs::remove_dir_all(&origem);
-        escrever(&origem, manifesto);
-        self.escolha = Some(origem);
-        self.pedir("hunt-folder", None)
+        let _ = fs::remove_dir_all(self.navegadores());
+        self.no_chrome(ID_DA_HUNT, "Default", manifesto);
+        self.pedir("hunt-import", None)
     }
 
     fn instalada(&self) -> PathBuf {
@@ -281,7 +284,7 @@ fn regra_real_so_liga_depois_de_reabrir_com_ela_importada() {
     assert!(m.ligar(0, true).unwrap_err().contains("Importe"));
     let e = m.importar(&manifesto_da_loja()).unwrap();
     assert_eq!((&e["hunt"]["installed"], &e["hunt"]["version"], &e["hunt"]["enabled"]), (&json!(true), &json!("1.0.36"), &json!(NADA)));
-    assert_eq!(e["hunt"]["message"], format!("v1.0.36 importada de pasta escolhida. {REABRIR}"));
+    assert_eq!(e["hunt"]["message"], format!("v1.0.36 importada de Google Chrome (Default). {REABRIR}"));
     for i in 0..4 {
         assert_eq!(m.ligar(i, true).unwrap_err(), REABRIR);
         assert!(m.feito.is_empty(), "{:?}", m.feito);
@@ -313,7 +316,7 @@ fn regra_real_so_liga_depois_de_reabrir_com_ela_importada() {
 #[test]
 fn sniper_e_recusado_em_todos_os_caminhos() {
     let mut m = Mesa::nova(json!({ "sniper": { "enabled": [true, true, true, true], "autoUpdate": true } }));
-    for pedido in DO_SNIPER.iter().chain(["hunt-auto-update"].iter()) {
+    for pedido in DO_SNIPER.iter().chain(["hunt-auto-update", "hunt-folder"].iter()) {
         assert!(PROIBIDOS.contains(pedido) && !FUNCIONAM.contains(pedido), "{pedido}");
         let antes = m.a.salvo();
         for valor in [None, Some(json!(true)), Some(json!({ "id": 0, "enabled": true })), Some(json!({ "from": 0 }))] {
@@ -322,7 +325,7 @@ fn sniper_e_recusado_em_todos_os_caminhos() {
         }
         assert_eq!(m.a.salvo(), antes, "{pedido}");
     }
-    for pedido in QUATRO {
+    for pedido in TRES {
         assert!(FUNCIONAM.contains(&pedido) && !PROIBIDOS.contains(&pedido), "{pedido}");
     }
     // No navegador, o Sniper (no ID dele) não é a /hunt; nem com o nome da /hunt.
@@ -332,8 +335,10 @@ fn sniper_e_recusado_em_todos_os_caminhos() {
     disfarce["name"] = json!("/hunt for PokeIdle");
     m.no_chrome(ID_DO_SNIPER, "Default", &disfarce);
     assert!(m.pedir("hunt-import", None).unwrap_err().starts_with("Não encontrei a /hunt for PokeIdle"));
-    // Numa pasta escolhida: pelo nome, e pela chave/ID de outro.
-    assert_eq!(m.importar(&sniper("1.5.21")).unwrap_err(), "A pasta não parece ser da /hunt for PokeIdle.");
+    // Na pasta do ID da /hunt: o nome do Sniper não é achado; com o nome da /hunt, as permissões dele recusam; e a chave/ID
+    // de outro também.
+    assert!(m.importar(&sniper("1.5.21")).unwrap_err().starts_with("Não encontrei a /hunt for PokeIdle"));
+    assert!(m.importar(&disfarce).unwrap_err().starts_with("Recusada: "));
     let mut com_id = manifesto("1.0");
     com_id["id"] = json!(ID_DO_SNIPER);
     assert!(m.importar(&com_id).is_err());
@@ -394,26 +399,25 @@ fn importar_do_navegador_sem_a_extensao_explica() {
     assert_eq!(m.pedir("hunt-import", None).unwrap()["hunt"]["version"], "1.0.36");
 }
 
+/// Versão nova (só à mão, "Importar do navegador" de novo): as contas soltam a antiga, a troca acontece, e a nova volta
+/// desligada em todas: a escolha era da anterior. As páginas em que a anterior rodava recarregam sem ela.
 #[test]
-fn escolher_pasta_importa_e_desistir_nao_muda_nada() {
+fn importar_de_novo_troca_a_versao_e_ela_volta_desligada() {
     let mut m = Mesa::nova(json!({}));
-    let antes = m.a.n.estado();
-    assert_eq!(m.pedir("hunt-folder", None), Ok(antes));
-    assert!(!m.a.pasta.join(PASTA).exists());
     m.importar(&manifesto("2.0")).unwrap();
     m.ligar(0, true).unwrap();
     m.ligar(3, true).unwrap();
-    // Versão nova (só à mão): as contas soltam a antiga, a troca acontece, e só as ligadas recebem a nova.
     let e = m.importar(&manifesto("2.1")).unwrap();
-    assert_eq!(e["hunt"]["message"], "Atualizado da v2.0 para a v2.1 (pasta escolhida).");
-    assert_eq!(m.feito, ["acertar 0", "acertar 3", "trocar", "acertar 0 hunt", "acertar 3 hunt", "recarregar 0", "recarregar 3"]);
-    assert_eq!(m.versoes(), [v("2.1"), None, None, v("2.1")]);
+    assert_eq!(e["hunt"]["message"], "Atualizado da v2.0 para a v2.1 (Google Chrome (Default)). Falta ligar: marque as contas em que deve rodar.");
+    assert_eq!(m.feito, ["acertar 0", "acertar 3", "trocar", "recarregar 0", "recarregar 3"]);
+    assert_eq!((m.versoes(), m.salvas()), ([None, None, None, None], json!(NADA)));
     m.conferir();
-    assert_eq!((&e["hunt"]["loaded"], &e["hunt"]["busy"]), (&json!([true, false, false, true]), &json!(false)), "a resposta já conta o que as contas receberam");
-    // A pasta do próprio app não serve de origem.
-    m.escolha = Some(m.instalada());
-    assert!(m.pedir("hunt-folder", None).unwrap_err().contains("pasta externa"));
-    assert_eq!(m.versoes(), [v("2.1"), None, None, v("2.1")]);
+    assert_eq!((&e["hunt"]["loaded"], &e["hunt"]["busy"]), (&json!(NADA), &json!(false)), "a resposta já conta o que as contas receberam");
+    m.ligar(3, true).unwrap();
+    assert_eq!(m.versoes(), [None, None, None, v("2.1")]);
+    // A mesma cópia de novo: a escolha feita para ela continua.
+    let e = m.importar(&manifesto("2.1")).unwrap();
+    assert_eq!((m.versoes(), &e["hunt"]["enabled"]), ([None, None, None, v("2.1")], &json!([false, false, false, true])));
 }
 
 #[test]
@@ -423,7 +427,7 @@ fn ligar_e_desligar_por_conta() {
     for ruim in [None, Some(json!(null)), Some(json!(true)), Some(json!({ "id": 4, "enabled": true })), Some(json!({ "id": 0.5, "enabled": true })), Some(json!({ "id": 0, "enabled": 1 })), Some(json!({ "id": "0", "enabled": true }))] {
         assert!(m.pedir("hunt-enabled", ruim.clone()).is_err(), "{ruim:?}");
     }
-    for sem_valor in ["hunt-import", "hunt-folder", "hunt-remove"] {
+    for sem_valor in ["hunt-import", "hunt-remove"] {
         assert!(m.pedir(sem_valor, Some(json!("C:\\x"))).is_err(), "a tela não escolhe o caminho: {sem_valor}");
     }
     assert!(m.feito.is_empty());
@@ -491,6 +495,9 @@ fn pacote_hostil_e_recusado_e_a_versao_boa_continua() {
         ("chave de outro ID", com("key", json!("MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A"))),
         ("ID de outro", com("id", json!("abcdefghijklmnopabcdefghijklmnop"))),
         ("versão impossível", com("version", json!("1.0-beta"))),
+        ("uma permissão", com("permissions", json!(["storage"]))),
+        ("trabalhador", com("background", json!({ "service_worker": "js/contexto.js" }))),
+        ("fora da loja", com("update_url", json!("https://example.org/crx"))),
     ];
     let continua = |m: &Mesa, caso: &str| {
         assert_eq!(m.versoes(), [v("1.0"), None, None, None], "{caso}");
@@ -503,15 +510,8 @@ fn pacote_hostil_e_recusado_e_a_versao_boa_continua() {
         assert!(m.importar(x).is_err(), "{caso}");
         continua(&m, caso);
     }
-    // Os mesmos, instalados no navegador.
-    for (caso, x) in ruins.iter().filter(|(_, x)| x["version"] == "9.9") {
-        let _ = fs::remove_dir_all(m.navegadores());
-        m.no_chrome(ID_DA_HUNT, "Default", x);
-        assert!(m.pedir("hunt-import", None).is_err(), "{caso}");
-        continua(&m, caso);
-    }
     // Árvores ruins, com um manifesto que parece bom.
-    let origem = m.a.pasta.join("arvore");
+    let origem = m.pasta_no_chrome(ID_DA_HUNT, "Default", &manifesto("9.9"));
     type Estraga = fn(&Path);
     let mut arvores: Vec<(&str, Estraga)> = vec![
         ("sem manifesto", |p| fs::remove_file(p.join("manifest.json")).unwrap()),
@@ -528,13 +528,12 @@ fn pacote_hostil_e_recusado_e_a_versao_boa_continua() {
         ("nome que o Windows lê diferente", |p| fs::write(p.join("js/x:y"), "").unwrap()),
     ]);
     for (caso, estragar) in arvores {
-        let _ = fs::remove_dir_all(&origem);
+        let _ = fs::remove_dir_all(m.navegadores());
         escrever(&origem, &manifesto("9.9"));
         estragar(&origem);
-        m.escolha = Some(origem.clone());
-        assert!(m.pedir("hunt-folder", None).is_err(), "{caso}");
+        assert!(m.pedir("hunt-import", None).is_err(), "{caso}");
         continua(&m, caso);
-        let _ = fs::remove_file(m.a.pasta.join("outro-nome"));
+        let _ = fs::remove_file(origem.with_file_name("outro-nome"));
     }
     assert!(m.a.registro().contains("A extensão não foi importada"));
 }
@@ -623,7 +622,7 @@ fn pasta_trocada_com_o_app_aberto_sai_de_todas() {
     m.conferir();
 }
 
-/// Travado, nenhum dos quatro é atendido; as contas seguem com o que já tinham; e a importação que estava a caminho morre.
+/// Travado, nenhum dos três é atendido; as contas seguem com o que já tinham; e a importação que estava a caminho morre.
 #[test]
 fn travado_pela_senha_os_pedidos_sao_recusados() {
     let senha = json!({ "current": "", "password": "ficticia-1", "confirmation": "ficticia-1", "minutes": 0 });
@@ -633,7 +632,7 @@ fn travado_pela_senha_os_pedidos_sao_recusados() {
     m.pedir("password-save", Some(senha)).unwrap();
     m.pedir("password-now", None).unwrap();
     let antes = (m.a.salvo(), m.versoes());
-    for pedido in QUATRO {
+    for pedido in TRES {
         for valor in [None, Some(json!({ "id": 0, "enabled": false })), Some(json!(true))] {
             assert_eq!(m.pedir(pedido, valor), Err("Aplicativo bloqueado.".into()), "{pedido}");
             assert!(m.feito.is_empty() && m.presa.is_none(), "{pedido}");
@@ -646,13 +645,10 @@ fn travado_pela_senha_os_pedidos_sao_recusados() {
     m.aplicar();
 
     // A cópia está em andamento quando o app trava, e só termina depois de destravado.
-    for escolher in ["hunt-folder", "hunt-import"] {
-        m.no_chrome(ID_DA_HUNT, "Default", &manifesto("2.0"));
-        let origem = m.a.pasta.join("escolhida");
-        escrever(&origem, &manifesto("2.0"));
-        m.escolha = Some(origem);
+    for vez in 0..2 {
+        m.no_chrome(ID_DA_HUNT, "Default", &manifesto(&format!("2.{vez}")));
         m.segurar = true;
-        assert_eq!(m.pedir(escolher, None), Err("SEM RESPOSTA".into()));
+        assert_eq!(m.pedir("hunt-import", None), Err("SEM RESPOSTA".into()));
         assert!(m.pedir("hunt-remove", None).unwrap_err().starts_with("Aguarde a operação"));
         m.a.n.comando(Tela::Principal, "password-now", None).unwrap();
         m.aplicar();
@@ -684,9 +680,10 @@ fn carga_recusada_avisa_e_nao_segura_o_jogo() {
     assert_eq!(m.feito[..2], ["acertar 0 hunt", "abrir 0"]);
     assert!(m.mensagem().contains("não carregou"));
     m.conferir();
-    // Importar deu certo e carregar não: o painel não pode ficar só com a boa notícia.
-    m.importar(&manifesto("2.0")).unwrap();
-    assert_eq!((m.a.n.estado()["hunt"]["version"].clone(), m.mensagem()), (json!("2.0"), "Conta 1: a /hunt for PokeIdle não carregou (código 0x80070002).".into()));
+    // Importar deu certo e carregar não: o painel não pode ficar só com a boa notícia. (A mesma cópia: uma versão nova
+    // voltaria desligada, sem carga nenhuma.)
+    m.importar(&manifesto("1.0")).unwrap();
+    assert_eq!((m.a.n.estado()["hunt"]["version"].clone(), m.mensagem()), (json!("1.0"), "Conta 1: a /hunt for PokeIdle não carregou (código 0x80070002).".into()));
 }
 
 /// Sem a resposta do WebView2 não se sabe o que roda na conta, e o jogo não fica aberto nela.

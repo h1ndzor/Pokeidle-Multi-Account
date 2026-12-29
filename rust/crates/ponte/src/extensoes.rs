@@ -2,11 +2,18 @@
 //! ligar por conta, desligar e remover. A conferência e a troca de arquivos são de `suporte`. É código de outro autor rodando
 //! aqui dentro, e só para CONSULTA (os Termos do jogo, revisão de 28/12/2026, permitem consultar dados citando a /hunt), então:
 //!
-//! - só a /hunt entra. O Rotom Sniper continua recusado (compra sozinho): o pedido dele é proibido no catálogo, a pasta dele não
-//!   passa pelo nome nem pelo ID, e a cópia que uma versão antiga tenha deixado na pasta do app é apagada antes de o navegador
-//!   nascer. O app não lê nada da /hunt e não decide nada pelo que ela mostra; não há atualização sozinha;
-//! - nada vem ligado: a pessoa importa e depois liga, conta por conta. Ligar que dá erro não fica salvo. Uma cópia recusada
-//!   volta desligada em todas, e importar de novo não a religa;
+//! - só a /hunt entra, e só do navegador: da pasta do ID da loja no perfil (o navegador a escreve ao instalar da Chrome Web
+//!   Store). A pasta escolhida à mão saiu. O manifesto tem de pedir só o que a /hunt 1.0.36 da loja declara: nenhuma
+//!   permissão, scripts só em https://pokeidle.io/*, o endereço de atualização da loja, nada de trabalhador nem de arquivos
+//!   expostos à página ([`conferir_manifesto`]). Vale em todos os caminhos: importar, reimportar e cada carga, inclusive a
+//!   cópia aprovada por uma versão anterior do app;
+//! - o Rotom Sniper continua recusado (compra sozinho): o pedido dele é proibido no catálogo, as marcas dele (nome, arquivos,
+//!   o pedido de compra no código) recusam a cópia, e a cópia que uma versão antiga tenha deixado na pasta do app é apagada
+//!   antes de o navegador nascer. O app não lê nada da /hunt e não decide nada pelo que ela mostra; não há atualização sozinha;
+//! - nada vem ligado: a pessoa importa e depois liga, conta por conta. A escolha só vale presa à impressão da cópia em que foi
+//!   feita (`hunt.impressao` nas preferências): sem ela, ou com a de outra cópia, está desligada. Por isso preferências que
+//!   faltam, estragadas, de versões antigas ou de backup não ligam nada, e uma versão nova volta desligada em todas. Ligar
+//!   que dá erro não fica salvo. Uma cópia recusada volta desligada em todas, e importar de novo não a religa;
 //! - o navegador das CONTAS só nasce com suporte a extensões se, ao abrir o app, a /hunt estava importada e passou na
 //!   conferência ([`Extensoes::abrir`]). Sem isso, nenhuma extensão roda, nem a que ficou no perfil; depois de importar pela
 //!   primeira vez é preciso fechar e abrir o app. As telas do app e as lives ficam sempre em navegadores sem extensões;
@@ -16,15 +23,16 @@
 //! - uma versão que alcance as páginas de login, ou o computador, ou peça permissões que passam por cima das proteções, é
 //!   recusada.
 //!
-//! A impressão detecta troca e estrago. Não prova quem fez a extensão, nem segura quem já controla a pasta do usuário. A /hunt
-//! roda dentro da página do jogo, onde também se faz login, e manda medições de caça a um servidor do autor dela.
+//! A impressão detecta troca e estrago. Não prova quem fez a extensão: o app não confere a assinatura da loja
+//! (`_metadata/verified_contents.json`). A origem vale pela pasta do ID da loja que o navegador escreveu; quem já grava na
+//! pasta do usuário consegue imitá-la, e o código de uma versão nova da loja não foi revisado (só o que ela pode alcançar).
+//! A /hunt roda dentro da página do jogo, onde também se faz login, e manda medições de caça a um servidor do autor dela.
 use crate::bloqueio::BLOQUEADO;
 use crate::disco::Disco as Gravador;
 use crate::js::{conta, para_valor, sim};
 use crate::nucleo::{Efeito, Nucleo, CONTAS};
 use preferencias::gravacao::{temporary_path, write_restricted};
-use registro::js::Js;
-use regras::url_policy::PROVEDORES_DE_LOGIN;
+use registro::js::{trim, Js};
 use remoto::cripto::CriptoReal;
 use remoto::mobile_auth::Cripto;
 use serde_json::{json, Value};
@@ -174,45 +182,85 @@ impl DiscoEscrita for DiscoReal {
 
 // ---- conferência ----
 
-/// Permissões que passam por cima da lista de sites, ou saem do navegador.
-const PROIBIDAS: [&str; 9] =
-    ["debugger", "nativeMessaging", "proxy", "pageCapture", "tabCapture", "desktopCapture", "management", "declarativeNetRequest", "declarativeNetRequestWithHostAccess"];
+/// O endereço de atualização da Chrome Web Store, que ela grava no manifesto de tudo o que publica.
+const LOJA: &str = "https://clients2.google.com/service/update2/crx";
+/// O único site em que a /hunt da loja roda.
+const SITE_DO_JOGO: &str = "https://pokeidle.io/*";
+/// O nome, exatamente como no manifesto da loja.
+const NOME_DA_HUNT: &str = "/hunt for PokeIdle";
+/// Os campos do manifesto da /hunt 1.0.36 da loja (analise-27-12-extensoes.md), mais o `key` que o navegador acrescenta ao
+/// instalar e textos que não dão poder nenhum. Qualquer outro campo (trabalhador, arquivos expostos à página, conversa com
+/// sites, páginas próprias, permissões…) é recusado: ela não pede nada disso.
+const CAMPOS: [&str; 15] = ["manifest_version", "name", "version", "description", "icons", "content_scripts", "update_url", "key", "short_name", "author",
+    "homepage_url", "version_name", "default_locale", "current_locale", "minimum_chrome_version"];
+/// A /hunt da loja não pede permissão nenhuma: estes campos só passam vazios.
+const SEM_PERMISSAO: [&str; 4] = ["permissions", "optional_permissions", "host_permissions", "optional_host_permissions"];
+/// O que cada grupo de scripts dela usa.
+const CAMPOS_DO_SCRIPT: [&str; 6] = ["matches", "js", "css", "all_frames", "run_at", "world"];
+/// Marcas do Rotom Sniper (analise-27-12-extensoes.md): o nome nos textos do manifesto, os arquivos dele e, no código, o
+/// nome e o pedido de compra. Nada disso aparece na /hunt 1.0.36 (o Pokémon Rotom, sim: por isso o nome inteiro).
+const NOMES_DO_SNIPER: [&str; 2] = ["rotom", "sniper"];
+const ARQUIVOS_DO_SNIPER: [&str; 4] = ["cockpit.html", "cockpit.js", "injected.js", "items_db.js"];
+const CODIGO_DO_SNIPER: [&[u8]; 2] = [b"rotom sniper", b"market.comprar"];
+const DO_SNIPER: &str = "Recusada: esta versão traz marcas do Rotom Sniper, que este app não aceita.";
 
-/// Este padrão de sites do manifesto cobre alguma página de login, ou os arquivos do computador? O que não se lê, cobre.
-fn alcanca_login(padrao: &str) -> bool {
-    let Some((_, resto)) = padrao.split_once("://") else { return true };
-    let servidor = resto.split(['/', ':']).next().unwrap_or_default().trim_end_matches('.').to_ascii_lowercase();
-    let (base, com_filhos) = servidor.strip_prefix("*.").map_or((servidor.as_str(), false), |b| (b, true));
-    base.is_empty() || base.contains('*') || PROVEDORES_DE_LOGIN.iter().any(|p| *p == base || (com_filhos && p.ends_with(&format!(".{base}"))))
+fn mostrar(texto: &str) -> String {
+    texto.chars().filter(|c| !c.is_control()).take(80).collect()
 }
 
-/// As contas entram pelo Google, Discord, Kick e Twitch na mesma página em que jogam. Uma extensão com acesso a esses sites
-/// leria a senha digitada.
-fn conferir_alcance(manifesto: &Js) -> Result<(), String> {
-    let lista = |v: Option<&Js>| v.and_then(Js::as_arr).unwrap_or_default().iter().filter_map(Js::as_str).map(String::from).collect::<Vec<_>>();
-    let mut sites = Vec::new();
-    for chave in ["permissions", "optional_permissions"] {
-        for p in lista(manifesto.get(chave)) {
-            if p == "<all_urls>" || p.contains("://") {
-                sites.push(p);
-            } else if PROIBIDAS.contains(&p.as_str()) {
-                return Err(format!("Recusada: esta versão pede a permissão {p}, que passa por cima das proteções do app."));
+/// O manifesto pede só o que a /hunt da loja declara? Ela roda no jogo, onde as contas também fazem login (Google, Discord,
+/// Kick e Twitch). Qualquer coisa a mais é recusada, e a versão que estava continua.
+fn conferir_manifesto(m: &Js) -> Result<(), String> {
+    let texto = |chave: &str| m.get(chave).and_then(Js::as_str).unwrap_or_default();
+    if trim(texto("name")) != NOME_DA_HUNT {
+        return Err(format!("Recusada: o nome \"{}\" não é o da /hunt for PokeIdle da loja.", mostrar(texto("name"))));
+    }
+    if ["name", "short_name", "description", "author", "homepage_url", "version_name"].iter().any(|c| NOMES_DO_SNIPER.iter().any(|n| texto(c).to_lowercase().contains(n))) {
+        return Err(DO_SNIPER.into());
+    }
+    if m.get("update_url").and_then(Js::as_str) != Some(LOJA) {
+        return Err("Recusada: esta cópia não veio da Chrome Web Store (o endereço de atualização não é o da loja).".into());
+    }
+    if m.get("manifest_version") != Some(&Js::Num(3.0)) {
+        return Err("Recusada: a /hunt da loja é do formato 3 do Chrome.".into());
+    }
+    for (chave, valor) in m.entradas() {
+        if SEM_PERMISSAO.contains(&chave.as_str()) {
+            if valor.as_arr().is_some_and(<[Js]>::is_empty) {
+                continue;
             }
+            let pedidos: Vec<&str> = valor.as_arr().unwrap_or_default().iter().filter_map(Js::as_str).collect();
+            return Err(format!("Recusada: esta versão pede {} ({}), e a /hunt da loja não pede nenhuma.", if chave.contains("host") { "acesso a sites" } else { "permissões" }, mostrar(&pedidos.join(", "))));
+        }
+        if !CAMPOS.contains(&chave.as_str()) {
+            return Err(format!("Recusada: esta versão traz \"{}\", que a /hunt da loja não tem.", mostrar(chave)));
         }
     }
-    for chave in ["host_permissions", "optional_host_permissions"] {
-        sites.extend(lista(manifesto.get(chave)));
-    }
-    for s in manifesto.get("content_scripts").and_then(Js::as_arr).unwrap_or_default() {
-        sites.extend(lista(s.get("matches")));
-    }
-    match sites.iter().find(|s| alcanca_login(s)) {
-        Some(s) => {
-            let s: String = s.chars().filter(|c| !c.is_control()).take(80).collect();
-            Err(format!("Recusada: esta versão pede acesso a {s}, o que inclui páginas de login ou arquivos. Neste app, extensão só entra no jogo."))
+    for grupo in m.get("content_scripts").map_or(Some(&[][..]), Js::as_arr).ok_or("Recusada: a lista de scripts não se lê.")? {
+        if let Some((chave, _)) = grupo.entradas().iter().find(|(c, _)| !CAMPOS_DO_SCRIPT.contains(&c.as_str())) {
+            return Err(format!("Recusada: um grupo de scripts traz \"{}\", que a /hunt da loja não usa.", mostrar(chave)));
         }
-        None => Ok(()),
+        let sites = grupo.get("matches").and_then(Js::as_arr).unwrap_or_default();
+        if let Some(fora) = sites.iter().find(|s| s.as_str() != Some(SITE_DO_JOGO)) {
+            return Err(format!("Recusada: esta versão pede acesso a {}. Neste app, a /hunt só entra em {SITE_DO_JOGO}.", mostrar(fora.as_str().unwrap_or("?"))));
+        }
+        if sites.is_empty() {
+            return Err("Recusada: um grupo de scripts não diz em que site roda.".into());
+        }
+        let mundo = grupo.get("world").map_or(Some("ISOLATED"), Js::as_str);
+        let quando = grupo.get("run_at").map_or(Some("document_idle"), Js::as_str);
+        if !matches!(mundo, Some("ISOLATED" | "MAIN")) || !matches!(quando, Some("document_start" | "document_end" | "document_idle")) {
+            return Err("Recusada: um grupo de scripts tem um valor que a /hunt da loja não usa.".into());
+        }
     }
+    Ok(())
+}
+
+/// Algum arquivo da árvore é do Rotom Sniper, pelo nome ou pelo que está escrito nele?
+fn do_sniper(relativo: &str, dados: &[u8]) -> bool {
+    let nome = relativo.rsplit('/').next().unwrap_or(relativo).to_ascii_lowercase();
+    let minusculo = dados.to_ascii_lowercase();
+    ARQUIVOS_DO_SNIPER.contains(&nome.as_str()) || CODIGO_DO_SNIPER.iter().any(|m| minusculo.windows(m.len()).any(|w| w == *m))
 }
 
 /// Uma cópia que passou por tudo. Enquanto existir, o Windows não deixa ninguém gravar, apagar ou renomear os arquivos dela.
@@ -265,12 +313,16 @@ fn conferir(pasta: &str, qual: Qual, nomes: ContarNomes) -> Result<Conferida, St
     if !(qual.alvo().nome)(&manifesto) {
         return Err(texto(copia::Erro::Nome));
     }
+    // A chave e o ID, se o manifesto os trouxer, têm de ser os da /hunt da loja.
     guarda::identity(&manifesto, qual.alvo().store_id, None).map_err(|e| texto(e.into()))?;
-    conferir_alcance(&manifesto)?;
+    conferir_manifesto(&manifesto)?;
     let (mut cripto, mut soma) = (CriptoReal, String::new());
     for ((relativo, _), arquivo) in lista.iter().zip(&trancas) {
         let mut dados = Vec::new();
         arquivo.take(32 * MIB + 1).read_to_end(&mut dados).map_err(|e| texto(falha(e).into()))?;
+        if do_sniper(relativo, &dados) {
+            return Err(DO_SNIPER.into());
+        }
         soma += &format!("{relativo}\0{}\n", hex(&cripto.sha256(&dados)));
     }
     let versao = manifesto.get("version").and_then(Js::as_str).unwrap_or_default().to_string();
@@ -279,10 +331,12 @@ fn conferir(pasta: &str, qual: Qual, nomes: ContarNomes) -> Result<Conferida, St
 
 // ---- preparar (fora da fila do app: pode copiar muitos arquivos) ----
 
+/// De onde vem a cópia. Só do navegador: a pasta do ID da loja dentro do perfil é escrita pelo próprio navegador, ao
+/// instalar da Chrome Web Store. A pasta escolhida à mão saiu (revisão de 29/12/2026): dela não se sabe a origem, e um pacote
+/// qualquer com o nome da /hunt passaria.
 pub enum Origem {
-    /// A versão mais nova que estiver no Chrome, Edge, Brave, Vivaldi ou Opera.
+    /// A versão mais nova que estiver no Chrome, Edge, Brave, Vivaldi ou Opera, na pasta do ID da loja.
     Navegador,
-    Pasta(String),
 }
 
 /// Uma cópia conferida, ao lado da instalada, à espera da troca.
@@ -301,16 +355,10 @@ fn destino(base: &Path, qual: Qual) -> String {
 pub fn preparar(base: &Path, qual: Qual, origem: Origem, env: &dyn Fn(&str) -> Option<String>, nomes: ContarNomes) -> Result<Pronta, String> {
     let (artigo, titulo) = (qual.artigo(), qual.titulo());
     let disco = &mut DiscoReal(nomes);
-    let (pasta, rotulo) = match origem {
-        Origem::Pasta(p) => (p, "pasta escolhida".to_string()),
-        Origem::Navegador => {
-            let achada = copia::find_installed(env, qual.alvo(), ESTILO, disco).into_iter().next();
-            let a = achada.ok_or_else(|| {
-                format!("Não encontrei {artigo} {titulo} no Chrome, Edge, Brave, Opera ou Vivaldi. Instale pela Chrome Web Store ou use \"Escolher pasta…\".")
-            })?;
-            (a.dir, format!("{} ({})", a.navegador, a.perfil))
-        }
-    };
+    let Origem::Navegador = origem;
+    let achada = copia::find_installed(env, qual.alvo(), ESTILO, disco).into_iter().next();
+    let a = achada.ok_or_else(|| format!("Não encontrei {artigo} {titulo} no Chrome, Edge, Brave, Opera ou Vivaldi. Instale pela Chrome Web Store e tente de novo."))?;
+    let (pasta, rotulo) = (a.dir, format!("{} ({})", a.navegador, a.perfil));
     let destino = destino(base, qual);
     let preparada = copia::prepare_extension(&pasta, &destino, qual.alvo(), ESTILO, disco).map_err(|e| match e {
         copia::Erro::Nome => format!("A pasta não parece ser d{artigo} {titulo}."),
@@ -363,6 +411,8 @@ struct Operacao {
     pronta: Option<Box<Pronta>>,
     /// O que a tela vai ouvir quando as contas também estiverem prontas.
     fim: Result<(), String>,
+    /// As contas que soltaram a versão anterior para a troca. As que não a recebem de volta recarregam sem ela.
+    soltas: [bool; CONTAS],
 }
 
 /// O que se sabe das extensões ligadas no perfil de uma conta. Fora de `Confirmado`, o jogo não abre, e nada é apagado nem trocado.
@@ -532,8 +582,21 @@ impl Extensoes {
         !matches!(self.lista[qual as usize].situacao, Situacao::Ausente)
     }
 
+    /// A impressão da cópia conferida agora. None: não há cópia boa.
+    fn impressao(&self, qual: Qual) -> Option<&str> {
+        match &self.lista[qual as usize].situacao {
+            Situacao::Boa(c) => Some(&c.impressao),
+            _ => None,
+        }
+    }
+
+    /// Ligada nesta conta: só com a escolha que a pessoa fez NESTE app, para ESTA cópia. A escolha vale com a impressão gravada
+    /// junto (`hunt.impressao`); sem ela (preferências que faltam, estragadas, pela metade, de versões antigas, o padrão de
+    /// fábrica, um backup) ou com a de outra cópia, ela está desligada.
     fn ligada(&self, qual: Qual, i: usize, config: &Value) -> bool {
-        self.desligadas.is_none() && self.importada(qual) && (self.ligando == Some((qual, i)) || sim(&config[qual.chave()]["enabled"][i]))
+        let Some(impressao) = self.impressao(qual).filter(|_| self.desligadas.is_none()) else { return false };
+        let escolha = &config[qual.chave()];
+        self.ligando == Some((qual, i)) || (sim(&escolha["enabled"][i]) && escolha["impressao"].as_str() == Some(impressao))
     }
 
     /// Um pedido de importar que nem saiu do núcleo.
@@ -562,6 +625,23 @@ impl Nucleo {
         }
     }
 
+    /// Grava a escolha da pessoa para esta conta, junto com a impressão da cópia conferida agora. Uma escolha feita para outra
+    /// cópia não vale para esta: ao gravar a primeira desta, as das outras contas saem.
+    fn escolher(&mut self, qual: Qual, i: usize, liga: bool) -> Result<(), String> {
+        let impressao = self.extensoes.impressao(qual).map(String::from);
+        self.mudar(|c| {
+            let escolha = &mut c[qual.chave()];
+            if escolha["impressao"].as_str() != impressao.as_deref() {
+                escolha["enabled"] = Value::from(vec![false; CONTAS]);
+                match impressao {
+                    Some(x) => escolha["impressao"] = x.into(),
+                    None => drop(escolha.as_object_mut().map(|o| o.remove("impressao"))),
+                }
+            }
+            escolha["enabled"][i] = liga.into();
+        })
+    }
+
     /// Nenhuma conta fica com esta escolhida. Sem disco, vale até fechar.
     fn desarmar(&mut self, qual: Qual) {
         let nenhuma = Value::from(vec![false; CONTAS]);
@@ -578,7 +658,7 @@ impl Nucleo {
         self.pedir(Efeito::Publicar);
     }
 
-    /// Pedidos `hunt-import`, `hunt-folder`, `hunt-enabled` e `hunt-remove` da tela principal (os do Sniper são proibidos no
+    /// Pedidos `hunt-import`, `hunt-enabled` e `hunt-remove` da tela principal (os do Sniper e `hunt-folder` são proibidos no
     /// catálogo e nem chegam aqui). O app já não está travado aqui.
     pub(crate) fn da_extensao(&mut self, nome: &str, valor: Option<&Value>) -> Result<Value, String> {
         let Some(acao) = nome.strip_prefix("hunt-") else { return Err(crate::catalogo::PROIBIDO.into()) };
@@ -591,11 +671,11 @@ impl Nucleo {
             return Err(format!("Aguarde a operação d{artigo} {titulo} em andamento."));
         }
         match acao {
-            "import" | "folder" => {
+            "import" => {
                 let id = self.adiar();
                 let geracao = self.trava.geracao();
-                self.extensao(qual).operacao = Some(Operacao { id, geracao, pronta: None, fim: Ok(()) });
-                self.pedir(Efeito::PrepararExtensao { operacao: id, qual, escolher: acao == "folder" });
+                self.extensao(qual).operacao = Some(Operacao { id, geracao, pronta: None, fim: Ok(()), soltas: [false; CONTAS] });
+                self.pedir(Efeito::PrepararExtensao { operacao: id, qual });
                 self.pedir(Efeito::Publicar);
                 return Ok(Value::Null);
             }
@@ -614,7 +694,7 @@ impl Nucleo {
                 }
                 self.pedir(Efeito::ApagarExtensao(qual));
             }
-            _ => {
+            "enabled" => {
                 let v = valor.unwrap_or(&Value::Null);
                 let Some((i, liga)) = conta(&v["id"]).zip(v["enabled"].as_bool()) else { return Err("Conta inválida".into()) };
                 if i >= self.quantas() {
@@ -631,7 +711,7 @@ impl Nucleo {
                     self.extensoes.ligando = Some((qual, i));
                     self.acertar_conta(i, None, true);
                 } else {
-                    self.mudar(|c| c[qual.chave()]["enabled"][i] = liga.into())?;
+                    self.escolher(qual, i, liga)?;
                     self.acertar_conta(i, None, true);
                 }
                 if liga && matches!(self.extensao(qual).situacao, Situacao::Recusada { .. }) {
@@ -640,6 +720,8 @@ impl Nucleo {
                     return Err(self.extensao(qual).mensagem.clone());
                 }
             }
+            // A pasta escolhida à mão saiu (o catálogo já recusa `hunt-folder`).
+            _ => return Err(crate::catalogo::PROIBIDO.into()),
         }
         self.pedir(Efeito::Publicar);
         Ok(self.estado())
@@ -722,7 +804,7 @@ impl Nucleo {
         if let Some(qual) = ligando {
             let ligou = self.extensao(qual).carregada[i];
             if ligou || sim(&self.config[qual.chave()]["enabled"][i]) {
-                let gravou = self.mudar(|c| c[qual.chave()]["enabled"][i] = ligou.into());
+                let gravou = self.escolher(qual, i, ligou);
                 acertar_de_novo = ligou && gravou.is_err(); // Sem a escolha gravada, ela não fica.
                 falha = falha.or(gravou.err());
             }
@@ -774,8 +856,10 @@ impl Nucleo {
                 return self.terminar(qual, Err(e));
             }
         }
+        let soltas = self.extensao(qual).carregada;
         if let Some(o) = &mut self.extensao(qual).operacao {
             o.pronta = Some(pronta);
+            o.soltas = soltas;
         }
         // O navegador solta os arquivos antes da troca.
         for i in 0..CONTAS {
@@ -797,6 +881,7 @@ impl Nucleo {
         let Pronta { preparada, versao, impressao, origem } = *pronta;
         let anterior = self.extensoes.aprovada(qual);
         self.extensao(qual).situacao = Situacao::Ausente; // Solta as trancas.
+        let outra = anterior.as_ref().is_none_or(|a| !a.impressoes.contains(&impressao));
         let nova = Aprovada { versao: versao.clone(), impressoes: vec![impressao] };
         let durante = nova.durante_a_troca(anterior.as_ref());
         let sorteio = self.mundo.sorteio(6);
@@ -813,6 +898,11 @@ impl Nucleo {
         }
         if r.is_ok() {
             let _ = DiscoReal(self.extensoes.nomes).remover_tudo(&format!("{}.recusada", destino(&self.extensoes.base, qual)));
+            // Outra cópia (até só um comentário diferente) não herda a escolha da anterior: volta desligada em todas. A escolha
+            // gravada também não valeria, porque é da impressão anterior.
+            if outra {
+                self.desarmar(qual);
+            }
         } else {
             descartar(&self.extensoes.base, qual, self.extensoes.nomes);
         }
@@ -830,9 +920,16 @@ impl Nucleo {
         if let Some(o) = &mut self.extensao(qual).operacao {
             o.fim = fim;
         }
+        let soltas = self.extensao(qual).operacao.as_ref().map_or([false; CONTAS], |o| o.soltas);
         for i in 0..CONTAS {
-            if self.contas[i].aberta && self.extensoes.ligada(qual, i, &self.config) {
+            if !self.contas[i].aberta {
+                continue;
+            }
+            if self.extensoes.ligada(qual, i, &self.config) {
                 self.acertar_conta(i, None, true);
+            } else if soltas[i] {
+                // O que a versão anterior pôs na página só sai com ela recarregada.
+                self.recarregar(i, false);
             }
         }
         self.pedir(Efeito::ConcluirExtensao(qual));
@@ -916,17 +1013,6 @@ mod testes {
         assert!(!["Microsoft Clipboard Extension", "Microsoft Edge PDF Viewer", "Rotom", "", "Auto Hunt for PokeIdle"].iter().any(|n| e_nossa(n)));
     }
 
-    #[test]
-    fn padrao_de_site_que_cobre_login_ou_arquivos() {
-        for p in ["<all_urls>", "*://*/*", "https://*/*", "https://accounts.google.com/*", "*://*.google.com/*", "https://*.com/*", "https://discord.com/*", "https://*.twitch.tv/x",
-            "https://ID.TWITCH.TV/*", "https://kick.com./*", "https://kick.com:443/*", "file:///*", "https://*kick.com/*", "", "qualquer coisa"] {
-            assert!(alcanca_login(p), "{p}");
-        }
-        for p in ["https://pokeidle.io/*", "https://*.pokeidle.io/*", "*://pokeidle.io/*", "https://api.exemplo.invalid/*", "https://www.google.com/*", "https://naokick.com/*", "https://api.kick.com/*"] {
-            assert!(!alcanca_login(p), "{p}");
-        }
-    }
-
     /// O app pode cair entre as duas gravações da troca: a antiga e a nova precisam valer enquanto isso.
     #[test]
     fn durante_a_troca_valem_as_duas() {
@@ -936,15 +1022,59 @@ mod testes {
         assert_eq!(a("2.0", "nova").durante_a_troca(None).impressoes, ["nova"]);
     }
 
+    /// O manifesto da /hunt 1.0.36 da loja, como o navegador o deixa instalado (com o `key` dela).
+    fn da_loja() -> String {
+        r#""update_url":"https://clients2.google.com/service/update2/crx","manifest_version":3,"name":"/hunt for PokeIdle","version":"1.0.36","description":"Mostra onde caçar.","icons":{"16":"icons/icon-16.png"},"content_scripts":[{"matches":["https://pokeidle.io/*"],"js":["src/boot.js"],"all_frames":true,"run_at":"document_start","world":"MAIN"},{"matches":["https://pokeidle.io/*"],"css":["src/ui.css"],"all_frames":true,"run_at":"document_start"},{"matches":["https://pokeidle.io/*"],"js":["src/medidas-ponte.js"],"all_frames":true,"run_at":"document_idle"}]"#.into()
+    }
+
     #[test]
-    fn alcance_olha_todos_os_lugares_do_manifesto() {
-        let ver = |campos: &str| conferir_alcance(&Js::parse(&format!("{{{campos}}}")).unwrap());
-        for ruim in [r#""permissions":["<all_urls>"]"#, r#""permissions":["storage","https://kick.com/*"]"#, r#""optional_permissions":["*://*/*"]"#, r#""host_permissions":["https://pokeidle.io/*","*://*.google.com/*"]"#,
-            r#""optional_host_permissions":["https://*/*"]"#, r#""content_scripts":[{"matches":["https://pokeidle.io/*"]},{"matches":["https://discord.com/*"]}]"#,
-            r#""permissions":["debugger"]"#, r#""permissions":["nativeMessaging"]"#, r#""optional_permissions":["proxy"]"#, r#""permissions":["declarativeNetRequest"]"#] {
-            assert!(ver(ruim).unwrap_err().starts_with("Recusada: "), "{ruim}");
+    fn so_passa_o_que_a_hunt_da_loja_declara() {
+        let ver = |campos: &str| conferir_manifesto(&Js::parse(&format!("{{{campos}}}")).unwrap());
+        ver(&da_loja()).unwrap();
+        for vazio in [r#""permissions":[]"#, r#""host_permissions":[]"#, r#""key":"x""#, r#""short_name":"/hunt""#] {
+            ver(&format!("{},{vazio}", da_loja())).unwrap();
         }
-        ver(r#""permissions":["storage","tabs","scripting","alarms"],"host_permissions":["https://*.pokeidle.io/*"],"content_scripts":[{"matches":["https://pokeidle.io/*"]}]"#).unwrap();
-        ver("").unwrap();
+        let sem_loja = da_loja().replace(r#""update_url":"https://clients2.google.com/service/update2/crx","#, "");
+        let ruins = [
+            r#""permissions":["storage"]"#, r#""permissions":["storage","tabs"]"#, r#""optional_permissions":["cookies"]"#, r#""host_permissions":["https://pokeidle.io/*"]"#,
+            r#""optional_host_permissions":["https://example.org/*"]"#, r#""permissions":["<all_urls>"]"#, r#""background":{"service_worker":"a.js"}"#,
+            r#""web_accessible_resources":[{"resources":["a.js"],"matches":["https://pokeidle.io/*"]}]"#, r#""externally_connectable":{"matches":["https://pokeidle.io/*"]}"#,
+            r#""action":{}"#, r#""options_page":"a.html""#, r#""chrome_url_overrides":{}"#, r#""devtools_page":"a.html""#, r#""content_security_policy":{}"#,
+            r#""declarative_net_request":{}"#, r#""side_panel":{}"#, r#""commands":{}"#, r#""oauth2":{}"#, r#""sandbox":{}"#,
+        ];
+        for ruim in ruins {
+            assert!(ver(&format!("{},{ruim}", da_loja())).unwrap_err().starts_with("Recusada: "), "{ruim}");
+        }
+        let trocas = [
+            (r#""name":"/hunt for PokeIdle""#, r#""name":"hunt for Poke Idle""#),
+            (r#""description":"Mostra onde caçar.""#, r#""description":"Rotom Sniper - Assistente""#),
+            (r#""manifest_version":3"#, r#""manifest_version":2"#),
+            (r#""https://clients2.google.com/service/update2/crx""#, r#""https://example.org/crx""#),
+            (r#""matches":["https://pokeidle.io/*"],"css""#, r#""matches":["https://*.pokeidle.io/*"],"css""#),
+            (r#""matches":["https://pokeidle.io/*"],"css""#, r#""matches":["https://pokeidle.io/*","https://accounts.google.com/*"],"css""#),
+            (r#""matches":["https://pokeidle.io/*"],"css""#, r#""matches":[],"css""#),
+            (r#""matches":["https://pokeidle.io/*"],"css""#, r#""matches":["https://pokeidle.io/*"],"match_origin_as_fallback":true,"css""#),
+            (r#""world":"MAIN""#, r#""world":"OUTRO""#),
+        ];
+        for (de, para) in trocas {
+            let x = da_loja().replacen(de, para, 1);
+            assert_ne!(x, da_loja(), "{para}");
+            assert!(ver(&x).is_err_and(|e| e.starts_with("Recusada: ")), "{para}");
+        }
+        assert!(ver(&sem_loja).unwrap_err().contains("Chrome Web Store"));
+        let sem_scripts = da_loja().split(r#","content_scripts""#).next().unwrap().to_string();
+        ver(&sem_scripts).unwrap();
+        assert!(ver(&format!(r#"{sem_scripts},"content_scripts":"x""#)).unwrap_err().starts_with("Recusada: "));
+    }
+
+    #[test]
+    fn marcas_do_sniper_nos_arquivos() {
+        for (nome, dados) in [("injected.js", ""), ("x/Cockpit.HTML", ""), ("items_db.js", ""), ("src/a.js", "ws.send({t:'market.comprar'})"), ("src/a.js", "// ROTOM SNIPER")] {
+            assert!(do_sniper(nome, dados.as_bytes()), "{nome}");
+        }
+        // O Pokémon Rotom e as palavras comuns da /hunt não contam.
+        for (nome, dados) in [("src/ritmo.js", r#"{"wash_rotom_sinnoh":"ELECTRIC"}"#), ("src/ui.js", "Os Shiny que os jogadores querem comprar"), ("src/game.js", "Heat Rotom")] {
+            assert!(!do_sniper(nome, dados.as_bytes()), "{nome}");
+        }
     }
 }

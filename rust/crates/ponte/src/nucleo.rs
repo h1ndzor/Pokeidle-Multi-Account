@@ -141,9 +141,8 @@ pub enum Efeito {
     /// Perguntar na janela do Windows se sai da Twitch e da Kick; a resposta volta em confirmou_saida_lives.
     /// A tela que pediu só recebe a resposta depois disso.
     PerguntarSaidaLives { espera: u64 },
-    /// Fora da fila do app: escolher a pasta (com `escolher`), rodar [`extensoes::preparar`] e chamar
-    /// [`Nucleo::extensao_preparada`], sempre.
-    PrepararExtensao { operacao: u64, qual: Qual, escolher: bool },
+    /// Fora da fila do app: rodar [`extensoes::preparar`] (do navegador) e chamar [`Nucleo::extensao_preparada`], sempre.
+    PrepararExtensao { operacao: u64, qual: Qual },
     /// Deixar ligadas no perfil da conta SÓ as extensões destas pastas e chamar [`Nucleo::extensoes_acertadas`], antes do efeito
     /// seguinte. Só existe para as contas do jogo, e só com [`Nucleo::extensoes_ligadas`].
     AcertarExtensoes { conta: usize, pastas: Vec<(Qual, String)>, recarregar: bool },
