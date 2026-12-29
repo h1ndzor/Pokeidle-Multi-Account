@@ -86,6 +86,23 @@ test('extensão só no navegador das contas: telas, relatório e lives sempre se
   assert.match(extensoes, /if !alguma && !desde_o_inicio \{\n            e\.desligadas = e\.desligadas\.or\(Some\(REABRIR\)\);/);
 });
 
+test('na CI do Windows, cada conta só vê os próprios dados e exatamente os rastros das extensões ligadas nela', () => {
+  const autoteste = ler('rust/app/src/autoteste.rs');
+  const guardado = ler('rust/app/src/guardado.rs');
+  // Toda conferência do isolamento passa pela regra de guardado.rs, com a tabela da fase (testada em ponte/tests/autoteste_guardado.rs).
+  assert.match(autoteste, /let rastros = if auto\.reler \{ guardado::NO_RELER \} else \{ guardado::NA_GRAVACAO \};/);
+  assert.match(autoteste, /fn so_o_dela\(v: &Vista, valor: &str, rastros: &\[Rastro\]\) -> Result<String, String> \{\n  guardado::so_o_dela\(&avaliar\(v, LER_GUARDADO\)\?, valor, rastros\)\n\}/);
+  const chamadas = [...autoteste.matchAll(/\bso_o_dela\((?!v: &Vista|&avaliar)[^\n]*/g)].map(m => m[0]);
+  assert.equal(chamadas.length, 4, chamadas.join('\n'));
+  for (const c of chamadas) assert.match(c, /^so_o_dela\([^,]+, &valor\((i|2)\), rastros\[\1\]\)/, c);
+  assert.match(guardado, /pub const NA_GRAVACAO: \[&\[Rastro\]; 4\] = \[&\[\], &\[\], &\[\], &\[\]\];/);
+  assert.match(guardado, /pub const NO_RELER: \[&\[Rastro\]; 4\] = \[&\[\], &\[\("hunt", None\)\], &\[\("hunt", None\), \("sniper", Some\(2\)\)\], &\[\("hunt", None\)\]\];/);
+  // Os Snipers disfarçados de /hunt deixam rastro próprio: se rodarem em qualquer conta, o isolamento reprova.
+  assert.match(autoteste, /const SNIPER_DISFARCADO: \(&str, &str, &str\) = \("disfarcado", /);
+  assert.match(autoteste, /const SNIPER_NO_ID_DA_HUNT: \(&str, &str, &str\) = \("disfarce", "\/hunt for PokeIdle", ID_DA_HUNT\);/);
+  assert.match(autoteste, /escrever_manifesto\(&onde\.join\("1\.0\.1_0"\), SNIPER_NO_ID_DA_HUNT, &disfarce\)/);
+});
+
 test('o guia diz em português simples o que a /hunt faz e o que não foi provado', () => {
   const guia = ler('rust/app/LEIA-ME.md');
   for (const t of ['/hunt', 'só para consulta', 'Rotom Sniper', 'faz login', 'servidor do autor', 'Feche e abra o programa', 'não se atualiza sozinha', 'Não confirmado',

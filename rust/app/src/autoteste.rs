@@ -4,6 +4,7 @@
 //! NUNCA abre o jogo nem um site de login. As contas usam o endereço e as travas de verdade, mas toda resposta é uma
 //! página sintética (navegador::responder_com_pagina_sintetica) e o navegador fica sem resolver nenhum nome de site.
 use crate::app::{fechar, Contexto, Ensaio, Relatorio, Vista, MARCA};
+use crate::guardado::{self, Rastro};
 use crate::{internet, navegador, notificacoes, sistema::{self, Dona}};
 use ponte::catalogo::{NAO_DISPONIVEL, PROIBIDO};
 use ponte::celular::{Despacho, Pedido, RespostaLeitura};
@@ -508,10 +509,9 @@ const LER_GUARDADO: &str = "(async () => ({ cookie: document.cookie, local: Obje
   banco: await new Promise(ok => { const p = indexedDB.open('conta', 1); p.onupgradeneeded = () => p.result.createObjectStore('x'); p.onerror = () => ok('erro'); \
     p.onsuccess = () => { const l = p.result.transaction('x').objectStore('x').getAll(); l.onsuccess = () => { p.result.close(); ok(l.result.join('&')); }; }; }) }))()";
 
-fn so_o_dela(v: &Vista, valor: &str) -> Result<String, String> {
-  let r = avaliar(v, LER_GUARDADO)?;
-  let certo = r["cookie"] == format!("conta={valor}") && r["local"] == format!("conta,{valor}") && r["banco"] == valor;
-  exigir(certo, format!("esperava {valor}, veio {r}"))
+/// Os dados desta conta, e só eles, mais exatamente os rastros de extensão esperados nela (guardado.rs).
+fn so_o_dela(v: &Vista, valor: &str, rastros: &[Rastro]) -> Result<String, String> {
+  guardado::so_o_dela(&avaliar(v, LER_GUARDADO)?, valor, rastros)
 }
 
 /// A janela de live (ou de entrada) mais nova.
@@ -604,8 +604,11 @@ fn abrir_entrada(ctx: &Contexto, principal: &Vista, plataforma: &str) -> Result<
 }
 
 const HUNT: (&str, &str, &str) = ("hunt", "/hunt for PokeIdle", ID_DA_HUNT);
-/// O Rotom Sniper de mentira: no Chrome, no ID dele, mas com o nome da /hunt (o app não pode aceitá-lo).
-const SNIPER_DISFARCADO: (&str, &str, &str) = ("sniper", "/hunt for PokeIdle", "olccbpdjdkbfgondiiaicmlifhbcggmk");
+/// O Rotom Sniper de mentira: no Chrome, no ID dele, mas com o nome da /hunt (o app não pode aceitá-lo). O rastro dele tem
+/// chave própria: se rodar em alguma conta, a conferência do isolamento reprova (guardado.rs).
+const SNIPER_DISFARCADO: (&str, &str, &str) = ("disfarcado", "/hunt for PokeIdle", "olccbpdjdkbfgondiiaicmlifhbcggmk");
+/// Um Sniper na pasta do ID da /hunt e com o nome dela, com permissões e trabalhador. Também com rastro próprio.
+const SNIPER_NO_ID_DA_HUNT: (&str, &str, &str) = ("disfarce", "/hunt for PokeIdle", ID_DA_HUNT);
 const SO_O_JOGO: [&str; 1] = ["https://pokeidle.io/*"];
 
 /// Um pedido da /hunt pela tela, e o que ela mostra depois. O erro vem no campo `erro`.
@@ -929,6 +932,8 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
 
   // 4. Isolamento: todas guardam no mesmo endereço, e cada uma só vê o seu.
   let valor = |i: usize| format!("valor-da-conta-{}", i + 1);
+  // Na segunda abertura, as páginas das contas guardam os rastros das extensões de mentira da gravação (guardado.rs).
+  let rastros = if auto.reler { guardado::NO_RELER } else { guardado::NA_GRAVACAO };
   if !auto.reler {
     for (i, v) in ctx.contas.iter().enumerate() {
       let vazia = avaliar(v, LER_GUARDADO).and_then(|r| exigir(r == json!({ "cookie": "", "local": "", "banco": "" }), r.to_string()));
@@ -937,7 +942,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     }
   }
   for (i, v) in ctx.contas.iter().enumerate() {
-    passo(format!("conta {}: só enxerga os próprios dados", i + 1), so_o_dela(v, &valor(i)));
+    passo(format!("conta {}: só enxerga os próprios dados", i + 1), so_o_dela(v, &valor(i), rastros[i]));
   }
 
   // 5. A página do jogo não alcança comandos; a tela alcança (controle: prova que o teste enxerga um "sim").
@@ -994,7 +999,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     passo(format!("conta {n}: conexão do jogo é vista abrir e cair, e só ela"), r.and_then(|ok| exigir(ok, format!("{conexoes:?}"))));
     // Sem o jogo na página, a queda acima não vira o aviso "sem conexão" no meio dos passos seguintes.
     let _ = avaliar(v, "localStorage.removeItem('nick'); localStorage.removeItem('sessao-hunt:leitor' + LEITOR); document.querySelector('#app').remove(); 1".replace("LEITOR", &n.to_string()).as_str());
-    passo(format!("conta {n}: a leitura não deixa nada guardado na página"), so_o_dela(v, &valor(i)));
+    passo(format!("conta {n}: a leitura não deixa nada guardado na página"), so_o_dela(v, &valor(i), rastros[i]));
   }
   let _ = clicar(principal, "#settings-close");
 
@@ -1026,7 +1031,8 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
 
     // 9. O que a regra do jogo proíbe não existe para a tela e não grava nada.
     let antes = preferencias();
-    let proibidos = ["torre-auto", "auto-hunt", "passe-auto", "ultra", "passe", "daily", "sniper-import", "hunt-enabled", "mobile-start", "mobile-actions-opt-in"];
+    // hunt-enabled funciona desde a volta da /hunt (sem importar, ele é recusado no passo dela); os proibidos dela são estes.
+    let proibidos = ["torre-auto", "auto-hunt", "passe-auto", "ultra", "passe", "daily", "sniper-import", "sniper-enabled", "hunt-folder", "hunt-auto-update", "mobile-start", "mobile-actions-opt-in"];
     let r = avaliar(principal, &format!("Promise.all({:?}.map(n => poke.command(n, {{ id: 0, enabled: true }}).then(() => n + ':ACEITOU', e => n + ':' + e.message))).then(r => r.join('|'))", proibidos));
     passo("pedidos proibidos são recusados e nada é gravado".into(), r.and_then(|r| exigir(r.as_str().is_some_and(|t| t.split('|').all(|x| x.ends_with(PROIBIDO))) && preferencias() == antes, r.to_string())));
 
@@ -1043,7 +1049,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     travas.store(true, Ordering::SeqCst);
     let _ = avaliar(principal, "poke.command('enabled', { id: 2, enabled: false }).then(() => true)");
     let r = avaliar(principal, "poke.command('enabled', { id: 2, enabled: true }).then(() => true)").and_then(|_| ate(&ctx.contas[2], "document.body?.dataset.sintetica === 'sim'"));
-    passo("religar a conta 3 traz os dados dela".into(), r.and_then(|_| so_o_dela(&ctx.contas[2], &valor(2))));
+    passo("religar a conta 3 traz os dados dela".into(), r.and_then(|_| so_o_dela(&ctx.contas[2], &valor(2), rastros[2])));
 
     // 11. Relatório flutuante: abre pelo trilho, troca de modo e fecha pelo X sem fechar o app.
     let relatorio = |mini: bool| -> Result<Arc<Relatorio>, String> {
@@ -1382,7 +1388,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       let vazio = depois == json!({ "cookie": "", "local": "", "banco": "" });
       exigir(antes["cookie"] == "conta=SEGREDO-das-lives" && saiu["logoutStatus"] == "done" && fechou && vazio, format!("{} fechou={fechou} depois={depois}", saiu["logoutStatus"]))
     });
-    let r = r.and_then(|d| ctx.contas.iter().enumerate().try_for_each(|(i, v)| so_o_dela(v, &valor(i)).map(drop)).map(|_| d));
+    let r = r.and_then(|d| ctx.contas.iter().enumerate().try_for_each(|(i, v)| so_o_dela(v, &valor(i), rastros[i]).map(drop)).map(|_| d));
     passo("sair das lives fecha a janela, apaga os dados delas e não mexe nos das contas".into(), r);
     let _ = pedir_lives(principal, "lives-app-config", json!({ "acceptedRisk": false, "enabled": false, "quality160": false, "max": 1 }));
     ctx.nucleo().rede(0, "Network.webSocketClosed", r#"{"requestId":"autoteste-lives"}"#);
@@ -1414,7 +1420,7 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
         "content_scripts": [{ "matches": SO_O_JOGO, "js": ["contexto.js"], "run_at": "document_start" }] });
       let onde = auto.navegadores().join(r"LOCALAPPDATA\Google\Chrome\User Data\Default\Extensions").join(HUNT.2);
       let _ = std::fs::remove_dir_all(&onde);
-      escrever_manifesto(&onde.join("1.0.1_0"), HUNT, &disfarce)?;
+      escrever_manifesto(&onde.join("1.0.1_0"), SNIPER_NO_ID_DA_HUNT, &disfarce)?;
       let r = pedir_extensao(principal, "hunt-import", Value::Null)?;
       ctx.contas.iter().try_for_each(|v| sem_extensao(&v.webview))?;
       let recusado = r["erro"].as_str().is_some_and(|e| e.starts_with("Recusada: "));

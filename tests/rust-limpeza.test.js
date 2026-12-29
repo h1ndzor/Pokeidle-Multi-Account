@@ -37,6 +37,20 @@ test('pedidos proibidos estão na lista fechada, fora do que funciona e recusado
   assert.match(autoteste, /torre-auto/);
 });
 
+test('o passo dos pedidos proibidos da CI do Windows só pede o que o catálogo proíbe hoje', () => {
+  // Em 674fa58 a lista ainda tinha hunt-enabled, que funciona desde a volta da /hunt: a CI recebia "Importe a /hunt" e reprovava.
+  const lista = autoteste.match(/let proibidos = \[([^\]]+)\];/);
+  assert.ok(lista, 'lista do passo 9 no autoteste.rs');
+  const nomes = [...lista[1].matchAll(/"([^"]+)"/g)].map(m => m[1]);
+  const proibidos = catalogo.split('pub const PROIBIDOS:')[1].split('];')[0];
+  const funciona = catalogo.split('pub const FUNCIONAM:')[1].split('];')[0];
+  for (const nome of nomes) {
+    assert.match(proibidos, new RegExp('"' + nome + '"'), nome + ' precisa estar em PROIBIDOS');
+    assert.doesNotMatch(funciona, new RegExp('"' + nome + '"'), nome + ' funciona: não cabe no passo dos proibidos');
+  }
+  for (const nome of ['hunt-folder', 'hunt-auto-update', 'sniper-import', 'sniper-enabled']) assert.ok(nomes.includes(nome), nome);
+});
+
 test('o app em Rust não carrega o Rotom Sniper e não lê nada de extensão', () => {
   // Só o navegador das contas pode aceitar extensões, e só com a /hunt conferida (rust-hunt.test.js).
   assert.doesNotMatch(app, /browser_extensions_enabled\(true\)/);
