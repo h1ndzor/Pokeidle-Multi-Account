@@ -1,6 +1,7 @@
-// Prova da limpeza do app em Rust: extensões, automações do jogo e ações remotas pelo celular não estão no
-// catálogo, não têm código no app e as telas não os mostram. Os painéis do vigia no navegador (Firefox) e o do
-// celular ficam escondidos só na versão Rust; as lives ficam no painel "Lives no app".
+// Prova da limpeza do app em Rust: o Rotom Sniper, automações do jogo e ações remotas pelo celular não estão no
+// catálogo, não têm código no app e as telas não os mostram. A única extensão que volta é a /hunt for PokeIdle, só para
+// consulta (Termos de 28/12/2026), sem atualização sozinha (tests/rust-hunt.test.js). Os painéis do vigia no navegador
+// (Firefox) e o do celular ficam escondidos só na versão Rust; as lives ficam no painel "Lives no app".
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -18,14 +19,14 @@ const sonda = ler('rust/crates/ponte/src/sonda.js');
 
 test('pedidos proibidos estão na lista fechada, fora do que funciona e recusados no núcleo', () => {
   const proibidos = catalogo.split('pub const PROIBIDOS:')[1].split('];')[0];
-  for (const nome of ['sniper-import', 'sniper-enabled', 'hunt-import', 'hunt-enabled', 'hunt-remove',
+  for (const nome of ['sniper-import', 'sniper-folder', 'sniper-enabled', 'sniper-remove', 'sniper-auto-update', 'sniper-cockpit', 'sniper-copy', 'hunt-auto-update',
     'ultra', 'passe', 'daily', 'auto-hunt', 'auto-hunt-v2-config', 'torre-swap', 'torre-escolha', 'torre-auto',
     'mobile-start', 'mobile-stop', 'mobile-actions-opt-in', 'mobile-pair-open']) {
     assert.match(proibidos, new RegExp('"' + nome + '"'), nome + ' precisa estar em PROIBIDOS');
   }
   const funciona = catalogo.split('pub const FUNCIONAM:')[1].split('];')[0];
   const faltam = catalogo.split('pub const FALTAM:')[1].split('pub const PROIBIDOS:')[0];
-  for (const nome of ['sniper-import', 'sniper-enabled', 'hunt-import', 'hunt-enabled', 'hunt-remove', 'ultra', 'passe', 'daily',
+  for (const nome of ['sniper-import', 'sniper-enabled', 'sniper-cockpit', 'hunt-auto-update', 'ultra', 'passe', 'daily',
     'auto-hunt', 'auto-hunt-v2-config', 'torre-swap', 'torre-escolha', 'torre-auto', 'mobile-start', 'mobile-stop',
     'mobile-actions-opt-in', 'mobile-pair-open']) {
     assert.doesNotMatch(funciona, new RegExp('"' + nome + '"'), nome + ' não pode funcionar');
@@ -36,20 +37,19 @@ test('pedidos proibidos estão na lista fechada, fora do que funciona e recusado
   assert.match(autoteste, /torre-auto/);
 });
 
-test('o app em Rust não importa, não copia e não carrega extensão', () => {
-  assert.match(app, /\.browser_extensions_enabled\(false\)/);
-  assert.doesNotMatch(app, /browser_extensions_enabled\((?:true|self\.extensoes)\)/);
-  assert.doesNotMatch(app, /PrepararExtensao|AcertarExtensoes|TrocarExtensao|ConcluirExtensao|ApagarExtensao|extensoes::/);
-  assert.doesNotMatch(navegador, /acertar_extensoes|AddBrowserExtension|GetBrowserExtensions|BrowserExtensionEnable|ProfileAddBrowserExtension/);
-  assert.equal(fs.existsSync(path.join(raiz, 'rust/crates/ponte/src/extensoes.rs')), false);
-  assert.doesNotMatch(leitura, /ROTOM_SNIPER|__pokeMultiRotom|purchases/);
-  assert.doesNotMatch(sonda, /__pokeMultiRotom|ROTOM_SNIPER|addEventListener|purchases/);
+test('o app em Rust não carrega o Rotom Sniper e não lê nada de extensão', () => {
+  // Só o navegador das contas pode aceitar extensões, e só com a /hunt conferida (rust-hunt.test.js).
+  assert.doesNotMatch(app, /browser_extensions_enabled\(true\)/);
+  assert.doesNotMatch(app + navegador, /sniper-|ROTOM_SNIPER|__pokeMultiRotom/);
+  assert.doesNotMatch(autoteste, /ROTOM_SNIPER|__pokeMultiRotom/);
+  assert.doesNotMatch(leitura, /ROTOM_SNIPER|__pokeMultiRotom|purchases|pokeidle-hunt|hunt-medidas/);
+  assert.doesNotMatch(sonda, /__pokeMultiRotom|ROTOM_SNIPER|addEventListener|purchases|pokeidle-hunt|hunt-medidas/);
 });
 
 test('as telas escondem na versão Rust o vigia da Kick/Twitch no navegador e o celular', () => {
   assert.match(ponte, /SECOES_OCULTAS = Object\.freeze\(\['twitch-panel', 'kick-panel', 'mobile-panel'\]\)/);
   assert.match(ponte, /__pokeSecoesOcultas/);
-  assert.doesNotMatch(ponte, /'sniper-panel'|'hunt-panel'|'torre-panel'|'passe-panel'/);
+  assert.doesNotMatch(ponte, /'sniper-panel'|'torre-panel'|'passe-panel'|sniper-import|sniper-enabled/);
   // O mesmo mecanismo tira os painéis dos grupos de páginas e das abas da tela.
   assert.match(ler('src/pages.js'), /__pokeSecoesOcultas/);
   assert.match(ler('src/renderer.js'), /SECOES_OCULTAS = Array\.isArray\(globalThis\.__pokeSecoesOcultas\)/);

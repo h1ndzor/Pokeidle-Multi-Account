@@ -4,6 +4,7 @@
 //! O valor guardado no arquivo não muda. A exceção é a agenda, que já se grava pela tela: ela aparece como está guardada.
 use crate::avisador::TIPOS_QUE_FALTAM;
 use crate::catalogo::NAO_DISPONIVEL;
+use crate::extensoes::Qual;
 use crate::js::{numero, sim};
 use crate::nucleo::{Conta, Nucleo, CONTAS};
 use crate::relatorio;
@@ -117,7 +118,7 @@ impl Nucleo {
             "recovery": self.caidas[i].as_ref().map(|(motivo, desde)| json!({ "reason": motivo, "since": numero(*desde) })),
             "health": saude(c), "enabled": c.aberta, "muted": f["muted"][i], "zoom": numero(self.zoom_de(i)),
             "zoomMode": if self.selecionada.is_none() { "grid" } else { "ampliada" }, "status": c.situacao, "linkStatus": c.aviso, "browser": "default",
-            "passe": c.leitura.passe().unwrap_or("unknown"), "passeRemind": sim(&f["passeRemind"][i]),
+            "hunt": self.extensoes.na_conta(Qual::Hunt, i, f), "passe": c.leitura.passe().unwrap_or("unknown"), "passeRemind": sim(&f["passeRemind"][i]),
             "daily": { "vote": self.voto(i), "votedAt": f["votedAt"][i], "passe": self.passe_do_dia(i), "torre": self.torre_do_dia(i, agora) }, "game": self.jogo(i),
             "torreLembrete": { "remind": sim(&f["torreAuto"]["remind"][i]), "remindHour": f["torreAuto"]["remindHour"][i] },
             "alerts": { "windows": f["accountAlerts"]["windows"][i], "remote": f["accountAlerts"]["remote"][i] },
@@ -162,7 +163,7 @@ impl Nucleo {
             "releaseNotes": novidades_na_tela(versao, &self.novidades), "twitch": TwitchFarm::novo().state().valor(), "livesApp": self.lives_estado(), "kick": self.kick(),
             "reportOpen": self.relatorio.is_some(), "miniReport": c["miniReport"], "order": self.ordem(), "viewMode": c["viewMode"], "accountCount": self.quantas(), "alerts": c["alerts"],
             "economy": c["economy"], "trayMode": c["trayMode"], "startWithWindows": c["startWithWindows"], "startWithWindowsSupported": self.mundo.inicio_windows_suportado(),
-            "lightMode": c["lightMode"], "lightPinned": c["lightPinned"], "keepAwake": self.acordado(),
+            "lightMode": c["lightMode"], "lightPinned": c["lightPinned"], "keepAwake": self.acordado(), "hunt": self.extensoes.estado(Qual::Hunt, c),
             "notify": avisos(&c["notify"]), "quietHours": silencio, "privateAlerts": c["privateAlerts"], "hiddenEconomy": c["hiddenEconomy"],
             "objectives": objectives::view_of(&c["objectives"]["tasks"], &objectives::autos_of(&diarias.into()).into(), agora),
             "alertRules": c["alertRules"], "periodSummary": c["periodSummary"],

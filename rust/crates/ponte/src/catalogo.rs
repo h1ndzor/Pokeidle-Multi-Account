@@ -6,7 +6,7 @@ pub const NAO_DISPONIVEL: &str = "Ainda não disponível nesta versão em Rust."
 pub const PROIBIDO: &str = "Não disponível: a regra do jogo não permite esta função.";
 
 /// Já atendidos. Nenhum clica, gasta, troca de caça ou mexe na Torre.
-pub const FUNCIONAM: [&str; 90] = [
+pub const FUNCIONAM: [&str; 94] = [
     "state", "open-section", "close-panels", "address", "account-menu", "command-overlay", "rail-indicators", "toggle-header", "back-grid",
     "grid", "view-mode", "focus", "focus-switch", "report-focus", "rail-collapse", "focus-collapse", "light-mode", "light-pin", "light-focus",
     "set-palette", "set-density", "set-text", "set-motion", "identity", "order", "account-count", "enabled", "url", "refresh", "refresh-active",
@@ -30,6 +30,9 @@ pub const FUNCIONAM: [&str; 90] = [
     "daily-reminder",
     // Só deste app, pelo cartão que `rust/app/ponte.js` põe em Desempenho: o relatório de memória por grupo, sem dado pessoal.
     "memory-report", "memory-report-copy",
+    // A /hunt for PokeIdle, só para consulta (Termos de 28/12/2026): importar do navegador ou de uma pasta, ligar ou desligar
+    // por conta e remover. O app só a carrega na página da conta; não lê o que ela mostra nem age por ela.
+    "hunt-import", "hunt-folder", "hunt-enabled", "hunt-remove",
 ];
 
 /// (etapa do plano, pedidos)
@@ -43,11 +46,12 @@ pub const FALTAM: [(u8, &[&str]); 4] = [
     (9, &["update", "update-channel"]),
 ];
 
-/// Funções que a regra do jogo proíbe: extensões, automações e ações remotas pelo celular. Nenhuma existe no app, e um pedido
-/// antigo é recusado sem gravar nem agir. A lista fica aqui para o teste e para o plano não as prometerem de novo.
-pub const PROIBIDOS: [&str; 29] = [
+/// Funções que a regra do jogo proíbe: o Rotom Sniper (compra sozinho), a atualização sozinha da /hunt, automações e ações
+/// remotas pelo celular. Nenhuma existe no app, e um pedido antigo é recusado sem gravar nem agir. A lista fica aqui para o
+/// teste e para o plano não as prometerem de novo.
+pub const PROIBIDOS: [&str; 25] = [
     "sniper-import", "sniper-folder", "sniper-enabled", "sniper-remove", "sniper-auto-update", "sniper-cockpit", "sniper-copy",
-    "hunt-import", "hunt-folder", "hunt-enabled", "hunt-remove", "hunt-auto-update",
+    "hunt-auto-update",
     "ultra", "passe", "daily", "passe-auto", "auto-hunt", "auto-hunt-v2-config", "torre-swap", "torre-escolha", "torre-auto",
     "mobile-start", "mobile-stop", "mobile-set-origin", "mobile-actions-opt-in", "mobile-pair-open",
     "mobile-pair-approve", "mobile-revoke", "mobile-revoke-all",

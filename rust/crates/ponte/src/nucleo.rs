@@ -7,6 +7,7 @@ use crate::bloqueio::{self, CofreDoApp, BLOQUEADO};
 use crate::catalogo::{self, NAO_DISPONIVEL};
 use crate::config;
 use crate::disco::Disco;
+use crate::extensoes::{self, ContarNomes, Extensoes, Qual};
 use crate::guardados::Guardados;
 use crate::js::{conta, numero, sim};
 use crate::leitura::{self, Leitura, Lida};
@@ -140,6 +141,18 @@ pub enum Efeito {
     /// Perguntar na janela do Windows se sai da Twitch e da Kick; a resposta volta em confirmou_saida_lives.
     /// A tela que pediu só recebe a resposta depois disso.
     PerguntarSaidaLives { espera: u64 },
+    /// Fora da fila do app: escolher a pasta (com `escolher`), rodar [`extensoes::preparar`] e chamar
+    /// [`Nucleo::extensao_preparada`], sempre.
+    PrepararExtensao { operacao: u64, qual: Qual, escolher: bool },
+    /// Deixar ligadas no perfil da conta SÓ as extensões destas pastas e chamar [`Nucleo::extensoes_acertadas`], antes do efeito
+    /// seguinte. Só existe para as contas do jogo, e só com [`Nucleo::extensoes_ligadas`].
+    AcertarExtensoes { conta: usize, pastas: Vec<(Qual, String)>, recarregar: bool },
+    /// As contas soltaram a versão antiga: chamar [`Nucleo::trocar_extensao`].
+    TrocarExtensao(Qual),
+    /// Depois da troca, com as contas já carregadas: chamar [`Nucleo::concluir_extensao`], que responde à tela.
+    ConcluirExtensao(Qual),
+    /// As contas a soltaram: chamar [`Nucleo::apagar_extensao`].
+    ApagarExtensao(Qual),
     /// Apagar os dados de login das Lives (perfil separado do das contas) e chamar lives_limpo: com sucesso, só depois de o
     /// Windows confirmar que nenhuma janela delas existe e que os dados saíram.
     LimparLives,
@@ -171,6 +184,16 @@ pub trait Mundo: Send {
         None
     }
     /// O início com o Windows existe neste programa? (Só no app instalado, não na conferência automática.)
+    /// Quantos nomes um arquivo tem no disco. O programa pergunta ao Windows.
+    fn contar_nomes(&self) -> ContarNomes {
+        extensoes::nomes_do_arquivo
+    }
+    /// O navegador das contas aceita extensões mesmo sem a /hunt importada e conferida ao abrir? NÃO no programa: lá ele só
+    /// aceita quando a pessoa já importou a /hunt (ver [`extensoes`]). Só os testes e a primeira fase da conferência
+    /// automática, com páginas sintéticas, respondem que sim, para provar o caminho inteiro numa abertura só.
+    fn extensoes_desde_o_inicio(&self) -> bool {
+        false
+    }
     fn inicio_windows_suportado(&self) -> bool {
         false
     }
@@ -304,6 +327,7 @@ pub struct Nucleo {
     preferencias: Preferencias,
     registro: Registro<Disco>,
     pub(crate) avisos: Avisos,
+    pub(crate) extensoes: Extensoes,
     pub(crate) avisador: Avisador,
     pub(crate) celular: Celular,
     /// Retrato das preferências antes de um perfil aplicado (`profileUndo`).
@@ -399,6 +423,7 @@ impl Nucleo {
         let registro = Registro::abrir(pasta.join("logs"), Disco, Opcoes::default());
         let aberta = Preferencias::abrir(pasta, &carimbo, agora);
         let (ajustes_lives, aviso_lives) = carregar(pasta);
+        let (extensoes, recusadas) = Extensoes::abrir(pasta, mundo.contar_nomes(), mundo.extensoes_desde_o_inicio());
         let arquivo_backup = aberta.preferencias.caminho().to_string_lossy().into_owned();
         let mut n = Nucleo {
             assistente: !sim(&aberta.config["setupDone"]),
@@ -437,6 +462,7 @@ impl Nucleo {
             preferencias: aberta.preferencias,
             registro,
             avisos: Avisos::default(),
+            extensoes,
             avisador: Avisador::novo(agora),
             celular: Celular::novo(),
             bloqueio: bloqueio::abrir(pasta),
@@ -481,6 +507,7 @@ impl Nucleo {
             n.anotar("aviso", "lives", &aviso);
         }
         n.anotar_bloqueio();
+        n.avisar_extensoes(recusadas);
         n.preparar_celular();
         for i in 0..CONTAS {
             let ligada = sim(&n.config["enabled"][i]);
@@ -858,7 +885,9 @@ impl Nucleo {
         if self.contas[i].aberta {
             self.pedir(Efeito::Som { conta: i, mudo: self.bloqueado() || sim(&self.config["muted"][i]) });
         }
-        if self.contas[i].aberta {
+        // Antes de o jogo abrir: o que a /hunt põe na página só entra em página nova, e sem saber o que o perfil tem ligado o
+        // jogo não abre. O perfil de uma conta desligada também é conferido.
+        if !self.acertar_antes_de_abrir(i) && self.contas[i].aberta {
             self.pedir(Efeito::Abrir(i));
         }
     }
@@ -871,6 +900,7 @@ impl Nucleo {
         }
         self.nao_abrir(i, "Não abri o jogo: as proteções não ligaram.");
         self.avisos.sem_protecao(i);
+        self.acertar_conta(i, None, false);
         self.pedir(Efeito::Publicar);
     }
 
@@ -1979,6 +2009,7 @@ impl Nucleo {
                 }
                 return self.do_backup(nome);
             }
+            nome if nome.starts_with("hunt-") => return self.da_extensao(nome, valor),
             nome if nome.starts_with("lives-app-") => {
                 // O formato já foi conferido por `command_guard` com a política das lives (`validCommand`).
                 if !command_guard::allowed("ui", &nome.into(), valor, false) {
@@ -2179,6 +2210,7 @@ impl Nucleo {
                 self.conta_pronta(i);
             } else {
                 self.pedir(Efeito::Fechar(i));
+                self.acertar_conta(i, None, false); // Conta desligada não fica com extensão rodando por trás.
             }
             self.esquecer_avisos(i);
         }

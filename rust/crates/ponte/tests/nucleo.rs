@@ -106,7 +106,15 @@ fn contrato(caminho: &str, js: &Value, rust: &Value, erros: &mut Vec<String>) {
 fn estado_tem_o_formato_do_main_js() {
     let f: Value = serde_json::from_str(include_str!("fixtures/estado.json")).unwrap();
     let p = Pasta::nova();
-    let estado = pronto(&p.0).estado();
+    let mut estado = pronto(&p.0).estado();
+    // Só deste app: a /hunt (consulta), que o app Electron limpo não tem. Formato conferido aqui, e fora do contrato.
+    assert_eq!(estado["hunt"]["installed"], json!(false));
+    assert_eq!(estado["hunt"]["autoUpdate"], json!(false));
+    for i in 0..4 {
+        assert_eq!(estado["accounts"][i]["hunt"], json!({ "enabled": false, "loaded": false }));
+        estado["accounts"][i].as_object_mut().unwrap().remove("hunt");
+    }
+    estado.as_object_mut().unwrap().remove("hunt");
     let mut erros = Vec::new();
     contrato("", &f["estado"], &estado, &mut erros);
     assert!(erros.is_empty(), "{}", erros.join("\n"));
@@ -123,10 +131,10 @@ fn catalogo_cobre_o_main_js_e_o_plano() {
     let mut unicos = todos.clone();
     unicos.sort();
     unicos.dedup();
-    // 90 já feitos: os 88 do app da limpeza (sem extensões, sem automações e sem ações do celular, com o lembrete das
-    // diárias e as lives em Rust) mais os 2 só deste app (relatório de memória); os 17 de FALTAM ainda não estão feitos
-    // (o resto que a limpeza retirou virou PROIBIDOS e não entra nesta conta).
-    assert_eq!((unicos.len(), todos.len()), (107, 107));
+    // 94 já feitos: os 88 do app da limpeza (sem extensões, sem automações e sem ações do celular, com o lembrete das
+    // diárias e as lives em Rust), os 2 só deste app (relatório de memória) e os 4 da /hunt (consulta); os 17 de FALTAM
+    // ainda não estão feitos (o resto que a limpeza retirou virou PROIBIDOS e não entra nesta conta).
+    assert_eq!((unicos.len(), todos.len()), (111, 111));
     for t in &todos {
         assert!(plano.contains(&format!("`{t}`")), "{t} não está no plano");
     }
@@ -188,18 +196,21 @@ fn automacao_ligada_no_arquivo_aparece_desligada_e_nao_se_perde() {
     let e = n.estado();
     // Opções antigas de automação não aparecem mais na tela, e a leitura não quebra.
     for a in e["accounts"].as_array().unwrap() {
-        for campo in ["torreAuto", "torre", "torreEscolha", "passeAuto", "autoHunt", "ultra", "sniper", "hunt"] {
+        for campo in ["torreAuto", "torre", "torreEscolha", "passeAuto", "autoHunt", "ultra", "sniper"] {
             assert!(a.get(campo).is_none(), "{campo} ainda na tela");
         }
+        // A /hunt (só consulta) aparece, desligada: nada foi importado neste app.
+        assert_eq!(a["hunt"], json!({ "enabled": false, "loaded": false }));
         assert_eq!(a["torreLembrete"], json!({ "remind": true, "remindHour": 16 }));
         assert_eq!(a["passeRemind"], json!(true));
     }
     for campo in ["/notify/kick", "/remote/hasSecret", "/remote/types/kick", "/remote/types/torre-dia", "/kick/enabled", "/twitch/enabled", "/livesApp/enabled", "/mobileAccess/available", "/memory/enabled"] {
         assert_eq!(e.pointer(campo), Some(&json!(false)), "{campo}");
     }
-    for campo in ["schedules", "autoRecover", "sniper", "hunt", "ultra", "passe"] {
+    for campo in ["schedules", "autoRecover", "sniper", "ultra", "passe"] {
         assert!(e.get(campo).is_none(), "{campo} ainda na tela");
     }
+    assert_eq!((&e["hunt"]["installed"], &e["hunt"]["enabled"]), (&json!(false), &json!([false, false, false, false])));
     assert!(e["notify"].get("sniper").is_none() && e["remote"]["types"].get("sniper").is_none() && e["shortcuts"].get("ultra").is_none());
     // As opções do app já valem; o que não é automação aparece como está no arquivo.
     for campo in ["/economy", "/keepAwake", "/trayMode", "/startWithWindows", "/hiddenEconomy"] {
