@@ -159,6 +159,28 @@ pub fn nome_do_site(endereco: &str) -> String {
     }
 }
 
+/// O que o registro diz de um site bloqueado: só o TIPO — esquema e se é do jogo, de login ou de outro
+/// tipo — e o domínio. Sem caminho, consulta, fragmento nem credenciais: nada que a pessoa digitou.
+pub fn tipo_do_site(endereco: &str) -> String {
+    let Ok(u) = jsurl::parse(endereco) else { return "endereço ilegível".into() };
+    let jogo = url_policy::game_url(&Value::String(endereco.into()));
+    let login = !jogo && url_policy::login_url(&Value::String(endereco.into()));
+    let tipo = if jogo {
+        "do jogo"
+    } else if login {
+        "de login"
+    } else {
+        "de outro tipo"
+    };
+    let dominio = |u: &jsurl::JsUrl| u.hostname.chars().take(80).collect::<String>();
+    match (u.protocol.as_str(), u.hostname.is_empty()) {
+        ("https:" | "http:", false) => format!("site {tipo}, domínio {}", dominio(&u)),
+        ("https:" | "http:", true) => format!("site {tipo}, sem domínio"),
+        ("", _) => format!("endereço {tipo}, sem esquema"),
+        (esquema, _) => format!("endereço {tipo}, esquema {}", esquema.trim_end_matches(':')),
+    }
+}
+
 /// Endereço em que uma conta começa. Com o modo estrito, o que não for do jogo vira o endereço oficial, e consulta e
 /// fragmento não seguem para a página (um endereço salvo com `?hunt=...` abre limpo).
 pub fn inicio(config: &Value) -> String {
@@ -342,6 +364,21 @@ mod testes {
         c.comecou(2); // A página redirecionou por conta própria antes de a primeira terminar.
         assert!(!c.terminou(1) && c.pendente());
         assert!(c.terminou(2) && !c.pendente() && !c.terminou(2));
+    }
+
+    /// O que o registro diz de um site bloqueado: o tipo (esquema + jogo/login/outro) e o domínio, sem caminho,
+    /// consulta, fragmento nem credenciais. É a resposta ao aviso sem explicação do teste de 29/12 no Windows.
+    #[test]
+    fn tipo_do_site_diz_o_tipo_e_o_dominio_sem_dado_pessoal() {
+        assert_eq!(tipo_do_site("https://exemplo.com/caminho?a=1&b=SEGREDO"), "site de outro tipo, domínio exemplo.com");
+        assert_eq!(tipo_do_site("https://pokeidle.io/x?seed=1"), "site do jogo, domínio pokeidle.io");
+        assert_eq!(tipo_do_site("https://accounts.google.com/o/oauth2/v2/auth?code=SEGREDO"), "site de login, domínio accounts.google.com");
+        assert_eq!(tipo_do_site("http://pokeidle.io/"), "site de outro tipo, domínio pokeidle.io");
+        assert_eq!(tipo_do_site("data:text/html,SEGREDO"), "endereço de outro tipo, esquema data");
+        assert_eq!(tipo_do_site("discord://SEGREDO"), "endereço de outro tipo, esquema discord");
+        for u in ["https://eu:SEGREDO@exemplo.com/", "SEGREDO", "", "javascript:alert(SEGREDO)"] {
+            assert!(!tipo_do_site(u).contains("SEGREDO"), "{u}");
+        }
     }
 
     #[test]

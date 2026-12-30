@@ -353,7 +353,7 @@ fn relatorio_diz_o_que_aconteceu_com_frases_fixas() {
     let p = Pasta::nova();
     let mut n = pronto(&p.0);
     n.ram_total(Some(17_000_000_000.0));
-    n.site_bloqueado(1, "ana-lima.invalid");
+    n.site_bloqueado(1, "ana-lima.invalid", "tipo");
     n.anotar("erro", "novidade", "algo que o relatório não conhece");
     n.anotar("aviso", "bandeja", "Não foi possível criar o ícone da bandeja (sem espaço). A opção Fechar = esconder na bandeja voltou a ficar desligada.");
     n.anotar("aviso", "windows", "Falha ao sincronizar início com o Windows: recusado");

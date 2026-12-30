@@ -56,19 +56,9 @@
       "fechar a entrada várias vezes não deixa janela para trás nem vira erro",
       "com uma janela presa, sair das lives diz que não conseguiu, e ela fica fora da tela",
       "sair das lives fecha a janela, apaga os dados delas e não mexe nos das contas",
-      "a senha trava o app, e só a tela dela recebe o clique",
-      "travado, a senha errada não abre e a certa abre",
-      "travar fecha a janela de salvar que ainda ia aparecer",
-      "uma cópia atrasada não muda a área de transferência depois de travar",
-      "travar derruba o aviso ao celular antes de mexer na janela",
-      "travar tira da central do Windows os avisos com detalhe",
-      "travadas, as contas ficam escondidas, sem teclado, e continuam rodando",
-      "travada, a janela que volta da bandeja ou da segunda abertura mostra só a senha",
-      "destravar traz as contas de volta",
-      "travar com a entrada das lives aberta a tira da tela e a fecha",
-      "travado, nada lê o saldo nem clica, e destravar não religa nada",
-      "remover a senha apaga o arquivo, e ela não aparece nele nem no registro",
-      "mudanças nas telas vão para o arquivo"
+      "mudanças nas telas vão para o arquivo",
+      "ocultar jogos esconde as contas ao minimizar e as traz de volta ao reabrir",
+      "um script de live sem licença não roda, e com licença roda uma vez"
     ],
     "reler": [
       "preferências voltam na segunda abertura",
@@ -85,8 +75,7 @@
     "tela-rodape (status.html)",
     "tela-principal (index.html)",
     "tela-controles (toggle.html)",
-    "tela-voltar (grid-shortcut.html)",
-    "tela-bloqueio (unlock.html)"
+    "tela-voltar (grid-shortcut.html)"
   ],
   "porTela": [
     "carrega e recebe o estado",

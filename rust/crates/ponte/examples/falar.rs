@@ -119,7 +119,6 @@ fn main() {
                     Efeito::ManterAcordado(ligado) => n.manter_acordado_resultado(ligado, recusa.clone().map_or(Ok(()), Err)),
                     Efeito::Bandeja(ligada) => n.bandeja_resultado(ligada, recusa.clone().map_or(Ok(()), Err)),
                     Efeito::Notificar(x) => n.notificacao_mostrada(x.espera, Ok(())),
-                    Efeito::Esconder(esconder) => n.escondeu(esconder, Ok(())),
                     Efeito::Enviar(d) => {
                         let corpo = if d.pedido.json { "{}" } else { r#"{"result":[{"message":{"chat":{"id":777888}}}]}"# };
                         n.envio_respondido(d.ficha, RespostaLeitura::Http { status: 200, corpo: corpo.into() });

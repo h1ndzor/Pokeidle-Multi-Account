@@ -6,20 +6,19 @@
 | `backup_session` | `src/backup-session.js` |
 | `guarda` | `src/preferences-guard.js` |
 | `gravacao` | `src/restricted-write.js` |
-| `bloqueio` | política de `src/password-lock.js` |
-| `senha` | `derive()` de `src/password-lock.js`: o scrypt de verdade |
+
+
 | `validadores` | só as regras que o backup consulta em outros módulos |
 
-Disco, relógio, sorteio, registro e derivação de senha entram por traits. Paridade:
+Disco, relógio, sorteio e registro entram por traits. Paridade:
 `tests/fixtures/*.json`, gerados pelos `tests/gerar-*.cjs` rodando o JS original com dados
-inventados. Conferência pesada (fora do repositório): os geradores de `backup`, `sessao` e
-`bloqueio` aceitam `CASOS`, `SEMENTE` e `SAIDA`; depois, `BACKUP_CASOS`, `SESSAO_CASOS` ou
-`BLOQUEIO_CASOS` apontando para o arquivo, com `cargo test -p preferencias arquivo_extra`.
+inventados. Conferência pesada (fora do repositório): os geradores de `backup` e `sessao` aceitam
+`CASOS`, `SEMENTE` e `SAIDA`; depois, `BACKUP_CASOS` ou `SESSAO_CASOS` apontando para o arquivo,
+com `cargo test -p preferencias arquivo_extra`.
 
 ## Onde o Rust recusa e o original aceitaria
 
-- **Surrogate solitário** (`"\ud800"`): backup "corrompido"; preferências suspensas e preservadas;
-  bloqueio travado. O original aceita (o `JSON.parse` guarda a metade de par), mas a `String` do
+- **Surrogate solitário** (`"\ud800"`): backup "corrompido"; preferências suspensas e preservadas. O original aceita (o `JSON.parse` guarda a metade de par), mas a `String` do
   Rust não representa surrogate — divergência consciente registrada.
   Toda a outra leitura segue o leitor do `registro` (`jsjson`, reutilizado na revisão do
   diferencial de 25/12): número que estoura (`1e400`) vira `±Infinity` e o pick descarta o
@@ -36,8 +35,7 @@ inventados. Conferência pesada (fora do repositório): os geradores de `backup`
   (`constructor`, `toString`, …), porque no JS a consulta `REASONS[next]` os encontra e guarda o
   nome como motivo. Era listado aqui como divergência; agora é paridade.
 - **Arquivo local muito fundo** (mais de `LIMITE_NIVEIS` = 1000 níveis, no `lib.rs`): na sessão de
-  backup conta como ilegível ("Nada foi alterado"), na abertura suspende e preserva o original,
-  no bloqueio trava — recusa segura ANTES dos consumidores recursivos (clone, comparação e
+  backup conta como ilegível ("Nada foi alterado"), na abertura suspende e preserva o original — recusa segura ANTES dos consumidores recursivos (clone, comparação e
   gravação indentada nunca veem o valor fundo; o processo não pode abortar ao aplicar um backup
   válido). O original aceita (o `JSON.parse` não tem limite e o `cloneOf` do Node estoura com
   RangeError tratado) — divergência consciente de profundidade, na direção "o Rust recusa a
@@ -56,25 +54,17 @@ inventados. Conferência pesada (fora do repositório): os geradores de `backup`
 ## O que este crate NÃO faz
 
 - **Não tem disco real**: a exclusão (`create_new`) e o 0600 ficam a cargo de quem implementar os
-  traits. O do bloqueio está em `ponte/src/bloqueio.rs`.
-- A comparação do hash evita atalho no primeiro byte, sem garantia do compilador.
+  traits.
+
 - `validadores` repete regras já portadas em `crates/util` (outro branch); trocar na junção.
 
-## A biblioteca `scrypt`
+## A senha que foi embora
 
-Aprovada pelo Yuri em 26/12: só ela e o que ela puxa da própria RustCrypto. Versão exata `=0.12.0`, sem `default-features`
-(nada de formato de senha, sorteio próprio nem threads). Pacotes que entraram no `Cargo.lock`: `scrypt` 0.12.0, `pbkdf2` 0.13.0,
-`salsa20` 0.11.0, `cipher` 0.5.3 e `inout` 0.2.6, todos MIT OR Apache-2.0. O resto (`sha2`, `hmac`, `digest`, `cfg-if`…) já
-estava lá pelo crate `remoto`, nas mesmas versões.
-
-`tests/senha.rs` confere 14 vetores do `crypto.scryptSync` do Node (`tests/gerar-senha.cjs`): acento, emoji, zero no meio,
-64, 65 e 256 letras. A mesma fixture traz registros inteiros gravados pelo `password-lock.js`, que a `ponte` abre.
-O sal tem 16 bytes do sorteio do sistema (`remoto::cripto::sortear`). Sem sorteio ou sem a conta, a senha é recusada e nada muda.
+A trava por senha saiu do app a pedido do dono (29/12). Com ela foram embora o módulo `bloqueio`, o módulo `senha` (o
+`scrypt`) e os pacotes que só ele puxava (`pbkdf2`, `salsa20`, `cipher`, `inout`), do `Cargo.toml` e do `Cargo.lock`. Um
+`password-lock.json` antigo na pasta de dados não é mais lido por ninguém.
 
 ## Comportamentos do original mantidos (para decidir depois)
 
-- Bloqueio: se gravar a contagem de tentativas falha, o erro sai e o atraso não avança. O
-  temporário também não é apagado por aqui; o cofre da `ponte` o apaga.
-- Bloqueio: o atraso usa o relógio do computador. Relógio atrasado depois de um erro: a espera dura até ele alcançar a hora do erro.
 - Sessão de backup: a recusa de exportar por cima das preferências compara o texto do caminho
   (sem diferenciar maiúsculas), sem normalizá-lo.

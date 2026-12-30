@@ -5,7 +5,6 @@ pub mod area;
 pub mod avisador;
 pub mod bandeja;
 mod avisos;
-pub mod bloqueio;
 pub mod catalogo;
 pub mod celular;
 pub mod config;
@@ -28,7 +27,6 @@ pub mod processo;
 pub mod preferencias_app;
 pub mod relatorio;
 pub mod telas;
-pub mod trava;
 pub mod uso;
 pub mod vaga;
 

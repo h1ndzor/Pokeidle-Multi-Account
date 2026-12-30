@@ -2,7 +2,6 @@
 //! envio em si é de `rust/app`, com a internet do próprio Windows. O link ou token fica cifrado no arquivo; aberto, só
 //! existe aqui dentro e no pedido que sai. Nunca vai para tela, registro nem mensagem de erro.
 use crate::avisador::{copiar, so_chaves};
-use crate::bloqueio::BLOQUEADO;
 use crate::js::numero;
 use crate::nucleo::{Efeito, Mundo, Nucleo, CONTAS};
 use registro::js::trim;
@@ -27,7 +26,7 @@ enum Direto {
     /// Resumo por dia ou por semana: depois dele a rodada continua.
     Resumo,
     /// `remote-discover`, com o destino e o bloqueio (`crate::trava`) de quando a busca começou.
-    Descoberta { espera: u64, destino: u64, geracao: u64 },
+    Descoberta { espera: u64, destino: u64 },
 }
 
 pub(crate) struct Celular {
@@ -114,7 +113,7 @@ impl Nucleo {
     /// `alertChannels`: este aviso sairia no celular com as opções da pessoa?
     pub(crate) fn sai_no_celular(&self, conta: Option<usize>, tipo: &str) -> bool {
         let r = &self.config["remote"];
-        !self.bloqueado() && conta.is_none_or(|i| self.conta_avisa_no_celular(i)) && r["channel"] != "off" && r["secret"].as_str().is_some_and(|s| !s.is_empty()) && self.celular_quer(tipo)
+        conta.is_none_or(|i| self.conta_avisa_no_celular(i)) && r["channel"] != "off" && r["secret"].as_str().is_some_and(|s| !s.is_empty()) && self.celular_quer(tipo)
     }
 
     /// Ao abrir o app e depois de cada mudança: abre o que está guardado uma vez só.
@@ -149,11 +148,9 @@ impl Nucleo {
 
     fn com_envios<T>(&mut self, f: impl FnOnce(&mut RemoteAlerts, &mut Momento) -> T) -> T {
         let r = &self.config["remote"];
-        let livre = !self.bloqueado(); // Travado, é como se não houvesse canal.
-        let canal = if livre { r["channel"].clone() } else { "off".into() };
         let mut m = Momento {
-            ajustes: json!({ "channel": canal, "secret": self.celular.aberto, "chat": r["chat"], "types": r["types"], "destination": self.celular.destino }),
-            contas: std::array::from_fn(|i| livre && self.conta_avisa_no_celular(i)),
+            ajustes: json!({ "channel": r["channel"], "secret": self.celular.aberto, "chat": r["chat"], "types": r["types"], "destination": self.celular.destino }),
+            contas: std::array::from_fn(|i| self.conta_avisa_no_celular(i)),
             agora: self.mundo.agora(),
             mudou: false,
             confirmados: Vec::new(),
@@ -171,7 +168,7 @@ impl Nucleo {
     /// `remote.configured()`.
     pub(crate) fn canal_pronto(&self) -> bool {
         let r = &self.config["remote"];
-        !self.bloqueado() && ready(Some(&json!({ "channel": r["channel"], "secret": self.celular.aberto, "chat": r["chat"] })))
+        ready(Some(&json!({ "channel": r["channel"], "secret": self.celular.aberto, "chat": r["chat"] })))
     }
 
     /// Resumo por dia ou por semana, fora da fila. Devolve se saiu.
@@ -184,9 +181,6 @@ impl Nucleo {
 
     /// O que foi para a Atividade segue para o celular, se a pessoa quis. Com avisos privados, sem detalhe nenhum.
     pub(crate) fn encaminhar(&mut self, conta: Option<usize>, tipo: &str, texto: &str, titulo_fixo: bool, confirmar: Option<u64>) {
-        if self.bloqueado() {
-            return confirmar.into_iter().for_each(|t| self.resumo_do_estoque_respondido(t, false));
-        }
         let titulo = match conta.filter(|_| !titulo_fixo) {
             Some(i) => format!("PokeIdle · {}", self.config["names"][i].as_str().unwrap_or_default()),
             None => APP.into(),
@@ -235,8 +229,8 @@ impl Nucleo {
     /// Resposta de [`Efeito::Enviar`].
     pub fn envio_respondido(&mut self, ficha: u64, r: RespostaLeitura) {
         let direto = self.celular.diretos.remove(&ficha);
-        if let Some(Direto::Descoberta { espera, destino, geracao }) = direto {
-            return self.chat_descoberto(ficha, r, espera, (destino, geracao));
+        if let Some(Direto::Descoberta { espera, destino }) = direto {
+            return self.chat_descoberto(ficha, r, espera, destino);
         }
         let simples = match r {
             RespostaLeitura::Http { status, .. } => Resposta::Http(status),
@@ -255,9 +249,8 @@ impl Nucleo {
         }
     }
 
-    fn chat_descoberto(&mut self, ficha: u64, r: RespostaLeitura, espera: u64, (destino, geracao): (u64, u64)) {
+    fn chat_descoberto(&mut self, ficha: u64, r: RespostaLeitura, espera: u64, destino: u64) {
         let achado = self.celular.envios.chat_descoberto(ficha, r).and_then(|chat| match () {
-            _ if !self.trava.vale(geracao) => Err(BLOQUEADO.into()), // Também se já destravou.
             _ if destino != self.celular.destino => Err("As opções mudaram durante a busca. Clique de novo.".into()),
             _ if !valid_chat(Some(&chat.id.clone().into())) => Err("O Telegram mandou um chat que o app não reconhece.".to_string()),
             _ => Ok(chat.id),
@@ -300,8 +293,8 @@ impl Nucleo {
             }
             "remote-discover" if valor.is_none() => {
                 let d = self.com_envios(|e, m| e.descobrir_chat(m))?;
-                let (espera, destino, geracao) = (self.adiar(), self.celular.destino, self.trava.geracao());
-                self.celular.diretos.insert(d.ficha, Direto::Descoberta { espera, destino, geracao });
+                let (espera, destino) = (self.adiar(), self.celular.destino);
+                self.celular.diretos.insert(d.ficha, Direto::Descoberta { espera, destino });
                 self.pedir(Efeito::Enviar(d));
                 Ok(())
             }

@@ -123,16 +123,20 @@ fn catalogo_cobre_o_main_js_e_o_plano() {
     let mut unicos = todos.clone();
     unicos.sort();
     unicos.dedup();
-    // 90 já feitos: os 88 do app da limpeza (sem extensões, sem automações e sem ações do celular, com o lembrete das
-    // diárias e as lives em Rust) mais os 2 só deste app (relatório de memória); os 17 de FALTAM ainda não estão feitos
-    // (o resto que a limpeza retirou virou PROIBIDOS e não entra nesta conta).
-    assert_eq!((unicos.len(), todos.len()), (107, 107));
+    // 86 já feitos: os 84 da limpeza (sem extensões, sem automações e sem ações do celular, com o lembrete das
+    // diárias e as lives em Rust, e SEM os 4 pedidos da senha, que saíram do app com a senha) mais os 2 só deste
+    // app (relatório de memória); os 17 de FALTAM ainda não estão feitos (o resto que a limpeza retirou virou
+    // PROIBIDOS e não entra nesta conta).
+    assert_eq!((unicos.len(), todos.len()), (103, 103));
     for t in &todos {
         assert!(plano.contains(&format!("`{t}`")), "{t} não está no plano");
     }
+    // Os 4 pedidos da senha existem no main.js do app atual, mas saíram DESTE app junto com a trava (pedido do dono,
+    // 29/12): sem entrada no catálogo, viram "Comando inválido", como qualquer nome desconhecido.
+    const SEM_SENHA: [&str; 4] = ["password-save", "password-remove", "password-now", "password-unlock"];
     for pedaco in main.split("command === '").skip(1).chain(main.split("command !== '").skip(1)) {
         let nome = pedaco.split('\'').next().unwrap();
-        assert!(nome == "string" || todos.contains(&nome), "{nome} não está no catálogo");
+        assert!(nome == "string" || todos.contains(&nome) || SEM_SENHA.contains(&nome), "{nome} não está no catálogo");
     }
 }
 
@@ -347,7 +351,7 @@ fn arquivo_quebrado_e_preservado_e_nada_e_gravado_ate_a_pessoa_decidir() {
         assert_eq!(n.estado()["appearance"], antes["appearance"], "a mudança recusada não fica na tela");
         assert_eq!(std::fs::read_to_string(p.arquivo()).unwrap(), quebrado);
 
-        n.recriar_preferencias(n.trava().geracao()).unwrap();
+        n.recriar_preferencias().unwrap();
         assert!(!n.preferencias_suspensas());
         assert_eq!(p.salvo()["names"][0], "Conta 1");
         assert!(p.nomes().iter().filter(|x| x.contains("quebrado")).count() == 2, "{:?}", p.nomes());
@@ -362,7 +366,7 @@ fn objeto_estranho_no_lugar_das_preferencias_nao_e_mexido() {
     let p = Pasta::nova();
     std::fs::create_dir(p.arquivo()).unwrap();
     let mut n = abrir(&p.0);
-    assert!(n.preferencias_suspensas() && n.recriar_preferencias(n.trava().geracao()).is_err() && n.preferencias_suspensas());
+    assert!(n.preferencias_suspensas() && n.recriar_preferencias().is_err() && n.preferencias_suspensas());
     assert!(p.arquivo().is_dir());
 }
 
@@ -374,7 +378,7 @@ fn atalho_no_lugar_das_preferencias_nao_e_trocado() {
     std::fs::write(p.0.join("alheio.json"), "quebrado").unwrap();
     std::os::unix::fs::symlink(p.0.join("alheio.json"), p.arquivo()).unwrap();
     let mut n = abrir(&p.0);
-    assert!(n.recriar_preferencias(n.trava().geracao()).is_err() && n.preferencias_suspensas());
+    assert!(n.recriar_preferencias().is_err() && n.preferencias_suspensas());
     assert!(p.arquivo().is_symlink());
     assert_eq!(std::fs::read_to_string(p.0.join("alheio.json")).unwrap(), "quebrado");
 }
@@ -528,7 +532,7 @@ fn problema_na_pagina_e_site_bloqueado_aparecem() {
     n.pagina_abriu(0, 200);
     n.pagina_abriu(1, 503);
     n.pagina_falhou(2, 12);
-    n.site_bloqueado(3, "exemplo.com");
+    n.site_bloqueado(3, "exemplo.com", "site de outro tipo, domínio exemplo.com");
     let e = n.estado();
     assert_eq!((&e["accounts"][0]["status"], &e["accounts"][0]["health"]["problem"]), (&json!("Pronta"), &json!(false)));
     assert_eq!((&e["accounts"][1]["health"]["problem"], &e["accounts"][2]["health"]["message"]), (&json!(true), &json!("A página não abriu")));
@@ -536,7 +540,7 @@ fn problema_na_pagina_e_site_bloqueado_aparecem() {
     assert_eq!(e["accounts"][1]["health"]["nextRetry"], Value::Null, "nenhuma recarga automática é marcada");
     assert_eq!(n.publicacao(Tela::Trilho)["accounts"][1]["pulse"], "problem");
     let log = ui(&mut n, "log-read", None).unwrap();
-    for t in ["Conta 02: Servidor respondeu HTTP 503", "Conta 03: A página não abriu (código 12)", "Conta 04: site bloqueado (exemplo.com)"] {
+    for t in ["Conta 02: Servidor respondeu HTTP 503", "Conta 03: A página não abriu (código 12)", "Conta 04: site bloqueado (site de outro tipo, domínio exemplo.com)"] {
         assert!(log.as_str().unwrap().contains(t), "{t}\n{log}");
     }
     assert!(!n.tomar_efeitos().iter().any(|e| matches!(e, Efeito::Recarregar { .. } | Efeito::Abrir(_))));
@@ -583,12 +587,12 @@ fn site_bloqueado_aparece_no_titulo_e_na_mensagem_so_com_o_nome() {
         "https://myaccount.google.com/?SEGREDO", "https://ptb.discord.com/SEGREDO"] {
         assert!(!permite(Politica::Conta, u), "{u}");
         let site = nome_do_site(u);
-        n.site_bloqueado(1, &site);
+        n.site_bloqueado(1, &site, "tipo");
         let (titulo, mensagem) = (n.titulo(APP), n.tomar_mensagem().expect("mensagem"));
         assert_eq!(titulo, format!("SITE BLOQUEADO na Conta 2: {site} | {APP}"));
         assert!(mensagem.contains(&format!("\n\nConta 2: {site}\n\n")) && !mensagem.contains("SEGREDO"), "{mensagem}");
         // O mesmo site em outra conta volta ao título, sem repetir a mensagem.
-        n.site_bloqueado(3, &site);
+        n.site_bloqueado(3, &site, "tipo");
         assert_eq!((n.titulo(APP), n.tomar_mensagem()), (format!("SITE BLOQUEADO na Conta 4: {site} | {APP}"), None));
     }
 }
@@ -598,8 +602,8 @@ fn aviso_de_site_some_com_o_tempo_ou_quando_outra_pagina_abre() {
     let p = Pasta::nova();
     let (mut n, passou) = com_relogio(&p.0);
     let dica = |n: &Nucleo, i: usize| n.estado()["accounts"][i]["linkStatus"].clone();
-    n.site_bloqueado(0, "a.com");
-    n.site_bloqueado(1, "b.com");
+    n.site_bloqueado(0, "a.com", "tipo");
+    n.site_bloqueado(1, "b.com", "tipo");
     n.pagina_comecou(0);
     n.pagina_abriu(0, 503);
     assert_eq!(dica(&n, 0), "Site bloqueado nesta versão: a.com", "página com erro não apaga o aviso");
@@ -623,10 +627,10 @@ fn pagina_barrada_no_caminho_nao_fica_carregando() {
     let p = Pasta::nova();
     let (mut n, _) = com_relogio(&p.0);
     let situacao = |n: &Nucleo| n.estado()["accounts"][0]["status"].as_str().unwrap().to_string();
-    n.site_bloqueado(0, "a.com");
+    n.site_bloqueado(0, "a.com", "tipo");
     assert_eq!(situacao(&n), "Pronta");
     n.pagina_comecou(0);
-    n.site_bloqueado(0, "a.com");
+    n.site_bloqueado(0, "a.com", "tipo");
     assert!(situacao(&n).starts_with("A página parou num site bloqueado"));
     n.pagina_abriu(0, 200);
     assert_eq!(situacao(&n), "Pronta");
@@ -637,12 +641,12 @@ fn pagina_que_pede_sites_sem_parar_nao_abre_mensagens_sem_parar() {
     let p = Pasta::nova();
     let (mut n, _) = com_relogio(&p.0);
     for s in 0..60 {
-        n.site_bloqueado(0, &format!("s{s}.com"));
+        n.site_bloqueado(0, &format!("s{s}.com"), "tipo");
     }
     let m = n.tomar_mensagem().unwrap();
     assert!(m.contains("Conta 1: s9.com\ne mais 41\n") && !m.contains("s10.com"), "{m}");
     for s in 60..200 {
-        n.site_bloqueado(0, &format!("s{s}.com"));
+        n.site_bloqueado(0, &format!("s{s}.com"), "tipo");
         assert_eq!(n.tomar_mensagem(), None);
     }
     assert!(n.titulo(APP).contains("s199.com"), "o título continua mostrando o último");
@@ -659,7 +663,7 @@ fn conta_sem_protecao_aparece_ate_a_pessoa_desligar() {
     passou.store(9_000_000, Ordering::SeqCst);
     n.vencer_avisos();
     assert_eq!(n.titulo(APP), format!("JOGO NÃO ABERTO por falta de proteção: Conta 2, 3 | {APP}"));
-    n.site_bloqueado(0, "a.com");
+    n.site_bloqueado(0, "a.com", "tipo");
     assert_eq!(n.titulo(APP), format!("SITE BLOQUEADO na Conta 1: a.com | JOGO NÃO ABERTO por falta de proteção: Conta 2, 3 | {APP}"));
     n.tomar_mensagem();
 

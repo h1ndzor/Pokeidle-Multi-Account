@@ -17,13 +17,11 @@ pub trait Area {
 /// pode ficar vazia: o texto anterior NÃO é guardado nem devolvido. Um backup devolvido voltaria sem as restrições de
 /// histórico e nuvem que a área original tinha, e ler texto de outro programa sem limite de tamanho não é seguro.
 ///
-/// `vale` é perguntado depois de abrir, que é onde se espera por outro programa: se o app travou no meio, o que a pessoa
-/// tinha copiado fica como está.
-pub fn copiar<A: Area>(area: &mut A, texto: &str, vale: impl Fn() -> bool) -> Result<(), String> {
+pub fn copiar<A: Area>(area: &mut A, texto: &str) -> Result<(), String> {
     let novo = area.preparar(texto)?;
     area.abrir()?;
-    // Da abertura em diante, a área fecha mesmo com erro: presa, ela blocaria o resto do sistema.
-    let r = if vale() { area.esvaziar().and_then(|_| area.entregar(novo)) } else { Err("o app foi bloqueado antes".into()) };
+    // Da abertura em diante, a área fecha mesmo com erro: presa, ela bloquearia o resto do sistema.
+    let r = area.esvaziar().and_then(|_| area.entregar(novo));
     area.fechar();
     r
 }
@@ -91,26 +89,18 @@ mod tests {
     fn copia_e_fecha() {
         for antes in [None, Some("antes".to_string())] {
             let mut a = Falsa { conteudo: antes, ..Default::default() };
-            assert_eq!(copiar(&mut a, "novo", || true), Ok(()));
+            assert_eq!(copiar(&mut a, "novo"), Ok(()));
             assert_eq!((a.conteudo.as_deref(), a.vivos.get(), a.fechadas), (Some("novo"), 0, 1));
         }
     }
 
-    /// O app travou enquanto outro programa segurava a área: nada muda nela, e ela não fica presa.
-    #[test]
-    fn travado_durante_a_espera_nao_mexe_na_area() {
-        let mut a = Falsa { conteudo: Some("antes".into()), ..Default::default() };
-        let vivos = a.vivos.clone();
-        assert!(copiar(&mut a, "novo", || vivos.get() == 0).is_err(), "a pergunta vem com o texto pronto e a área aberta");
-        assert_eq!((a.conteudo.as_deref(), a.vivos.get(), a.aberta, a.fechadas), (Some("antes"), 0, false, 1));
-    }
 
     /// Falha antes de esvaziar: o erro sai, o texto anterior continua, nada vaza e a área não fica presa.
     #[test]
     fn falha_antes_de_esvaziar_mantem_o_anterior() {
         for falha in ["preparar", "abrir"] {
             let mut a = Falsa { falha, conteudo: Some("antes".into()), ..Default::default() };
-            assert_eq!(copiar(&mut a, "novo", || true), Err(falha.into()));
+            assert_eq!(copiar(&mut a, "novo"), Err(falha.into()));
             assert_eq!((a.conteudo.as_deref(), a.vivos.get(), a.aberta), (Some("antes"), 0, false), "{falha}");
         }
     }
@@ -121,7 +111,7 @@ mod tests {
     fn falha_depois_do_esvaziar_pode_deixar_vazia() {
         for falha in ["esvaziar", "entregar"] {
             let mut a = Falsa { falha, conteudo: Some("antes".into()), ..Default::default() };
-            assert_eq!(copiar(&mut a, "novo", || true), Err(falha.into()));
+            assert_eq!(copiar(&mut a, "novo"), Err(falha.into()));
             let esperado = if falha == "esvaziar" { "antes" } else { "" };
             assert_eq!((a.conteudo.as_deref().unwrap_or(""), a.vivos.get(), a.aberta), (esperado, 0, false), "{falha}");
         }

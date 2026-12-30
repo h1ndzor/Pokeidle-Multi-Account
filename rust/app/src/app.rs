@@ -3,7 +3,7 @@
 use crate::navegador::{self, Fato, Ouvinte};
 use crate::sistema::{self, Abertura, Dona, MundoReal};
 use crate::internet::Internet;
-use crate::notificacoes;
+use crate::notificacoes::{self, Retorno};
 use crate::autoteste;
 use ponte::autostart;
 use ponte::bandeja::{self, AcaoDaBandeja};
@@ -16,12 +16,12 @@ use ponte::memoria::{self, Amostra, Dono, LiveMedida, Nivel, Origem as DeOnde, P
 use ponte::monitores::{self, Monitores};
 use ponte::navegacao::{self, EmCurso, JanelaDeLive, Politica};
 use ponte::nucleo::{Dialogo, Efeito, Escolha, Nucleo, CONTAS, NOVIDADES};
+use ponte::avisador::Notificacao;
 pub use ponte::nucleo::Fechamento as FechamentoDeLive;
 use ponte::prazo;
 use ponte::processo::Queda;
 use ponte::relatorio::{self, Lugar};
 use ponte::telas::Tela;
-use ponte::trava::{Ordem, Promessa, Retorno, Trava};
 use ponte::uso::Processos;
 use ponte::vaga::Vaga;
 use serde_json::Value;
@@ -50,9 +50,7 @@ const PRINCIPAL: &str = "principal";
 const FUNDO: Color = Color(0x10, 0x17, 0x22, 0xff);
 // O fechamento normal leva até uns 15 s (navegador.rs e fechar()); a segunda abertura espera um pouco mais.
 const PRAZO_DA_TRAVA: Duration = Duration::from_secs(20);
-/// Ao travar, quanto esperar uma chamada de envio que já estava dentro do Windows antes de esconder as contas mesmo assim.
-const PRAZO_DO_CORTE: Duration = Duration::from_secs(2);
-/// Quanto esperar a janela confirmar que escondeu as contas. Depois disto conta como falha, e o pedido se repete.
+/// Quanto esperar a janela confirmar um pedido que ela pode recusar. Depois disto conta como falha.
 const PRAZO_DE_ESCONDER: Duration = Duration::from_secs(3);
 /// Quanto esperar o Windows destruir uma janela de live antes de escondê-la e insistir.
 const PRAZO_DE_DESTRUIR: Duration = Duration::from_secs(2);
@@ -60,8 +58,6 @@ const PRAZO_DE_DESTRUIR: Duration = Duration::from_secs(2);
 const PRAZO_DE_SAIR: Duration = Duration::from_secs(10);
 /// Quanto esperar o navegador das lives terminar de sair antes de abrir outro.
 const PRAZO_DO_NAVEGADOR_DAS_LIVES: u32 = 5_000;
-/// Ao fechar com senha, quanto esperar os avisos saírem da central do Windows.
-const PRAZO_DE_RECOLHER: Duration = Duration::from_secs(2);
 
 type Resposta = Sender<Result<Value, String>>;
 /// Processos do navegador das lives, o que mostra cada janela pronta e, de cada processo, o tipo e as janelas que ele mostra.
@@ -100,8 +96,8 @@ pub enum Pedido {
   RelatorioMudou,
   /// A pessoa fechou o relatório pelo X.
   FecharRelatorio,
-  /// A pessoa confirmou que quer recriar as preferências, numa pergunta feita nesta geração da trava.
-  RecriarPreferencias(u64),
+  /// A pessoa confirmou que quer recriar as preferências.
+  RecriarPreferencias,
   /// A pessoa pediu para abrir a janela pelo ícone da bandeja.
   MostrarJanela,
   /// O programa foi aberto de novo e deixou a marca que pede para a janela aparecer.
@@ -197,8 +193,6 @@ pub struct Vista {
 pub struct Relatorio {
   pub janela: Window,
   pub vista: Vista,
-  /// `janela`, para o Windows.
-  quadro: isize,
 }
 
 pub struct Contexto {
@@ -221,17 +215,14 @@ pub struct Contexto {
   adiada: Mutex<Option<Resposta>>,
   /// Telas esperando um `Efeito::Responder`.
   esperas: Mutex<HashMap<u64, Resposta>>,
-  notificacoes: Sender<Ordem>,
+  notificacoes: Sender<Notificacao>,
   internet: Arc<Internet>,
-  trava: Arc<Trava>,
   bandeja: Mutex<Option<TrayIcon>>,
   bandeja_ativa: AtomicBool,
   maximizar_ao_mostrar: AtomicBool,
   /// A segunda abertura já está na fila.
   marca_na_fila: AtomicBool,
   titulo: Mutex<String>,
-  /// Relatórios que o app mandou fechar e não obedeceram. Ao travar, precisam sumir como o resto.
-  relatorios_presos: Mutex<Vec<(Window, isize)>>,
   /// As janelas das lives, pela ficha do núcleo.
   pub lives: Mutex<HashMap<u64, Live>>,
   /// As que o app mandou fechar e o Windows ainda não confirmou.
@@ -394,22 +385,20 @@ impl Contexto {
   /// Abre a janela de salvar fora da fila: o app continua funcionando com ela aberta.
   fn escolher_arquivo(&self, operacao: u64, d: Dialogo) {
     let (dona, fila) = (self.dona(), self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone());
-    let (Some(resposta), promessa) = (self.tomar_adiada(), self.trava.prometer()) else { return };
+    let Some(resposta) = self.tomar_adiada() else { return };
     std::thread::spawn(move || {
-      let escolha = promessa.as_ref().and_then(|p| sistema::cumprir(p, || sistema::escolher_arquivo(dona, &d)));
-      let _ = fila.send(Pedido::Escolheu(operacao, escolha.unwrap_or_else(|| Err("o app foi bloqueado antes".into())), resposta));
+      let escolha = sistema::escolher_arquivo(dona, &d);
+      let _ = fila.send(Pedido::Escolheu(operacao, escolha, resposta));
     });
   }
 
   /// Abre a janela de salvar ou de abrir do backup fora da fila: o app continua funcionando com ela aberta.
   fn escolher_arquivo_backup(&self, operacao: u64, abrir: bool, d: Dialogo) {
     let (dona, fila) = (self.dona(), self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone());
-    let (Some(resposta), promessa) = (self.tomar_adiada(), self.trava.prometer()) else { return };
+    let Some(resposta) = self.tomar_adiada() else { return };
     std::thread::spawn(move || {
-      let escolha = promessa.as_ref().and_then(|p| {
-        sistema::cumprir(p, || if abrir { sistema::abrir_arquivo(dona, &d) } else { sistema::escolher_arquivo(dona, &d) })
-      });
-      let _ = fila.send(Pedido::EscolheuBackup(operacao, escolha.unwrap_or_else(|| Err("o app foi bloqueado antes".into())), resposta));
+      let escolha = if abrir { sistema::abrir_arquivo(dona, &d) } else { sistema::escolher_arquivo(dona, &d) };
+      let _ = fila.send(Pedido::EscolheuBackup(operacao, escolha, resposta));
     });
   }
 
@@ -424,24 +413,13 @@ impl Contexto {
     }
     let _ = self.app.remove_tray_by_id("bandeja");
     self.bandeja_ativa.store(false, Ordering::SeqCst);
-    {
-      let mut n = self.nucleo();
-      n.encerrar();
-      if n.protegido() {
-        self.trava.encerrar();
-        let _ = self.notificacoes.send(Ordem::Recolher);
-      }
-    }
+    self.nucleo().encerrar();
     soltar_janelas(self);
     self.app.restart();
   }
 
   fn abrir_navegador(&self, endereco: String) {
     let Some(resposta) = self.tomar_adiada() else { return };
-    if self.nucleo().bloqueado() {
-      let _ = resposta.send(Err("Aplicativo bloqueado.".into()));
-      return;
-    }
     std::thread::spawn(move || resposta.send(sistema::abrir_no_navegador(&endereco).map(|_| Value::Null)));
   }
 
@@ -451,33 +429,10 @@ impl Contexto {
 
   /// Executa o que o núcleo decidiu. Só a thread de trabalho chama.
   fn aplicar(&self) {
-    let (efeitos, travado) = {
-      let mut n = self.nucleo();
-      (n.tomar_efeitos(), n.bloqueado())
-    };
+    let efeitos = self.nucleo().tomar_efeitos();
     for e in efeitos {
       match e {
-        // Ao travar, vem antes de todos os outros (ver Nucleo::tomar_efeitos). A autorização já caiu em Trava::travar.
-        Efeito::CancelarEnvios(fichas) if travado => {
-          if !self.internet.cancelar_ate(&fichas, PRAZO_DO_CORTE) {
-            self.nucleo().anotar("aviso", "bloqueio", "Um envio ao celular já estava dentro do Windows ao bloquear, e a chamada não voltou em 2 s.");
-          }
-        }
-        Efeito::Esconder(esconder) => {
-          if esconder {
-            self.por_titulo(TITULO); // O de antes pode ter o número de uma conta e um site.
-          }
-          let r = self.esconder(esconder);
-          let minimizar = {
-            let mut n = self.nucleo();
-            n.escondeu(esconder, r);
-            n.tomar_minimizar()
-          };
-          if minimizar {
-            self.minimizar();
-          }
-        }
-        Efeito::Minimizar => self.minimizar(),
+        Efeito::CancelarEnvios(fichas) => self.internet.cancelar(&fichas),
         Efeito::Organizar => self.organizar(),
         Efeito::Publicar => self.publicar(),
         Efeito::Abrir(i) if self.contas[i].protegida.load(Ordering::SeqCst) => {
@@ -523,24 +478,16 @@ impl Contexto {
         Efeito::FecharRelatorio => self.fechar_relatorio(),
         Efeito::Medir => self.medir(),
         Efeito::Notificar(n) => {
-          let _ = self.notificacoes.send(Ordem::Mostrar(n));
-        }
-        Efeito::RecolherNotificacoes => drop(self.notificacoes.send(Ordem::Recolher)),
-        Efeito::FecharDialogos => sistema::fechar_dialogos(self.trava.clone()),
-        Efeito::LimparSenhas => {
-          for t in [Tela::Principal, Tela::Bloqueio] {
-            let _ = self.tela(t).webview.eval("window.__pokeReceber?.('senhas')");
-          }
+          let _ = self.notificacoes.send(n);
         }
         Efeito::Enviar(d) => {
           let (ficha, fila) = (d.ficha, self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone());
           self.internet.enviar(d, move |r| drop(fila.send(Pedido::Enviado(ficha, r))));
         }
-        Efeito::CancelarEnvios(fichas) => self.internet.cancelar(&fichas),
         // Fora da fila: outro programa pode estar segurando a área de transferência.
-        Efeito::CopiarTexto { espera, texto, geracao } => {
-          let (dona, fila, trava) = (self.dona(), self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone(), self.trava.clone());
-          std::thread::spawn(move || drop(fila.send(Pedido::Copiou(espera, sistema::copiar_para_area(dona, &texto, || trava.vale(geracao))))));
+        Efeito::CopiarTexto { espera, texto } => {
+          let (dona, fila) = (self.dona(), self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone());
+          std::thread::spawn(move || drop(fila.send(Pedido::Copiou(espera, sistema::copiar_para_area(dona, &texto)))));
         }
         Efeito::Responder { espera, resposta } => {
           if let Some(quem) = self.esperas.lock().ok().and_then(|mut e| e.remove(&espera)) {
@@ -645,9 +592,6 @@ impl Contexto {
 
   /// Cria a janela da live escondida (ou de entrada, visível). O endereço só abre no fim, com tudo confirmado.
   fn abrir_live(&self, ficha: u64, alvo: &Value, url: &str, entrada: bool, quality160: bool, opcoes: Option<&Value>) -> Result<(), String> {
-    if self.nucleo().bloqueado() {
-      return Err("o app foi bloqueado antes".into());
-    }
     Aberta::nova(alvo, quality160, opcoes, 0.0)?; // Destino que não vale nem cria janela.
     let titulo = format!("{} · Lives", navegacao::nome_do_site(url));
     let poupar_dados = Arc::new(AtomicBool::new(opcoes.is_some_and(|o| o["saveData"] == true)));
@@ -706,13 +650,9 @@ impl Contexto {
           Ok(())
         }
         outro => {
-          let geracao = self.trava.geracao();
-          let travado = self.nucleo().bloqueado();
           let lives = self.lives();
           let Some(l) = lives.get(&ficha) else { return };
           match outro {
-            Passo::Executar { .. } if travado => Ok(()), // A janela já vai fechar.
-            Passo::Mostrar if travado => Err("o app foi bloqueado antes".into()),
             Passo::Mostrar => l.janela.show().map_err(|e| e.to_string()),
             Passo::Titulo(t) => {
               let _ = l.janela.set_title(&format!("{t} · Lives"));
@@ -722,8 +662,7 @@ impl Contexto {
             Passo::Recarregar => l.vista.webview.reload().map_err(|e| e.to_string()),
             Passo::Executar { op, script, licenca } => {
               let fila = self.pedidos.lock().unwrap_or_else(|e| e.into_inner()).clone();
-              let trava = self.trava.clone();
-              navegador::script_da_live(&l.vista.webview, script, move || trava.vale(geracao) && licenca.as_ref().is_none_or(Licenca::vale), Box::new(move |r| drop(fila.send(Pedido::LiveRespondeu(ficha, op, r)))));
+              navegador::script_da_live(&l.vista.webview, script, move || licenca.as_ref().is_none_or(Licenca::vale), Box::new(move |r| drop(fila.send(Pedido::LiveRespondeu(ficha, op, r)))));
               Ok(())
             }
             _ => Ok(()),
@@ -773,19 +712,12 @@ impl Contexto {
 
   /// A pergunta de sair das plataformas, fora da fila: o app segue até a pessoa responder.
   fn perguntar_saida_lives(&self, espera: u64) {
-    let (dona, fila, trava) = (self.dona(), self.pedidos.lock().unwrap_or_else(|erro| erro.into_inner()).clone(), self.trava.clone());
+    let (dona, fila) = (self.dona(), self.pedidos.lock().unwrap_or_else(|erro| erro.into_inner()).clone());
     std::thread::spawn(move || {
-      let saiu = trava
-        .prometer()
-        .and_then(|promessa| {
-          sistema::cumprir(&promessa, || {
-            sistema::confirmar_com_cuidado(
-              dona,
-              "Sair da Twitch e da Kick nas Lives do app?\n\nAs lives serão fechadas e os dados locais de login das duas plataformas serão apagados. As contas do jogo não serão alteradas.",
-            )
-          })
-        })
-        .unwrap_or(false);
+      let saiu = sistema::confirmar_com_cuidado(
+        dona,
+        "Sair da Twitch e da Kick nas Lives do app?\n\nAs lives serão fechadas e os dados locais de login das duas plataformas serão apagados. As contas do jogo não serão alteradas.",
+      );
       let _ = fila.send(Pedido::SaidaLives(espera, saiu));
     });
   }
@@ -814,42 +746,6 @@ impl Contexto {
     r
   }
 
-  /// Esconde do Windows, e não só da área visível, todas as páginas fora a da senha e o relatório, que fecha em seguida.
-  /// `Ok` só depois de a janela conferir cada uma: não depende do tamanho nem do lugar delas, que mudam sem confirmação.
-  fn esconder(&self, esconder: bool) -> Result<(), String> {
-    let (mut quadros, mut falhou) = (Vec::new(), None);
-    for v in self.contas.iter().chain(self.telas.iter().filter(|(t, _)| *t != Tela::Bloqueio).map(|(_, v)| v)) {
-      match v.quadro() {
-        Ok(q) => quadros.push(q),
-        Err(e) => falhou = Some(e),
-      }
-    }
-    if let Some(r) = self.relatorio().filter(|_| esconder) {
-      quadros.push(r.quadro);
-    }
-    if let (true, Ok(mut presos)) = (esconder, self.relatorios_presos.lock()) {
-      quadros.extend(presos.iter().map(|(_, q)| *q));
-      presos.retain(|(janela, _)| janela.destroy().is_err());
-    }
-    // As janelas das lives e as que ainda não saíram também somem ao travar. Só as que ainda são nossas: o Windows
-    // reaproveita os números.
-    if esconder {
-      let abertas: Vec<Quadro> = self.lives().values().map(|l| l.quadro).collect();
-      quadros.extend(abertas.into_iter().chain(self.saindo.quais()).filter(|q| sistema::live_existe(*q)).map(|q| q.janela));
-    }
-    let (tx, rx) = mpsc::channel();
-    // Se a janela só atender depois do prazo, ainda atende na ordem: esconder nunca passa na frente de um mostrar mais novo.
-    self.app.run_on_main_thread(move || drop(tx.send(sistema::esconder(&quadros, esconder)))).map_err(|e| e.to_string())?;
-    rx.recv_timeout(PRAZO_DE_ESCONDER).map_err(|_| "a janela não respondeu a tempo".to_string())??;
-    falhou.map_or(Ok(()), Err)
-  }
-
-  /// Escondida na bandeja, a janela já está fora da tela: minimizar a traria para a barra de tarefas.
-  fn minimizar(&self) {
-    if self.janela.is_visible().unwrap_or(true) {
-      let _ = self.janela.minimize();
-    }
-  }
 
   fn por_titulo(&self, titulo: &str) {
     let Ok(mut atual) = self.titulo.lock() else { return };
@@ -858,15 +754,11 @@ impl Contexto {
     }
   }
 
-  /// Traz a janela para quem a pediu por fora das telas. Travado o app, primeiro as contas somem. Devolve se ela apareceu
-  /// POR CAUSA DESTE pedido: com o travar incompleto (esconder e minimizar falharam), a janela pode já estar à vista sem
-  /// autorização, e isso não conta como "atendida" — a marca fica e a segunda abertura espera o prazo (revisão de 26/12).
+  /// Traz a janela para quem a pediu por fora das telas: bandeja, segunda abertura ou clique num aviso.
   fn abrir_janela(&self) -> bool {
-    let autorizado = self.nucleo().pode_mostrar();
     self.nucleo().pedir_janela();
     self.aplicar();
-    self.aplicar(); // O pedido que esperava as contas sumirem.
-    autorizado && self.janela.is_visible().unwrap_or(false) && !self.janela.is_minimized().unwrap_or(true)
+    self.janela.is_visible().unwrap_or(false) && !self.janela.is_minimized().unwrap_or(true)
   }
 
   fn anotar_falha(&self, o_que: &str, r: Result<(), String>) {
@@ -892,18 +784,10 @@ impl Contexto {
   }
 
   fn mostrar(&self) -> bool {
-    // Travado e com as contas ainda à vista, a janela espera (ver Nucleo::pedir_janela).
-    if !self.nucleo().pode_mostrar() {
-      return false;
-    }
     if self.maximizar_ao_mostrar.swap(false, Ordering::SeqCst) {
       let _ = self.janela.maximize();
     }
-    let apareceu = self.janela.show().and_then(|_| self.janela.unminimize()).and_then(|_| self.janela.set_focus()).is_ok();
-    if self.nucleo().bloqueado() {
-      let _ = self.tela(Tela::Bloqueio).webview.set_focus();
-    }
-    apareceu
+    self.janela.show().and_then(|_| self.janela.unminimize()).and_then(|_| self.janela.set_focus()).is_ok()
   }
 
   fn mudar_visibilidade(&self, visivel: bool) {
@@ -914,21 +798,25 @@ impl Contexto {
   }
 
   fn organizar(&self) {
-    let (d, jogos, travado) = {
+    let (d, jogos) = {
       let n = self.nucleo();
-      (n.desenho(), n.mostrar_jogos(), n.bloqueado())
+      (n.desenho(), n.mostrar_jogos())
     };
-    // Travado, bem longe, além de escondidas (ver esconder): são duas proteções, e uma não depende da outra.
-    let fora = self.medida().filter(|_| !travado).map_or(10_000.0, |(l, _)| l + 50.0);
+    let fora = self.medida().map_or(10_000.0, |(l, _)| l + 50.0);
     // Na dúvida, a janela conta como à vista: memória baixa numa conta que a pessoa está olhando a deixaria lenta.
     let janela_a_vista = self.janela.is_visible().unwrap_or(true) && !self.janela.is_minimized().unwrap_or(false);
+    // Janela fora da vista (bandeja ou minimizada): as páginas do jogo param de ser renderizadas — o WebView2 deixa de
+    // compor quadros, mas o script segue (os argumentos do navegador desligam a freada de fundo), e o monitoramento,
+    // os avisos e o som continuam. Sem isto, o app gastava MAIS na bandeja do que à vista (teste de 29/12).
+    // NÃO PROVADO NO WINDOWS: o que o dono deve medir de novo está no relatório da entrega.
+    let mostrar = if !janela_a_vista { Some(false) } else { Some(jogos.unwrap_or(true)) };
     for (v, area) in self.contas.iter().zip(d.contas) {
       let na_tela = area.is_some();
       v.colocar(area, fora);
-      if let Some(Err(e)) = jogos.map(|mostrar| v.definir_visivel(mostrar)) {
+      if let Some(Err(e)) = mostrar.map(|m| v.definir_visivel(m)) {
         self.nucleo().anotar("aviso", "janela", &format!("Não foi possível mostrar ou esconder uma conta ({e})"));
       }
-      let a_vista = janela_a_vista && na_tela && !travado && v.aparecendo.load(Ordering::SeqCst);
+      let a_vista = janela_a_vista && na_tela && v.aparecendo.load(Ordering::SeqCst);
       v.a_vista.store(a_vista, Ordering::SeqCst);
       self.nivel_recusado(v.pedir_nivel(memoria::nivel_da_conta(self.alavancas, a_vista)));
     }
@@ -1089,8 +977,8 @@ impl Contexto {
       .build()
       .map_err(e)?;
     let vista = self.montar_relatorio(&janela, lugar, monitores.na_tela(&lugar), mini).inspect_err(|_| drop(janela.destroy()))?;
-    let quadro = janela.hwnd().map_err(e).inspect_err(|_| drop(janela.destroy()))?.0 as isize;
-    if self.relatorio.guardar(Arc::new(Relatorio { janela: janela.clone(), vista, quadro })).is_err() {
+    janela.hwnd().map_err(e).inspect_err(|_| drop(janela.destroy()))?;
+    if self.relatorio.guardar(Arc::new(Relatorio { janela: janela.clone(), vista })).is_err() {
       // A pessoa fechou o app durante a criação: esta janela ficaria sozinha na tela, segurando o navegador.
       let _ = janela.destroy();
       return Ok(());
@@ -1125,9 +1013,7 @@ impl Contexto {
 
   fn fechar_relatorio(&self) {
     if let Some(r) = self.relatorio.tirar() {
-      if let (Err(_), Ok(mut presos)) = (r.janela.destroy(), self.relatorios_presos.lock()) {
-        presos.push((r.janela.clone(), r.quadro));
-      }
+      let _ = r.janela.destroy();
     }
   }
 
@@ -1194,11 +1080,7 @@ impl Contexto {
           return self.aplicar();
         }
         self.aplicar();
-        let r = {
-          let mut n = self.nucleo();
-          let r = n.resposta_depois_dos_efeitos(r);
-          if nome == "password-now" { n.resposta_do_bloqueio(r) } else { r }
-        };
+        let r = self.nucleo().resposta_depois_dos_efeitos(r);
         let _ = resposta.send(r);
       }
       Pedido::Escolheu(operacao, escolha, resposta) => {
@@ -1216,7 +1098,6 @@ impl Contexto {
           Retorno::Mostrada { espera, resultado } => self.nucleo().notificacao_mostrada(espera, resultado),
           Retorno::Clicada(conta) => self.nucleo().notificacao_clicada(conta),
           Retorno::Acao(argumento) => self.nucleo().notificacao_acao(&argumento),
-          Retorno::NaoRecolheu(motivo) => self.nucleo().notificacoes_ficaram(&motivo),
         }
         self.aplicar();
       }
@@ -1235,9 +1116,6 @@ impl Contexto {
           u.clear();
         }
         self.publicar();
-        if t == Tela::Bloqueio && self.nucleo().bloqueado() {
-          let _ = self.tela(t).webview.set_focus();
-        }
       }
       Pedido::Pagina(i, fato) => {
         if matches!(fato, Fato::Abriu { .. }) && self.contas[i].caiu.swap(false, Ordering::SeqCst) {
@@ -1255,7 +1133,7 @@ impl Contexto {
                 self.contas[i].caiu.store(true, Ordering::SeqCst);
               }
             }
-            Fato::Bloqueou(site) => n.site_bloqueado(i, &site),
+            Fato::Bloqueou(site, tipo) => n.site_bloqueado(i, &site, &tipo),
             Fato::Foco => n.conta_em_foco(i),
             Fato::Rede { metodo, dados } => n.rede(i, metodo, &dados),
             Fato::Consulta { ficha, texto } => n.consulta(i, ficha, texto.as_deref()),
@@ -1334,15 +1212,12 @@ impl Contexto {
         self.nucleo().fechar_relatorio();
         self.aplicar();
       }
-      Pedido::RecriarPreferencias(geracao) => {
-        let r = self.nucleo().recriar_preferencias(geracao);
+      Pedido::RecriarPreferencias => {
+        let r = self.nucleo().recriar_preferencias();
         self.aplicar();
-        // Uma resposta de antes de travar não muda nada, e a pessoa já não espera por ela.
-        if let Some(promessa) = self.trava.prometer().filter(|p| r.is_err() && p.geracao == geracao) {
+        if r.is_err() {
           let dona = self.dona();
-          std::thread::spawn(move || {
-            sistema::cumprir(&promessa, || sistema::alertar(dona, "Não deu para começar com os padrões. O arquivo continua como estava. O motivo está em Ajustes > Registro de erros."));
-          });
+          std::thread::spawn(move || sistema::alertar(dona, "Não deu para começar com os padrões. O arquivo continua como estava. O motivo está em Ajustes > Registro de erros."));
         }
       }
       Pedido::MostrarJanela => {
@@ -1560,10 +1435,8 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'sta
     telas.push((t, molde.tela(t, fila)?));
   }
   let para_a_fila = fila.clone();
-  let (trava, internet) = (nucleo.trava().clone(), Arc::new(internet));
-  let revogar = internet.clone();
-  trava.ao_travar(move || revogar.desistir_de_todos());
-  let notificacoes = notificacoes::ligar(id, trava.clone(), move |r| drop(para_a_fila.send(Pedido::Notificacao(r))));
+  let internet = Arc::new(internet);
+  let notificacoes = notificacoes::ligar(id, move |r| drop(para_a_fila.send(Pedido::Notificacao(r))));
   Ok(Contexto {
     app: app.handle().clone(),
     janela,
@@ -1585,10 +1458,8 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'sta
     bandeja: Mutex::default(),
     bandeja_ativa: AtomicBool::new(false),
     maximizar_ao_mostrar: AtomicBool::new(escondido && maximizada),
-    trava,
     marca_na_fila: AtomicBool::new(false),
     titulo: Mutex::new(TITULO.into()),
-    relatorios_presos: Mutex::default(),
     lives: Mutex::default(),
     saindo: Saindo::default(),
     argumentos_lives: argumentos_das_lives(&navegacao::regra_de_servidores(None)),
@@ -1610,35 +1481,32 @@ struct Mostrador {
 
 impl Mostrador {
   fn olhar(&mut self, ctx: &Contexto) {
-    // Travado, não há promessa, e a mensagem espera a senha.
-    let livre = (!self.na_tela.load(Ordering::SeqCst)).then(|| ctx.trava.prometer()).flatten();
     let mensagem = {
       let mut n = ctx.nucleo();
       n.vencer_avisos();
       n.bater();
-      livre.and_then(|promessa| Some((promessa, n.tomar_mensagem()?)))
+      (!self.na_tela.load(Ordering::SeqCst)).then(|| n.tomar_mensagem()).flatten()
     };
     ctx.aplicar();
-    // Depois dos efeitos: ao travar, o título diz se as contas foram mesmo escondidas.
     let titulo = ctx.nucleo().titulo(TITULO);
     ctx.por_titulo(&titulo);
-    if let Some((promessa, texto)) = mensagem {
+    if let Some(texto) = mensagem {
       self.na_tela.store(true, Ordering::SeqCst);
       let (dona, na_tela) = (ctx.dona(), self.na_tela.clone());
       std::thread::spawn(move || {
-        sistema::cumprir(&promessa, || sistema::alertar(dona, &texto));
+        sistema::alertar(dona, &texto);
         na_tela.store(false, Ordering::SeqCst);
       });
     }
   }
 }
 
-fn oferecer_padroes(dona: Dona, promessa: Promessa, pedidos: Sender<Pedido>) {
+fn oferecer_padroes(dona: Dona, pedidos: Sender<Pedido>) {
   std::thread::spawn(move || {
-    let sim = sistema::cumprir(&promessa, || sistema::confirmar_com_cuidado(dona, "As preferências não puderam ser lidas. O app está sem gravar mudanças, para não substituir o arquivo.\n\n\
-      OK: começar com os padrões. O arquivo atual fica guardado numa cópia ao lado, e os logins não são tocados.\n\nCancelar: deixar como está."));
-    if sim == Some(true) {
-      let _ = pedidos.send(Pedido::RecriarPreferencias(promessa.geracao));
+    let sim = sistema::confirmar_com_cuidado(dona, "As preferências não puderam ser lidas. O app está sem gravar mudanças, para não substituir o arquivo.\n\n\
+      OK: começar com os padrões. O arquivo atual fica guardado numa cópia ao lado, e os logins não são tocados.\n\nCancelar: deixar como está.");
+    if sim {
+      let _ = pedidos.send(Pedido::RecriarPreferencias);
     }
   });
 }
@@ -1658,7 +1526,7 @@ fn trabalhar(ctx: Arc<Contexto>, fila: Receiver<Pedido>, pedidos: Sender<Pedido>
       return fechar(&ctx, 1);
     }
     v.protegida.store(true, Ordering::SeqCst);
-    let _ = v.quadro(); // Já fica guardado para a hora de travar. Se não deu, esconder() pergunta de novo.
+    let _ = v.quadro(); // Já fica guardado: mudar o quadro de webview é caro e o app não o refaz.
   }
   if let Ok(v) = navegador::versao_do_motor(&ctx.telas[0].1.webview) {
     ctx.nucleo().motor_conhecido(&v);
@@ -1686,17 +1554,13 @@ fn trabalhar(ctx: Arc<Contexto>, fila: Receiver<Pedido>, pedidos: Sender<Pedido>
   let mut perguntar = (auto.is_none() && ctx.nucleo().preferencias_suspensas()).then_some(pedidos);
   let mut mostrador = Mostrador::default();
   loop {
-    // Travado o app, a pergunta espera a senha.
-    if perguntar.is_some() {
-      if let Some((promessa, pedidos)) = ctx.trava.prometer().and_then(|p| Some((p, perguntar.take()?))) {
-        oferecer_padroes(ctx.dona(), promessa, pedidos);
-      }
+    // Preferências suspensas pedem a pergunta dos padrões uma vez só.
+    if let Some(canais) = perguntar.take() {
+      oferecer_padroes(ctx.dona(), canais);
     }
     // Sem pedidos, olha uma vez por segundo: os avisos vencem e a mensagem seguinte espera a anterior fechar.
     match fila.recv_timeout(Duration::from_secs(1)) {
       Ok(pedido) => {
-        // Antes do pedido: o que chega quando o computador acorda já encontra o app travado.
-        ctx.nucleo().conferir_ociosidade();
         ctx.aplicar();
         ctx.atender(pedido);
       }
@@ -1708,8 +1572,7 @@ fn trabalhar(ctx: Arc<Contexto>, fila: Receiver<Pedido>, pedidos: Sender<Pedido>
   }
 }
 
-/// Vê a marca da segunda abertura do programa. Quem mostra a janela é a fila, como nos outros caminhos: ela confere antes o
-/// tempo sem mexer e a senha.
+/// Vê a marca da segunda abertura do programa. Quem mostra a janela é a fila, como nos outros caminhos.
 fn vigiar(ctx: Arc<Contexto>) {
   let marca = ctx.base.join(MARCA);
   while !ctx.fechando.load(Ordering::SeqCst) {
@@ -1736,14 +1599,8 @@ pub fn fechar(ctx: &Contexto, codigo: i32) {
     let mut n = ctx.nucleo();
     n.guardar_janela(normal, maximizada);
     n.encerrar();
-    // Com senha, fechar é como travar: um aviso com nome ou número não pode ficar na central à vista de quem passar.
-    if n.protegido() {
-      ctx.trava.encerrar();
-      let _ = ctx.notificacoes.send(Ordem::Recolher);
-    }
   }
   soltar_janelas(ctx);
-  ctx.trava.esperar_recolher(PRAZO_DE_RECOLHER);
   ctx.app.exit(codigo);
 }
 

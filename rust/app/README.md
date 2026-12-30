@@ -1,12 +1,12 @@
 # PokeIdle Multi em Rust (etapas 1 a 4 e as lives no app)
 
-Janela com as telas atuais, 4 contas do jogo separadas, preferências, leitura do jogo, avisos, senha do app, perfis e as primeiras opções do Windows (manter
+Janela com as telas atuais, 4 contas do jogo separadas, preferências, leitura do jogo, avisos, perfis e as primeiras opções do Windows (manter
 acordado, bandeja, início com o Windows, modo econômico e ocultar jogos). **Não tem extensões, automações do jogo nem ações pelo celular.**
 O que falta aparece como "Ainda não disponível nesta versão em Rust"; a ordem das próximas etapas está em `../montagem-plano.md`.
 
 | Arquivo | O que faz |
 | --- | --- |
-| `build.rs` | Copia as telas de `src/` sem alterar e declara o único comando |
+| `build.rs` | Copia as telas de `src/` tirando o que promete senha (esta versão não tem) e declara o único comando |
 | `ponte.js` | Cria o `window.poke` das telas, marca o que ainda não existe e esconde os painéis do vigia no navegador e do celular |
 | `capabilities/telas.json` | Só as telas podem chamar o comando. **Nunca citar a janela** |
 | `src/app.rs` | Janela, webviews e a fila de pedidos |
@@ -24,11 +24,10 @@ Dados em `%LOCALAPPDATA%\PokeIdleMultiRust`. A pasta do app atual (`%APPDATA%\Po
 Windows (`enc:`). O `Debug` do pedido esconde endereço e corpo; `tests/celular.rs` procura o valor em tela, registro, arquivo e
 mensagem de erro. Na conferência automática todo envio vai para um servidor falso no próprio computador.
 
-**Senha do app:** no arquivo só vão o sal e o hash (`password-lock.json`, o formato do app atual). Travado, `ponte` só atende a
-`tela-bloqueio`; as contas e as outras telas são escondidas e desligadas no Windows (`app.rs`, `esconder`), e o que
-nasceu antes de travar perde a validade (`ponte/src/trava.rs`). Bandeja, segunda abertura e clique em aviso pedem a janela por
-`Nucleo::pedir_janela`, que só a mostra com as contas já escondidas; `Nucleo::mostrar_jogos` impede a economia de trazê-las de volta. O bloqueio não protege os arquivos de quem
-entra no Windows com o app fechado: apagar o `password-lock.json` tira a senha, como no app atual.
+**Senha do app:** retirada a pedido do dono (29/12), com a tela de desbloqueio, o bloqueio por inatividade e os pedidos `password-*` (viram
+comandos desconhecidos). O `scrypt` e os pacotes que só ele puxava saíram do `Cargo.toml` e do `Cargo.lock`, e um `password-lock.json` antigo na
+pasta de dados não é mais lido. Com a janela fora da vista (bandeja ou minimizada), as páginas do jogo deixam de ser renderizadas e seguem rodando
+(`app.rs`, `organizar`); bandeja, segunda abertura e clique em aviso pedem a janela por `Nucleo::pedir_janela`. Não está provado no Windows.
 
 **Fora da pasta de dados:** a chave `HKCU\Software\Classes\AppUserModelId\PokeIdleMultiRust`, só com o nome do programa. Sem ela
 o Windows não mostra as notificações. Com "Iniciar com o Windows" ligado no app instalado, também fica o valor `PokeIdleMultiRust` em
@@ -38,7 +37,7 @@ o Windows não mostra as notificações. Com "Iniciar com o Windows" ligado no a
 
 **Sem extensões:** o WebView2 das contas e o das lives nascem com `browser_extensions_enabled(false)`. Nenhuma extensão é importada, copiada, conferida ou carregada, e os pedidos antigos (`sniper-*`, `hunt-*`) são recusados pelo catálogo. As pastas `extensoes` deixadas por versões antigas não são lidas.
 
-**Lives no app (experimental):** as lives oficiais da Twitch e da Kick abrem em janelas escondidas e sem som, num navegador só delas (pasta `navegador-lives`). Quem decide é `ponte/src/live.rs`, em cima do modelo de `crates/lives`; `src/app.rs` só executa. A janela nasce vazia e o endereço só abre depois de o WebView2 confirmar as travas e o silêncio; página, quadros e pedidos seguem as listas de `regras::lives_policy`. O saldo vem desligado e só lê (`ponte/src/recompensas.js`). O baú e o Daily da Kick estão indisponíveis: não há script que clique. O bloqueio fecha todas, e sair da Twitch e da Kick só confirma com as janelas fechadas e o perfil apagado. A ordem com seguidas primeiro, o favorito manual, o fechamento manual, o modo de troca e os avisos com botão ficam em `ponte/src/lives_app.rs` e `crates/lives/src/lives_troca.rs`; favoritos e modo de troca persistem em `lives-app.json` e a leitura automática do botão Seguir foi removida (`ponte/src/seguir.js` só devolve `desconhecido`). As diferenças e o que não tem prova estão em `../montagem-plano.md`.
+**Lives no app (experimental):** as lives oficiais da Twitch e da Kick abrem em janelas escondidas e sem som, num navegador só delas (pasta `navegador-lives`). Quem decide é `ponte/src/live.rs`, em cima do modelo de `crates/lives`; `src/app.rs` só executa. A janela nasce vazia e o endereço só abre depois de o WebView2 confirmar as travas e o silêncio; página, quadros e pedidos seguem as listas de `regras::lives_policy`. O saldo vem desligado e só lê (`ponte/src/recompensas.js`). O baú e o Daily da Kick estão indisponíveis: não há script que clique. Sair da Twitch e da Kick só confirma com as janelas fechadas e o perfil apagado. A ordem com seguidas primeiro, o favorito manual, o fechamento manual, o modo de troca e os avisos com botão ficam em `ponte/src/lives_app.rs` e `crates/lives/src/lives_troca.rs`; favoritos e modo de troca persistem em `lives-app.json` e a leitura automática do botão Seguir foi removida (`ponte/src/seguir.js` só devolve `desconhecido`). As diferenças e o que não tem prova estão em `../montagem-plano.md`.
 
 Site bloqueado e conta sem proteção aparecem no título da janela e numa mensagem (`ponte/src/avisos.rs`). O `.status` da
 barra só tem 1 pixel: serve ao leitor de tela, não prova que alguém viu.

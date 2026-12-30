@@ -7,7 +7,7 @@
   const SECOES_OCULTAS = Object.freeze(['twitch-panel', 'kick-panel', 'mobile-panel']);
   Object.defineProperty(window, '__pokeSecoesOcultas', { value: SECOES_OCULTAS });
   const interno = window.__TAURI_INTERNALS__;
-  const ouvintes = { state: [], atalho: [], senhas: [] };
+  const ouvintes = { state: [], atalho: [] };
   const erros = []; // Lido só pela conferência automática.
   let ultimo;
 
@@ -69,7 +69,6 @@
     'appearance-panel': ['Os atalhos funcionam com o foco nas telas do app. O atalho global ainda não está disponível em Rust.', ['#shortcut-global < label']],
     'performance': ['Funcionam o uso de CPU e memória, os modos, os perfis e as opções do Windows — o efeito delas não aparece nesta tela: "Impedir que o PC suspenda" só mantém o Windows acordado; "Fechar = esconder na bandeja" põe o ícone perto do relógio e o X da janela passa a esconder o app (volte por "Abrir janela" no ícone); "Iniciar com o Windows" aparece quando você entra no Windows; "Ocultar jogos" e o "Modo econômico" aparecem no uso de CPU e memória, e o econômico só vale depois de fechar e abrir o programa. "Liberar memória recarregando a conta" ainda não existe em Rust: nenhuma conta é recarregada por causa da memória, e os perfis não mexem nela. Fechar os popups de votação ainda não está disponível em Rust.',
       ['#memory-enabled < .card', '#close-popups < .card']],
-    'password-panel': ['A senha funciona. O modo estrito de sites está sempre ligado nesta versão: só abrem o jogo e os logins.', ['#estrito-sites < label']],
     'lives-app-panel': ['As lives oficiais da Twitch e da Kick abrem em janelas escondidas e mudas deste programa (dá para fechar o navegador). Entrar, abrir, fechar, recarregar, sair, mostrar o saldo, marcar favoritos (contam como seguida), pôr as seguidas primeiro e trocar a live quando cai ou encerra funcionam. Padrão: trocar sozinha e avisar; a opção "Só avisar" mostra o botão Trocar na notificação do Windows. A leitura automática do botão Seguir foi removida nesta versão: só o favorito manual conta como seguida. Fechar uma live à mão a mantém fechada até você abrir de novo ou o jogo mostrar que ela encerrou e ela voltar (queda de conexão do jogo não conta); se a última live cair, o app avisa e continua procurando. Em "Só avisar", um aviso por vaga, e o Trocar abre a live daquele aviso. Favoritos e o modo de troca ficam guardados ao fechar e abrir o app. Pegar o baú e o Daily da Kick está indisponível em Rust: ainda não dá para garantir que o botão clicado seja o grátis, e um engano gastaria seus pontos. Nada clica na página das lives.',
       ['#livesAppAutoBau < label', '#livesAppDailyKick < label']],
     'log-panel': ['Funcionam a leitura do registro, limpar, abrir a pasta e copiar o relatório de problema.', []],
@@ -172,8 +171,7 @@
   Object.defineProperty(window, 'poke', { value: Object.freeze({
     command,
     onState(f) { ouvintes.state.push(f); if (ultimo !== undefined) f(ultimo); },
-    onCommandShortcut(f) { ouvintes.atalho.push(f); },
-    onClearPasswords(f) { ouvintes.senhas.push(f); }
+    onCommandShortcut(f) { ouvintes.atalho.push(f); }
   }) });
   document.addEventListener('DOMContentLoaded', () => {
     if (document.getElementById('settings-panel')) { marcarPaineis(); cartaoDeMemoria(); }

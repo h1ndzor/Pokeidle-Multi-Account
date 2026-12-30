@@ -46,9 +46,6 @@ impl Mundo for Falso {
     fn online(&self) -> bool {
         self.online.load(Ordering::SeqCst)
     }
-    fn ocioso(&self) -> Option<f64> {
-        Some(self.ocioso.load(Ordering::SeqCst)).filter(|s| *s != u64::MAX).map(|s| s as f64)
-    }
     fn cifrar(&self, claro: &str) -> Option<Vec<u8>> {
         self.cofre.load(Ordering::SeqCst).then(|| claro.bytes().rev().map(|b| b ^ 0xA5).collect())
     }
@@ -133,11 +130,6 @@ impl App {
 
     pub fn colher(&mut self) {
         let novos = self.n.tomar_efeitos();
-        for e in &novos {
-            if let Efeito::Esconder(esconder) = e {
-                self.n.escondeu(*esconder, Ok(())); // Aqui a janela sempre obedece.
-            }
-        }
         self.feitos.extend(novos);
     }
 

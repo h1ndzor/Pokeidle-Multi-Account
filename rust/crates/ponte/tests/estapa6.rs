@@ -262,30 +262,6 @@ fn logout_confirma_para_e_limpa_os_dados_do_perfil_das_lives() {
 }
 
 #[test]
-fn travado_as_janelas_fecham_e_os_pedidos_sao_recusados() {
-    let mut a = App::novo(json!({}));
-    ui(&mut a, "password-save", json!({ "current": "", "password": "segredo", "confirmation": "segredo", "minutes": 30 })).unwrap();
-    ui(&mut a, "lives-app-config", config(true)).unwrap();
-    a.conectar(0, json!({ "nick": "x" }));
-    oficial(&mut a, "canal", 3, true);
-    sem_valor(&mut a, "lives-app-open").unwrap();
-    ui(&mut a, "lives-app-login", json!("kick")).unwrap();
-    assert_eq!(abrir_lives(&a.feitos).len(), 2);
-    a.feitos.clear();
-    ui(&mut a, "password-now", Value::Null).unwrap();
-    // Como o enterLock: as duas janelas (live e entrada) fecham no bloqueio.
-    assert_eq!(fechar_lives(&a.feitos).len(), 2);
-    assert_eq!(a.n.estado(), json!({ "locked": true }));
-    // Nenhum pedido das telas passa: nem abrir, nem configurar, nem entrar.
-    assert_eq!(sem_valor(&mut a, "lives-app-open"), Err("Aplicativo bloqueado.".into()));
-    assert!(ui(&mut a, "lives-app-config", config(true)).is_err());
-    assert!(ui(&mut a, "lives-app-login", json!("twitch")).is_err());
-    // Um retorno que chegasse depois do bloqueio não responde ninguém.
-    a.n.lives_limpo(true);
-    assert!(a.respostas().is_empty());
-}
-
-#[test]
 fn o_relógio_lê_a_live_e_o_fechamento_vira_erro_na_tela() {
     let mut a = App::novo(json!({}));
     ui(&mut a, "lives-app-config", config(true)).unwrap();
@@ -341,22 +317,6 @@ fn o_vigia_de_memoria_recarrega_e_avisa_sem_ninguem_olhando() {
     assert_eq!(INICIO, 1_766_600_000_000);
 }
 
-/// A janela pedida antes de travar, e ainda não criada, não nasce com o app travado.
-#[test]
-fn travar_descarta_a_janela_que_ainda_nao_abriu() {
-    let mut a = App::novo(json!({}));
-    ui(&mut a, "password-save", json!({ "current": "", "password": "segredo", "confirmation": "segredo", "minutes": 30 })).unwrap();
-    ui(&mut a, "lives-app-config", config(true)).unwrap();
-    a.colher();
-    a.feitos.clear();
-    a.n.comando(Tela::Principal, "lives-app-login", Some(&json!("twitch"))).unwrap();
-    a.n.comando(Tela::Principal, "password-now", None).unwrap();
-    a.colher();
-    assert!(abrir_lives(&a.feitos).is_empty());
-    assert_eq!(fechar_lives(&a.feitos), [1]);
-}
-
-/// O processo de uma live que fechou não vale para ninguém: o Windows reaproveita os números.
 #[test]
 fn processo_de_live_fechada_e_esquecido() {
     let mut a = App::novo(json!({}));
@@ -405,7 +365,6 @@ fn no_ar(a: &mut App, lista: &[(&str, &str)]) {
 /// Abre as lives e as deixa prontas; elas ganham as fichas 1, 2, …
 fn assistindo(recompensas: &[&str], lista: &[(&str, &str)]) -> App {
     let mut a = App::novo(json!({}));
-    ui(&mut a, "password-save", json!({ "current": "", "password": "segredo", "confirmation": "segredo", "minutes": 0 })).unwrap();
     ui(&mut a, "lives-app-config", com(recompensas)).unwrap();
     a.conectar(0, json!({ "nick": "x" }));
     no_ar(&mut a, lista);
@@ -561,33 +520,4 @@ fn fora_das_oficiais_nada_e_pedido() {
     }
     assert!(saldos(&mut a).is_empty());
     assert_eq!(a.n.estado()["livesApp"]["lives"], json!([]));
-}
-
-/// Travado pela senha: o pedido que ainda não saiu do núcleo é jogado fora, a resposta que chega depois não vale, nada é
-/// pedido enquanto estiver travado, e destravar não religa nada sozinho.
-#[test]
-fn travado_nada_le() {
-    let no_ar = [("twitch", "canal"), ("kick", "canal")];
-    let mut a = assistindo(SALDO, &no_ar);
-    a.feitos.clear();
-    // A batida pede tudo, e o app trava antes de alguém executar.
-    a.mundo.relogio.fetch_add(5_000, std::sync::atomic::Ordering::SeqCst);
-    a.n.bater();
-    a.n.comando(Tela::Principal, "password-now", None).unwrap();
-    a.colher();
-    let mexe = |e: &Efeito| matches!(e, Efeito::SaldoLive { .. } | Efeito::LerLive { .. } | Efeito::RecarregarLive(_) | Efeito::AbrirLive { .. });
-    assert!(!a.feitos.iter().any(mexe), "{:?}", a.feitos);
-    assert_eq!(fechar_lives(&a.feitos).len(), 2);
-    for pedido in 1..=10 {
-        a.n.lives_premiou(pedido, Some(json!(5)));
-    }
-    a.n.lives_pronta(1); // Um aviso atrasado da janela.
-    assistir(&mut a, 120_000, &no_ar);
-    assert!(!a.feitos.iter().any(mexe));
-    a.n.comando(Tela::Bloqueio, "password-unlock", Some(&json!("segredo"))).unwrap();
-    assert!(!a.n.bloqueado());
-    assistir(&mut a, 120_000, &no_ar);
-    assert!(!a.feitos.iter().any(mexe));
-    let l = a.n.estado()["livesApp"].clone();
-    assert_eq!((&l["enabled"], TRES.map(|k| l[k] == true), &l["lives"]), (&json!(false), [false; 3], &json!([])));
 }

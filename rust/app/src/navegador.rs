@@ -28,7 +28,7 @@ const PRAZO: Duration = Duration::from_secs(20);
 /// Ao fechar, um navegador travado não pode segurar o programa por muito tempo.
 const PRAZO_AO_FECHAR: Duration = Duration::from_secs(3);
 
-/// O que uma página conta para o app. Do site bloqueado sai só o nome.
+/// O que uma página conta para o app. Do site bloqueado sai o domínio e o tipo sem dado pessoal.
 pub enum Fato {
   Comecou,
   Abriu { http: i32 },
@@ -41,7 +41,7 @@ pub enum Fato {
   /// Aviso `ProcessFailed`: o tipo de processo (`COREWEBVIEW2_PROCESS_FAILED_KIND`), o motivo e o código de saída.
   /// Chega também da placa de vídeo e de auxiliares, com a página funcionando: quem decide é `ponte::processo`.
   Processo { tipo: i32, motivo: Option<i32>, codigo: Option<i32> },
-  Bloqueou(String),
+  Bloqueou(String, String),
   /// A página pediu outra janela para um endereço permitido: abre nela mesma.
   AbrirAqui(String),
   Foco,
@@ -150,7 +150,7 @@ pub fn proteger(wv: &Webview, politica: Arc<Mutex<Politica>>, em_curso: Arc<EmCu
             args.SetCancel(false)?;
             o(Fato::Comecou);
           } else if uri != "about:blank" {
-            o(Fato::Bloqueou(navegacao::nome_do_site(&uri)));
+            o(Fato::Bloqueou(navegacao::nome_do_site(&uri), navegacao::tipo_do_site(&uri)));
           }
           Ok(())
         })),
@@ -167,7 +167,7 @@ pub fn proteger(wv: &Webview, politica: Arc<Mutex<Politica>>, em_curso: Arc<EmCu
           if navegacao::permite_quadro(&p(), &uri) {
             args.SetCancel(false)?;
           } else {
-            o(Fato::Bloqueou(navegacao::nome_do_site(&uri)));
+            o(Fato::Bloqueou(navegacao::nome_do_site(&uri), navegacao::tipo_do_site(&uri)));
           }
           Ok(())
         })),
@@ -182,7 +182,7 @@ pub fn proteger(wv: &Webview, politica: Arc<Mutex<Politica>>, em_curso: Arc<EmCu
           if navegacao::janela_vira_navegacao(p(), &uri) {
             o(Fato::AbrirAqui(uri));
           } else {
-            o(Fato::Bloqueou(navegacao::nome_do_site(&uri)));
+            o(Fato::Bloqueou(navegacao::nome_do_site(&uri), navegacao::tipo_do_site(&uri)));
           }
           Ok(())
         })),

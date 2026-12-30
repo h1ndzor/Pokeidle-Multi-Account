@@ -46,20 +46,9 @@ impl Internet {
     self.envios.enviar(d.ficha, PRAZO, move |linha| pedir(&d.pedido, falso, linha), pronto);
   }
 
-  /// Volta depois da chamada ao WinHTTP que já estava autorizada, se houver uma. Só a thread de trabalho chama, sem trava
-  /// nenhuma presa: nem a janela nem os avisos do Windows esperam por isto.
+  /// Desiste dos envios da fila (o destino mudou). Só a thread de trabalho chama; nem a janela nem os avisos do Windows esperam por isto.
   pub fn cancelar(&self, fichas: &[u64]) {
     self.envios.cancelar(fichas);
-  }
-
-  /// Para o instante em que o app trava: não espera nada.
-  pub fn desistir_de_todos(&self) {
-    self.envios.desistir_de_todos();
-  }
-
-  /// Como `cancelar`, com prazo: durante a espera as contas ainda estão na tela. `false`: uma chamada não voltou.
-  pub fn cancelar_ate(&self, fichas: &[u64], prazo: Duration) -> bool {
-    self.envios.cancelar_ate(fichas, prazo)
   }
 
   /// Envios que o Windows ainda não acabou de fechar.

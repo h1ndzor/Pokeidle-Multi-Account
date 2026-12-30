@@ -6,7 +6,7 @@ pub const NAO_DISPONIVEL: &str = "Ainda não disponível nesta versão em Rust."
 pub const PROIBIDO: &str = "Não disponível: a regra do jogo não permite esta função.";
 
 /// Já atendidos. Nenhum clica, gasta, troca de caça ou mexe na Torre.
-pub const FUNCIONAM: [&str; 90] = [
+pub const FUNCIONAM: [&str; 86] = [
     "state", "open-section", "close-panels", "address", "account-menu", "command-overlay", "rail-indicators", "toggle-header", "back-grid",
     "grid", "view-mode", "focus", "focus-switch", "report-focus", "rail-collapse", "focus-collapse", "light-mode", "light-pin", "light-focus",
     "set-palette", "set-density", "set-text", "set-motion", "identity", "order", "account-count", "enabled", "url", "refresh", "refresh-active",
@@ -18,7 +18,6 @@ pub const FUNCIONAM: [&str; 90] = [
     "keep-awake", "tray-mode", "start-with-windows", "economy", "hidden-economy",
     // Etapa 4: opções do Windows, perfis de desempenho, agenda, novidades da versão e relatório de problema.
     "profile-apply", "profile-undo", "schedule-save", "release-notes-dismiss", "problem-report-copy",
-    "password-save", "password-remove", "password-now", "password-unlock",
     // Etapa 4: backup das configurações (exportar, conferir, aplicar e reiniciar), com a mesma regra do app atual.
     "backup-export", "backup-preview", "backup-apply", "backup-restart",
     // Etapa 6: as janelas escondidas e mudas das lives oficiais. O saldo vem desligado e só lê. Ligar o baú ou

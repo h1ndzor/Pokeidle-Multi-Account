@@ -1,15 +1,11 @@
-//! Notificações do Windows. O que dizer, quando, e o que não vale mais depois de travar é do crate `ponte`; aqui só se
-//! mostra e se recolhe. Uma thread própria atende uma de cada vez: o serviço de notificações do Windows pode demorar, e a
-//! fila do app não espera por ele.
+//! Notificações do Windows. O que dizer e quando é do crate `ponte`; aqui só se mostra. Uma thread própria atende
+//! uma de cada vez: o serviço de notificações do Windows pode demorar, e a fila do app não espera por ele.
 use ponte::avisador::Notificacao;
-use ponte::trava::{atender, Central, Ordem, Retorno, Trava};
 use std::sync::mpsc::{self, Sender};
-use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use windows::core::{w, Interface, Result as Com, HSTRING};
 use windows::Data::Xml::Dom::XmlDocument;
 use windows::Foundation::{DateTime, IReference, PropertyValue, TypedEventHandler};
-use windows::Win32::Foundation::ERROR_NOT_FOUND;
 use windows::Win32::System::Registry::{RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
 use windows::UI::Notifications::{NotificationSetting, ToastActivatedEventArgs, ToastNotification, ToastNotificationManager, ToastNotifier};
 
@@ -18,15 +14,23 @@ const DURA: Duration = Duration::from_secs(600);
 /// De 1601, onde começa o relógio do Windows, até 1970, em passos de 100 ns.
 const ATE_1970: i64 = 116_444_736_000_000_000;
 
-/// Com o app travado e a central sem obedecer, de quanto em quanto tempo tentar de novo.
-const REPETIR: Duration = Duration::from_secs(5);
+/// O que uma notificação conta de volta.
+pub enum Retorno {
+  Mostrada { espera: Option<u64>, resultado: Result<(), String> },
+  Clicada(Option<usize>),
+  /// A pessoa clicou num botão da notificação; o texto é o argumento que o programa pôs no XML.
+  Acao(String),
+}
 
 /// Liga a thread das notificações. `id` é o nome do programa para o Windows; `ouvir` é chamado de qualquer thread.
-pub fn ligar(id: &'static str, trava: Arc<Trava>, ouvir: impl Fn(Retorno) + Clone + Send + 'static) -> Sender<Ordem> {
-  let (pedidos, fila) = mpsc::channel::<Ordem>();
+pub fn ligar(id: &'static str, ouvir: impl Fn(Retorno) + Clone + Send + 'static) -> Sender<Notificacao> {
+  let (pedidos, fila) = mpsc::channel::<Notificacao>();
   std::thread::spawn(move || {
-    let mut central = DoWindows { id, programa: None, vivas: Vec::new(), ouvir: ouvir.clone() };
-    atender(&fila, &trava, &mut central, REPETIR, ouvir);
+    let mut central = DoWindows { id, programa: None, vivas: Vec::new(), ouvir };
+    for n in fila {
+      let resultado = central.mostrar(&n);
+      (central.ouvir)(Retorno::Mostrada { espera: n.espera, resultado });
+    }
   });
   pedidos
 }
@@ -39,36 +43,12 @@ struct DoWindows<F> {
   ouvir: F,
 }
 
-impl<F: Fn(Retorno) + Clone + Send + 'static> Central for DoWindows<F> {
-  fn mostrar(&mut self, n: &Notificacao, vale: &dyn Fn() -> bool) -> Result<(), String> {
+impl<F: Fn(Retorno) + Clone + Send + 'static> DoWindows<F> {
+  fn mostrar(&mut self, n: &Notificacao) -> Result<(), String> {
     self.vivas.retain(|(desde, _)| desde.elapsed() < DURA);
-    let t = mostrar(self.id, &mut self.programa, n, vale, self.ouvir.clone())?;
+    let t = mostrar(self.id, &mut self.programa, n, self.ouvir.clone())?;
     self.vivas.push((Instant::now(), t));
     Ok(())
-  }
-
-  fn recolher(&mut self) -> Result<(), String> {
-    // Sem o registro, o Windows não conhece o programa e recusa também a pergunta.
-    if self.programa.is_none() {
-      self.programa = Some(registrar(self.id).map_err(codigo)?);
-    }
-    for (_, t) in self.vivas.drain(..) {
-      // A que já saiu dá erro. O que vale é a conferência abaixo.
-      let _ = self.programa.as_ref().map(|p| p.Hide(&t));
-    }
-    let limpou = ToastNotificationManager::History().and_then(|h| h.ClearWithId(&HSTRING::from(self.id)));
-    // O Windows tira da central um pouco depois de responder.
-    let mut sobra = Ok(0);
-    for _ in 0..20 {
-      sobra = da_central(self.id).map(|l| l.len());
-      match &sobra {
-        Ok(0) => return Ok(()),
-        Err(e) if e.code() == ERROR_NOT_FOUND.to_hresult() => return Ok(()), // Nunca mostrou nada.
-        _ => std::thread::sleep(Duration::from_millis(50)),
-      }
-    }
-    limpou.map_err(codigo)?;
-    Err(format!("{} continuam lá", sobra.map_err(codigo)?))
   }
 }
 
@@ -76,7 +56,7 @@ fn codigo(e: windows::core::Error) -> String {
   format!("código {:#010x}", e.code().0)
 }
 
-fn mostrar(id: &str, programa: &mut Option<ToastNotifier>, n: &Notificacao, vale: &dyn Fn() -> bool, ouvir: impl Fn(Retorno) + Clone + Send + 'static) -> Result<ToastNotification, String> {
+fn mostrar(id: &str, programa: &mut Option<ToastNotifier>, n: &Notificacao, ouvir: impl Fn(Retorno) + Clone + Send + 'static) -> Result<ToastNotification, String> {
   if programa.is_none() {
     *programa = Some(registrar(id).map_err(codigo)?);
   }
@@ -87,10 +67,6 @@ fn mostrar(id: &str, programa: &mut Option<ToastNotifier>, n: &Notificacao, vale
     Ok(_) => return Err("as notificações estão desligadas nas Configurações do Windows".into()),
   }
   let t = montar(n, ouvir).map_err(codigo)?;
-  // Tudo acima pode esperar o Windows, e o app pode ter travado nesse meio-tempo.
-  if !vale() {
-    return Err("o app foi bloqueado antes".into());
-  }
   programa.Show(&t).map(|_| t).map_err(codigo)
 }
 

@@ -3,12 +3,11 @@
 use ponte::area::{self, Area};
 use ponte::live::Quadro;
 use ponte::nucleo::{Dialogo, Escolha, Mundo};
-use ponte::trava::{Promessa, Trava};
 use ponte::uso::{Processo, Tempo};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::marker::PhantomData;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{
@@ -25,12 +24,11 @@ use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalSize, Global
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2};
 use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
 use windows::Win32::System::Registry::{RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegSetValueExW, HKEY, KEY_SET_VALUE, REG_OPTION_NON_VOLATILE, REG_SZ};
-use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::{
   CreateMutexW, GetCurrentThreadId, GetProcessTimes, OpenProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_VM_READ,
 };
 use windows::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
-use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetLastInputInfo, IsWindowEnabled, LASTINPUTINFO};
+use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, IsWindowEnabled};
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
   FileOpenDialog, FileSaveDialog, IFileDialog, IFileOpenDialog, ShellExecuteW, FOLDERID_Downloads, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM,
@@ -140,11 +138,11 @@ fn texto_atual() -> Result<Option<Vec<u16>>, String> {
 
 /// Copia texto para a área de transferência (`clipboard.writeText`). `Ok` só depois de o Windows aceitar.
 /// `vale`: ver [`area::copiar`].
-pub fn copiar_para_area(dona: Dona, texto: &str, vale: impl Fn() -> bool) -> Result<(), String> {
+pub fn copiar_para_area(dona: Dona, texto: &str) -> Result<(), String> {
   // Duas threads com a mesma janela dona abririam a área ao mesmo tempo.
   static UMA_POR_VEZ: Mutex<()> = Mutex::new(());
   let _vez = UMA_POR_VEZ.lock().unwrap_or_else(|e| e.into_inner());
-  area::copiar(&mut AreaDoWindows(dona), texto, vale)
+  area::copiar(&mut AreaDoWindows(dona), texto)
 }
 
 /// Para a conferência: o texto que está na área de transferência.
@@ -322,12 +320,6 @@ impl Mundo for MundoReal {
   /// Só olha o que o Windows já sabe: não faz nenhum acesso à internet.
   fn online(&self) -> bool {
     unsafe { InternetGetConnectedState(&mut INTERNET_CONNECTION::default(), None) }.is_ok()
-  }
-  /// Vale para o computador inteiro, e não só para a janela do app.
-  fn ocioso(&self) -> Option<f64> {
-    let mut ultimo = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
-    // SAFETY: o ponteiro é de uma variável desta função, com o tamanho dela. Os dois relógios são o mesmo e dão a volta juntos.
-    unsafe { GetLastInputInfo(&mut ultimo).as_bool().then(|| f64::from(GetTickCount().wrapping_sub(ultimo.dwTime)) / 1000.0) }
   }
   fn cifrar(&self, claro: &str) -> Option<Vec<u8>> {
     // SAFETY: ver passar_pelo_cofre().
@@ -633,41 +625,7 @@ pub fn ler_e_fechar_mensagem() -> Option<String> {
   Some(texto)
 }
 
-/// Abre uma janela do Windows nesta thread, se o app não travou desde a promessa. None: travou, e nada foi aberto.
-pub fn cumprir<T>(p: &Promessa, abrir: impl FnOnce() -> T) -> Option<T> {
-  // SAFETY: só pergunta o número desta thread.
-  p.cumprir(unsafe { GetCurrentThreadId() }).then(abrir)
-}
-
-/// Fecha, como quem desiste, as mensagens e janelas de salvar abertas antes de travar. Com uma delas aberta a janela do app
-/// não recebe cliques, e a pessoa não conseguiria digitar a senha. Volta logo; outra thread insiste até a última sumir,
-/// inclusive com as que já foram pedidas ao Windows e ainda não apareceram. As abertas depois de destravar não são tocadas.
-pub fn fechar_dialogos(trava: Arc<Trava>) {
-  std::thread::spawn(move || {
-    let inicio = Instant::now();
-    loop {
-      let threads = trava.caixas_antigas();
-      if threads.is_empty() {
-        return;
-      }
-      let mut anterior = None;
-      // "#32770" é a classe das caixas de mensagem e das janelas de salvar.
-      while let Ok(caixa) = unsafe { FindWindowExW(None, anterior, w!("#32770"), None) } {
-        let mut processo = 0;
-        // SAFETY: só consulta a janela e põe um aviso na fila dela; se ela sumiu no meio, as chamadas falham.
-        let thread = unsafe { GetWindowThreadProcessId(caixa, Some(&mut processo)) };
-        if processo == std::process::id() && threads.contains(&thread) && unsafe { IsWindowVisible(caixa) }.as_bool() {
-          let _ = unsafe { PostMessageW(Some(caixa), WM_CLOSE, WPARAM(0), LPARAM(0)) };
-        }
-        anterior = Some(caixa);
-      }
-      std::thread::sleep(Duration::from_millis(if inicio.elapsed() < Duration::from_secs(5) { 20 } else { 500 }));
-    }
-  });
-}
-
-/// Esconde estes quadros e desliga o teclado e o mouse neles, ou desfaz isso, e confere cada um. Chamar na thread da janela.
-/// O WebView2 não fica sabendo (`IsVisible` dele não muda): a página continua rodando como se estivesse na tela.
+/// Mostra ou devolve as janelas do Windows pelos números delas (as de live, pela vigia de memória das lives).
 pub fn esconder(quadros: &[isize], esconder: bool) -> Result<(), String> {
   let mut falhas = 0;
   for q in quadros {
@@ -720,10 +678,6 @@ pub fn escondido(quadro: isize) -> bool {
   unsafe { (GetWindowLongW(h, GWL_STYLE) & WS_VISIBLE.0 as i32) == 0 && !IsWindowEnabled(h).as_bool() }
 }
 
-/// Só para a conferência automática: há uma janela de mensagem ou de salvar deste programa visível com este título?
-pub fn dialogo_visivel(titulo: &str) -> bool {
-  caixa_de(std::process::id(), titulo).is_some()
-}
 
 /// Só para a conferência automática: outro programa está mostrando uma mensagem com o título das deste?
 pub fn mensagem_de_outro(processo: u32) -> bool {

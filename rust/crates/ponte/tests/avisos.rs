@@ -310,7 +310,7 @@ fn objetivos_pendentes_avisam_na_ultima_hora() {
 /// O nome vem da pessoa e do jogo: não pode virar marcação na notificação, nem quebrar o texto.
 #[test]
 fn texto_da_notificacao_nao_vira_marcacao() {
-    let n = Notificacao { titulo: "<b>&\u{0}Ana\u{7}".into(), texto: "\"x\"\n</text><action/>\u{ffff}Çã 🗳".into(), conta: None, espera: None, geracao: None, acao: None };
+    let n = Notificacao { titulo: "<b>&\u{0}Ana\u{7}".into(), texto: "\"x\"\n</text><action/>\u{ffff}Çã 🗳".into(), conta: None, espera: None, acao: None };
     assert_eq!(n.xml(), "<toast><visual><binding template=\"ToastGeneric\"><text>&lt;b&gt;&amp;Ana</text><text>\"x\"\n&lt;/text&gt;&lt;action/&gt;Çã 🗳</text></binding></visual></toast>");
     let longa = Notificacao { texto: "&".repeat(100_000), ..n };
     assert!(longa.xml().len() < 5_000, "o Windows recusa acima de 5 KB: {}", longa.xml().len());
@@ -517,7 +517,7 @@ fn notificacao_que_falha_depois_de_aceita_nao_enche_o_registro() {
 fn notificacao_com_botao_trocar_tem_acao_no_xml_e_argumento_fechado() {
     let n = Notificacao {
         titulo: "PokeIdle Multi".into(), texto: "Live Twitch: canala caiu ou encerrou. Próxima: canalb.".into(),
-        conta: None, espera: None, geracao: None, acao: Some(AcaoNotificacao::TrocarLive { plataforma: "kick".into(), proposta: 7 }),
+        conta: None, espera: None, acao: Some(AcaoNotificacao::TrocarLive { plataforma: "kick".into(), proposta: 7 }),
     };
     let xml = n.xml();
     assert!(xml.starts_with("<toast><visual>") && xml.ends_with("</actions></toast>"), "{xml}");

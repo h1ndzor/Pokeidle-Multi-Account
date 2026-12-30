@@ -9,8 +9,6 @@ use serde_json::{json, Value};
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
-const SENHA: &str = "ficticia-SENHA-backup";
-const TRAVADO: &str = "Aplicativo bloqueado.";
 const FIXTURE: &str = include_str!("fixtures/backup-atual.json");
 const REAPLICADO: &str = include_str!("fixtures/backup-atual-reaplicado.json");
 
@@ -58,21 +56,6 @@ fn aplicar(a: &mut App) -> Result<Value, String> {
     a.sem_valor("backup-apply")
 }
 
-fn travados(a: &mut App) -> String {
-    let nomes = ["backup-export", "backup-preview", "backup-apply", "backup-restart"];
-    for nome in nomes {
-        for tela in Tela::todas() {
-            assert_eq!(a.n.comando(tela, nome, None), Err(TRAVADO.into()), "{nome} {tela:?}");
-        }
-    }
-    assert_eq!(a.n.estado()["locked"], json!(true));
-    a.tirar(|e| match e {
-        Efeito::EscolherArquivoBackup { .. } | Efeito::Reiniciar => Some(()),
-        _ => None,
-    });
-    assert!(a.feitos.iter().all(|e| !matches!(e, Efeito::EscolherArquivoBackup { .. } | Efeito::Reiniciar)), "{:?}", a.feitos);
-    "ok".into()
-}
 
 /// Backup antigo com chaves de extensão/automação e o antigo torreDia continua aceito; elas são descartadas.
 #[test]
@@ -278,45 +261,6 @@ fn falha_no_meio_da_aplicacao_mantem_as_preferencias_e_permite_tentar_de_novo() 
     assert!(erro.contains("O backup não pôde ser aplicado") && erro.contains("As preferências ficaram como estavam"), "{erro}");
     assert!(b.registro().contains("Falha ao aplicar o backup, ao guardar a cópia de segurança"));
     assert_eq!(std::fs::read(b.pasta.join("preferences.json")).unwrap(), antes_b);
-}
-
-#[test]
-fn travado_os_quatro_pedidos_sao_recusados_e_nada_e_gravado() {
-    let mut a = App::novo(json!({ "setupDone": true }));
-    ui(&mut a, "password-save", json!({ "current": "", "password": SENHA, "confirmation": SENHA, "minutes": 5 })).unwrap();
-    a.colher();
-    a.feitos.clear();
-    // Uma janela de exportação aberta antes de travar não grava depois.
-    let antes = std::fs::read(a.pasta.join("preferences.json")).unwrap();
-    assert_eq!(a.sem_valor("backup-export"), Ok(Value::Null));
-    let (operacao, _, _) = dialogo_backup(&mut a);
-    let alvo = a.pasta.join("vazou.json");
-    assert_eq!(a.sem_valor("password-now"), Ok(json!({ "enabled": true, "minutes": 5 })));
-    a.colher();
-    a.feitos.clear();
-    assert!(a.n.bloqueado());
-    assert_eq!(travados(&mut a), "ok");
-    assert_eq!(a.n.backup_escolheu(operacao, Ok(Escolha { cancelado: false, caminho: Some(alvo.to_string_lossy().into()) })), Err(TRAVADO.into()));
-    assert!(!alvo.exists());
-    assert_eq!(std::fs::read(a.pasta.join("preferences.json")).unwrap(), antes);
-    assert!(!a.pasta.join("preferences.antes-do-backup.json").exists());
-    // Um pedido de reiniciar que ainda não saiu do núcleo é cancelado pelo bloqueio: nada é tirado da fila antes.
-    let mut b = App::novo(json!({ "setupDone": true }));
-    ui(&mut b, "password-save", json!({ "current": "", "password": SENHA, "confirmation": SENHA, "minutes": 5 })).unwrap();
-    b.colher();
-    b.feitos.clear();
-    b.n.comando(Tela::Principal, "backup-restart", None).unwrap();
-    b.n.comando(Tela::Principal, "password-now", None).unwrap();
-    b.colher();
-    assert!(b.n.bloqueado());
-    assert!(b.feitos.iter().any(|e| matches!(e, Efeito::Esconder(true))), "os efeitos do bloqueio chegaram: {:?}", b.feitos);
-    assert!(!b.feitos.iter().any(|e| matches!(e, Efeito::Reiniciar)), "{:?}", b.feitos);
-    assert_eq!(travados(&mut b), "ok");
-    // Destravado, a pessoa pode pedir de novo.
-    b.n.comando(Tela::Bloqueio, "password-unlock", Some(&json!(SENHA))).unwrap();
-    b.feitos.clear();
-    assert_eq!(b.sem_valor("backup-restart"), Ok(Value::Null));
-    assert_eq!(b.tirar(|e| if matches!(e, Efeito::Reiniciar) { Some(()) } else { None }).len(), 1);
 }
 
 #[test]

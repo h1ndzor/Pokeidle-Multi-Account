@@ -127,9 +127,6 @@ impl Nucleo {
     }
 
     pub fn estado(&self) -> Value {
-        if self.bloqueado() {
-            return json!({ "locked": true });
-        }
         let (c, agora) = (&self.config, self.mundo.agora());
         let versao = self.versao.as_str();
         // Com o Windows ainda segurando a suspensão, os perfis também precisam contar com ela ligada.
@@ -149,7 +146,7 @@ impl Nucleo {
             .collect();
         json!({
             "mobileAccess": { "available": false, "enabled": false }, "estritoSites": true, "setupOpen": self.assistente, "shortcuts": sem_ultra(&c["shortcuts"]),
-            "shortcutWarning": "", "passwordLock": self.estado_do_bloqueio(),
+            "shortcutWarning": "",
             // Prévias e perfil ativo sem a recarga por memória: a opção não existe neste app, então nenhuma prévia
             // promete ligá-la e o perfil vale quando o que age de verdade bate com o preset.
             "performanceProfiles": performance_profiles::describe_sem_memoria(&vigente).unwrap_or_default(),
@@ -202,12 +199,8 @@ impl Nucleo {
         json!({ "appearance": aparencia, "cards": cartoes })
     }
 
-    /// O estado que cada tela recebe quando algo muda. Nulo: esta tela não recebe nada agora. Travado o app, as que mostram
-    /// dados das contas ficam sem notícia, e a principal só sabe que está travado.
+    /// O estado que cada tela recebe quando algo muda. Nulo: esta tela não recebe nada agora.
     pub fn publicacao(&self, tela: Tela) -> Value {
-        if self.bloqueado() && tela != Tela::Principal {
-            return Value::Null;
-        }
         let aparencia = &self.config["appearance"];
         match tela {
             Tela::Principal => self.estado(),
@@ -239,7 +232,6 @@ impl Nucleo {
                 "version": env!("CARGO_PKG_VERSION"), "reportOpen": self.relatorio.is_some() }),
             Tela::Controles => json!({ "appearance": aparencia, "headerHidden": self.barra_oculta }),
             Tela::VoltarAoGrid => json!({ "appearance": aparencia }),
-            Tela::Bloqueio => Value::Null,
             Tela::Cartao(i) => self.cartao(i),
             // `publishReport`: as contas ligadas, na ordem da grade.
             Tela::Relatorio => {

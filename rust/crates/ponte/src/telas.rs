@@ -15,15 +15,13 @@ pub enum Tela {
     VoltarAoGrid,
     /// `cards.html` da conta: cartão do modo leve ou coluna do foco.
     Cartao(usize),
-    /// `unlock.html`: pede a senha. Travado o app, é a única tela que aparece e a única que ele atende.
-    Bloqueio,
     /// `report.html`: relatório flutuante, a única tela com janela própria. Só existe enquanto está aberto.
     Relatorio,
 }
 
 impl Tela {
     /// As telas da janela principal, na ordem de empilhamento: a última fica por cima.
-    pub const DA_JANELA: [Tela; 10] = [
+    pub const DA_JANELA: [Tela; 9] = [
         Tela::Cartao(0),
         Tela::Cartao(1),
         Tela::Cartao(2),
@@ -33,7 +31,6 @@ impl Tela {
         Tela::Principal,
         Tela::Controles,
         Tela::VoltarAoGrid,
-        Tela::Bloqueio,
     ];
 
     pub fn todas() -> impl Iterator<Item = Tela> {
@@ -48,7 +45,6 @@ impl Tela {
             Tela::Principal => "tela-principal",
             Tela::Controles => "tela-controles",
             Tela::VoltarAoGrid => "tela-voltar",
-            Tela::Bloqueio => "tela-bloqueio",
             Tela::Cartao(0) => "tela-cartao-0",
             Tela::Cartao(1) => "tela-cartao-1",
             Tela::Cartao(2) => "tela-cartao-2",
@@ -68,7 +64,6 @@ impl Tela {
             Tela::Principal => "index.html",
             Tela::Controles => "toggle.html",
             Tela::VoltarAoGrid => "grid-shortcut.html",
-            Tela::Bloqueio => "unlock.html",
             Tela::Cartao(_) => "cards.html",
             Tela::Relatorio => "report.html",
         }

@@ -397,7 +397,7 @@ fn preferencias_ilegiveis_nao_mexem_no_inicio_com_windows() {
     }
     assert_eq!(std::fs::read_to_string(pasta.arquivo()).unwrap(), "{quebrado");
     // Aceitar começar com os padrões: agora sim a decisão é válida e o valor antigo sai.
-    n.recriar_preferencias(n.trava().geracao()).unwrap();
+    n.recriar_preferencias().unwrap();
     assert_eq!(mundo.chamadas_inicio.lock().unwrap().as_slice(), [false]);
     assert_eq!(n.estado()["startWithWindows"], json!(false));
     assert_eq!(n.estado()["memory"]["enabled"], json!(false), "a recarga por memória ainda não existe");
