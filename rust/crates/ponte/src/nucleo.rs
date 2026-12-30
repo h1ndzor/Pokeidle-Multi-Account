@@ -1099,6 +1099,9 @@ impl Nucleo {
         self.partida_oculta = true;
         self.ocultacao_bandeja = true;
         self.visivel = false;
+        // Rearma a primeira leitura: com o núcleo JÁ inicializado (o autoteste reaproveita o da conferência), o alvo muda
+        // aqui, sem organização; a próxima leitura da janela tem de mandar organizar.
+        self.janela_lida = false;
     }
 
     /// Tudo o que a janela leu (à vista, minimizada, ícone da bandeja ativo) numa chamada SÓ, na ordem do app.

@@ -254,6 +254,32 @@ fn desligar_a_bandeja_larga_o_motivo_da_partida() {
     assert!(j.desenhando, "sem ícone e sem opção, o desenho segue a opção");
 }
 
+/// O autoteste reaproveita um núcleo JÁ inicializado (janela lida, contas à vista) e simula a partida escondida:
+/// a primeira leitura depois de `partida_oculta` tem de mandar organizar, já sem ícone, nas duas configurações.
+#[test]
+fn partida_escondida_num_nucleo_ja_inicializado_organiza_na_primeira_leitura() {
+    for ocultar_jogos in COMBINACOES {
+        let mut j = Janela::abrir(ocultar_jogos, true, false);
+        j.trabalhar(None); // Núcleo já leu a janela à vista; ícone ativo.
+        j.evento_da_janela();
+        assert!(j.desenhando && j.bandeja_ativa);
+        // O que `ensaiar_partida_escondida` faz: flag do ícone falsa, motivo da partida, janela escondida.
+        j.bandeja_ativa = false;
+        j.n.partida_oculta();
+        j.visivel = false;
+        let antes = j.organizacoes;
+        j.evento_da_janela(); // Pedido::Janela, tamanho igual, fila vazia.
+        assert!(j.organizacoes > antes, "ocultar_jogos={ocultar_jogos}: a 1ª leitura da partida tem de organizar");
+        assert!(!j.desenhando, "ocultar_jogos={ocultar_jogos}: desenho parado já sem ícone");
+        // O ícone "nasce" depois; segue parado, e Abrir devolve o desenho.
+        j.bandeja_ativa = true;
+        j.evento_da_janela();
+        assert!(!j.desenhando, "ocultar_jogos={ocultar_jogos}: com o ícone");
+        j.mostrar_janela();
+        assert!(j.desenhando, "ocultar_jogos={ocultar_jogos}: reaberta");
+    }
+}
+
 fn registro(n: &mut Nucleo) -> String {
     let v: Value = n.comando(Tela::Principal, "log-read", None).unwrap();
     v.as_str().unwrap_or_default().to_string()
