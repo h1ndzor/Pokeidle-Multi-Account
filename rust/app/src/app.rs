@@ -499,7 +499,10 @@ impl Contexto {
             self.nucleo().recarga_falhou(conta, &e);
           }
         }
-        Efeito::Som { conta, mudo } => self.anotar_falha("som", navegador::definir_som(&self.contas[conta].webview, mudo)),
+        Efeito::Som { conta, mudo } => {
+          let r = navegador::definir_som(&self.contas[conta].webview, mudo);
+          self.nucleo().som_resultado(conta, mudo, r);
+        }
         Efeito::Zoom { conta, fator } => drop(self.contas[conta].webview.set_zoom(fator)),
         Efeito::FocarConta(i) => drop(self.contas[i].webview.set_focus()),
         Efeito::FocarTela(t) => drop(self.tela(t).webview.set_focus()),

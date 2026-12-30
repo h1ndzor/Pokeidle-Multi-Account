@@ -402,3 +402,48 @@ test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000
 
   for (const [t, p] of Object.entries(paginas)) assert.deepEqual(await p.evaluate(() => window.__pokeErros), [], t);
 }));
+
+test('o botão do som silencia na hora, com "Zoom, recarga e som" do menu da conta', { skip, timeout: 180000 }, () => abrirTudo(async ({ paginas, dados, principal }) => {
+  const salvo = () => JSON.parse(fs.readFileSync(path.join(dados, 'preferences.json'), 'utf8'));
+  // Assistente, para o app ficar no grid.
+  await principal.click('#setup-next');
+  await principal.locator('#setup-body input').first().fill('Bia');
+  await principal.click('#setup-next'); await principal.click('#setup-next'); await principal.click('#setup-next');
+  await principal.locator('#setup[open]').waitFor({ state: 'detached', timeout: 10000 });
+  await quieto(principal);
+
+  // Menu da conta ("Opções · …"): a linha "Zoom, recarga e som" tem o botão do som.
+  await principal.locator('#accounts .account').first().locator('.more').click(); await quieto(principal);
+  assert.equal(await principal.locator('#account-menu[open]').count(), 1, 'menu da conta abriu');
+  const mute = principal.locator('#menu-tools .mute');
+  assert.equal(await mute.getAttribute('aria-pressed'), 'false', 'a conta começa com som');
+  const soms = [];
+  aoResponder = r => soms.push(...r.efeitos);
+  await mute.click(); await quieto(principal);
+  aoResponder = undefined;
+  assert.ok(soms.some(e => e.startsWith('Som {') && e.includes('mudo: true')), 'o Rust manda o WebView2 silenciar: ' + soms.filter(e => e.startsWith('Som')).join(', '));
+  assert.ok(soms.includes('Publicar'), 'a tela recebe o estado novo com o mesmo clique');
+  assert.equal(await mute.getAttribute('aria-pressed'), 'true', 'o ícone do som muda no clique');
+  assert.equal(salvo().muted.filter(Boolean).length, 1, 'uma conta silenciada');
+  await mute.click(); await quieto(principal);
+  assert.equal(await mute.getAttribute('aria-pressed'), 'false', 'e volta no segundo clique');
+  assert.equal(salvo().muted.filter(Boolean).length, 0);
+
+  // Zoom, na mesma linha: o número novo aparece com o clique (+10%, e o botão volta para 100%).
+  const zoom = principal.locator('#menu-tools .zoom');
+  const mais = principal.locator('#menu-tools .plus');
+  await mais.click(); await quieto(principal);
+  assert.equal(await zoom.textContent(), '110%', 'o zoom mostra o número novo na hora');
+  await zoom.click(); await quieto(principal);
+  assert.equal(await zoom.textContent(), '100%', 'e volta a 100% no botão do meio');
+  await principal.locator('#menu-close').click(); await quieto(principal);
+
+  // "Silenciar todas", na barra de cima: todas as contas ligadas mudam juntas.
+  const efeitos = [];
+  aoResponder = r => efeitos.push(...r.efeitos);
+  await principal.locator('#mute-all').click(); await quieto(principal);
+  aoResponder = undefined;
+  assert.deepEqual(salvo().muted, [true, true, true, true]);
+  assert.equal(efeitos.filter(e => e.startsWith('Som {')).length, 4, 'quatro silêncios: ' + efeitos.filter(e => e.startsWith('Som')).join(', '));
+  for (const [, p] of Object.entries(paginas)) assert.deepEqual(await p.evaluate(() => window.__pokeErros), [], 'sem erro na tela');
+}));

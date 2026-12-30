@@ -178,6 +178,21 @@ Estas cinco opções ficam em **Ajustes > Desempenho**. As regras e a tela foram
 
 Se o Windows recusar uma destas opções (impedir a suspensão ou criar o ícone da bandeja) **na hora em que você liga a caixa**, ela volta a ficar desligada e o motivo aparece no alto da tela e em **Ajustes > Registro de erros**. Se uma opção que já estava salva falhar sozinha na abertura do programa, ela também volta a ficar desligada; nesses casos o motivo fica no registro de erros, e nem sempre uma mensagem sobe para o alto da tela.
 
+### 8b. Som por conta e onde ver o efeito de cada opção (nova)
+
+**Som** (em Ajustes > Contas o texto avisa que funciona; é a primeira vez num Windows de verdade):
+1. Clique em **Mais opções**, ao lado do nome de uma conta. Na linha **Zoom, recarga e som**, clique no botão do som: o ícone muda na hora e o ponteiro passa a dizer **Ativar som da Conta N**. Clique de volta para o som voltar.
+2. Na barra de cima, **Silenciar todas** silencia todas as contas ligadas de uma vez (os ícones das contas mudam).
+3. Em **Ajustes > Contas**, abra o painel da conta: a caixa **som** mostra o mesmo estado.
+4. Silencie uma conta e deixe o jogo fazer um barulho (por exemplo, deixe caçando e espere um evento com som). Se o ícone mudou mas o som continuou, abra **Ajustes > Registro de erros** e procure uma linha com "som"; me mande o que ela diz. Se o Windows recusar o silêncio no clique, a escolha volta sozinha e o motivo fica no registro.
+5. Feche e abra o programa: o que estava silenciado continua silenciado? Travando o programa pela senha, nenhuma conta faz barulho; ao destravar, volta como você deixou.
+
+**As opções do Windows** (passo a passo na seção 8) funcionam, mas o efeito delas não aparece na tela onde a caixa está:
+- **Impedir que o PC suspenda com o app aberto:** nada muda no programa; o computador é que não dorme.
+- **Fechar = esconder na bandeja:** o efeito é o **ícone perto do relógio** e o X da janela esconder o programa (**Abrir janela** no ícone traz de volta).
+- **Iniciar com o Windows:** você só vê na próxima entrada no Windows (ou em **Gerenciador de Tarefas > Aplicativos de inicialização**).
+- **Modo econômico** e **Ocultar jogos ao minimizar ou esconder a janela:** aparecem no **uso de CPU e memória** (o econômico só depois de fechar e abrir o programa).
+
 ### 9. Backup das configurações (novo)
 
 O backup fica em **Ajustes > Backup** e usa o mesmo arquivo do app atual.

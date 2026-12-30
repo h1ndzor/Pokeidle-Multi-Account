@@ -284,6 +284,55 @@ fn preferencias_sao_gravadas_e_voltam_na_abertura_seguinte() {
 }
 
 #[test]
+fn o_botao_do_som_publica_o_estado_na_hora() {
+    let p = Pasta::nova();
+    let mut n = pronto(&p.0);
+    ui(&mut n, "mute", Some(json!({ "id": 2 }))).unwrap();
+    let efeitos = n.tomar_efeitos();
+    assert!(efeitos.iter().any(|e| matches!(e, Efeito::Som { conta: 2, mudo: true })), "o Rust manda silenciar a conta");
+    assert!(efeitos.iter().any(|e| matches!(e, Efeito::Publicar)), "a tela vê o ícone novo na hora, como no app atual");
+    assert_eq!(p.salvo()["muted"][2], json!(true));
+    ui(&mut n, "mute", Some(json!({ "id": 2 }))).unwrap();
+    let efeitos = n.tomar_efeitos();
+    assert!(efeitos.iter().any(|e| matches!(e, Efeito::Som { conta: 2, mudo: false })));
+    assert!(efeitos.iter().any(|e| matches!(e, Efeito::Publicar)));
+    assert_eq!(p.salvo()["muted"][2], json!(false));
+    // O zoom, na mesma linha do menu: o número novo também chega na hora.
+    ui(&mut n, "zoom", Some(json!({ "id": 0, "step": 1 }))).unwrap();
+    let efeitos = n.tomar_efeitos();
+    assert!(efeitos.iter().any(|e| matches!(e, Efeito::Zoom { conta: 0, fator } if (*fator - 1.1).abs() < 1e-9)));
+    assert!(efeitos.iter().any(|e| matches!(e, Efeito::Publicar)));
+}
+
+#[test]
+fn a_recusa_do_windows_no_som_devolve_a_escolha_e_explica_no_registro() {
+    let p = Pasta::nova();
+    let mut n = pronto(&p.0);
+    ui(&mut n, "mute", Some(json!({ "id": 2 }))).unwrap();
+    let _ = n.tomar_efeitos();
+    assert_eq!(n.estado()["accounts"][2]["muted"], json!(true));
+    // O WebView2 recusou o silêncio pedido pelo clique: o botão volta ao que a página tinha, e o registro explica.
+    n.som_resultado(2, true, Err("recusado".into()));
+    let _ = n.tomar_efeitos();
+    assert_eq!(n.estado()["accounts"][2]["muted"], json!(false));
+    assert_eq!(p.salvo()["muted"][2], json!(false));
+    let registro = ui(&mut n, "log-read", None).unwrap();
+    assert!(registro.as_str().is_some_and(|t| t.contains("Não foi possível silenciar a conta 03")), "{registro}");
+    // A confirmação do Windows consome o pedido do clique: nada fica pendente.
+    ui(&mut n, "mute", Some(json!({ "id": 2 }))).unwrap();
+    let _ = n.tomar_efeitos();
+    n.som_resultado(2, true, Ok(()));
+    ui(&mut n, "zoom", Some(json!({ "id": 1, "step": 1 }))).unwrap();
+    assert_eq!(n.estado()["accounts"][2]["muted"], json!(true), "a confirmação não desfaz a escolha");
+    // O silêncio do abrir da conta não nasce de um clique: recusado, ele não mexe na escolha da pessoa.
+    let _ = n.tomar_efeitos();
+    n.som_resultado(0, false, Err("recusado ao abrir".into()));
+    let _ = n.tomar_efeitos();
+    assert_eq!(p.salvo()["muted"][0], json!(false));
+    assert_eq!(n.estado()["accounts"][0]["muted"], json!(false));
+}
+
+#[test]
 fn arquivo_quebrado_e_preservado_e_nada_e_gravado_ate_a_pessoa_decidir() {
     for quebrado in ["{\"names\":[\"Ana\"", "[]", ""] {
         let p = Pasta::nova();

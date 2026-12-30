@@ -320,6 +320,9 @@ pub struct Nucleo {
     copia_de_memoria: Option<u64>,
     /// O que o Windows recusou desde o último pedido de uma tela, no texto que a pessoa vai ler.
     pub(crate) recusa_do_windows: Option<String>,
+    /// O clique no botão do som esperando o Windows confirmar: (conta, silenciar?, escolha de antes). Só um clique
+    /// cria isto; o silêncio do abrir da conta não vem daqui, e por isso não devolve escolha nenhuma.
+    som_pendente: Option<(usize, bool, bool)>,
     pub(crate) bloqueio: Bloqueio<CofreDoApp>,
     pub(crate) trava: Arc<Trava>,
     /// O último toque conhecido no mouse ou no teclado, e quando isso foi conferido, no relógio que não volta.
@@ -453,6 +456,7 @@ impl Nucleo {
             amostra_de_memoria: None,
             copia_de_memoria: None,
             recusa_do_windows: None,
+            som_pendente: None,
             mostrar_depois: false,
             energia_presa: None,
             lives: LivesRunner::novo(),
@@ -1038,6 +1042,24 @@ impl Nucleo {
                 }
                 self.recusa_do_windows = Some(texto);
             }
+        }
+    }
+
+    /// Resultado de [`Efeito::Som`] no Windows. Recusou o silêncio pedido por um clique: a escolha da pessoa
+    /// volta ao valor que a página tinha (o ícone continua dizendo a verdade) e o registro explica. O silêncio
+    /// que [`Nucleo::conta_pronta`] pede ao abrir a conta não nasce de um clique: recusado, ele não muda escolha.
+    pub fn som_resultado(&mut self, conta: usize, mudo: bool, r: Result<(), String>) {
+        let Err(e) = r else {
+            if self.som_pendente.as_ref().is_some_and(|(i, m, _)| *i == conta && *m == mudo) {
+                self.som_pendente = None;
+            }
+            return;
+        };
+        let acao = if mudo { "silenciar" } else { "tirar o silêncio de" };
+        self.anotar("aviso", "som", &format!("Não foi possível {acao} a conta {:02} ({e}).", conta + 1));
+        if let Some((_, _, antes)) = self.som_pendente.take_if(|(i, m, _)| *i == conta && *m == mudo) {
+            self.mudar_mesmo_sem_gravar(|c| c["muted"][conta] = antes.into());
+            self.pedir(Efeito::Publicar);
         }
     }
 
@@ -2130,7 +2152,9 @@ impl Nucleo {
             "refresh" => self.recarregar(i, sim(&v["ignoreCache"])),
             "mute" => {
                 let mudo = !sim(&self.config["muted"][i]);
+                let antes = !mudo;
                 self.mudar(|c| c["muted"][i] = mudo.into())?;
+                self.som_pendente = Some((i, mudo, antes));
                 self.pedir(Efeito::Som { conta: i, mudo });
             }
             _ => {
