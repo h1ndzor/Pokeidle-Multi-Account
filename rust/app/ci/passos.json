@@ -57,7 +57,9 @@
       "com uma janela presa, sair das lives diz que não conseguiu, e ela fica fora da tela",
       "sair das lives fecha a janela, apaga os dados delas e não mexe nos das contas",
       "mudanças nas telas vão para o arquivo",
-      "ocultar jogos esconde as contas ao minimizar e as traz de volta ao reabrir",
+      "ocultar jogos ligado: minimizar esconde as contas e restaurar mostra",
+      "ocultar jogos desligado: minimizar não esconde as contas",
+      "fechar para a bandeja esconde o desenho das contas e Abrir traz de volta, mesmo sem ocultar jogos",
       "um script de live sem licença não roda, e com licença roda uma vez"
     ],
     "reler": [

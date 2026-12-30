@@ -264,6 +264,9 @@ pub struct Nucleo {
     pub(crate) caidas: [Option<(String, f64)>; CONTAS],
     /// A pessoa pode estar vendo a janela (não está minimizada).
     visivel: bool,
+    /// A janela saiu da vista pelo X da bandeja ("Fechar = esconder na bandeja"): oculta o DESENHO das
+    /// contas sempre, porque é a escolha de rodar escondido. Minimizar, por si, não marca isto.
+    ocultacao_bandeja: bool,
     /// Último processo auxiliar anotado, e quando.
     ultimo_auxiliar: Option<(Auxiliar, f64)>,
     /// O relatório flutuante, enquanto está aberto.
@@ -397,6 +400,7 @@ impl Nucleo {
             caidas: Default::default(),
             ultimo_auxiliar: None,
             visivel: true,
+            ocultacao_bandeja: false,
             relatorio: None,
             uso: Value::Null,
             medidor: Medidor::default(),
@@ -1034,9 +1038,13 @@ impl Nucleo {
 
     /// Janela à vista (visível e não minimizada). Escondida ou minimizada, não conta como tempo assistido.
     /// Devolve se mudou, para quem precisa refazer o desenho (o modo econômico visual depende disto).
+    /// Voltar à vista limpa o motivo da bandeja.
     pub fn janela_visivel(&mut self, visivel: bool) -> bool {
         let mudou = self.visivel != visivel;
         self.visivel = visivel;
+        if visivel {
+            self.ocultacao_bandeja = false;
+        }
         // `updateMetrics`: escondida (e sem o relatório aberto), a tela não guarda números velhos no rodapé.
         if mudou && !visivel && self.relatorio.is_none() {
             self.esquecer_medida();
@@ -1049,9 +1057,21 @@ impl Nucleo {
         hidden_economy::should_hide(&self.config["hiddenEconomy"], self.visivel, false)
     }
 
-    /// O que a economia faz com as páginas das contas: `Some(true)` mostrar, `Some(false)` esconder, `None` não mexer.
-    pub fn mostrar_jogos(&self) -> Option<bool> {
-        Some(!self.jogos_escondidos())
+    /// O que as páginas das contas fazem fora da vista, numa política SÓ, testada no núcleo:
+    /// - **Bandeja** (o X com "Fechar = esconder na bandeja"): oculta o DESENHO sempre — é a escolha de
+    ///   rodar escondido, e é o que combate o gasto maior de 29/12. O script segue nas páginas; caça,
+    ///   monitoramento, avisos e som não param.
+    /// - **Minimizada** (ou escondida sem ser pela bandeja): só oculta com "Ocultar jogos" ligado — a
+    ///   escolha da pessoa manda, e desligar não permite contornar atrasos nem falha de restauração.
+    /// `true` mostrar, `false` esconder.
+    pub fn mostrar_jogos(&self) -> bool {
+        let esconder = self.ocultacao_bandeja || self.jogos_escondidos();
+        !esconder
+    }
+
+    /// A janela saiu da vista pelo X da bandeja? Só a janela sabe o motivo; quem decide o desenho é aqui.
+    pub fn ocultado_pela_bandeja(&mut self, bandeja: bool) {
+        self.ocultacao_bandeja = bandeja;
     }
 
     fn consultar_todas(&mut self) {

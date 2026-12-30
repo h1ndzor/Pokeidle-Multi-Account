@@ -4,6 +4,7 @@
 //! NUNCA abre o jogo nem um site de login. As contas usam o endereço e as travas de verdade, mas toda resposta é uma
 //! página sintética (navegador::responder_com_pagina_sintetica) e o navegador fica sem resolver nenhum nome de site.
 use crate::app::{fechar, Contexto, Ensaio, Relatorio, Vista};
+use crate::app::Pedido as PedidoDaFila;
 use crate::{internet, navegador, notificacoes, sistema::{self, Dona}};
 use ponte::catalogo::{NAO_DISPONIVEL, PROIBIDO};
 use ponte::celular::{Despacho, Pedido, RespostaLeitura};
@@ -1256,23 +1257,36 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
     ctx.nucleo().rede(0, "Network.webSocketClosed", r#"{"requestId":"autoteste-lives"}"#);
 
     // 18. Sem senha no app: o que sobrou aqui é o que não dependia dela.
-    // Com "ocultar jogos" ligado, minimizar esconde as contas e voltar à tela mostra de novo. É o mesmo caminho da
-    // bandeja: com a janela fora da vista, as páginas do jogo deixam de ser renderizadas, sem parar o que roda nelas.
+    // Política ÚNICA de ocultação, com o estado lido do controlador do WebView2 (o HWND não acompanha o wry:
+    // ele segue habilitado, com o estilo de sempre) e ESPERANDO cada condição, sem dormir. Minimizar só
+    // esconde com "Ocultar jogos" LIGADO; o X da bandeja esconde sempre — é a escolha de rodar escondido.
     let economia = |liga: bool| avaliar(principal, &format!("poke.command('hidden-economy', {liga}).then(s => s.hiddenEconomy, e => e.message)")).and_then(|r| exigir(r == liga, r.to_string()));
+    let quadros = |v: bool, ctx: &Contexto| esperar(|| ctx.contas.iter().all(|c| navegador::esta_visivel(&c.webview).unwrap_or(!v) == v));
     let r = economia(true).and_then(|_| {
-      let quadros: Vec<isize> = ctx.contas.iter().map(Vista::quadro).collect::<Result<_, _>>()?;
       ctx.janela.minimize().map_err(|e| e.to_string())?;
-      exigir(esperar(|| ctx.nucleo().jogos_escondidos()), "minimizar não chegou à economia")?;
-      let escondidas = esperar(|| quadros.iter().all(|q| sistema::escondido(*q)));
+      let escondidas = quadros(false, ctx);
       ctx.janela.unminimize().map_err(|e| e.to_string())?;
-      let a_vista = || ctx.janela.is_visible().unwrap_or(false) && !ctx.janela.is_minimized().unwrap_or(true);
-      let apareceu = esperar(a_vista);
-      std::thread::sleep(Duration::from_millis(1_500)); // A fila ainda refaz o desenho depois de a janela voltar.
-      let soltas = quadros.iter().filter(|q| !sistema::escondido(**q)).count();
-      economia(false)?;
-      exigir(escondidas && apareceu && soltas == quadros.len(), format!("escondidas={escondidas} apareceu={apareceu}, {soltas} de {} quadros à vista", quadros.len()))
+      let mostradas = quadros(true, ctx);
+      exigir(escondidas && mostradas, format!("ligada: escondidas={escondidas} mostradas={mostradas}"))
     });
-    passo("ocultar jogos esconde as contas ao minimizar e as traz de volta ao reabrir".into(), r);
+    passo("ocultar jogos ligado: minimizar esconde as contas e restaurar mostra".into(), r);
+    let r = economia(false).and_then(|_| {
+      ctx.janela.minimize().map_err(|e| e.to_string())?;
+      let visiveis = quadros(true, ctx);
+      ctx.janela.unminimize().map_err(|e| e.to_string())?;
+      exigir(visiveis, format!("desligada: as contas continuaram à vista minimizadas={visiveis}"))
+    });
+    passo("ocultar jogos desligado: minimizar não esconde as contas".into(), r);
+    let r = Ok::<(), String>(()).and_then(|_| {
+      // Os MESMOS pedidos que o X na bandeja e o ícone fazem: esconder a janela (ConferirEscondida) eAbrir.
+      ctx.janela.hide().map_err(|e| e.to_string())?;
+      ctx.avisar(PedidoDaFila::ConferirEscondida);
+      let escondidas = quadros(false, ctx);
+      ctx.avisar(PedidoDaFila::MostrarJanela);
+      let mostradas = quadros(true, ctx);
+      exigir(escondidas && mostradas, format!("bandeja: escondidas={escondidas} mostradas={mostradas}"))
+    });
+    passo("fechar para a bandeja esconde o desenho das contas e Abrir traz de volta, mesmo sem ocultar jogos".into(), r);
     let r = abrir_com_premio(ctx, auto, principal, NA_TWITCH, "canalcombau").and_then(|wv| {
       // A última barreira, sem depender da sorte: um script que perde a licença antes de rodar não roda. O mesmo, com ela, roda.
       let rodar = |vale: bool| {

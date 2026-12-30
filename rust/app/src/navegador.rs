@@ -101,6 +101,17 @@ fn nucleo(pw: &PlatformWebview) -> Com<ICoreWebView2> {
   unsafe { pw.controller().CoreWebView2() }
 }
 
+/// O IsVisible REAL do controlador do WebView2. É dele que vem a verdade: o wry registra uma falha interna
+/// de set_visible só no log dele (e uma próxima chamada igual seria pulada), e o HWND não acompanha
+/// (fica habilitado, com o estilo que sempre teve). Usado para confirmar mostrar/esconder e pela conferência.
+pub fn esta_visivel(pw: &Webview) -> Result<bool, String> {
+  pedir(pw, |pw, tx| unsafe {
+    let mut visivel = Default::default();
+    let r = pw.controller().IsVisible(&mut visivel).map(|_| visivel.as_bool()).map_err(erro);
+    tx.send(r).map_err(|_| Error::from_hresult(HRESULT(0x80004005u32 as i32)))
+  })
+}
+
 /// Fecha a entrada de coisas arrastadas de fora e relê. Se ela não ficou fechada, é erro.
 fn recusar_arraste_de_fora(pw: &PlatformWebview) -> Com<()> {
   let mut aceita = Default::default();

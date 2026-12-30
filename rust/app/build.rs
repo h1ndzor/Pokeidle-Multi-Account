@@ -22,6 +22,10 @@ fn sem_senha(nome: &str, texto: &str) -> String {
     Some(i) => format!("{}{}", &t[..i], &t[i + pedaco.len()..]),
     None => panic!("{nome}: o trecho da senha mudou em src/; conferir a cópia para telas/ ({})", pedaco.chars().take(60).collect::<String>()),
   };
+  let trocar = |t: &str, de: &str, para: &str| match t.find(de) {
+    Some(i) => format!("{}{}{}", &t[..i], para, &t[i + de.len()..]),
+    None => panic!("{nome}: o trecho da senha mudou em src/; conferir a cópia para telas/ ({})", de.chars().take(60).collect::<String>()),
+  };
   let t = match nome {
     "index.html" => {
       let comeco = "<section id=\"password-panel\"";
@@ -30,6 +34,7 @@ fn sem_senha(nome: &str, texto: &str) -> String {
       let Some(j) = texto[i..].find(fim) else { panic!("index.html: o fim do painel da senha mudou em src/") };
       let t = format!("{}{}", &texto[..i], &texto[i + j + fim.len()..]);
       let t = tirar(&t, r#"  <link rel="stylesheet" href="password.css">"#);
+      let t = trocar(&t, "Precisa de senha no app, Tailscale e esta versão beta instalada. ", "");
       tirar(
         &t,
         r#"            <button type="button" role="tab" id="tab-password" data-panel="password-panel" title="Bloqueio" aria-label="Bloqueio" aria-controls="password-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="escudo"></span><span class="tab-label">Bloqueio</span></button>"#,
@@ -95,15 +100,37 @@ fn sem_senha(nome: &str, texto: &str) -> String {
         "  const privacy = state.passwordLock || {enabled:false, minutes:0};\n  if (JSON.stringify(privacy) !== passwordSnapshot) {\n    passwordSnapshot = JSON.stringify(privacy);\n    pw('current-label').hidden = pw('pw-lock').hidden = pw('pw-remove').hidden = !privacy.enabled;\n    pw('pw-idle').value = String(privacy.minutes);\n  }\n",
       );
       let t = tirar(&t, "window.poke.onClearPasswords?.(() => { historySection.open = false; clearHistoryView(); });\n");
+      let t = trocar(&t, "if (!state || state.locked) return;", "if (!state) return;");
+      let t = trocar(&t, "if (!lastState || lastState.locked || lastState.headerHidden) return;", "if (!lastState || lastState.headerHidden) return;");
       tirar(&t, "  estritoSites.checked = state.estritoSites === true;\n")
+    }
+    "pages.js" => {
+      let t = tirar(texto, "'password-panel', ");
+      assert!(!t.contains("password-panel"), "{nome}: ainda lista o painel da senha");
+      t
+    }
+    "setup-view.js" => {
+      let t = trocar(texto, "if (!current?.setupOpen || current.locked) {", "if (!current?.setupOpen) {");
+      assert!(!t.contains("current.locked"), "{nome}: ainda consulta locked");
+      t
+    }
+    "mobile-access-view.js" => {
+      let t = trocar(texto, "const lock = s.passwordLock && typeof s.passwordLock === 'object' ? s.passwordLock : {};", "const lock = {}; // Sem senha no app (retirada a pedido do dono).");
+      let t = trocar(&t, "const locked = s.locked === true;", "const locked = false;");
+      let t = tirar(&t, "    if (locked) reason = 'O aplicativo está bloqueado. Desbloqueie para administrar o acesso pelo celular.';\n");
+      let t = trocar(&t, "Precisa de senha no app, Tailscale e esta versão beta instalada. ", "");
+      for marca in ["s.passwordLock", "s.locked", "está bloqueado", "Precisa de senha"] {
+        assert!(!t.contains(marca), "{nome}: ainda consulta a senha ({marca})");
+      }
+      t
     }
     _ => texto.to_owned(),
   };
   // Nada do que promete senha pode sobrar na tela embutida. O "password" de type="password" no campo do
   // link do celular não é promessa: o campo continua existindo, escondido com o painel do celular.
   let proibido: &[&str] = match nome {
-    "index.html" => &["password.css", "tab-password", "password-panel", "pw-current", "Bloqueio por senha", "estrito-sites"],
-    "renderer.js" => &["estrito-sites", "password", "passwordLock", "onClearPasswords"],
+    "index.html" => &["password.css", "tab-password", "password-panel", "pw-current", "Bloqueio por senha", "estrito-sites", "Precisa de senha"],
+    "renderer.js" => &["estrito-sites", "password", "passwordLock", "onClearPasswords", "state.locked", "lastState.locked"],
     _ => &[],
   };
   for marca in proibido {
@@ -132,7 +159,7 @@ fn main() {
   let _ = fs::remove_dir_all(destino);
   fs::create_dir_all(destino.join("assets/fonts")).expect("pasta telas");
   for a in &arquivos {
-    if a == "index.html" || a == "renderer.js" {
+    if matches!(a.as_str(), "index.html" | "renderer.js" | "pages.js" | "setup-view.js" | "mobile-access-view.js") {
       let texto = fs::read_to_string(origem.join(a)).unwrap_or_else(|e| panic!("{a}: {e}"));
       fs::write(destino.join(a), sem_senha(a, &texto)).unwrap_or_else(|e| panic!("{a}: {e}"));
     } else {

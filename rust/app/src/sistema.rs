@@ -669,15 +669,13 @@ pub fn destruir_live(q: Quadro) {
   }
 }
 
-/// Fora da tela e sem receber teclado nem mouse. A visibilidade é o ESTILO PRÓPRIO do quadro (WS_VISIBLE), não
-/// IsWindowVisible: com a janela pai escondida (na bandeja), IsWindowVisible do filho responde "não" mesmo que ele
-/// não tenha obedecido ao SW_HIDE, e aí a conferência não distinguiria a falha do sucesso (revisão de 26/12).
+/// Escondido no estilo do quadro E sem receber teclado: é o que o `esconder` faz com as janelas das lives.
+/// (As CONTAS do jogo não passam por aqui: quem as esconde é o controlador do WebView2, ver `navegador`.)
 pub fn escondido(quadro: isize) -> bool {
   let h = HWND(quadro as *mut _);
   // SAFETY: só consulta o estilo e a janela.
   unsafe { (GetWindowLongW(h, GWL_STYLE) & WS_VISIBLE.0 as i32) == 0 && !IsWindowEnabled(h).as_bool() }
 }
-
 
 /// Só para a conferência automática: outro programa está mostrando uma mensagem com o título das deste?
 pub fn mensagem_de_outro(processo: u32) -> bool {
@@ -686,6 +684,7 @@ pub fn mensagem_de_outro(processo: u32) -> bool {
 
 /// Só para a conferência automática: se há uma janela do Windows deste programa com este título, fecha-a como quem desiste.
 pub fn fechar_dialogo(titulo: &str) -> bool {
+
   // SAFETY: só põe um aviso na fila da janela; se ela sumiu no meio, a chamada falha.
   caixa_de(std::process::id(), titulo).is_some_and(|caixa| unsafe { PostMessageW(Some(caixa), WM_CLOSE, WPARAM(0), LPARAM(0)) }.is_ok())
 }

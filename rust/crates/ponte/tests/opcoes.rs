@@ -291,6 +291,35 @@ fn ocultar_jogos_vale_so_com_a_janela_fora_de_vista() {
     assert_eq!((&r["hiddenEconomy"], &a.pasta.salvo()["hiddenEconomy"]), (&json!(false), &json!(false)));
     a.n.janela_visivel(false);
     assert!(!a.n.jogos_escondidos(), "desligada, não esconde");
+    a.n.janela_visivel(true);
+}
+
+/// Política ÚNICA de ocultação fora da vista: a bandeja oculta o desenho SEMPRE (é a escolha de rodar
+/// escondido), e minimizar só esconde com "Ocultar jogos" ligado. Restaurar volta ao estado da opção.
+/// A janela não pode decidir isso sozinha: quem manda é o núcleo, com o motivo da ocultação.
+#[test]
+fn bandeja_esconde_o_desenho_sem_ocultar_jogos_e_minimizar_respeita_a_escolha() {
+    let mut a = App::novo(false);
+    // Desligada: minimizada não esconde (a escolha da pessoa manda).
+    a.n.janela_visivel(false);
+    assert!(a.n.mostrar_jogos(), "minimizada sem a opção: mostrar");
+    // Bandeja: esconde mesmo sem a opção.
+    a.n.ocultado_pela_bandeja(true);
+    assert!(!a.n.mostrar_jogos(), "bandeja esconde o desenho mesmo sem a opção");
+    // De volta à vista: mostra e limpa o motivo da bandeja.
+    a.n.janela_visivel(true);
+    assert!(a.n.mostrar_jogos(), "à vista: mostrar");
+    // Ligada: minimizada também esconde; restauração volta.
+    ui(&mut a.n, "hidden-economy", json!(true)).unwrap();
+    a.n.janela_visivel(false);
+    assert!(!a.n.mostrar_jogos(), "minimizada com a opção: esconder");
+    a.n.janela_visivel(true);
+    assert!(a.n.mostrar_jogos(), "restaurada: mostrar");
+    // E a bandeja deixa de valer de volta: sem ela e sem a opção, minimizada não esconde.
+    ui(&mut a.n, "hidden-economy", json!(false)).unwrap();
+    a.n.ocultado_pela_bandeja(false);
+    a.n.janela_visivel(false);
+    assert!(a.n.mostrar_jogos(), "sem bandeja e sem opção, minimizada: mostrar");
 }
 
 #[test]

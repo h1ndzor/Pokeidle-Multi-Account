@@ -159,25 +159,30 @@ pub fn nome_do_site(endereco: &str) -> String {
     }
 }
 
-/// O que o registro diz de um site bloqueado: só o TIPO — esquema e se é do jogo, de login ou de outro
-/// tipo — e o domínio. Sem caminho, consulta, fragmento nem credenciais: nada que a pessoa digitou.
+/// O que o registro diz de um site bloqueado: só CATEGORIAS FIXAS — jogo/login/outro e https/http/
+/// endereço IP/esquema externo/sem esquema/ilegível. Nenhum valor livre é copiado: nem domínio (pode
+/// carregar identificador), nem IP, nem o esquema arbitrário — o filtro do registro não garante removê-los.
+/// O texto distingue HTTP de HTTPS.
 pub fn tipo_do_site(endereco: &str) -> String {
     let Ok(u) = jsurl::parse(endereco) else { return "endereço ilegível".into() };
     let jogo = url_policy::game_url(&Value::String(endereco.into()));
     let login = !jogo && url_policy::login_url(&Value::String(endereco.into()));
-    let tipo = if jogo {
+    let classe = if jogo {
         "do jogo"
     } else if login {
         "de login"
     } else {
         "de outro tipo"
     };
-    let dominio = |u: &jsurl::JsUrl| u.hostname.chars().take(80).collect::<String>();
-    match (u.protocol.as_str(), u.hostname.is_empty()) {
-        ("https:" | "http:", false) => format!("site {tipo}, domínio {}", dominio(&u)),
-        ("https:" | "http:", true) => format!("site {tipo}, sem domínio"),
-        ("", _) => format!("endereço {tipo}, sem esquema"),
-        (esquema, _) => format!("endereço {tipo}, esquema {}", esquema.trim_end_matches(':')),
+    // IP literal (v4 ou v6, com ou sem colchetes) é categoria própria: o endereço em si nunca sai.
+    let ip = u.hostname.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok();
+    match (u.protocol.as_str(), ip) {
+        ("https:", false) => format!("site {classe} (https)"),
+        ("http:", false) => format!("site {classe} (http)"),
+        ("https:", true) => "site de outro tipo (https, endereço IP)".into(),
+        ("http:", true) => "site de outro tipo (http, endereço IP)".into(),
+        ("", _) => "endereço de outro tipo (sem esquema)".into(),
+        (_, _) => "endereço de outro tipo (esquema externo)".into(),
     }
 }
 
@@ -366,20 +371,34 @@ mod testes {
         assert!(c.terminou(2) && !c.pendente() && !c.terminou(2));
     }
 
-    /// O que o registro diz de um site bloqueado: o tipo (esquema + jogo/login/outro) e o domínio, sem caminho,
-    /// consulta, fragmento nem credenciais. É a resposta ao aviso sem explicação do teste de 29/12 no Windows.
+    /// Só categorias fixas: jogo/login/outro, http/https, IP, esquema externo, sem esquema, ilegível.
+    /// Nada do endereço (domínio, IP, esquema, usuário, caminho, consulta, fragmento) aparece.
     #[test]
-    fn tipo_do_site_diz_o_tipo_e_o_dominio_sem_dado_pessoal() {
-        assert_eq!(tipo_do_site("https://exemplo.com/caminho?a=1&b=SEGREDO"), "site de outro tipo, domínio exemplo.com");
-        assert_eq!(tipo_do_site("https://pokeidle.io/x?seed=1"), "site do jogo, domínio pokeidle.io");
-        assert_eq!(tipo_do_site("https://accounts.google.com/o/oauth2/v2/auth?code=SEGREDO"), "site de login, domínio accounts.google.com");
-        assert_eq!(tipo_do_site("http://pokeidle.io/"), "site de outro tipo, domínio pokeidle.io");
-        assert_eq!(tipo_do_site("data:text/html,SEGREDO"), "endereço de outro tipo, esquema data");
-        assert_eq!(tipo_do_site("discord://SEGREDO"), "endereço de outro tipo, esquema discord");
-        for u in ["https://eu:SEGREDO@exemplo.com/", "SEGREDO", "", "javascript:alert(SEGREDO)"] {
-            assert!(!tipo_do_site(u).contains("SEGREDO"), "{u}");
+    fn tipo_do_site_so_diz_categorias_fixas_sem_valor_livre() {
+        assert_eq!(tipo_do_site("https://pokeidle.io/x?seed=1"), "site do jogo (https)");
+        assert_eq!(tipo_do_site("https://beta.pokeidle.io/y"), "site do jogo (https)");
+        assert_eq!(tipo_do_site("https://accounts.google.com/o/oauth2/v2/auth?code=SEGREDO"), "site de login (https)");
+        assert_eq!(tipo_do_site("https://exemplo.com/caminho?a=1&b=SEGREDO"), "site de outro tipo (https)");
+        assert_eq!(tipo_do_site("http://exemplo.com/"), "site de outro tipo (http)");
+        assert_eq!(tipo_do_site("https://192.0.2.9/x?token=abc"), "site de outro tipo (https, endereço IP)");
+        assert_eq!(tipo_do_site("http://[2001:db8::1]:8080/y"), "site de outro tipo (http, endereço IP)");
+        assert_eq!(tipo_do_site("tokabc123:pasta/x"), "endereço de outro tipo (esquema externo)");
+        assert_eq!(tipo_do_site("data:text/html,SEGREDO"), "endereço de outro tipo (esquema externo)");
+        assert_eq!(tipo_do_site("discord://SEGREDO"), "endereço de outro tipo (esquema externo)");
+        assert_eq!(tipo_do_site(""), "endereço ilegível");
+        for u in [
+            "https://eu:SEGREDO@exemplo.com/",
+            "SEGREDO",
+            "javascript:alert(SEGREDO)",
+            "https://tokabc123.exemplo.invalid/a?t=1#frag",
+            "https://bücher.invalid/",
+        ] {
+            let tipo = tipo_do_site(u);
+            assert!(!tipo.contains("SEGREDO") && !tipo.contains("tokabc123") && !tipo.contains("exemplo") && !tipo.contains("bücher"), "{u}: {tipo}");
+            assert!(!tipo.contains("://"), "{u}: esquema copiado? {tipo}");
         }
     }
+
 
     #[test]
     fn aviso_so_recebe_o_nome_do_site() {

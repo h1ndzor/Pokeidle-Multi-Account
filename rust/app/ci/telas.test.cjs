@@ -11,6 +11,11 @@ const readline = require('node:readline');
 const { spawn } = require('node:child_process');
 
 const raiz = path.join(__dirname, '../../..');
+// O produto REAL é o telas/ gerado pelo build.rs do app (com os cortes da versão); sem ele (nenhum build
+// do app ainda nesta árvore), cai para src/ original — e os cortes não são exercitados nesta rodada.
+const telasGeradas = path.join(raiz, 'rust/app/telas');
+const geradas = fs.existsSync(path.join(telasGeradas, 'index.html'));
+const origemDasTelas = geradas ? telasGeradas : path.join(raiz, 'src');
 const ferramentas = process.env.TELAS_FERRAMENTAS;
 const skip = !ferramentas && 'sem Chromium: defina TELAS_FERRAMENTAS';
 const TELAS = { 'tela-trilho': ['rail.html', 208, 900], 'tela-rodape': ['status.html', 1152, 26], 'tela-principal': ['index.html', 1152, 874], 'tela-controles': ['toggle.html', 30, 28],
@@ -39,11 +44,11 @@ async function abrirTudo(usar) {
   }));
   const { abrir } = require(path.join(ferramentas, 'navegador.js'));
   try {
-    await abrir(path.join(raiz, 'src/toggle.html'), { width: 1152, height: 874 }, async primeira => {
+    await abrir(path.join(origemDasTelas, 'toggle.html'), { width: 1152, height: 874 }, async primeira => {
       const ctx = await primeira.context().browser().newContext({ serviceWorkers: 'block' });
       await ctx.route('**/*', rota => {
         const u = new URL(rota.request().url());
-        const arquivo = path.join(raiz, 'src', u.pathname);
+        const arquivo = path.join(origemDasTelas, u.pathname);
         return u.origin === 'http://tauri.localhost' && fs.existsSync(arquivo) ? rota.fulfill({ body: fs.readFileSync(arquivo), contentType: TIPOS[path.extname(arquivo)] ?? 'text/plain' }) : rota.abort();
       });
       for (const [tela, [arquivo, width, height]] of Object.entries(TELAS)) {
@@ -56,7 +61,7 @@ async function abrirTudo(usar) {
       }
       await pedir('tela-principal', 'state');
       await pedir('tela-principal', 'rail-indicators', { activity: 0 });
-      await usar({ paginas, pedir, mandar, naoDisponivel, proibido, dados, principal: paginas['tela-principal'] });
+      await usar({ paginas, pedir, mandar, naoDisponivel, proibido, dados, geradas, principal: paginas['tela-principal'] });
     });
   } finally { rust.kill(); fs.rmSync(dados, { recursive: true, force: true }); }
 }
@@ -67,11 +72,16 @@ async function foto(p, nome) {
   await p.screenshot({ path: path.join(process.env.CAPTURAS, nome + '.png') });
 }
 
-test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000 }, () => abrirTudo(async ({ paginas, pedir, mandar, naoDisponivel, proibido, dados, principal }) => {
+test('as telas atuais funcionam com o Rust respondendo', { skip, timeout: 300000 }, () => abrirTudo(async ({ paginas, pedir, mandar, naoDisponivel, proibido, dados, geradas, principal }) => {
   const salvo = () => JSON.parse(fs.readFileSync(path.join(dados, 'preferences.json'), 'utf8'));
   const texto = (p, s) => p.locator(s).first().textContent();
 
   // Assistente inicial: percorre os quatro passos e conclui.
+  if (geradas) {
+    // O telas/ GERADO não pode prometer senha: sem painel, sem aba e sem o modo estrito configurável.
+    const sobra = await principal.evaluate(() => ['#password-panel', '#tab-password', '#estrito-sites'].filter(s => document.querySelector(s)).length);
+    assert.equal(sobra, 0, 'telas/ gerado ainda promete senha');
+  }
   assert.equal(await principal.locator('#setup[open]').count(), 1);
   await principal.click('#setup-next');
   await principal.locator('#setup-body input').first().fill('Ana Çã');

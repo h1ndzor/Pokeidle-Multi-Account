@@ -1,6 +1,7 @@
 //! Pedidos das telas, estado e desenho, com disco de verdade numa pasta temporária.
 use ponte::catalogo::{FALTAM, FUNCIONAM, NAO_DISPONIVEL, PROIBIDO, PROIBIDOS};
 use ponte::desenho::Area;
+use ponte::navegacao;
 use ponte::nucleo::{Efeito, Mundo, Nucleo};
 use ponte::telas::Tela;
 use serde_json::{json, Value};
@@ -112,6 +113,43 @@ fn estado_tem_o_formato_do_main_js() {
     assert!(erros.is_empty(), "{}", erros.join("\n"));
     assert_eq!(estado["game"]["nextDaily"], f["estado"]["game"]["nextDaily"]);
     assert_eq!(estado["accounts"].as_array().unwrap().len(), 4);
+}
+
+/// O REGISTRO FINAL (log-read), com o modo privado ligado e desligado, só diz categorias fixas:
+/// nenhum valor livre do endereço (IP, domínio com identificador, esquema, credenciais, consulta,
+/// fragmento, porta) pode aparecer. Responde ao achado de privacidade da revisão de 30/12.
+#[test]
+fn registro_de_site_bloqueado_diz_so_a_categoria_sem_valor_livre() {
+    let casos = [
+        ("https://192.0.2.9/x?token=abc", "site de outro tipo (https, endereço IP)"),
+        ("http://[2001:db8::1]:8080/y", "site de outro tipo (http, endereço IP)"),
+        ("https://tokabc123.exemplo.invalid/a", "site de outro tipo (https)"),
+        ("tokabc123:pasta/x", "endereço de outro tipo (esquema externo)"),
+        ("https://user:pass@exemplo.invalid/?t=1#frag", "site de outro tipo (https)"),
+        ("https://pokeidle.io/x?seed=2", "site do jogo (https)"),
+        ("https://accounts.google.com/o?code=abc", "site de login (https)"),
+        ("http://exemplo.invalid/", "site de outro tipo (http)"),
+        ("data:text/html,oi", "endereço de outro tipo (esquema externo)"),
+    ];
+    for privado in [false, true] {
+        let p = Pasta::nova();
+        if privado {
+            std::fs::write(p.0.join("preferences.json"), r#"{"privateAlerts": true}"#).unwrap();
+        }
+        let mut n = abrir(&p.0);
+        ui(&mut n, "setup-finish", None).unwrap();
+        for (i, (url, _categoria)) in casos.iter().enumerate() {
+            n.site_bloqueado(i % 4, &navegacao::nome_do_site(url), &navegacao::tipo_do_site(url));
+        }
+        let texto = ui(&mut n, "log-read", None).unwrap().as_str().unwrap_or_default().to_string();
+        for proibido in ["192.0.2.9", "2001:db8", "tokabc123", "exemplo.invalid", "user:pass", "token=", ":8080", "#frag", "data:", "://"] {
+            assert!(!texto.contains(proibido), "privado={privado}: {proibido} vazou no registro");
+        }
+        for (_, categoria) in casos.iter() {
+            assert!(texto.contains(&format!("site bloqueado ({categoria})")), "privado={privado}: faltou {categoria}\n{texto}");
+        }
+        n.tomar_efeitos();
+    }
 }
 
 /// O catálogo cobre tudo que `src/main.js` atende e o plano cita cada pedido.
@@ -532,7 +570,7 @@ fn problema_na_pagina_e_site_bloqueado_aparecem() {
     n.pagina_abriu(0, 200);
     n.pagina_abriu(1, 503);
     n.pagina_falhou(2, 12);
-    n.site_bloqueado(3, "exemplo.com", "site de outro tipo, domínio exemplo.com");
+    n.site_bloqueado(3, "exemplo.com", "site de outro tipo (http)");
     let e = n.estado();
     assert_eq!((&e["accounts"][0]["status"], &e["accounts"][0]["health"]["problem"]), (&json!("Pronta"), &json!(false)));
     assert_eq!((&e["accounts"][1]["health"]["problem"], &e["accounts"][2]["health"]["message"]), (&json!(true), &json!("A página não abriu")));
@@ -540,7 +578,7 @@ fn problema_na_pagina_e_site_bloqueado_aparecem() {
     assert_eq!(e["accounts"][1]["health"]["nextRetry"], Value::Null, "nenhuma recarga automática é marcada");
     assert_eq!(n.publicacao(Tela::Trilho)["accounts"][1]["pulse"], "problem");
     let log = ui(&mut n, "log-read", None).unwrap();
-    for t in ["Conta 02: Servidor respondeu HTTP 503", "Conta 03: A página não abriu (código 12)", "Conta 04: site bloqueado (site de outro tipo, domínio exemplo.com)"] {
+    for t in ["Conta 02: Servidor respondeu HTTP 503", "Conta 03: A página não abriu (código 12)", "Conta 04: site bloqueado (site de outro tipo (http))"] {
         assert!(log.as_str().unwrap().contains(t), "{t}\n{log}");
     }
     assert!(!n.tomar_efeitos().iter().any(|e| matches!(e, Efeito::Recarregar { .. } | Efeito::Abrir(_))));

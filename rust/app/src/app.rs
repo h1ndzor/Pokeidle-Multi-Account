@@ -293,16 +293,21 @@ impl Vista {
     self.nivel.lock().ok().and_then(|n| *n)
   }
 
-  /// Mostra ou esconde a webview; só chama o WebView2 quando muda, para não mexer no que já está certo.
+  /// Mostra ou esconde a webview e CONFIRMA no controlador: o Tauri registra uma falha interna de
+  /// set_visible só no log dele, e a próxima chamada igual seria pulada (wry 2.14). O cache só marca
+  /// quando o estado real conferiu; em falha, o erro sobe (vai para o registro) e a próxima organização
+  /// tenta de novo, porque o cache ficou no estado antigo.
   fn definir_visivel(&self, visivel: bool) -> Result<(), String> {
-    if self.aparecendo.swap(visivel, Ordering::SeqCst) == visivel {
+    if navegador::esta_visivel(&self.webview)? == visivel {
+      self.aparecendo.store(visivel, Ordering::SeqCst);
       return Ok(());
     }
-    let r = if visivel { self.webview.show() } else { self.webview.hide() };
-    if let Err(e) = r {
-      self.aparecendo.store(!visivel, Ordering::SeqCst);
-      return Err(e.to_string());
+    if visivel { self.webview.show() } else { self.webview.hide() }.map_err(|e| e.to_string())?;
+    let confirmado = navegador::esta_visivel(&self.webview)?;
+    if confirmado != visivel {
+      return Err(format!("o WebView2 não confirmou que a página ficou {}", if visivel { "visível" } else { "escondida" }));
     }
+    self.aparecendo.store(visivel, Ordering::SeqCst);
     Ok(())
   }
 
@@ -354,8 +359,8 @@ impl Contexto {
     Dona(self.janela.hwnd().map(|h| h.0 as isize).unwrap_or(0))
   }
 
-  /// Põe um pedido na fila sem esperar resposta (eventos da janela e da bandeja).
-  fn avisar(&self, pedido: Pedido) {
+  /// Põe um pedido na fila sem esperar resposta (eventos da janela, da bandeja e da conferência).
+  pub(crate) fn avisar(&self, pedido: Pedido) {
     if let Ok(fila) = self.pedidos.lock() {
       let _ = fila.send(pedido);
     }
@@ -464,7 +469,7 @@ impl Contexto {
         Efeito::Consultar { conta, ficha } => navegador::consultar(&self.contas[conta].webview, ficha, self.contas[conta].em_curso.clone(), self.ouvinte(conta)),
         Efeito::MostrarJanela => {
           if self.mostrar() {
-            self.mudar_visibilidade(true);
+            self.mudar_visibilidade(true, false);
           }
         }
         Efeito::AbrirPasta(p) => sistema::abrir_no_explorador(&p),
@@ -790,30 +795,38 @@ impl Contexto {
     self.janela.show().and_then(|_| self.janela.unminimize()).and_then(|_| self.janela.set_focus()).is_ok()
   }
 
-  fn mudar_visibilidade(&self, visivel: bool) {
-    if self.nucleo().janela_visivel(visivel) {
-      self.organizar();
-      self.publicar();
+  /// Política fora da vista: `bandeja` diz se o motivo foi o X da bandeja (a opção de esconder o app) — o
+  /// núcleo oculta o desenho sempre nesse caso; minimizar segue a escolha de "Ocultar jogos". A volta à
+  /// vista reconcilia SEMPRE: a janela pode ter voltado antes de o núcleo ver o evento, e o estado real
+  /// das páginas manda sobre o cache.
+  fn mudar_visibilidade(&self, visivel: bool, bandeja: bool) {
+    {
+      let mut n = self.nucleo();
+      if !visivel {
+        n.ocultado_pela_bandeja(bandeja);
+      }
+      n.janela_visivel(visivel);
     }
+    self.organizar();
+    self.publicar();
   }
 
   fn organizar(&self) {
-    let (d, jogos) = {
+    let (d, mostrar) = {
       let n = self.nucleo();
       (n.desenho(), n.mostrar_jogos())
     };
     let fora = self.medida().map_or(10_000.0, |(l, _)| l + 50.0);
     // Na dúvida, a janela conta como à vista: memória baixa numa conta que a pessoa está olhando a deixaria lenta.
     let janela_a_vista = self.janela.is_visible().unwrap_or(true) && !self.janela.is_minimized().unwrap_or(false);
-    // Janela fora da vista (bandeja ou minimizada): as páginas do jogo param de ser renderizadas — o WebView2 deixa de
-    // compor quadros, mas o script segue (os argumentos do navegador desligam a freada de fundo), e o monitoramento,
-    // os avisos e o som continuam. Sem isto, o app gastava MAIS na bandeja do que à vista (teste de 29/12).
-    // NÃO PROVADO NO WINDOWS: o que o dono deve medir de novo está no relatório da entrega.
-    let mostrar = if !janela_a_vista { Some(false) } else { Some(jogos.unwrap_or(true)) };
+    // Política ÚNICA, decidida no núcleo (ver Nucleo::mostrar_jogos): a bandeja oculta o DESENHO das contas
+    // sempre — é a escolha de rodar escondido, e é o que combate o gasto maior de 29/12; minimizar só oculta
+    // com "Ocultar jogos". O script segue nas páginas; monitoramento, avisos e som não param.
+    // NÃO PROVADO NO WINDOWS: o que o dono deve medir de novo está no LEIA-ME (seção 7).
     for (v, area) in self.contas.iter().zip(d.contas) {
       let na_tela = area.is_some();
       v.colocar(area, fora);
-      if let Some(Err(e)) = mostrar.map(|m| v.definir_visivel(m)) {
+      if let Err(e) = v.definir_visivel(mostrar) {
         self.nucleo().anotar("aviso", "janela", &format!("Não foi possível mostrar ou esconder uma conta ({e})"));
       }
       let a_vista = janela_a_vista && na_tela && v.aparecendo.load(Ordering::SeqCst);
@@ -1037,8 +1050,18 @@ impl Contexto {
 
   fn janela_mudou(&self) {
     self.janela_na_fila.store(false, Ordering::SeqCst);
-    let visivel = self.janela.is_visible().unwrap_or(true) && !self.janela.is_minimized().unwrap_or(false);
-    if self.nucleo().janela_visivel(visivel) {
+    let minimizada = self.janela.is_minimized().unwrap_or(false);
+    let visivel = self.janela.is_visible().unwrap_or(true) && !minimizada;
+    let mudou = {
+      let mut n = self.nucleo();
+      // Escondida sem estar minimizada e com a bandeja ativa: é o caminho do X da bandeja.
+      if !visivel {
+        n.ocultado_pela_bandeja(self.bandeja_ativa.load(Ordering::SeqCst) && !minimizada);
+      }
+      n.janela_visivel(visivel)
+    };
+    // À vista, reconcilia SEMPRE (o estado real das páginas manda sobre o cache); escondida, só na transição.
+    if mudou || visivel {
       self.organizar();
       self.publicar();
     }
@@ -1233,7 +1256,7 @@ impl Contexto {
       Pedido::ConferirEscondida => {
         // Na dúvida, a janela conta como à vista: esconder os jogos numa janela aberta é pior que não economizar.
         if matches!(self.janela.is_visible(), Ok(false)) {
-          self.mudar_visibilidade(false);
+          self.mudar_visibilidade(false, true); // É o caminho do X da bandeja.
         } else {
           self.nucleo().janela_nao_escondeu("ela ainda aparece");
         }
