@@ -1387,10 +1387,14 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       ligar_recompensas(principal, false, &["mostrarPontos"])?;
       // Antes, travar o app com a senha desligava as lives e o saldo; sem a senha, nada mais faz isso sozinho, e o passo
       // desliga de propósito (é o mesmo pedido da tela) antes de conferir o estado final.
-      pedir_lives(principal, "lives-app-config", json!({ "acceptedRisk": false, "enabled": false, "mostrarPontos": false, "autoBau": false, "dailyKick": false, "quality160": false, "maxTwitch": 1, "maxKick": 1 }))?;
+      // O formato de 11 chaves da tela (as 3 recompensas e saveData/hideChat/memoryGuard): com 8 chaves faltando essas, o núcleo
+      // recusa o pedido (lives_policy::valid_command) e as lives seguem ligadas. Por isso a RESPOSTA também é conferida.
+      let resposta = pedir_lives(principal, "lives-app-config", json!({ "acceptedRisk": false, "enabled": false, "autoBau": false, "mostrarPontos": false, "dailyKick": false,
+        "maxTwitch": 1, "maxKick": 1, "quality160": false, "saveData": false, "hideChat": false, "memoryGuard": false }))?;
       let e = pedir_estado_das_lives(principal);
-      let certo = !sem && nenhum.is_empty() && com && um && e["enabled"] == false && e["mostrarPontos"] == false;
-      exigir(certo, format!("sem licença={sem} {nenhum:?} com={com} um={um} {e}"))
+      let (recusou, desligou) = (!resposta["erro"].is_null(), e["enabled"] == false && e["mostrarPontos"] == false);
+      let certo = !sem && nenhum.is_empty() && com && um && !recusou && desligou;
+      exigir(certo, format!("sem licença={sem} cliques sem licença={nenhum:?} com={com} um={um} pedido recusado={recusou} ({}) desligou={desligou} {e}", resposta["erro"]))
     });
     passo("um script de live sem licença não roda, e com licença roda uma vez".into(), r);
 

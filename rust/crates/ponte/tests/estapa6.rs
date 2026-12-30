@@ -521,3 +521,22 @@ fn fora_das_oficiais_nada_e_pedido() {
     assert!(saldos(&mut a).is_empty());
     assert_eq!(a.n.estado()["livesApp"]["lives"], json!([]));
 }
+
+/// CI do Windows (run 52669095871): o autoteste pediu para desligar as lives com 8 chaves (3 recompensas + limites + quality160,
+/// sem saveData/hideChat/memoryGuard). Esse formato não existe: o pedido é recusado e as lives seguem ligadas.
+/// O autoteste usa o formato de 11 chaves e confere a resposta; aqui fica provado o que cada formato faz.
+#[test]
+fn desligar_as_lives_exige_o_formato_completo_e_o_de_oito_chaves_sem_as_opcoes_e_recusado() {
+    let mut a = App::novo(json!({}));
+    let mut ligada = config(true);
+    ligada["mostrarPontos"] = json!(true);
+    ui(&mut a, "lives-app-config", ligada).unwrap();
+    assert_eq!(a.n.estado()["livesApp"]["enabled"], json!(true));
+    let oito = json!({ "acceptedRisk": false, "enabled": false, "mostrarPontos": false, "autoBau": false, "dailyKick": false,
+        "quality160": false, "maxTwitch": 1, "maxKick": 1 });
+    assert!(ui(&mut a, "lives-app-config", oito).is_err(), "8 chaves sem saveData/hideChat/memoryGuard não é um formato válido");
+    let e = a.n.estado()["livesApp"].clone();
+    assert_eq!((&e["enabled"], &e["mostrarPontos"]), (&json!(true), &json!(true)), "o pedido recusado não muda nada");
+    let e = ui(&mut a, "lives-app-config", config(false)).unwrap();
+    assert_eq!((&e["livesApp"]["enabled"], &e["livesApp"]["mostrarPontos"]), (&json!(false), &json!(false)));
+}
