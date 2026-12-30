@@ -663,6 +663,11 @@ fn medir_memoria(ctx: &Contexto, auto: &Auto) {
       erros.push(format!("conta {}: {e}", i + 1));
     }
   }
+  // A tela principal precisa ter a ponte (`poke`) antes de qualquer pedido: na CI de 30/12 (4f2d7e5) as lives desta medição
+  // falharam com "poke is not defined" porque a tela ainda não tinha carregado.
+  if let Err(e) = ate(principal, "window.poke !== undefined && document.readyState === 'complete'") {
+    erros.push(format!("tela principal: {e}"));
+  }
   let _ = avaliar(principal, "document.querySelector('#setup-skip')?.click(); true");
   match abrir_lives_de_memoria(ctx, principal) {
     Ok(n) => r["lives"] = n.into(),
@@ -896,8 +901,13 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
   let registro = avaliar(principal, "poke.command('log-read')");
   passo("registro tem o nome do site e nenhum segredo".into(), registro.and_then(|r| {
     let t = r.as_str().unwrap_or_default().to_string();
-    // O registro diz o tipo sem dado pessoal: domínio e se é do jogo, login ou outro; sem caminho, consulta nem segredo.
-    exigir(t.contains("site bloqueado (site de outro tipo, domínio fora.invalid)") && !t.contains("SEGREDO") && !t.contains("/a?t"), format!("{} caracteres", t.len()))
+    // O registro diz só a CATEGORIA do site bloqueado (jogo/login/outro × https/http/IP/esquema), sem domínio, caminho,
+    // consulta nem segredo. Aqui o site é `https://fora.invalid/a?t=SEGREDO`: "outro tipo (https)". O domínio NÃO pode
+    // aparecer nas linhas de site bloqueado (o cartão e o título da conta o mostram; o registro, não).
+    let linhas: Vec<&str> = t.lines().filter(|l| l.contains("site bloqueado")).collect();
+    let categoria = linhas.iter().any(|l| l.contains("site bloqueado (site de outro tipo (https))"));
+    let sem_dominio = linhas.iter().all(|l| !l.contains("fora.invalid") && !l.contains("invalid"));
+    exigir(categoria && sem_dominio && !t.contains("SEGREDO") && !t.contains("/a?t"), format!("categoria={categoria} sem domínio={sem_dominio} ({} linhas de site bloqueado, {} caracteres)", linhas.len(), t.len()))
   }));
 
   if !auto.reler {
@@ -1375,6 +1385,9 @@ pub fn rodar(ctx: &Contexto, auto: &Auto) {
       let (sem, nenhum) = (rodar(false)?, auto.vigia.cliques());
       let (com, um) = (rodar(true)?, esperar(|| auto.vigia.cliques() == ["saldo"]));
       ligar_recompensas(principal, false, &["mostrarPontos"])?;
+      // Antes, travar o app com a senha desligava as lives e o saldo; sem a senha, nada mais faz isso sozinho, e o passo
+      // desliga de propósito (é o mesmo pedido da tela) antes de conferir o estado final.
+      pedir_lives(principal, "lives-app-config", json!({ "acceptedRisk": false, "enabled": false, "mostrarPontos": false, "autoBau": false, "dailyKick": false, "quality160": false, "maxTwitch": 1, "maxKick": 1 }))?;
       let e = pedir_estado_das_lives(principal);
       let certo = !sem && nenhum.is_empty() && com && um && e["enabled"] == false && e["mostrarPontos"] == false;
       exigir(certo, format!("sem licença={sem} {nenhum:?} com={com} um={um} {e}"))

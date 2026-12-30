@@ -130,6 +130,8 @@ fn registro_de_site_bloqueado_diz_so_a_categoria_sem_valor_livre() {
         ("https://accounts.google.com/o?code=abc", "site de login (https)"),
         ("http://exemplo.invalid/", "site de outro tipo (http)"),
         ("data:text/html,oi", "endereço de outro tipo (esquema externo)"),
+        // O site da conferência automática do .exe (autoteste.rs): a CI exige exatamente esta linha, sem o domínio.
+        ("https://fora.invalid/a?t=SEGREDO", "site de outro tipo (https)"),
     ];
     for privado in [false, true] {
         let p = Pasta::nova();
@@ -142,7 +144,7 @@ fn registro_de_site_bloqueado_diz_so_a_categoria_sem_valor_livre() {
             n.site_bloqueado(i % 4, &navegacao::nome_do_site(url), &navegacao::tipo_do_site(url));
         }
         let texto = ui(&mut n, "log-read", None).unwrap().as_str().unwrap_or_default().to_string();
-        for proibido in ["192.0.2.9", "2001:db8", "tokabc123", "exemplo.invalid", "user:pass", "token=", ":8080", "#frag", "data:", "://"] {
+        for proibido in ["192.0.2.9", "2001:db8", "tokabc123", "exemplo.invalid", "fora.invalid", "SEGREDO", "user:pass", "token=", ":8080", "#frag", "data:", "://"] {
             assert!(!texto.contains(proibido), "privado={privado}: {proibido} vazou no registro");
         }
         for (_, categoria) in casos.iter() {

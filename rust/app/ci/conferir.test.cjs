@@ -37,6 +37,13 @@ test('a lista tem exatamente os passos do autoteste.rs, sem nome repetido', () =
   }
 });
 
+// A conferência do registro tem de pedir a CATEGORIA fixa do site bloqueado, nunca o domínio (CI de 30/12, run 52664966247).
+test('o autoteste do registro exige a categoria e proíbe o domínio', () => {
+  const fonte = fs.readFileSync(path.join(__dirname, '../src/autoteste.rs'), 'utf8');
+  assert.ok(!fonte.includes('domínio fora.invalid'), 'o registro não grava mais o domínio');
+  assert.ok(fonte.includes('site bloqueado (site de outro tipo (https))'));
+});
+
 // O efeito é conferido no Windows (autoteste.rs). Aqui, que ninguém ligue o COM por fora da guarda nem a solte cedo demais.
 test('o COM só é ligado pela guarda, que o desliga', () => {
   const pasta = path.join(__dirname, '../src');
