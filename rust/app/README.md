@@ -48,6 +48,7 @@ barra só tem 1 pixel: serve ao leitor de tela, não prova que alguém viu.
 cd rust && cargo test -p ponte
 cargo clippy --target x86_64-pc-windows-msvc -- -D warnings            # em rust/app; precisa de um llvm-rc no PATH
 PWSH=<pwsh> node --test app/ci/conferir.test.cjs
-TELAS_FERRAMENTAS=<pasta com navegador.js> node --test app/ci/telas.test.cjs   # telas reais num Chromium
+node --test app/ci/js-gerado.test.cjs   # GATE: node --check em todo JS gerado em app/telas/ (rode depois de um build do app; não pula)
+TELAS_FERRAMENTAS=<pasta com navegador.js> node --test app/ci/telas.test.cjs   # telas reais, no produto GERADO, num Chromium (TELAS_GATE=1: faltar o Chromium é falha, não pulo; sem app/telas/ falha sempre)
 TELAS_FERRAMENTAS=<pasta com navegador.js> node --test app/ci/recompensas.test.cjs   # o saldo, e nenhum clique, em páginas falsas
 ```

@@ -35,7 +35,7 @@ use windows::Win32::UI::Shell::{
   FOS_PICKFOLDERS, KNOWN_FOLDER_FLAG, SHGetKnownFolderPath, SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-  CallNextHookEx, DestroyWindow, FindWindowExW, GetAncestor, GetPropW, GetWindowTextW, GetWindowLongW, GetWindowThreadProcessId, IsWindowVisible, MessageBoxW, PostMessageW, SetPropW, SetWindowsHookExW, ShowWindow, WindowFromPoint,
+  CallNextHookEx, DestroyWindow, FindWindowExW, GetAncestor, GetPropW, GetWindowTextW, GetWindowLongW, GetWindowThreadProcessId, IsWindow, IsWindowVisible, MessageBoxW, PostMessageW, SetPropW, SetWindowsHookExW, ShowWindow, WindowFromPoint,
   GA_PARENT, GWL_STYLE, HCBT_DESTROYWND, IDOK, MB_DEFBUTTON2, MB_ICONWARNING, MB_OK, MB_OKCANCEL, MB_SETFOREGROUND, SW_HIDE, SW_SHOWNA, SW_SHOWNORMAL, WH_CBT, WM_CLOSE, WM_COMMAND, WS_VISIBLE,
 };
 
@@ -675,6 +675,24 @@ pub fn escondido(quadro: isize) -> bool {
   let h = HWND(quadro as *mut _);
   // SAFETY: só consulta o estilo e a janela.
   unsafe { (GetWindowLongW(h, GWL_STYLE) & WS_VISIBLE.0 as i32) == 0 && !IsWindowEnabled(h).as_bool() }
+}
+
+/// O estilo PRÓPRIO do quadro de uma conta: `WS_VISIBLE` da janela dela. Não é `IsWindowVisible` (que herda do pai),
+/// nem `IsWindowEnabled` (o caminho das contas nunca desabilita o quadro). Erro se o quadro não existe mais.
+pub fn quadro_visivel(quadro: isize) -> Result<bool, String> {
+  let h = HWND(quadro as *mut _);
+  // SAFETY: só consulta; uma janela que não existe responde falso.
+  if quadro == 0 || !unsafe { IsWindow(Some(h)) }.as_bool() {
+    return Err("a janela interna da página não existe mais".into());
+  }
+  // SAFETY: como acima.
+  Ok(unsafe { GetWindowLongW(h, GWL_STYLE) } & WS_VISIBLE.0 as i32 != 0)
+}
+
+/// O mesmo `ShowWindow` que o wry faz no quadro ANTES de `SetIsVisible`, para reconciliar quando só a 1ª parte pegou.
+pub fn mostrar_quadro(quadro: isize, mostrar: bool) {
+  // SAFETY: a janela é deste programa; um quadro que não existe mais só faz o Windows recusar.
+  let _ = unsafe { ShowWindow(HWND(quadro as *mut _), if mostrar { SW_SHOWNA } else { SW_HIDE }) };
 }
 
 /// Só para a conferência automática: outro programa está mostrando uma mensagem com o título das deste?

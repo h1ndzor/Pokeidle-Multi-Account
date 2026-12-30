@@ -83,6 +83,8 @@ pub enum Pedido {
   ProcessosDasLives(MedidaLives),
   /// A janela mudou de tamanho, lugar ou visibilidade.
   Janela,
+  /// Só para a conferência automática: responde quando todo pedido que estava na fila antes dele foi tratado.
+  Barreira(Sender<()>),
   /// A pessoa respondeu à janela de salvar desta operação.
   Escolheu(u64, Result<Escolha, String>, Resposta),
   /// A pessoa respondeu à janela de salvar ou de abrir do backup desta operação.
@@ -293,22 +295,55 @@ impl Vista {
     self.nivel.lock().ok().and_then(|n| *n)
   }
 
-  /// Mostra ou esconde a webview e CONFIRMA no controlador: o Tauri registra uma falha interna de
-  /// set_visible só no log dele, e a próxima chamada igual seria pulada (wry 2.14). O cache só marca
-  /// quando o estado real conferiu; em falha, o erro sobe (vai para o registro) e a próxima organização
-  /// tenta de novo, porque o cache ficou no estado antigo.
-  fn definir_visivel(&self, visivel: bool) -> Result<(), String> {
-    if navegador::esta_visivel(&self.webview)? == visivel {
+  /// O estado REAL da página: `IsVisible` do controlador do WebView2 e `WS_VISIBLE` do quadro próprio dela.
+  /// O wry faz `ShowWindow` no quadro ANTES de `SetIsVisible` no controlador: se a 2ª parte falha, as duas ficam
+  /// em desacordo, e o Tauri registra a falha só no log dele.
+  fn leitura_real(&self) -> Result<(bool, bool), String> {
+    Ok((navegador::esta_visivel(&self.webview)?, sistema::quadro_visivel(self.quadro()?)?))
+  }
+
+  /// Mostra ou esconde a webview e CONFIRMA as duas partes (controlador e quadro). O cache só marca quando o
+  /// estado real conferiu; em desacordo, repete cada parte e devolve a nota do que foi reconciliado (vai para o
+  /// registro); se mesmo assim não conferir, devolve erro e a próxima organização tenta de novo.
+  fn definir_visivel(&self, visivel: bool) -> Result<Option<String>, String> {
+    let confere = |(controlador, quadro): (bool, bool)| controlador == visivel && quadro == visivel;
+    let estado = |(c, q): (bool, bool)| format!("controlador {}, quadro {}", if c { "visível" } else { "escondido" }, if q { "visível" } else { "escondido" });
+    let alvo = if visivel { "visível" } else { "escondida" };
+    let antes = self.leitura_real()?;
+    if confere(antes) {
       self.aparecendo.store(visivel, Ordering::SeqCst);
-      return Ok(());
+      return Ok(None);
     }
-    if visivel { self.webview.show() } else { self.webview.hide() }.map_err(|e| e.to_string())?;
-    let confirmado = navegador::esta_visivel(&self.webview)?;
-    if confirmado != visivel {
-      return Err(format!("o WebView2 não confirmou que a página ficou {}", if visivel { "visível" } else { "escondida" }));
+    // Não pula o pedido por o controlador já dizer o alvo: o quadro pode estar no estado contrário.
+    let pedido = if visivel { self.webview.show() } else { self.webview.hide() }.map_err(|e| e.to_string());
+    let depois = self.leitura_real();
+    match (&pedido, &depois) {
+      (Ok(()), Ok(l)) if confere(*l) => {
+        self.aparecendo.store(visivel, Ordering::SeqCst);
+        return Ok(None);
+      }
+      (Err(e), Ok(l)) if confere(*l) => {
+        self.aparecendo.store(visivel, Ordering::SeqCst);
+        return Ok(Some(format!("o Tauri devolveu erro ({e}), mas o estado real conferiu: {}", estado(*l))));
+      }
+      _ => {}
     }
-    self.aparecendo.store(visivel, Ordering::SeqCst);
-    Ok(())
+    // Desacordo: repete cada parte que ficou errada (o ShowWindow do quadro e o SetIsVisible do controlador).
+    let atual = depois.clone().or_else(|_| self.leitura_real())?;
+    if atual.1 != visivel {
+      sistema::mostrar_quadro(self.quadro()?, visivel);
+    }
+    if atual.0 != visivel {
+      let _ = if visivel { self.webview.show() } else { self.webview.hide() };
+    }
+    let final_ = self.leitura_real()?;
+    let nota = format!("a página não ficou {alvo} de primeira ({}); repetido, agora {}", estado(atual), estado(final_));
+    if confere(final_) {
+      self.aparecendo.store(visivel, Ordering::SeqCst);
+      Ok(Some(nota))
+    } else {
+      Err(format!("o WebView2 não confirmou que a página ficou {alvo}: {}", estado(final_)))
+    }
   }
 
   fn regra(&self, p: Politica) {
@@ -360,6 +395,25 @@ impl Contexto {
   }
 
   /// Põe um pedido na fila sem esperar resposta (eventos da janela, da bandeja e da conferência).
+  /// Só para a conferência automática: o ícone da bandeja está ativo (o X esconde a janela em vez de sair)?
+  pub(crate) fn bandeja_esta_ativa(&self) -> bool {
+    self.bandeja_ativa.load(Ordering::SeqCst)
+  }
+
+  /// Só para a conferência automática: o estado da PARTIDA ESCONDIDA, como no início com o Windows — a janela fora de
+  /// vista, o ícone ainda não pronto (`bandeja_ativa` falso) e o motivo da partida já no núcleo. A seguir, quem chama
+  /// manda `Pedido::Janela` (a primeira leitura da janela) e depois `ensaiar_icone_nasceu`.
+  pub(crate) fn ensaiar_partida_escondida(&self) -> Result<(), String> {
+    self.bandeja_ativa.store(false, Ordering::SeqCst);
+    self.nucleo().partida_oculta();
+    self.janela.hide().map_err(|e| e.to_string())
+  }
+
+  /// Só para a conferência automática: o ícone "nasce" depois da primeira organização (o mesmo caminho do efeito Bandeja).
+  pub(crate) fn ensaiar_icone_nasceu(&self) {
+    self.sincronizar_bandeja(true);
+  }
+
   pub(crate) fn avisar(&self, pedido: Pedido) {
     if let Ok(fila) = self.pedidos.lock() {
       let _ = fila.send(pedido);
@@ -803,7 +857,7 @@ impl Contexto {
     {
       let mut n = self.nucleo();
       if !visivel {
-        n.ocultado_pela_bandeja(bandeja);
+        let _ = n.ocultado_pela_bandeja(bandeja); // Reorganiza logo abaixo, mudando o motivo ou não.
       }
       n.janela_visivel(visivel);
     }
@@ -826,8 +880,10 @@ impl Contexto {
     for (v, area) in self.contas.iter().zip(d.contas) {
       let na_tela = area.is_some();
       v.colocar(area, fora);
-      if let Err(e) = v.definir_visivel(mostrar) {
-        self.nucleo().anotar("aviso", "janela", &format!("Não foi possível mostrar ou esconder uma conta ({e})"));
+      match v.definir_visivel(mostrar) {
+        Ok(None) => {}
+        Ok(Some(nota)) => self.nucleo().anotar("aviso", "janela", &format!("Uma conta foi reconciliada ao mostrar ou esconder ({nota})")),
+        Err(e) => self.nucleo().anotar("aviso", "janela", &format!("Não foi possível mostrar ou esconder uma conta ({e})")),
       }
       let a_vista = janela_a_vista && na_tela && v.aparecendo.load(Ordering::SeqCst);
       v.a_vista.store(a_vista, Ordering::SeqCst);
@@ -870,6 +926,9 @@ impl Contexto {
           if !self.janela.is_visible().unwrap_or(true) {
             self.nucleo().pedir_janela();
           }
+          // O núcleo já largou o motivo da bandeja (nem a partida escondida sobrevive sem o ícone): as contas
+          // voltam a seguir só "Ocultar jogos", sem esperar um evento qualquer da janela.
+          self.organizar();
         }
       }
     } else {
@@ -879,6 +938,8 @@ impl Contexto {
       // O Tauri também guarda uma cópia dele: sem tirar de lá, o ícone ficaria até fechar o app.
       let _ = self.app.remove_tray_by_id("bandeja");
       self.bandeja_ativa.store(false, Ordering::SeqCst);
+      self.nucleo().bandeja_resultado(false, Ok(()));
+      self.organizar();
     }
   }
 
@@ -1052,16 +1113,10 @@ impl Contexto {
     self.janela_na_fila.store(false, Ordering::SeqCst);
     let minimizada = self.janela.is_minimized().unwrap_or(false);
     let visivel = self.janela.is_visible().unwrap_or(true) && !minimizada;
-    let mudou = {
-      let mut n = self.nucleo();
-      // Escondida sem estar minimizada e com a bandeja ativa: é o caminho do X da bandeja.
-      if !visivel {
-        n.ocultado_pela_bandeja(self.bandeja_ativa.load(Ordering::SeqCst) && !minimizada);
-      }
-      n.janela_visivel(visivel)
-    };
-    // À vista, reconcilia SEMPRE (o estado real das páginas manda sobre o cache); escondida, só na transição.
-    if mudou || visivel {
+    // A decisão (motivo da bandeja, partida escondida, o que mudou) é do núcleo e está testada lá: à vista reconcilia
+    // SEMPRE (o estado real das páginas manda sobre o cache); escondida, na transição OU quando só o motivo mudou.
+    let reorganizar = self.nucleo().janela_estado(visivel, minimizada, self.bandeja_ativa.load(Ordering::SeqCst));
+    if reorganizar {
       self.organizar();
       self.publicar();
     }
@@ -1175,6 +1230,7 @@ impl Contexto {
         self.janela_mudou();
         self.aplicar();
       }
+      Pedido::Barreira(volta) => drop(volta.send(())),
       Pedido::Processos(r) => {
         // Uma medida velha, ou de lives que já fecharam, não vale.
         let (das_lives, vidas, detalhes_lives, janelas) = {
@@ -1439,6 +1495,10 @@ fn abrir(app: &tauri::App, base: &Path, argumentos: &str, (id, internet): (&'sta
     por_no_canto(&janela, Some(canto))?;
     janela.set_size(LogicalSize::new(largura, altura))?;
     por_no_canto(&janela, Some(canto))?;
+  }
+  // O motivo de partida entra no núcleo ANTES de qualquer organização: o ícone da bandeja só nasce depois dela.
+  if escondido {
+    nucleo.partida_oculta();
   }
   if maximizada && !escondido {
     janela.maximize()?;

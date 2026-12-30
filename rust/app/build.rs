@@ -35,6 +35,10 @@ fn sem_senha(nome: &str, texto: &str) -> String {
       let t = format!("{}{}", &texto[..i], &texto[i + j + fim.len()..]);
       let t = tirar(&t, r#"  <link rel="stylesheet" href="password.css">"#);
       let t = trocar(&t, "Precisa de senha no app, Tailscale e esta versão beta instalada. ", "");
+      // "Ocultar jogos" só governa o MINIMIZAR; escondida na bandeja o desenho já pausa sempre (LEIA-ME §8).
+      let t = trocar(&t, "Ocultar jogos ao minimizar ou esconder a janela (experimental)", "Ocultar jogos ao minimizar a janela (experimental)");
+      let t = trocar(&t, "Pode reduzir o uso de recursos enquanto a janela estiver minimizada ou na bandeja.", "Só vale ao minimizar: pausa o desenho das contas enquanto a janela estiver minimizada. Escondida na bandeja, o desenho já pausa sempre, com esta opção ligada ou não.");
+      assert!(!t.contains("ou esconder a janela") && !t.contains("minimizada ou na bandeja"), "index.html: ainda diz que Ocultar jogos governa a bandeja");
       tirar(
         &t,
         r#"            <button type="button" role="tab" id="tab-password" data-panel="password-panel" title="Bloqueio" aria-label="Bloqueio" aria-controls="password-panel"><span class="tab-icon icon-slot" aria-hidden="true" data-icon="escudo"></span><span class="tab-label">Bloqueio</span></button>"#,
@@ -115,11 +119,26 @@ fn sem_senha(nome: &str, texto: &str) -> String {
       t
     }
     "mobile-access-view.js" => {
-      let t = trocar(texto, "const lock = s.passwordLock && typeof s.passwordLock === 'object' ? s.passwordLock : {};", "const lock = {}; // Sem senha no app (retirada a pedido do dono).");
-      let t = trocar(&t, "const locked = s.locked === true;", "const locked = false;");
-      let t = tirar(&t, "    if (locked) reason = 'O aplicativo está bloqueado. Desbloqueie para administrar o acesso pelo celular.';\n");
+      // O bloco do estado do painel é trocado INTEIRO (do `const lock` até o último `else if`): cortar linha a
+      // linha deixou um `else if` sem `if` (SyntaxError) na rodada anterior. Sem senha neste app, o acesso pelo
+      // celular nunca fica disponível (o painel é escondido por ponte.js); a API (panelView/createMobileAccessView)
+      // continua a mesma, que o renderer.js espera.
+      let ini = texto.find("    const lock = s.passwordLock").unwrap_or_else(|| panic!("{nome}: o início do estado do painel mudou em src/"));
+      let fim_marca = "    return {\n      available, password, locked, canAdmin,";
+      let fim = texto[ini..].find(fim_marca).unwrap_or_else(|| panic!("{nome}: o fim do estado do painel mudou em src/")) + ini;
+      assert!(texto[ini..fim].contains("else if (!password) reason = 'Configure uma senha"), "{nome}: o trecho da senha mudou em src/");
+      let bloco = concat!(
+        "    const available = access.available === true;\n",
+        "    // Sem senha no app (retirada a pedido do dono): o acesso pelo celular fica sempre indisponível.\n",
+        "    const password = false;\n",
+        "    const locked = false;\n",
+        "    const canAdmin = false;\n",
+        "    const reason = 'Indisponível neste aplicativo.';\n",
+      );
+      let t = format!("{}{}{}", &texto[..ini], bloco, &texto[fim..]);
+      let t = trocar(&t, "// \"Disponível\" só quando a versão beta está instalada, há senha e o app está aberto.", "// Sem senha neste app: o painel nunca fica disponível (ver o corte no build.rs do app).");
       let t = trocar(&t, "Precisa de senha no app, Tailscale e esta versão beta instalada. ", "");
-      for marca in ["s.passwordLock", "s.locked", "está bloqueado", "Precisa de senha"] {
+      for marca in ["s.passwordLock", "s.locked", "está bloqueado", "Precisa de senha", "Configure uma senha", "lock.enabled"] {
         assert!(!t.contains(marca), "{nome}: ainda consulta a senha ({marca})");
       }
       t

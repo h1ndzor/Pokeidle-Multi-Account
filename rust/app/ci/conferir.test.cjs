@@ -30,8 +30,8 @@ test('a lista tem exatamente os passos do autoteste.rs, sem nome repetido', () =
   const { gerais, porConta, porTela } = LISTA;
   const daLista = [...Object.values(gerais).flat(), ...Object.values(porConta).flat().map(p => 'CONTA ' + p), ...porTela.map(p => 'TELA ' + p)];
   assert.deepEqual(nomes.sort(), daLista.sort());
-  // Conta feita à mão: gravar 65 gerais + 10 telas × 2 + 4 contas × 14; reler 9 + 10 × 2 + 4 × 13.
-  for (const [fase, total] of [['gravar', 141], ['reler', 81]]) {
+  // Conta feita à mão: gravar 58 gerais + 9 telas × 2 + 4 contas × 14; reler 9 + 9 × 2 + 4 × 13 (a tela da senha saiu: eram 10 telas).
+  for (const [fase, total] of [['gravar', 132], ['reler', 79]]) {
     assert.equal(passos(fase).length, total);
     assert.equal(new Set(passos(fase).map(p => p.passo)).size, total);
   }
@@ -65,7 +65,7 @@ test('a CI publica o .exe e o guia por último, e só se tudo passou', () => {
   const ler = p => fs.readFileSync(path.join(__dirname, p), 'utf8').replace(/\r/g, '');
   const passosDaCi = ler('../../../.github/workflows/rust-montagem.yml').replace(/^ *#.*\n/gm, '').split(/\n(?=      - )/).slice(1);
   const nomes = passosDaCi.map(p => /- (?:name|uses): (.+)/.exec(p)[1]);
-  assert.deepEqual(nomes.slice(2), ['Testes dos crates', 'Nomes dos passos e consulta à página conferidos', 'Clippy sem avisos', 'Compilar o .exe',
+  assert.deepEqual(nomes.slice(2), ['Testes dos crates', 'Nomes dos passos e consulta à página conferidos', 'Clippy sem avisos', 'JavaScript das telas geradas confere (node --check)', 'Compilar o .exe',
     'Conferir o .exe (páginas sintéticas, sem abrir o jogo)', 'Guardar o resultado da conferência', 'Separar o .exe e o LEIA-ME', 'Guardar o .exe para baixar']);
   for (const p of passosDaCi) {
     assert.ok(!p.includes('continue-on-error'), p);

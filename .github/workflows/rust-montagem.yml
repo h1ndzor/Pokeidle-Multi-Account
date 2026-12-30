@@ -46,6 +46,11 @@ jobs:
         working-directory: rust/app
         run: cargo clippy --locked -- -D warnings
 
+      # O clippy acima roda o build.rs, que gera rust/app/telas/ (a cópia cortada que o .exe embute). Todo JS dela tem de
+      # passar node --check; não pula: sem telas/ gerado, falha.
+      - name: JavaScript das telas geradas confere (node --check)
+        run: node --test rust/app/ci/js-gerado.test.cjs
+
       - name: Compilar o .exe
         working-directory: rust/app
         run: cargo build --release --locked

@@ -11,13 +11,17 @@ const readline = require('node:readline');
 const { spawn } = require('node:child_process');
 
 const raiz = path.join(__dirname, '../../..');
-// O produto REAL é o telas/ gerado pelo build.rs do app (com os cortes da versão); sem ele (nenhum build
-// do app ainda nesta árvore), cai para src/ original — e os cortes não são exercitados nesta rodada.
+// O produto REAL é o telas/ gerado pelo build.rs do app (com os cortes da versão). Sem ele o teste FALHA (abrirTudo),
+// salvo TELAS_PERMITIR_SRC=1, que usa o src/ original e NÃO exercita os cortes.
 const telasGeradas = path.join(raiz, 'rust/app/telas');
 const geradas = fs.existsSync(path.join(telasGeradas, 'index.html'));
 const origemDasTelas = geradas ? telasGeradas : path.join(raiz, 'src');
 const ferramentas = process.env.TELAS_FERRAMENTAS;
-const skip = !ferramentas && 'sem Chromium: defina TELAS_FERRAMENTAS';
+// GATE: com TELAS_GATE=1 faltar o Chromium (TELAS_FERRAMENTAS) é FALHA, não pulo. Sem o gate, e sem Chromium, o teste
+// pula (documentado: é o caso de quem roda a suíte comum num host sem navegador). O produto gerado é obrigatório
+// nos dois casos; só TELAS_PERMITIR_SRC=1 aceita rodar sobre src/ (conversa solta, nunca como prova da entrega).
+const gate = process.env.TELAS_GATE === '1';
+const skip = !ferramentas && !gate && 'sem Chromium: defina TELAS_FERRAMENTAS (ou TELAS_GATE=1 para falhar em vez de pular)';
 const TELAS = { 'tela-trilho': ['rail.html', 208, 900], 'tela-rodape': ['status.html', 1152, 26], 'tela-principal': ['index.html', 1152, 874], 'tela-controles': ['toggle.html', 30, 28],
   'tela-voltar': ['grid-shortcut.html', 36, 36], 'tela-cartao-0': ['cards.html', 576, 412], 'tela-cartao-1': ['cards.html', 230, 825],
   'tela-relatorio': ['report.html', 300, 260] };
@@ -25,6 +29,8 @@ const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 
 let aoResponder; // Quem quiser ver o que o Rust mandou a janela fazer.
 async function abrirTudo(usar) {
+  assert.ok(ferramentas, 'TELAS_FERRAMENTAS faltando: o gate não pode passar sem o Chromium');
+  assert.ok(geradas || process.env.TELAS_PERMITIR_SRC === '1', 'rust/app/telas/ (produto gerado pelo build.rs do app) não existe: rode o build do app antes; TELAS_PERMITIR_SRC=1 só para conversa solta');
   const dados = fs.mkdtempSync(path.join(os.tmpdir(), 'telas-'));
   const rust = spawn('cargo', ['run', '-q', '--offline', '--locked', '-p', 'ponte', '--example', 'falar', '--', dados], { cwd: path.join(raiz, 'rust'), stdio: ['pipe', 'pipe', 'inherit'] });
   const linhas = readline.createInterface({ input: rust.stdout })[Symbol.asyncIterator]();

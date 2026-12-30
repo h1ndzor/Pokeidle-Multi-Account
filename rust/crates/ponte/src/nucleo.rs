@@ -267,6 +267,11 @@ pub struct Nucleo {
     /// A janela saiu da vista pelo X da bandeja ("Fechar = esconder na bandeja"): oculta o DESENHO das
     /// contas sempre, porque é a escolha de rodar escondido. Minimizar, por si, não marca isto.
     ocultacao_bandeja: bool,
+    /// A janela ABRIU escondida (início com o Windows, com a bandeja ligada) e ainda não apareceu: o ícone da
+    /// bandeja só nasce depois da primeira organização, então este motivo vale antes dele.
+    partida_oculta: bool,
+    /// A janela já foi lida ao menos uma vez (`janela_estado`): a primeira leitura SEMPRE manda organizar.
+    janela_lida: bool,
     /// Último processo auxiliar anotado, e quando.
     ultimo_auxiliar: Option<(Auxiliar, f64)>,
     /// O relatório flutuante, enquanto está aberto.
@@ -401,6 +406,8 @@ impl Nucleo {
             ultimo_auxiliar: None,
             visivel: true,
             ocultacao_bandeja: false,
+            partida_oculta: false,
+            janela_lida: false,
             relatorio: None,
             uso: Value::Null,
             medidor: Medidor::default(),
@@ -1007,12 +1014,20 @@ impl Nucleo {
 
     /// Resultado de [`Efeito::Bandeja`] no Windows: sem ícone, "Fechar = esconder na bandeja" volta a ficar desligada.
     pub fn bandeja_resultado(&mut self, ligada: bool, r: Result<(), String>) {
+        if !ligada {
+            // Sem ícone, nenhum motivo de bandeja sobrevive.
+            self.partida_oculta = false;
+            self.ocultacao_bandeja = false;
+        }
         let Err(e) = r else { return };
         if !ligada {
             self.anotar("aviso", "bandeja", &format!("Não foi possível tirar o ícone da bandeja ({e})"));
             return;
         }
         let texto = format!("Não foi possível criar o ícone da bandeja ({e}). A opção Fechar = esconder na bandeja voltou a ficar desligada.");
+        // Sem ícone não há bandeja: nenhum motivo de bandeja sobrevive (nem o da partida escondida).
+        self.partida_oculta = false;
+        self.ocultacao_bandeja = false;
         self.anotar("aviso", "bandeja", &texto);
         self.recusa_do_windows = Some(texto);
         if sim(&self.config["trayMode"]) {
@@ -1044,6 +1059,7 @@ impl Nucleo {
         self.visivel = visivel;
         if visivel {
             self.ocultacao_bandeja = false;
+            self.partida_oculta = false;
         }
         // `updateMetrics`: escondida (e sem o relatório aberto), a tela não guarda números velhos no rodapé.
         if mudou && !visivel && self.relatorio.is_none() {
@@ -1070,8 +1086,33 @@ impl Nucleo {
     }
 
     /// A janela saiu da vista pelo X da bandeja? Só a janela sabe o motivo; quem decide o desenho é aqui.
-    pub fn ocultado_pela_bandeja(&mut self, bandeja: bool) {
+    /// Devolve se isto MUDOU o que as contas devem fazer (`mostrar_jogos`), mesmo sem o booleano visível mudar.
+    pub fn ocultado_pela_bandeja(&mut self, bandeja: bool) -> bool {
+        let antes = self.mostrar_jogos();
         self.ocultacao_bandeja = bandeja;
+        self.mostrar_jogos() != antes
+    }
+
+    /// A janela abriu ESCONDIDA (início com o Windows na bandeja). Chamar ANTES da primeira organização: o ícone da
+    /// bandeja só nasce depois dela, e sem este motivo o núcleo veria "fora da vista sem bandeja".
+    pub fn partida_oculta(&mut self) {
+        self.partida_oculta = true;
+        self.ocultacao_bandeja = true;
+        self.visivel = false;
+    }
+
+    /// Tudo o que a janela leu (à vista, minimizada, ícone da bandeja ativo) numa chamada SÓ, na ordem do app.
+    /// Devolve se as contas precisam ser reorganizadas: à vista (o estado real manda sobre o cache), na transição, ou
+    /// quando só o MOTIVO mudou (o booleano visível continua falso, mas `mostrar_jogos` mudou).
+    pub fn janela_estado(&mut self, visivel: bool, minimizada: bool, bandeja_ativa: bool) -> bool {
+        let antes = self.mostrar_jogos();
+        if !visivel {
+            // Escondida sem estar minimizada, com o ícone ativo (ou na partida escondida): é o caminho do X da bandeja.
+            self.ocultacao_bandeja = !minimizada && (bandeja_ativa || self.partida_oculta);
+        }
+        let mudou = self.janela_visivel(visivel);
+        let primeira = !std::mem::replace(&mut self.janela_lida, true);
+        primeira || mudou || visivel || self.mostrar_jogos() != antes
     }
 
     fn consultar_todas(&mut self) {
